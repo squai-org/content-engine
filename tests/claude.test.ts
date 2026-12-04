@@ -100,10 +100,12 @@ test('eventos del stream de claude', () => {
 // Windows no lanza un script con shebang sin shell; CI corre en Linux.
 const posixOnly = { skip: process.platform === 'win32' && 'el claude falso es un script con shebang' };
 
+const SCHEMA = { type: 'object', required: ['copy'] };
+
 function fakeClaude(prompt: string, signal?: AbortSignal, onEvent?: (event: AgentEvent) => void) {
   const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
   chmodSync(bin, 0o755);
-  return claudeExecutor(bin)({ agent: 'planner', prompt, schema: {}, cwd: tmpdir(), signal, onEvent });
+  return claudeExecutor(bin)({ agent: 'planner', prompt, schema: SCHEMA, cwd: tmpdir(), signal, onEvent });
 }
 
 test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en trozos', posixOnly, async () => {
@@ -111,7 +113,9 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const output = await fakeClaude('structured-output', undefined, (event) => events.push(event));
   assert.deepEqual(output, { copy: 'Tesis directa.', template: 'editorial.html', slides: [], script: '' });
   const [echo, ...rest] = events;
-  assert.deepEqual(JSON.parse(echo.body).slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
+  const args = JSON.parse(echo.body) as string[];
+  assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
+  assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
   assert.deepEqual(
     rest.map((event) => event.kind),
     ['thinking', 'tool', 'tool_result', 'text'],

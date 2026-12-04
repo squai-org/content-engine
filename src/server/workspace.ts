@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import type { Format } from './domain.ts';
 
 export const KINDS = ['bases', 'templates', 'skills', 'agents'] as const;
@@ -50,7 +50,8 @@ function fingerprint(path: string): string {
 function walk(dir: string, base = dir): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    return entry.isDirectory() ? walk(path, base) : [relative(base, path)];
+    // Rutas con '/' en cualquier sistema: el manifiesto de la semilla no depende del separador.
+    return entry.isDirectory() ? walk(path, base) : [relative(base, path).split(sep).join('/')];
   });
 }
 
