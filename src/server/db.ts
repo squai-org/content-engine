@@ -358,6 +358,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row ? (row as unknown as Job) : null;
     },
 
+    /** Las ejecuciones de la pieza, de la más antigua a la más reciente. */
+    listItemJobs(itemId: string): Job[] {
+      return db
+        .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at, rowid')
+        .all(itemId) as unknown as Job[];
+    },
+
     countJobsSince(sinceIso: string): number {
       const row = db.prepare('SELECT COUNT(*) AS total FROM jobs WHERE created_at >= ?').get(sinceIso) as Row;
       return Number(row.total);

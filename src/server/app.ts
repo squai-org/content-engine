@@ -260,7 +260,7 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), job: store.latestJob(item.id) });
+    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), jobs: store.listItemJobs(item.id) });
   });
 
   app.patch('/api/items/:id', async (c) => {

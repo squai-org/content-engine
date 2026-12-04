@@ -109,7 +109,7 @@ export type Allowed = {
 };
 
 /** Una pieza tal como la entrega la API. */
-export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; jobs?: Job[] };
 
 export type MediaInsight = {
   id: string;
