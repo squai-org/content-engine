@@ -17,7 +17,7 @@ import {
   type Transcript,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
-import type { Publish } from './publisher.ts';
+import type { Instagram } from './instagram.ts';
 import type { Composer, MediaTools, Renderer } from './render.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
 import type { Queue } from './queue.ts';
@@ -53,7 +53,7 @@ export type Context = {
   renderer: Renderer;
   compose: Composer;
   media: MediaTools;
-  publish: Publish;
+  instagram: Instagram;
   monitor: Monitor;
 };
 

@@ -1,0 +1,255 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import type { Insights } from '../src/server/domain.ts';
+import { CONNECTION_KEY, graphInstagram } from '../src/server/instagram.ts';
+import { login, proposal, setup } from './support.ts';
+
+const ENV = { IG_USER_ID: '99', IG_ACCESS_TOKEN: 'tok', IG_GRAPH_URL: 'https://graph.test' };
+
+const offline = (async () => {
+  throw new Error('sin red');
+}) as typeof fetch;
+
+/** La cuenta de Instagram sobre la Graph API, con `fetch` falso. */
+function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
+  const { ctx, clock } = setup(async () => proposal, env);
+  ctx.instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
+  return { ctx, clock, instagram: ctx.instagram };
+}
+
+test('publica un carrusel en la graph api', async () => {
+  const calls: string[] = [];
+  let next = 0;
+  const { instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const body = init?.body ? String(init.body) : '';
+    calls.push(`${init?.method ?? 'GET'} ${url.split('?')[0]} ${body}`);
+    if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
+    if (url.includes('permalink')) return Response.json({ permalink: 'https://instagram.com/p/z' });
+    next += 1;
+    return Response.json({ id: `c${next}` });
+  }) as typeof fetch);
+  const result = await instagram.publish({
+    format: 'carrusel',
+    caption: 'Hola',
+    mediaUrls: ['https://a/1.jpg', 'https://a/2.jpg'],
+  });
+  assert.deepEqual(result, { id: 'c4', permalink: 'https://instagram.com/p/z' });
+  const posts = calls.filter((call) => call.startsWith('POST'));
+  assert.equal(posts.length, 4);
+  assert.match(posts[0], /^POST https:\/\/graph\.test\/99\/media .*is_carousel_item=true/);
+  assert.match(posts[0], /access_token=tok/);
+  assert.match(posts[2], /media_type=CAROUSEL/);
+  assert.match(posts[2], /children=c1%2Cc2/);
+  assert.match(posts[3], /media_publish creation_id=c3/);
+});
+
+test('un error de la graph api llega con su mensaje', async () => {
+  const { instagram } = graph((async () =>
+    Response.json({ error: { message: 'Token inválido' } }, { status: 400 })) as typeof fetch);
+  await assert.rejects(
+    instagram.publish({ format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] }),
+    /^Error: Instagram: Token inválido$/,
+  );
+});
+
+test('el primer comentario que falla queda como aviso', async () => {
+  const calls: string[] = [];
+  const { instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    calls.push(`${init?.method ?? 'GET'} ${url.split('?')[0]} ${init?.body ? String(init.body) : ''}`);
+    if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
+    if (url.includes('/comments')) return Response.json({ error: { message: 'Sin permiso' } }, { status: 400 });
+    return Response.json({ id: 'm1', permalink: 'https://instagram.com/p/z' });
+  }) as typeof fetch);
+  const result = await instagram.publish({
+    format: 'post',
+    caption: 'Hola',
+    mediaUrls: ['https://a/1.jpg'],
+    firstComment: ' #ia ',
+  });
+  assert.equal(result.id, 'm1');
+  assert.match(result.warning ?? '', /Sin permiso/);
+  assert.ok(calls.some((call) => call.startsWith('POST https://graph.test/m1/comments message=%23ia')));
+});
+
+function insightsFetch(calls: string[] = []) {
+  return (async (input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes('/insights')) {
+      return url.includes('/2/')
+        ? Response.json({ error: { message: 'permiso' } }, { status: 400 })
+        : Response.json({ data: [{ name: 'reach', values: [{ value: 320 }] }, { name: 'saved', values: [{ value: 7 }] }] });
+    }
+    if (url.includes('/media')) {
+      return Response.json({
+        data: [
+          { id: '1', caption: 'Uno', media_type: 'IMAGE', like_count: 10, comments_count: 2, timestamp: '2026-11-10T17:00:00+0000' },
+          { id: '2', caption: 'Dos', media_product_type: 'REELS', like_count: 4, comments_count: 0 },
+        ],
+      });
+    }
+    return Response.json({ username: 'heysquai', followers_count: 1200, media_count: 2 });
+  }) as typeof fetch;
+}
+
+test('la analítica tolera la falta de permisos', async () => {
+  const { instagram } = graph(insightsFetch());
+  const insights = await instagram.insights();
+  assert.equal(insights.followers, 1200);
+  assert.equal(insights.media[0].reach, 320);
+  assert.equal(insights.media[0].saved, 7);
+  assert.equal(insights.media[1].reach, null);
+  assert.equal(insights.media[1].type, 'REELS');
+  assert.match(insights.warning, /instagram_manage_insights/);
+});
+
+test('la analítica se guarda 15 minutos, se refresca a pedido y se olvida al desconectar', async () => {
+  const calls: string[] = [];
+  const { ctx, clock, instagram } = graph(insightsFetch(calls));
+  const first = await instagram.insights();
+  assert.equal(first.fetchedAt, ctx.now().getTime());
+  const perFetch = calls.length;
+  clock.advance(14 * 60 * 1000);
+  assert.deepEqual(await instagram.insights(), first);
+  assert.equal(calls.length, perFetch);
+  await instagram.insights(true);
+  assert.equal(calls.length, perFetch * 2);
+  clock.advance(16 * 60 * 1000);
+  await instagram.insights();
+  assert.equal(calls.length, perFetch * 3);
+  assert.equal(ctx.store.getSetting<Insights | null>('insights', null)?.fetchedAt, ctx.now().getTime());
+  instagram.disconnect();
+  assert.equal(ctx.store.getSetting('insights', null), null);
+});
+
+test('conexión de instagram con unified login', async () => {
+  const calls: string[] = [];
+  let assigned: unknown[] = [{ id: '178', username: 'heysquai' }];
+  const { ctx, instagram } = graph(
+    (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/oauth/access_token')) return Response.json({ access_token: 'sistema' });
+      if (url.includes('/debug_token')) return Response.json({ data: { expires_at: 0 } });
+      return Response.json({ data: assigned });
+    }) as typeof fetch,
+    { IG_APP_ID: 'app1', IG_APP_SECRET: 'sec1', IG_CONFIG_ID: 'cfg1' },
+  );
+  const app = createApp(ctx);
+  const session = await login(app);
+  assert.equal(instagram.ready(), false);
+
+  async function start() {
+    const response = await app.request('/api/connections/instagram/start', {
+      method: 'POST',
+      headers: { cookie: session },
+    });
+    const { url } = (await response.json()) as { url: string };
+    const cookie = (response.headers.get('set-cookie') ?? '').split(';')[0];
+    return { authorize: new URL(url), headers: { cookie: `${session}; ${cookie}` } };
+  }
+
+  const { authorize, headers } = await start();
+  assert.equal(authorize.origin + authorize.pathname, 'https://www.facebook.com/v26.0/dialog/oauth');
+  assert.equal(authorize.searchParams.get('client_id'), 'app1');
+  assert.equal(authorize.searchParams.get('config_id'), 'cfg1');
+  assert.equal(authorize.searchParams.get('response_type'), 'code');
+  assert.equal(authorize.searchParams.get('scope'), null);
+  assert.equal(
+    authorize.searchParams.get('redirect_uri'),
+    'https://ce.test/api/connections/instagram/callback',
+  );
+  const state = authorize.searchParams.get('state') as string;
+
+  const forged = await app.request('/api/connections/instagram/callback?code=abc&state=otro', {
+    headers,
+  });
+  assert.match(forged.headers.get('location') ?? '', /conexion=error/);
+  assert.equal(calls.length, 0);
+
+  const ok = await app.request(`/api/connections/instagram/callback?code=abc&state=${state}`, {
+    headers,
+  });
+  assert.equal(ok.headers.get('location'), '/?conexion=ok');
+  assert.equal(instagram.ready(), true);
+  assert.deepEqual(ctx.store.getSetting(CONNECTION_KEY, null), {
+    userId: '178',
+    username: 'heysquai',
+    token: 'sistema',
+    expiresAt: null,
+  });
+  assert.match(calls[0], /^https:\/\/graph\.facebook\.com\/v26\.0\/oauth\/access_token\?/);
+  assert.match(calls[0], /client_secret=sec1/);
+  assert.match(calls[0], /code=abc/);
+  assert.match(calls[1], /debug_token\?input_token=sistema&access_token=app1%7Csec1/);
+  assert.match(calls[2], /me\/assigned_instagram_accounts\?fields=id%2Cusername/);
+  const connections = await app.request('/api/connections', { headers: { cookie: session } });
+  assert.deepEqual(await connections.json(), {
+    instagram: {
+      configured: true,
+      redirectUri: 'https://ce.test/api/connections/instagram/callback',
+      connected: true,
+      username: 'heysquai',
+      expiresAt: null,
+    },
+  });
+
+  await app.request('/api/connections/instagram', { method: 'DELETE', headers: { cookie: session } });
+  assert.equal(instagram.ready(), false);
+
+  assigned = [];
+  const retry = await start();
+  const empty = await app.request(
+    `/api/connections/instagram/callback?code=abc&state=${retry.authorize.searchParams.get('state')}`,
+    { headers: retry.headers },
+  );
+  assert.match(decodeURIComponent(empty.headers.get('location') ?? ''), /business_management/);
+  assert.equal(instagram.ready(), false);
+});
+
+test('sin app de meta no se puede iniciar la conexión', async () => {
+  const { ctx } = graph(offline, {});
+  const app = createApp(ctx);
+  const response = await app.request('/api/connections/instagram/start', {
+    method: 'POST',
+    headers: { cookie: await login(app) },
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), {
+    error: 'Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.',
+  });
+  assert.equal(response.headers.get('set-cookie'), null);
+});
+
+test('la conexión guardada manda sobre el servidor y vence con el reloj', async () => {
+  const posts: string[] = [];
+  const { ctx, clock, instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST') posts.push(`${url} ${String(init.body)}`);
+    if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
+    return Response.json({ id: 'm1' });
+  }) as typeof fetch);
+  const post = { format: 'post' as const, caption: 'Hola', mediaUrls: ['https://a/1.jpg'] };
+  assert.equal(instagram.ready(), true);
+  await instagram.publish(post);
+  assert.match(posts[0], /^https:\/\/graph\.test\/99\/media .*access_token=tok/);
+
+  const expiresAt = ctx.now().getTime() + 60_000;
+  ctx.store.setSetting(CONNECTION_KEY, { userId: '178', username: 'heysquai', token: 'sistema', expiresAt });
+  posts.length = 0;
+  await instagram.publish(post);
+  assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
+  assert.equal(instagram.connection().expiresAt, expiresAt);
+  assert.equal(instagram.ready(), true);
+  clock.advance(60_000);
+  assert.equal(instagram.ready(), false);
+  assert.equal(instagram.connection().connected, false);
+});
+
+test('sin conexión ni credenciales del servidor no está lista', () => {
+  const { instagram } = graph(offline, {});
+  assert.equal(instagram.ready(), false);
+});

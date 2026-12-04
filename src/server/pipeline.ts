@@ -1,5 +1,4 @@
 import type { Context } from './agents.ts';
-import { CONNECTION_KEY, type InstagramConnection } from './connections.ts';
 import type { Hook, Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
@@ -74,27 +73,8 @@ export function fireWeeklyHooks(ctx: Context): void {
   }
 }
 
-export function savedConnection(ctx: Context): InstagramConnection | null {
-  return ctx.store.getSetting<InstagramConnection | null>(CONNECTION_KEY, null);
-}
-
-export function instagramAccount(ctx: Context) {
-  const saved = savedConnection(ctx);
-  return {
-    graphUrl: ctx.config.igGraphUrl,
-    userId: saved?.userId ?? ctx.config.igUserId,
-    token: saved?.token ?? ctx.config.igAccessToken,
-  };
-}
-
-export function instagramReady(ctx: Context): boolean {
-  const saved = savedConnection(ctx);
-  if (saved) return saved.expiresAt === null || saved.expiresAt > ctx.now().getTime();
-  return Boolean(ctx.config.igUserId && ctx.config.igAccessToken);
-}
-
 export async function publishDue(ctx: Context): Promise<void> {
-  if (!instagramReady(ctx)) return;
+  if (!ctx.instagram.ready()) return;
   const now = ctx.now();
   for (const item of ctx.store.dueItems(now.toISOString())) {
     if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
@@ -103,7 +83,7 @@ export async function publishDue(ctx: Context): Promise<void> {
     }
     const publishing = lifecycle.publishStarted(ctx, item);
     try {
-      const result = await ctx.publish(instagramAccount(ctx), {
+      const result = await ctx.instagram.publish({
         format: publishing.format,
         caption: publishing.copy,
         firstComment: publishing.first_comment,

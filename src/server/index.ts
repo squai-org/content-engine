@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { claudeExecutor } from './claude.ts';
 import { createApp } from './app.ts';
+import { graphInstagram } from './instagram.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
 import { withQueue } from './queue.ts';
-import { instagramPublisher } from './publisher.ts';
 import { mediaTools, videoComposer } from './engines.ts';
 import { mediaFolder } from './media.ts';
 import { createMonitor } from './monitor.ts';
@@ -29,7 +29,7 @@ const ctx = withQueue({
   renderer: chromiumRenderer(config.chromiumPath),
   compose: videoComposer(config, workspace.tokens),
   media: mediaTools(config),
-  publish: instagramPublisher(),
+  instagram: graphInstagram({ config, store, now }),
   monitor: createMonitor(config, store),
 });
 

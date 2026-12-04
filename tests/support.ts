@@ -5,11 +5,11 @@ import type { Context, Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type NewItem } from '../src/server/db.ts';
-import type { Item } from '../src/server/domain.ts';
+import type { Insights, Item } from '../src/server/domain.ts';
+import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createMonitor } from '../src/server/monitor.ts';
 import { withQueue } from '../src/server/queue.ts';
-import type { Publication } from '../src/server/publisher.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 
@@ -25,10 +25,58 @@ export const proposal = {
   script: '',
 };
 
+export const insights: Insights = {
+  fetchedAt: 0,
+  username: 'heysquai',
+  followers: 1200,
+  mediaCount: 1,
+  media: [],
+  warning: '',
+};
+
+/**
+ * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure` y `stats` se
+ * cambian desde el test. Guarda lo publicado en `published`.
+ */
+export function fakeInstagram() {
+  const state = {
+    connected: false,
+    failure: null as string | null,
+    stats: insights,
+    published: [] as Publication[],
+  };
+  const account: Instagram = {
+    ready: () => state.connected,
+    connection: () => ({
+      configured: false,
+      redirectUri: '',
+      connected: state.connected,
+      username: null,
+      expiresAt: null,
+    }),
+    authorizeUrl: () => {
+      throw new Error('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+    },
+    connect: async () => {
+      state.connected = true;
+    },
+    disconnect: () => {
+      state.connected = false;
+    },
+    publish: async (publication) => {
+      if (state.failure) throw new Error(state.failure);
+      state.published.push(publication);
+      return { id: '1', permalink: 'https://instagram.com/p/x' };
+    },
+    insights: async () => state.stats,
+  };
+  return Object.assign(state, account);
+}
+
 export function setup(executor: Executor, env: Record<string, string> = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
-  const published: Publication[] = [];
+  const instagram = fakeInstagram();
   const compositions: CompositionJob[] = [];
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
@@ -64,14 +112,11 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
       normalize: async () => 20,
       transcribe: async () => transcript,
     },
-    publish: async (_account, publication) => {
-      published.push(publication);
-      return { id: '1', permalink: 'https://instagram.com/p/x' };
-    },
+    instagram,
     monitor: createMonitor(config, store),
   });
   ctx.monitor.stop();
-  return { ctx, clock, rendered, published, compositions };
+  return { ctx, clock, rendered, published: instagram.published, compositions, instagram };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

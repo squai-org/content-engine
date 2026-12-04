@@ -5,24 +5,10 @@ import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import type { Context } from './agents.ts';
 import type { ItemPatch } from './db.ts';
-import { appConfigured, authorizeUrl, callbackUrl, CONNECTION_KEY, completeConnection } from './connections.ts';
-import {
-  ACTIONS,
-  type Action,
-  type Insights,
-  isFormat,
-  isStatus,
-} from './domain.ts';
-import { fetchInsights } from './insights.ts';
+import { ACTIONS, type Action, isFormat, isStatus } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
-import {
-  fireHook,
-  instagramAccount,
-  instagramReady,
-  nextSlot,
-  savedConnection,
-} from './pipeline.ts';
+import { fireHook, nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
 import { isKind } from './workspace.ts';
 
@@ -55,8 +41,6 @@ const TEXT_FIELDS = [
   'notes',
   'first_comment',
 ] as const;
-const INSIGHTS_KEY = 'insights';
-const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
@@ -88,8 +72,8 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
   });
 }
 
-export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
-  const { config, store, workspace } = ctx;
+export function createApp(ctx: Context): Hono {
+  const { config, store, workspace, instagram } = ctx;
   const media = mediaFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
@@ -129,7 +113,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: instagramReady(ctx),
+      instagram: instagram.ready(),
       timezone: config.timezone,
       taxonomy: store.getTaxonomy(),
       planning: store.getPlanning(),
@@ -162,13 +146,8 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
 
   app.get('/api/insights', async (c) => {
-    if (!instagramReady(ctx)) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    const cached = store.getSetting<Insights | null>(INSIGHTS_KEY, null);
-    const fresh = cached && Date.now() - cached.fetchedAt < INSIGHTS_TTL_MS;
-    if (cached && fresh && c.req.query('refresh') !== '1') return c.json(cached);
-    const insights = await fetchInsights(instagramAccount(ctx), fetchImpl);
-    store.setSetting(INSIGHTS_KEY, insights);
-    return c.json(insights);
+    if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
+    return c.json(await instagram.insights(c.req.query('refresh') === '1'));
   });
 
   app.post('/api/templates/preview', async (c) => {
@@ -207,24 +186,11 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     }
   });
 
-  function connectionInfo() {
-    const saved = savedConnection(ctx);
-    return {
-      configured: appConfigured(config),
-      redirectUri: callbackUrl(config),
-      connected: instagramReady(ctx),
-      username: saved?.username ?? null,
-      expiresAt: saved?.expiresAt ?? null,
-    };
-  }
-
-  app.get('/api/connections', (c) => c.json({ instagram: connectionInfo() }));
+  app.get('/api/connections', (c) => c.json({ instagram: instagram.connection() }));
 
   app.post('/api/connections/instagram/start', async (c) => {
-    if (!appConfigured(config)) {
-      return c.json({ error: 'Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.' }, 400);
-    }
     const state = randomBytes(24).toString('hex');
+    const url = instagram.authorizeUrl(state);
     await setSignedCookie(c, STATE_COOKIE, state, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -232,7 +198,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       path: '/',
       maxAge: STATE_SECONDS,
     });
-    return c.json({ url: authorizeUrl(config, state) });
+    return c.json({ url });
   });
 
   app.get('/api/connections/instagram/callback', async (c) => {
@@ -246,7 +212,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
-      store.setSetting(CONNECTION_KEY, await completeConnection(config, code, fetchImpl));
+      await instagram.connect(code);
     } catch (error) {
       return fail((error as Error).message);
     }
@@ -254,8 +220,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   });
 
   app.delete('/api/connections/instagram', (c) => {
-    store.setSetting(CONNECTION_KEY, null);
-    store.setSetting(INSIGHTS_KEY, null);
+    instagram.disconnect();
     return c.json({ ok: true });
   });
 
