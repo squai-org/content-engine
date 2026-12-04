@@ -125,16 +125,29 @@ export function claudeStream(): ClaudeStream {
 
 /**
  * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
- * del JSON Schema), así que aquí solo se pasa tal cual a `claude -p`.
+ * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
+ * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
 export function claudeExecutor(bin: string): Executor {
-  return ({ agent, prompt, cwd, signal, onEvent }) =>
+  return ({ agent, prompt, schema, cwd, signal, onEvent }) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const args = ['-p', prompt, '--agent', agent, '--output-format', 'stream-json', '--verbose', '--allowedTools', ...TOOLS];
+      const args = [
+        '-p',
+        prompt,
+        '--agent',
+        agent,
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--json-schema',
+        JSON.stringify(schema),
+        '--allowedTools',
+        ...TOOLS,
+      ];
       const child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
       const stream = claudeStream();
       const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
