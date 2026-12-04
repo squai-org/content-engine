@@ -1,5 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type Item, type Notice, Unauthorized } from './api.ts';
+import { type AppStatus, api, type ItemView, type Notice, Unauthorized } from './api.ts';
 import { Icon, Modal, Toasts } from './ui.tsx';
 import { Activity } from './views/Activity.tsx';
 import { Analytics } from './views/Analytics.tsx';
@@ -96,7 +96,7 @@ export function App() {
   const returned = new URLSearchParams(window.location.search);
   const [view, setView] = useState<View>(returned.has('conexion') ? 'conexiones' : 'calendario');
   const [notice] = useState(returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '');
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<ItemView[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [job, setJob] = useState<string | null>(null);
@@ -125,7 +125,7 @@ export function App() {
 
   const refresh = useCallback(async () => {
     try {
-      setItems(await api<Item[]>('/items'));
+      setItems(await api<ItemView[]>('/items'));
       setLocked(false);
     } catch (failure) {
       if (failure instanceof Unauthorized) setLocked(true);

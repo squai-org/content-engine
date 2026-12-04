@@ -1,6 +1,5 @@
 import { type Context, runJob } from './agents.ts';
-import type { Job } from './db.ts';
-import type { Action } from './domain.ts';
+import type { Action, Job } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
 const MAX_ATTEMPTS = 3;

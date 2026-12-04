@@ -1,28 +1,5 @@
+import type { Insights, MediaInsight } from './domain.ts';
 import type { InstagramAccount } from './publisher.ts';
-
-export type MediaInsight = {
-  id: string;
-  caption: string;
-  type: string;
-  permalink: string;
-  thumbnail: string;
-  timestamp: string;
-  likes: number;
-  comments: number;
-  reach: number | null;
-  saved: number | null;
-  shares: number | null;
-  views: number | null;
-};
-
-export type Insights = {
-  fetchedAt: number;
-  username: string;
-  followers: number;
-  mediaCount: number;
-  media: MediaInsight[];
-  warning: string;
-};
 
 type Payload = Record<string, unknown>;
 

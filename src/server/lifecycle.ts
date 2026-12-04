@@ -1,6 +1,6 @@
 import type { Context } from './agents.ts';
-import type { ItemPatch, Job, NewItem } from './db.ts';
-import type { Action, Item, Status } from './domain.ts';
+import type { ItemPatch, NewItem } from './db.ts';
+import type { Action, Allowed, Item, ItemView, Job, Status } from './domain.ts';
 import type { Published } from './publisher.ts';
 
 const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
@@ -86,9 +86,12 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
+  const can = allowed(item);
   for (const key of changed(item, patch)) {
-    const locked = key === 'scheduled_at' ? DATE_LOCKED : CONTENT_LOCKED;
-    if (locked.includes(item.status)) {
+    if (key === 'format' && can.content && !can.format) {
+      throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
+    }
+    if (!(key === 'scheduled_at' ? can.date : key === 'format' ? can.format : can.content)) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
   }
@@ -97,8 +100,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (!HUMAN_MOVES[item.status].includes(moved)) {
       throw new LifecycleError(`No se puede pasar de ${item.status} a ${moved}.`, 409);
     }
-    if (moved === 'revision' && item.iteration === 0) {
-      throw new LifecycleError('La pieza no tiene una versión para revisar.', 409);
+    if (!can.moves.includes(moved)) {
+      throw new LifecycleError('La pieza todavía no tiene una versión.', 409);
     }
     if (moved === 'ajustes' && !(patch.notes ?? item.notes).trim()) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
@@ -113,6 +116,24 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
   enter(ctx, updated, moved);
   return ctx.store.getItem(id) as Item;
+}
+
+/** Lo que una persona puede hacer con la pieza en su estado actual. */
+export function allowed(item: Item): Allowed {
+  const content = !CONTENT_LOCKED.includes(item.status);
+  return {
+    moves: HUMAN_MOVES[item.status].filter((to) => to === 'idea' || item.iteration > 0),
+    runs: (['produce', 'revise'] as const).filter((action) => RUNNABLE_FROM[action].includes(item.status)),
+    content,
+    format: content && item.iteration === 0,
+    date: !DATE_LOCKED.includes(item.status),
+    footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+  };
+}
+
+/** La pieza tal como la entrega la API: con lo que permite su estado. */
+export function view(item: Item): ItemView {
+  return { ...item, allowed: allowed(item) };
 }
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {

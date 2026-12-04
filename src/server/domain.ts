@@ -63,6 +63,78 @@ export type Item = {
   updated_at: string;
 };
 
+export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
+
+export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export type Job = {
+  id: string;
+  action: Action;
+  agent: string;
+  item_id: string | null;
+  status: JobStatus;
+  attempts: number;
+  run_after: string;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  item_title?: string | null;
+};
+
+export type JobEvent = { id: number; job_id: string; at: string; kind: string; name: string; body: string };
+
+export type Hook = {
+  id: string;
+  name: string;
+  trigger: 'status' | 'weekly';
+  status: Status | null;
+  weekday: number | null;
+  time: string | null;
+  action: Action;
+  agent: string;
+  enabled: boolean;
+  last_fired: string | null;
+};
+
+/** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
+export type Allowed = {
+  moves: Status[];
+  runs: Exclude<Action, 'plan'>[];
+  content: boolean;
+  format: boolean;
+  date: boolean;
+  footage: boolean;
+};
+
+/** Una pieza tal como la entrega la API. */
+export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+
+export type MediaInsight = {
+  id: string;
+  caption: string;
+  type: string;
+  permalink: string;
+  thumbnail: string;
+  timestamp: string;
+  likes: number;
+  comments: number;
+  reach: number | null;
+  saved: number | null;
+  shares: number | null;
+  views: number | null;
+};
+
+export type Insights = {
+  fetchedAt: number;
+  username: string;
+  followers: number;
+  mediaCount: number;
+  media: MediaInsight[];
+  warning: string;
+};
+
 export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]; ctas: string[] };
 export type Slot = { weekday: number; time: string };
 export type Planning = { pieces: number; slots: Slot[] };
@@ -115,7 +187,7 @@ export function normalizeFormat(value: unknown): Format | null {
 }
 
 const EMOJI = /\p{Extended_Pictographic}/gu;
-const MAX_CAPTION = 2200;
+export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
 export function proposalViolations(format: Format, copy: string, slides: Slide[]): string[] {
@@ -273,4 +345,8 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
     .filter((moment) => moment.start >= 0 && moment.start < end - start)
     .sort((a, b) => a.start - b.start);
   return { duration: round(end - start), edit: { hook: plan.hook, cta: plan.cta, words, captions, moments } };
+}
+
+export function isVideo(asset: string): boolean {
+  return /\.(mp4|mov)$/i.test(asset);
 }

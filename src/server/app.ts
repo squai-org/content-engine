@@ -21,12 +21,13 @@ import {
   ACTIONS,
   type Action,
   buildEdit,
+  type Insights,
   isFormat,
   isStatus,
   sceneSeconds,
   type Slide,
 } from './domain.ts';
-import { fetchInsights, type Insights } from './insights.ts';
+import { fetchInsights } from './insights.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   fireHook,
@@ -408,11 +409,13 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   app.get('/api/items', (c) => {
     const status = c.req.query('status');
     return c.json(
-      store.listItems({
-        from: c.req.query('from'),
-        to: c.req.query('to'),
-        status: isStatus(status) ? status : undefined,
-      }),
+      store
+        .listItems({
+          from: c.req.query('from'),
+          to: c.req.query('to'),
+          status: isStatus(status) ? status : undefined,
+        })
+        .map(lifecycle.view),
     );
   });
 
@@ -430,13 +433,13 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       scheduled_at: body.scheduled_at ?? null,
       first_comment: body.first_comment ?? '',
     });
-    return c.json(item, 201);
+    return c.json(lifecycle.view(item), 201);
   });
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ ...item, events: store.listEvents(item.id), job: store.latestJob(item.id) });
+    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), job: store.latestJob(item.id) });
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -454,7 +457,9 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
-    return c.json(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch));
+    return c.json(
+      lifecycle.view(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
+    );
   });
 
   app.delete('/api/items/:id', async (c) => {
@@ -487,7 +492,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       throw error;
     }
     store.addEvent(item.id, 'archivo', asset);
-    return c.json(updated);
+    return c.json(lifecycle.view(updated));
   });
 
   app.post('/api/items/:id/footage', async (c) => {
@@ -510,7 +515,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       );
       return footage;
     });
-    return c.json(updated);
+    return c.json(lifecycle.view(updated));
   });
 
   app.get('/api/files/:kind', (c) => {
