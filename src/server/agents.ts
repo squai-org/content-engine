@@ -1,6 +1,4 @@
-import type { Config } from './config.ts';
-import type { Monitor } from './monitor.ts';
-import type { Store } from './db.ts';
+import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   buildEdit,
@@ -17,11 +15,8 @@ import {
   type Transcript,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
-import type { Instagram } from './instagram.ts';
-import type { Composer, MediaTools, Renderer } from './render.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
-import type { Queue } from './queue.ts';
-import type { TemplateInfo, Workspace } from './workspace.ts';
+import type { TemplateInfo } from './workspace.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -43,19 +38,6 @@ export type ExecutorInput = {
 };
 export type Executor = (input: ExecutorInput) => Promise<unknown>;
 
-export type Context = {
-  config: Config;
-  now: () => Date;
-  queue: Queue;
-  store: Store;
-  workspace: Workspace;
-  executor: Executor;
-  renderer: Renderer;
-  compose: Composer;
-  media: MediaTools;
-  instagram: Instagram;
-  monitor: Monitor;
-};
 
 const MAX_ATTEMPTS = 2;
 const MAX_RESULT_CHARS = 6000;

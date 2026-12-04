@@ -201,12 +201,12 @@ test('el error del planner explica qué descartó', async () => {
     items: [{ title: 'Idea rara', format: 'Infografía', scheduled_at: '2026-11-17T12:00:00-05:00' }],
     research: '',
   }));
-  ctx.queue.enqueue('plan', 'planner', null);
+  ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.match(ctx.store.listJobs()[0].error ?? '', /"Idea rara" con formato "Infografía"/);
 
   const empty = setup(async () => ({ ideas: [], research: '' })).ctx;
-  empty.queue.enqueue('plan', 'planner', null);
+  empty.store.enqueue('plan', 'planner', null);
   await empty.queue.work();
   assert.match(empty.store.listJobs()[0].error ?? '', /no propuso ninguna idea en dos intentos/);
   const steps = empty.store
@@ -307,7 +307,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       : { items: [planned], research: '' };
   });
   ctx.store.setSetting('planning', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
-  const job = ctx.queue.enqueue('plan', 'planner', null);
+  const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /Cantidad: 5 piezas/);
@@ -350,7 +350,7 @@ test('cancelar una ejecución en curso y en cola', async () => {
   assert.equal(ctx.store.getJob(job?.id as string)?.status, 'cancelled');
   assert.equal(ctx.store.getItem(item.id)?.status, 'idea');
 
-  const queued = ctx.queue.enqueue('plan', 'planner', null);
+  const queued = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.cancel(queued?.id as string);
   assert.equal(ctx.store.getJob(queued?.id as string)?.status, 'cancelled');
   assert.equal(await ctx.queue.work(), false);

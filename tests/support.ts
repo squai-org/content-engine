@@ -1,7 +1,8 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { Context, Executor } from '../src/server/agents.ts';
+import type { Executor } from '../src/server/agents.ts';
+import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type NewItem } from '../src/server/db.ts';
@@ -9,9 +10,9 @@ import type { Insights, Item } from '../src/server/domain.ts';
 import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import { withQueue } from '../src/server/queue.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
+import { createContext } from '../src/server/wiring.ts';
 
 export const transcript = 'Sabes qué es un agente Es un proceso con inteligencia artificial la gente decide sola'
   .split(' ')
@@ -96,7 +97,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
   };
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
-  const ctx = withQueue({
+  const ctx = createContext({
     now,
     config: { ...config, seedDir: resolve('seed') },
     store,

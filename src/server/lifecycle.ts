@@ -1,4 +1,4 @@
-import type { Context } from './agents.ts';
+import type { Context } from './context.ts';
 import type { ItemPatch, NewItem } from './db.ts';
 import type { Action, Allowed, Item, ItemView, Job, Spec, Status } from './domain.ts';
 import type { Published } from './instagram.ts';
@@ -56,7 +56,7 @@ function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Jo
   if (action === 'revise' && !item.notes.trim()) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
-  const job = ctx.queue.enqueue(action, hook.agent, item.id);
+  const job = ctx.store.enqueue(action, hook.agent, item.id);
   if (job) enter(ctx, item, RUNNING_STATUS[action]);
   return job;
 }
@@ -149,7 +149,7 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (action === 'plan') {
     const hook = ctx.store.listHooks().find((entry) => entry.action === 'plan');
     if (!hook) throw new LifecycleError('Sin agente para la acción.', 400);
-    return ctx.queue.enqueue('plan', hook.agent, null) as Job;
+    return ctx.store.enqueue('plan', hook.agent, null) as Job;
   }
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);

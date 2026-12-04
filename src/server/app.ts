@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
-import type { Context } from './agents.ts';
+import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
 import { ACTIONS, type Action, isFormat, isStatus } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';

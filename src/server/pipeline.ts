@@ -1,4 +1,4 @@
-import type { Context } from './agents.ts';
+import type { Context } from './context.ts';
 import type { Hook, Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
@@ -56,7 +56,7 @@ export function nextSlot(
 }
 
 export function fireHook(ctx: Context, hook: Hook): void {
-  ctx.queue.enqueue(hook.action, hook.agent, null);
+  ctx.store.enqueue(hook.action, hook.agent, null);
 }
 
 export function fireWeeklyHooks(ctx: Context): void {
