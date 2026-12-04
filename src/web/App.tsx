@@ -210,6 +210,7 @@ export function App() {
         {view === 'calendario' && (
           <Calendar
             items={items}
+            timezone={status.timezone}
             onOpen={open}
             onCreate={(scheduled_at) => {
               setSelected(null);
@@ -218,7 +219,7 @@ export function App() {
             onChanged={refresh}
           />
         )}
-        {view === 'revision' && <Review items={items} onOpen={open} />}
+        {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
         {view === 'analitica' && <Analytics connected={status.instagram} />}
         {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" />}
         {view === 'templates' && (
@@ -258,6 +259,7 @@ export function App() {
           itemId={selected}
           draft={draft}
           taxonomy={status.taxonomy}
+          timezone={status.timezone}
           onClose={close}
           onChanged={refresh}
           onShowJob={showJob}

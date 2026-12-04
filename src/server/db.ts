@@ -4,12 +4,12 @@ import {
   type Action,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
-  type Format,
   type Hook,
   type Item,
   type ItemEvent,
   type Job,
   type JobEvent,
+  type NewItem,
   type Planning,
   type Spec,
   type Status,
@@ -17,16 +17,8 @@ import {
 } from './domain.ts';
 
 
-export type NewItem = {
-  title: string;
-  message?: string;
-  pillar?: string;
-  format?: Format;
-  service?: string;
-  funnel?: string;
-  cta?: string;
-  scheduled_at?: string | null;
-};
+/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto. */
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem>;
 
 type Row = Record<string, unknown>;
 
@@ -178,7 +170,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    createItem(input: NewItem): Item {
+    createItem(input: ItemSeed): Item {
       const id = randomUUID();
       const at = now();
       db.prepare(

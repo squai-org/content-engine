@@ -1,17 +1,19 @@
 import { type DragEvent, useMemo, useState } from 'react';
-import { api, FORMAT_LABEL, type ItemView, STATUS_LABEL } from '../api.ts';
+import { api, FORMAT_LABEL, type ItemView, localClock, STATUS_LABEL, zonedToUtc } from '../api.ts';
 import { Icon, Segmented, Thumb } from '../ui.tsx';
 
 type Mode = 'mes' | 'semana';
 type Props = {
   items: ItemView[];
+  /** La zona horaria del servidor: los días y las horas de las piezas se leen y se fijan en ella. */
+  timezone: string;
   onOpen: (id: string) => void;
   onCreate: (scheduledAt: string | null) => void;
   onChanged: () => void;
 };
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
-const DEFAULT_HOUR = 12;
+const DEFAULT_TIME = '12:00';
 
 function startOfWeek(date: Date): Date {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -25,19 +27,26 @@ function addDays(date: Date, days: number): Date {
   return next;
 }
 
+/**
+ * Las celdas son fechas de calendario sin zona: un Date a medianoche local cuyo año, mes y día
+ * son los de la celda. Las piezas se ubican por la fecha que marca su hora en la zona del servidor.
+ */
 function dayKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function timeLabel(iso: string): string {
-  return new Date(iso).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+/** Hoy en la zona del servidor, como celda del calendario. */
+function today(timezone: string): Date {
+  const [year, month, day] = localClock(new Date(), timezone).date.split('-').map(Number);
+  return new Date(year, month - 1, day);
 }
 
-export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
+export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props) {
   const [mode, setMode] = useState<Mode>('mes');
-  const [cursor, setCursor] = useState(() => new Date());
+  const [cursor, setCursor] = useState(() => today(timezone));
   const [target, setTarget] = useState<string | null>(null);
-  const today = dayKey(new Date());
+  const todayKey = dayKey(today(timezone));
 
   const days = useMemo(() => {
     if (mode === 'semana') {
@@ -55,11 +64,11 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
     const map = new Map<string, ItemView[]>();
     for (const item of items) {
       if (!item.scheduled_at) continue;
-      const key = dayKey(new Date(item.scheduled_at));
+      const key = localClock(new Date(item.scheduled_at), timezone).date;
       map.set(key, [...(map.get(key) ?? []), item]);
     }
     return map;
-  }, [items]);
+  }, [items, timezone]);
 
   const unscheduled = items.filter((item) => !item.scheduled_at);
 
@@ -75,17 +84,13 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
     setTarget(null);
     const item = items.find((entry) => entry.id === event.dataTransfer.getData('text/plain'));
     if (!item?.allowed.date) return;
-    const previous = item.scheduled_at ? new Date(item.scheduled_at) : null;
-    const next = new Date(day);
-    next.setHours(previous?.getHours() ?? DEFAULT_HOUR, previous?.getMinutes() ?? 0, 0, 0);
-    await api(`/items/${item.id}`, 'PATCH', { scheduled_at: next.toISOString() });
+    const time = item.scheduled_at ? localClock(new Date(item.scheduled_at), timezone).time : DEFAULT_TIME;
+    await api(`/items/${item.id}`, 'PATCH', { scheduled_at: zonedToUtc(dayKey(day), time, timezone).toISOString() });
     onChanged();
   }
 
   function createOn(day: Date) {
-    const date = new Date(day);
-    date.setHours(DEFAULT_HOUR, 0, 0, 0);
-    onCreate(date.toISOString());
+    onCreate(zonedToUtc(dayKey(day), DEFAULT_TIME, timezone).toISOString());
   }
 
   const title =
@@ -110,7 +115,7 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
           <button type="button" onClick={() => move(-1)} aria-label="Anterior">
             <Icon name="left" size={14} />
           </button>
-          <button type="button" onClick={() => setCursor(new Date())}>
+          <button type="button" onClick={() => setCursor(today(timezone))}>
             Hoy
           </button>
           <button type="button" onClick={() => move(1)} aria-label="Siguiente">
@@ -126,7 +131,7 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
         <div className="tray">
           <span className="tray-label">Sin fecha</span>
           {unscheduled.map((item) => (
-            <Chip key={item.id} item={item} onOpen={onOpen} />
+            <Chip key={item.id} item={item} onOpen={onOpen} timezone={timezone} />
           ))}
         </div>
       )}
@@ -151,12 +156,13 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
               onDrop={(event) => drop(event, day)}
               onDoubleClick={() => createOn(day)}
             >
-              <div className={`day-number${key === today ? ' today' : ''}`}>{day.getDate()}</div>
+              <div className={`day-number${key === todayKey ? ' today' : ''}`}>{day.getDate()}</div>
               {(byDay.get(key) ?? []).map((item) => (
                 <Chip
                   key={item.id}
                   item={item}
                   onOpen={onOpen}
+                  timezone={timezone}
                   large={mode === 'semana'}
                 />
               ))}
@@ -171,10 +177,12 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
 function Chip({
   item,
   onOpen,
+  timezone,
   large,
 }: {
   item: ItemView;
   onOpen: (id: string) => void;
+  timezone: string;
   large?: boolean;
 }) {
   return (
@@ -192,7 +200,7 @@ function Chip({
         <span className="chip-title">{item.title}</span>
         <span className="chip-meta">
           <span className="chip-dot" />
-          {item.scheduled_at && timeLabel(item.scheduled_at)}
+          {item.scheduled_at && localClock(new Date(item.scheduled_at), timezone).time}
           {large && ` · ${FORMAT_LABEL[item.format]} · ${STATUS_LABEL[item.status]}`}
         </span>
       </span>

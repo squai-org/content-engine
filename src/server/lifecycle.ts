@@ -1,6 +1,6 @@
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
-import type { ItemPatch, NewItem } from './db.ts';
+import type { ItemPatch, ItemSeed } from './db.ts';
 import type { Action, Allowed, Item, ItemView, Job, Spec, Status } from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
@@ -65,7 +65,7 @@ function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Jo
   return job;
 }
 
-export function create(ctx: Context, input: NewItem & { first_comment?: string }): Item {
+export function create(ctx: Context, input: ItemSeed): Item {
   let item = ctx.store.createItem(input);
   if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
   fireAutomations(ctx, item);

@@ -3,9 +3,9 @@ import os from 'node:os';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
+import type { ServerSample as Sample, ServerSnapshot } from './domain.ts';
 import { mediaFolder } from './media.ts';
 
-export type Sample = { at: number; cpu: number; memory: number };
 type Egress = { month: string; bytes: number; last: number };
 type Storage = { total: number; used: number; media: number; workspace: number; database: number };
 
@@ -126,7 +126,7 @@ export function createMonitor(config: Config, store: Store) {
     pausedReason,
     stop: () => clearInterval(timer),
 
-    snapshot() {
+    snapshot(): ServerSnapshot {
       const disk = readStorage();
       const egress = store.getSetting<Egress | null>(EGRESS_KEY, null);
       const month = new Date().toISOString().slice(0, 7);

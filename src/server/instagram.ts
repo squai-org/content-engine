@@ -1,6 +1,6 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
-import { type Format, type Insights, isVideo, type MediaInsight } from './domain.ts';
+import { type ConnectionInfo, type Format, type Insights, isVideo, type MediaInsight } from './domain.ts';
 
 export type Publication = {
   format: Format;
@@ -15,15 +15,6 @@ export type InstagramConnection = {
   userId: string;
   username: string;
   token: string;
-  expiresAt: number | null;
-};
-
-/** Lo que devuelve /api/connections sobre Instagram. */
-export type ConnectionInfo = {
-  configured: boolean;
-  redirectUri: string;
-  connected: boolean;
-  username: string | null;
   expiresAt: number | null;
 };
 

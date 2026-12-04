@@ -139,6 +139,39 @@ export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]
 export type Slot = { weekday: number; time: string };
 export type Planning = { pieces: number; slots: Slot[] };
 
+/** Lo que devuelve GET /api/status. Las fechas de las piezas se leen y se escriben en `timezone`. */
+export type AppStatus = {
+  instagram: boolean;
+  timezone: string;
+  taxonomy: Taxonomy;
+  planning: Planning;
+  paused: string;
+};
+
+export type ServerSample = { at: number; cpu: number; memory: number };
+
+/** Lo que devuelve GET /api/server: el uso de la máquina frente a la capa gratuita. */
+export type ServerSnapshot = {
+  limits: { ocpu: number; memoryGb: number; storageGb: number; egressTb: number };
+  cpu: { used: number; cores: number; load: number };
+  memory: { used: number; total: number };
+  disk: { total: number; used: number; media: number; workspace: number; database: number };
+  egress: { month: string; bytes: number };
+  uptime: number;
+  jobsToday: number;
+  warnings: string[];
+  history: ServerSample[];
+};
+
+/** Lo que devuelve GET /api/connections sobre la cuenta de Instagram. */
+export type ConnectionInfo = {
+  configured: boolean;
+  redirectUri: string;
+  connected: boolean;
+  username: string | null;
+  expiresAt: number | null;
+};
+
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
   slots: [
@@ -194,6 +227,31 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
   };
 }
 
+/** El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM). */
+export function zonedToUtc(date: string, time: string, timezone: string): Date {
+  const wall = Date.parse(`${date}T${time}:00Z`);
+  const offset = (instant: number) => {
+    const clock = localClock(new Date(instant), timezone);
+    return Date.parse(`${clock.date}T${clock.time}:00Z`) - instant;
+  };
+  // Dos pasadas: el desfase se corrige con el que rige en el instante ya ajustado (cambios de horario).
+  const first = wall - offset(wall);
+  return new Date(wall - offset(first));
+}
+
+/** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */
+export function toZonedInput(iso: string | null, timezone: string): string {
+  if (!iso) return '';
+  const clock = localClock(new Date(iso), timezone);
+  return `${clock.date}T${clock.time}`;
+}
+
+/** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
+export function fromZonedInput(value: string, timezone: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
+  return match ? zonedToUtc(match[1], match[2], timezone).toISOString() : null;
+}
+
 const FORMAT_ALIASES: Record<string, Format> = {
   carousel: 'carrusel',
   imagen: 'post',
@@ -209,6 +267,57 @@ export function normalizeFormat(value: unknown): Format | null {
   const key = String(value ?? '').trim().toLowerCase();
   if (isFormat(key)) return key;
   return FORMAT_ALIASES[key] ?? null;
+}
+
+/** Una pieza nueva ya normalizada: lo que crean la persona (POST /api/items) y el planner. */
+export type NewItem = {
+  title: string;
+  message: string;
+  pillar: string;
+  format: Format;
+  service: string;
+  funnel: string;
+  cta: string;
+  scheduled_at: string | null;
+  first_comment: string;
+};
+
+export type NewItemResult =
+  | { ok: true; item: NewItem }
+  | { ok: false; field: 'title' | 'format' | 'scheduled_at'; error: string };
+
+/**
+ * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
+ * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
+ */
+export function normalizeNewItem(input: unknown): NewItemResult {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '');
+  const title = text('title').trim();
+  if (!title) return { ok: false, field: 'title', error: 'El título es obligatorio.' };
+  const blank = (value: unknown) => value === undefined || value === null || String(value).trim() === '';
+  const format = blank(raw.format) ? 'post' : normalizeFormat(raw.format);
+  if (!format) return { ok: false, field: 'format', error: `El formato "${raw.format}" no existe.` };
+  let scheduled_at: string | null = null;
+  if (!blank(raw.scheduled_at)) {
+    const date = new Date(typeof raw.scheduled_at === 'string' ? raw.scheduled_at : Number.NaN);
+    if (Number.isNaN(date.getTime())) return { ok: false, field: 'scheduled_at', error: 'Fecha inválida.' };
+    scheduled_at = date.toISOString();
+  }
+  return {
+    ok: true,
+    item: {
+      title,
+      message: text('message'),
+      pillar: text('pillar'),
+      format,
+      service: text('service'),
+      funnel: text('funnel'),
+      cta: text('cta'),
+      scheduled_at,
+      first_comment: text('first_comment'),
+    },
+  };
 }
 
 const EMOJI = /\p{Extended_Pictographic}/gu;

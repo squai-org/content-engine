@@ -5,7 +5,7 @@ import type { Executor } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { createStore, type NewItem } from '../src/server/db.ts';
+import { createStore, type ItemSeed } from '../src/server/db.ts';
 import type { Insights, Item } from '../src/server/domain.ts';
 import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -132,7 +132,7 @@ export async function login(app: ReturnType<typeof createApp>): Promise<string> 
 export async function reach(
   ctx: Context,
   status: 'revision' | 'aprobada',
-  input: NewItem = { title: 'x', format: 'carrusel' },
+  input: ItemSeed = { title: 'x', format: 'carrusel' },
   scheduledAt = new Date(ctx.now().getTime() + 86400000).toISOString(),
 ): Promise<Item> {
   const pieza = lifecycle.create(ctx, input);

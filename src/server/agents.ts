@@ -7,7 +7,7 @@ import {
   type Item,
   type Job,
   MOMENT_KINDS,
-  normalizeFormat,
+  normalizeNewItem,
   normalizePlan,
   planViolations,
   proposalViolations,
@@ -566,33 +566,17 @@ async function plan(run: Run): Promise<void> {
   const rejected: string[] = [];
   run.signal?.throwIfAborted();
   for (const idea of ideas) {
+    const input = normalizeNewItem(idea);
+    // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
+    if (input.ok && input.item.scheduled_at) {
+      created.push(lifecycle.create(ctx, input.item));
+      continue;
+    }
+    const field = input.ok ? 'scheduled_at' : input.field;
     const title = String(idea.title ?? '').trim();
-    const format = normalizeFormat(idea.format);
-    const date = new Date(idea.scheduled_at);
-    if (!title) {
-      rejected.push('una idea sin título');
-      continue;
-    }
-    if (!format) {
-      rejected.push(`"${title}" con formato "${idea.format}"`);
-      continue;
-    }
-    if (Number.isNaN(date.getTime())) {
-      rejected.push(`"${title}" con fecha "${idea.scheduled_at}"`);
-      continue;
-    }
-    created.push(
-      lifecycle.create(ctx, {
-        title,
-        message: idea.message,
-        pillar: idea.pillar,
-        format,
-        service: idea.service,
-        funnel: idea.funnel,
-        cta: idea.cta,
-        scheduled_at: date.toISOString(),
-      }),
-    );
+    if (field === 'title') rejected.push('una idea sin título');
+    else if (field === 'format') rejected.push(`"${title}" con formato "${idea.format}"`);
+    else rejected.push(`"${title}" con fecha "${idea.scheduled_at}"`);
   }
   if (rejected.length) log(run, 'step', 'Ideas descartadas', rejected.join('\n'));
   if (!created.length) {

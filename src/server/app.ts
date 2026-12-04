@@ -6,7 +6,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, isFormat, isStatus, isTime } from './domain.ts';
+import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -118,7 +118,7 @@ export function createApp(ctx: Context): Hono {
       taxonomy: store.getTaxonomy(),
       planning: store.getPlanning(),
       paused: ctx.monitor.pausedReason(),
-    }),
+    } satisfies AppStatus),
   );
 
   app.put('/api/planning', async (c) => {
@@ -252,20 +252,9 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const body = (await c.req.json()) as Record<string, string | null>;
-    if (!body.title?.trim()) return c.json({ error: 'El título es obligatorio.' }, 400);
-    const item = lifecycle.create(ctx, {
-      title: body.title.trim(),
-      message: body.message ?? '',
-      pillar: body.pillar ?? '',
-      format: isFormat(body.format) ? body.format : 'post',
-      service: body.service ?? '',
-      funnel: body.funnel ?? '',
-      cta: body.cta ?? '',
-      scheduled_at: body.scheduled_at ?? null,
-      first_comment: body.first_comment ?? '',
-    });
-    return c.json(lifecycle.view(item), 201);
+    const input = normalizeNewItem(await c.req.json());
+    if (!input.ok) return c.json({ error: input.error }, 400);
+    return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
   });
 
   app.get('/api/items/:id', (c) => {

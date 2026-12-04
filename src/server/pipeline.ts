@@ -1,17 +1,10 @@
 import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
-import { localClock, type Slot } from './domain.ts';
+import { localClock, type Slot, zonedToUtc } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function zonedToUtc(date: string, time: string, timezone: string): Date {
-  const guess = new Date(`${date}T${time}:00Z`);
-  const clock = localClock(guess, timezone);
-  const shown = new Date(`${clock.date}T${clock.time}:00Z`);
-  return new Date(guess.getTime() - (shown.getTime() - guess.getTime()));
 }
 
 export function nextSlot(
