@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import type { Config } from './config.ts';
 import type { Monitor } from './monitor.ts';
 import type { Store } from './db.ts';
@@ -29,6 +28,11 @@ export type AgentEvent = {
   name: string;
   body: string;
 };
+/**
+ * Seam del agente: en producción el adapter de Claude Code (claude.ts), en tests un executor falso.
+ * `prompt` llega completo, con el contrato del JSON Schema ya escrito, así que el falso ve lo
+ * mismo que el agente. `schema` viaja aparte para quien quiera validar contra él.
+ */
 export type ExecutorInput = {
   agent: string;
   prompt: string;
@@ -53,8 +57,6 @@ export type Context = {
   monitor: Monitor;
 };
 
-const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
-const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_ATTEMPTS = 2;
 const MAX_RESULT_CHARS = 6000;
 const WEEKDAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -189,154 +191,6 @@ type Proposal = { copy: string; template: string; slides: Slide[]; script: strin
 type Revision = Proposal & { learning: string };
 type EditProposal = EditPlan & { copy: string; template: string; script: string; learning?: string };
 type Plan = { items: Record<string, string>[]; research: string };
-
-type Block = {
-  type?: string;
-  text?: string;
-  thinking?: string;
-  name?: string;
-  input?: unknown;
-  content?: unknown;
-  is_error?: boolean;
-};
-type StreamLine = {
-  type?: string;
-  message?: { content?: Block[] | string };
-  is_error?: boolean;
-  result?: string;
-  structured_output?: unknown;
-};
-
-function blockText(content: unknown): string {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content
-    .map((part: Block) => (typeof part === 'string' ? part : (part.text ?? '')))
-    .join('\n');
-}
-
-export function agentEvents(line: StreamLine): AgentEvent[] {
-  const content = line.message?.content;
-  if (!Array.isArray(content)) return [];
-  const events: AgentEvent[] = [];
-  for (const block of content) {
-    if (line.type === 'assistant' && block.type === 'text' && block.text?.trim()) {
-      events.push({ kind: 'text', name: '', body: block.text });
-    } else if (line.type === 'assistant' && block.type === 'thinking' && block.thinking?.trim()) {
-      events.push({ kind: 'thinking', name: '', body: block.thinking });
-    } else if (line.type === 'assistant' && block.type === 'tool_use') {
-      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}) });
-    } else if (line.type === 'user' && block.type === 'tool_result') {
-      events.push({
-        kind: 'tool_result',
-        name: block.is_error ? 'error' : '',
-        body: blockText(block.content).slice(0, MAX_RESULT_CHARS),
-      });
-    }
-  }
-  return events;
-}
-
-function extractJson(text: string): unknown {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error('Claude no devolvió JSON.');
-  return JSON.parse(text.slice(start, end + 1));
-}
-
-export function parseClaudeOutput(stdout: string): unknown {
-  const output = JSON.parse(stdout) as StreamLine;
-  if (output.is_error) throw new Error(output.result ?? 'Claude devolvió un error.');
-  if (output.structured_output !== undefined) return output.structured_output;
-  return extractJson(output.result ?? '');
-}
-
-export function claudeExecutor(bin: string): Executor {
-  return ({ agent, prompt, schema, cwd, signal, onEvent }) =>
-    new Promise((resolve, reject) => {
-      const contract = [
-        prompt,
-        'Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:',
-        JSON.stringify(schema),
-      ].join('\n\n');
-      const args = [
-        '-p',
-        contract,
-        '--agent',
-        agent,
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--allowedTools',
-        ...TOOLS,
-      ];
-      if (signal?.aborted) {
-        reject(new Error('Ejecución cancelada.'));
-        return;
-      }
-      const child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
-      let pending = '';
-      let stderr = '';
-      let lastText = '';
-      let result: StreamLine | null = null;
-      let timedOut = false;
-      const stop = () => child.kill('SIGTERM');
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop();
-      }, TIMEOUT_MS);
-      signal?.addEventListener('abort', stop, { once: true });
-
-      function read(raw: string): void {
-        if (!raw.trim()) return;
-        let line: StreamLine;
-        try {
-          line = JSON.parse(raw) as StreamLine;
-        } catch {
-          return;
-        }
-        if (line.type === 'result') result = line;
-        for (const event of agentEvents(line)) {
-          if (event.kind === 'text') lastText = event.body;
-          onEvent?.(event);
-        }
-      }
-
-      child.stdout.on('data', (chunk: Buffer) => {
-        pending += chunk.toString();
-        const lines = pending.split('\n');
-        pending = lines.pop() ?? '';
-        lines.forEach(read);
-      });
-      child.stderr.on('data', (chunk: Buffer) => {
-        stderr = (stderr + chunk.toString()).slice(-4000);
-      });
-      child.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error);
-      });
-      child.on('close', (code) => {
-        clearTimeout(timer);
-        signal?.removeEventListener('abort', stop);
-        read(pending);
-        if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
-        if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
-        const final = result as StreamLine | null;
-        if (!final) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
-        if (final.is_error) return reject(new Error(final.result ?? 'Claude devolvió un error.'));
-        try {
-          if (final.structured_output !== undefined) return resolve(final.structured_output);
-          try {
-            resolve(extractJson(final.result ?? ''));
-          } catch {
-            resolve(extractJson(lastText));
-          }
-        } catch (parseError) {
-          reject(parseError);
-        }
-      });
-    });
-}
 
 function itemBrief(item: Item): string {
   return JSON.stringify(
@@ -498,16 +352,64 @@ function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void 
   run.ctx.store.addJobEvent(run.job.id, kind, name, body);
 }
 
+/** El contrato del JSON Schema va al final del prompt, arriba del seam: el executor recibe el prompt completo. */
+function withContract(prompt: string, schema: object): string {
+  return [
+    prompt,
+    'Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:',
+    JSON.stringify(schema),
+  ].join('\n\n');
+}
+
 function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
   log(run, 'prompt', run.job.agent, prompt);
   return run.ctx.executor({
     agent: run.job.agent,
-    prompt,
+    prompt: withContract(prompt, schema),
     schema,
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
   }) as Promise<T>;
+}
+
+type Question<T> = {
+  prompt: string;
+  schema: object;
+  /** Problemas de la respuesta; vacío si sirve. */
+  check: (output: T) => string[];
+  /** Nombre del paso que deja cada intento fallido en la ejecución. */
+  failure: string;
+  /** Lo que se agrega al prompt para el siguiente intento. */
+  feedback?: (problems: string[], output: T) => string;
+};
+
+const breakingRules = (problems: string[]) =>
+  `\n\nTu respuesta anterior incumplió estas reglas, corrígelas:\n- ${problems.join('\n- ')}`;
+
+/**
+ * Pregunta al agente y revisa la respuesta; si incumple, registra el intento fallido y vuelve
+ * a preguntar con la retroalimentación, hasta MAX_ATTEMPTS. Devuelve todas las respuestas en
+ * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
+ */
+async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
+  const { prompt, schema, check, failure, feedback = breakingRules } = question;
+  const answers: T[] = [];
+  let suffix = '';
+  let problems: string[] = [];
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const output = await ask<T>(run, prompt + suffix, schema);
+    answers.push(output);
+    problems = check(output);
+    if (!problems.length) break;
+    log(run, 'step', failure, problems.join('\n'));
+    suffix = feedback(problems, output);
+  }
+  return { answers, problems };
+}
+
+function slidesOf(proposal: Proposal): Slide[] {
+  return normalizeSlides(Array.isArray(proposal.slides) ? proposal.slides : []);
 }
 
 async function propose<T extends Proposal>(
@@ -516,18 +418,19 @@ async function propose<T extends Proposal>(
   prompt: string,
   schema: object,
 ): Promise<T> {
-  let feedback = '';
-  let problems: string[] = [];
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + feedback, schema);
-    output.slides = normalizeSlides(Array.isArray(output.slides) ? output.slides : []);
-    problems = proposalViolations(item.format, output.copy ?? '', output.slides);
-    if (item.format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
-    if (!problems.length) return output;
-    log(run, 'step', 'La propuesta incumple reglas', problems.join('\n'));
-    feedback = `\n\nTu respuesta anterior incumplió estas reglas, corrígelas:\n- ${problems.join('\n- ')}`;
-  }
-  throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
+  const { answers, problems } = await askChecked<T>(run, {
+    prompt,
+    schema,
+    failure: 'La propuesta incumple reglas',
+    check: (output) => {
+      const problems = proposalViolations(item.format, output.copy ?? '', slidesOf(output));
+      if (item.format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
+      return problems;
+    },
+  });
+  if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
+  const output = answers[answers.length - 1];
+  return { ...output, slides: slidesOf(output) };
 }
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
@@ -557,21 +460,15 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising ? editRevisePrompt(ctx, item, transcript) : editPrompt(ctx, item, transcript);
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
-  let feedback = '';
-  let problems: string[] = [];
-  let output: EditProposal | null = null;
-  let plan: EditPlan | null = null;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS && !plan; attempt += 1) {
-    output = await ask<EditProposal>(run, prompt + feedback, schema);
-    const candidate = normalizePlan(output, transcript);
-    problems = planViolations(candidate, output.copy ?? '');
-    if (!problems.length) plan = candidate;
-    else {
-      log(run, 'step', 'La edición incumple reglas', problems.join('\n'));
-      feedback = `\n\nTu respuesta anterior incumplió estas reglas, corrígelas:\n- ${problems.join('\n- ')}`;
-    }
-  }
-  if (!plan || !output) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
+  const { answers, problems } = await askChecked<EditProposal>(run, {
+    prompt,
+    schema,
+    failure: 'La edición incumple reglas',
+    check: (output) => planViolations(normalizePlan(output, transcript), output.copy ?? ''),
+  });
+  if (problems.length) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
+  const output = answers[answers.length - 1];
+  const plan = normalizePlan(output, transcript);
 
   const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
   const iteration = item.iteration + 1;
@@ -669,26 +566,31 @@ async function plan(run: Run): Promise<void> {
   const { ctx } = run;
   const { from, to } = nextWeek(ctx.now(), ctx.config.timezone);
   const prompt = planPrompt(ctx, from, to);
-  let output = await ask<Plan>(run, prompt, PLAN_SCHEMA);
-  if (!Array.isArray(output.items) || !output.items.length) {
-    log(run, 'step', 'El planner no propuso ideas', 'Se le pide de nuevo, sin repetir la investigación.');
-    const research = String(output.research ?? '').slice(0, MAX_RESULT_CHARS);
-    const retry = await ask<Plan>(
-      run,
-      [
-        prompt,
+  const { answers } = await askChecked<Plan>(run, {
+    prompt,
+    schema: PLAN_SCHEMA,
+    failure: 'El planner no propuso ideas',
+    check: (output) =>
+      Array.isArray(output.items) && output.items.length
+        ? []
+        : ['Dejó items vacío. Se le pide de nuevo, sin repetir la investigación.'],
+    feedback: (_, output) => {
+      const research = String(output.research ?? '').slice(0, MAX_RESULT_CHARS);
+      const parts = [
         'Tu respuesta anterior dejó items vacío. Eso no sirve: la parrilla necesita ideas concretas.',
         research
           ? `Ya investigaste. No repitas la búsqueda; usa este research y devuélvelo igual en research:\n${research}`
           : '',
         'Devuelve ahora el JSON con items lleno.',
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-      PLAN_SCHEMA,
-    );
-    output = { items: retry.items, research: retry.research?.trim() ? retry.research : output.research };
-  }
+      ];
+      return `\n\n${parts.filter(Boolean).join('\n\n')}`;
+    },
+  });
+  // Si el planner no vuelve a investigar, se conserva el research del intento anterior.
+  const output: Plan = {
+    items: answers[answers.length - 1].items,
+    research: answers.map((answer) => answer.research).findLast((research) => research?.trim()) ?? '',
+  };
   if (output.research?.trim()) {
     ctx.workspace.write(
       'bases',

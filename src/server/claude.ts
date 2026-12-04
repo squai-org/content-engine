@@ -1,0 +1,171 @@
+// Adapter de Claude Code detrás del seam `Executor`: lanza `claude -p` y lee su stream-json.
+// La lectura del stream (`claudeStream`) no hace I/O, así que se prueba con transcripts grabados
+// en tests/fixtures/claude; `claudeExecutor` solo lanza el proceso, le pasa stdout y vigila
+// el tiempo máximo y la cancelación.
+import { spawn } from 'node:child_process';
+import type { AgentEvent, Executor } from './agents.ts';
+
+const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
+const TIMEOUT_MS = 20 * 60 * 1000;
+const MAX_RESULT_CHARS = 6000;
+
+type Block = {
+  type?: string;
+  text?: string;
+  thinking?: string;
+  name?: string;
+  input?: unknown;
+  content?: unknown;
+  is_error?: boolean;
+};
+type StreamLine = {
+  type?: string;
+  message?: { content?: Block[] | string };
+  is_error?: boolean;
+  result?: string;
+  structured_output?: unknown;
+};
+
+/** Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. */
+export type Answer = { output: unknown } | { error: string } | null;
+
+export type ClaudeStream = {
+  /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
+  push(chunk: string): AgentEvent[];
+  /** Lee la última línea, aunque no termine en salto, y entrega la respuesta. */
+  end(): { events: AgentEvent[]; answer: Answer };
+};
+
+function blockText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .map((part: Block) => (typeof part === 'string' ? part : (part.text ?? '')))
+    .join('\n');
+}
+
+export function agentEvents(line: StreamLine): AgentEvent[] {
+  const content = line.message?.content;
+  if (!Array.isArray(content)) return [];
+  const events: AgentEvent[] = [];
+  for (const block of content) {
+    if (line.type === 'assistant' && block.type === 'text' && block.text?.trim()) {
+      events.push({ kind: 'text', name: '', body: block.text });
+    } else if (line.type === 'assistant' && block.type === 'thinking' && block.thinking?.trim()) {
+      events.push({ kind: 'thinking', name: '', body: block.thinking });
+    } else if (line.type === 'assistant' && block.type === 'tool_use') {
+      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}) });
+    } else if (line.type === 'user' && block.type === 'tool_result') {
+      events.push({
+        kind: 'tool_result',
+        name: block.is_error ? 'error' : '',
+        body: blockText(block.content).slice(0, MAX_RESULT_CHARS),
+      });
+    }
+  }
+  return events;
+}
+
+function extractJson(text: string): unknown {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) throw new Error('Claude no devolvió JSON.');
+  return JSON.parse(text.slice(start, end + 1));
+}
+
+/** La respuesta sale de structured_output, del JSON en result o del JSON del último texto. */
+function answerOf(result: StreamLine | null, lastText: string): Answer {
+  if (!result) return null;
+  if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.' };
+  if (result.structured_output !== undefined) return { output: result.structured_output };
+  try {
+    try {
+      return { output: extractJson(result.result ?? '') };
+    } catch {
+      return { output: extractJson(lastText) };
+    }
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+export function claudeStream(): ClaudeStream {
+  let pending = '';
+  let lastText = '';
+  let result: StreamLine | null = null;
+
+  function read(raw: string): AgentEvent[] {
+    if (!raw.trim()) return [];
+    let line: StreamLine;
+    try {
+      line = JSON.parse(raw) as StreamLine;
+    } catch {
+      return [];
+    }
+    if (line.type === 'result') result = line;
+    const events = agentEvents(line);
+    for (const event of events) if (event.kind === 'text') lastText = event.body;
+    return events;
+  }
+
+  return {
+    push(chunk) {
+      pending += chunk;
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      return lines.flatMap(read);
+    },
+    end() {
+      const events = read(pending);
+      pending = '';
+      return { events, answer: answerOf(result, lastText) };
+    },
+  };
+}
+
+/**
+ * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
+ * del JSON Schema), así que aquí solo se pasa tal cual a `claude -p`.
+ */
+export function claudeExecutor(bin: string): Executor {
+  return ({ agent, prompt, cwd, signal, onEvent }) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new Error('Ejecución cancelada.'));
+        return;
+      }
+      const args = ['-p', prompt, '--agent', agent, '--output-format', 'stream-json', '--verbose', '--allowedTools', ...TOOLS];
+      const child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      const stream = claudeStream();
+      const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
+      let stderr = '';
+      let timedOut = false;
+      const stop = () => child.kill('SIGTERM');
+      const timer = setTimeout(() => {
+        timedOut = true;
+        stop();
+      }, TIMEOUT_MS);
+      signal?.addEventListener('abort', stop, { once: true });
+
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk: string) => emit(stream.push(chunk)));
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderr = (stderr + chunk.toString()).slice(-4000);
+      });
+      child.on('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', stop);
+        const { events, answer } = stream.end();
+        emit(events);
+        if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
+        if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
+        if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
+        if ('error' in answer) return reject(new Error(answer.error));
+        resolve(answer.output);
+      });
+    });
+}

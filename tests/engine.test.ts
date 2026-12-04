@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { agentEvents, nextWeek, parseClaudeOutput } from '../src/server/agents.ts';
+import { nextWeek } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
 import { fetchInsights } from '../src/server/insights.ts';
@@ -39,12 +39,6 @@ test('html de lámina escapa contenido', () => {
     title: '<script>x</script>',
   }, 0, 3);
   assert.equal(html, '<b class="first">&lt;script&gt;x&lt;/script&gt;</b>1/3');
-});
-
-test('salida de claude', () => {
-  assert.deepEqual(parseClaudeOutput('{"structured_output":{"a":1},"result":""}'), { a: 1 });
-  assert.deepEqual(parseClaudeOutput('{"result":"texto {\\"a\\":2} fin"}'), { a: 2 });
-  assert.throws(() => parseClaudeOutput('{"is_error":true,"result":"límite"}'), /límite/);
 });
 
 test('semana siguiente y reloj local', () => {
@@ -149,6 +143,23 @@ test('reintenta con las reglas incumplidas y falla a error', async () => {
   assert.equal(ctx.store.listJobs()[0].status, 'failed');
 });
 
+test('el executor recibe el prompt completo, con el contrato del JSON Schema al final', async () => {
+  const inputs: { prompt: string; schema: object }[] = [];
+  const { ctx } = setup(async ({ prompt, schema }) => {
+    inputs.push({ prompt, schema });
+    return inputs.length === 1 ? { ...proposal, copy: 'Uno 🙂 dos 🙂' } : structuredClone(proposal);
+  });
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
+  assert.ok(inputs[0].prompt.startsWith('Crea la propuesta de esta pieza de Instagram.'));
+  assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
+  assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
+  const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
+  assert.ok(logged.body.endsWith('Devuelve solo el JSON pedido.'));
+});
+
 test('planner crea ideas y encola producción', async () => {
   const { ctx, clock } = setup(async ({ agent }) =>
     agent === 'planner'
@@ -210,6 +221,11 @@ test('el error del planner explica qué descartó', async () => {
   empty.queue.enqueue('plan', 'planner', null);
   await empty.queue.work();
   assert.match(empty.store.listJobs()[0].error ?? '', /no propuso ninguna idea en dos intentos/);
+  const steps = empty.store
+    .listJobEvents(empty.store.listJobs()[0].id)
+    .filter((event) => event.kind === 'step')
+    .map((event) => event.name);
+  assert.deepEqual(steps, ['El planner no propuso ideas', 'El planner no propuso ideas']);
 });
 
 test('no publica piezas vencidas hace más de un día', async () => {
@@ -515,34 +531,6 @@ test('resaltado, anotación, fuente y contexto en la lámina', () => {
   assert.equal(html, 'Una <mark>frase &lt;clave&gt;</mark>|b|n|NIST|Grow&quot;|4.5');
   assert.equal(sceneSeconds({ kicker: '', title: 'Corto', body: '' }), 2.5);
   assert.equal(sceneSeconds({ kicker: '', title: 'a '.repeat(60), body: '' }), 7);
-});
-
-test('eventos del stream de claude', () => {
-  const events = agentEvents({
-    type: 'assistant',
-    message: {
-      content: [
-        { type: 'thinking', thinking: 'pienso' },
-        { type: 'text', text: 'Leo las bases.' },
-        { type: 'tool_use', name: 'Read', input: { file_path: 'bases/icp.md' } },
-      ],
-    },
-  });
-  assert.deepEqual(
-    events.map((event) => [event.kind, event.name]),
-    [
-      ['thinking', ''],
-      ['text', ''],
-      ['tool', 'Read'],
-    ],
-  );
-  assert.equal(events[2].body, '{"file_path":"bases/icp.md"}');
-  const [result] = agentEvents({
-    type: 'user',
-    message: { content: [{ type: 'tool_result', content: [{ type: 'text', text: '# ICP' }], is_error: true }] },
-  });
-  assert.deepEqual(result, { kind: 'tool_result', name: 'error', body: '# ICP' });
-  assert.deepEqual(agentEvents({ type: 'system' }), []);
 });
 
 test('la semilla actualiza archivos intactos y respeta los editados', () => {
