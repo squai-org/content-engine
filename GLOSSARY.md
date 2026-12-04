@@ -31,3 +31,7 @@ _Avoid_: template (en prosa), diseño, tema
 **Medios de la pieza**:
 Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado)
+
+**Cuenta de Instagram**:
+La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
+_Avoid_: conexión (para la cuenta completa), perfil, Meta

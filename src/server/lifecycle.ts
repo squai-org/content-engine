@@ -1,7 +1,7 @@
 import type { Context } from './agents.ts';
 import type { ItemPatch, NewItem } from './db.ts';
 import type { Action, Allowed, Item, ItemView, Job, Status } from './domain.ts';
-import type { Published } from './publisher.ts';
+import type { Published } from './instagram.ts';
 
 const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
   produce: ['idea', 'revision', 'error'],
