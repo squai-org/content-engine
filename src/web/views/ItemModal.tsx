@@ -271,6 +271,16 @@ export function ItemModal({
               </span>
               El agente está trabajando en esta pieza.
               <span className="spacer" />
+              {!activeJob && can?.runs.includes('revise') && status === 'ajustes' && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => run(() => api(`/items/${itemId}/run`, 'POST', { action: 'revise' }))}
+                >
+                  <Icon name="refresh" size={12} />
+                  Aplicar ajustes
+                </button>
+              )}
               {activeJob && (
                 <button
                   type="button"
