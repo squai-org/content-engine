@@ -5,44 +5,17 @@ import {
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
   type Format,
+  type Hook,
   type Item,
+  type ItemEvent,
+  type Job,
+  type JobEvent,
   type Planning,
   type Spec,
   type Status,
   type Taxonomy,
 } from './domain.ts';
 
-export type Job = {
-  id: string;
-  action: Action;
-  agent: string;
-  item_id: string | null;
-  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-  attempts: number;
-  run_after: string;
-  error: string | null;
-  created_at: string;
-  started_at: string | null;
-  finished_at: string | null;
-  item_title?: string | null;
-};
-
-export type JobEvent = { id: number; job_id: string; at: string; kind: string; name: string; body: string };
-
-export type Hook = {
-  id: string;
-  name: string;
-  trigger: 'status' | 'weekly';
-  status: Status | null;
-  weekday: number | null;
-  time: string | null;
-  action: Action;
-  agent: string;
-  enabled: boolean;
-  last_fired: string | null;
-};
-
-export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
 export type NewItem = {
   title: string;

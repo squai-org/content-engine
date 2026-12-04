@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { isVideo, type Item, type Notice } from './api.ts';
+import { isVideo, type ItemView, type Notice } from './api.ts';
 
 const ICONS: Record<string, string> = {
   calendar: 'M7 3v3M17 3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
@@ -173,7 +173,7 @@ export function TokenInput({
   );
 }
 
-export function Thumb({ item, className = 'thumb' }: { item: Item; className?: string }) {
+export function Thumb({ item, className = 'thumb' }: { item: ItemView; className?: string }) {
   const [asset] = item.assets;
   if (!asset) {
     return (

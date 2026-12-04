@@ -1,10 +1,10 @@
 import { type DragEvent, useMemo, useState } from 'react';
-import { api, FORMAT_LABEL, type Item, STATUS_LABEL } from '../api.ts';
+import { api, FORMAT_LABEL, type ItemView, STATUS_LABEL } from '../api.ts';
 import { Icon, Segmented, Thumb } from '../ui.tsx';
 
 type Mode = 'mes' | 'semana';
 type Props = {
-  items: Item[];
+  items: ItemView[];
   onOpen: (id: string) => void;
   onCreate: (scheduledAt: string | null) => void;
   onChanged: () => void;
@@ -52,7 +52,7 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
   }, [mode, cursor]);
 
   const byDay = useMemo(() => {
-    const map = new Map<string, Item[]>();
+    const map = new Map<string, ItemView[]>();
     for (const item of items) {
       if (!item.scheduled_at) continue;
       const key = dayKey(new Date(item.scheduled_at));
@@ -74,7 +74,7 @@ export function Calendar({ items, onOpen, onCreate, onChanged }: Props) {
     event.preventDefault();
     setTarget(null);
     const item = items.find((entry) => entry.id === event.dataTransfer.getData('text/plain'));
-    if (!item || item.status === 'publicada' || item.status === 'publicando') return;
+    if (!item?.allowed.date) return;
     const previous = item.scheduled_at ? new Date(item.scheduled_at) : null;
     const next = new Date(day);
     next.setHours(previous?.getHours() ?? DEFAULT_HOUR, previous?.getMinutes() ?? 0, 0, 0);
@@ -173,7 +173,7 @@ function Chip({
   onOpen,
   large,
 }: {
-  item: Item;
+  item: ItemView;
   onOpen: (id: string) => void;
   large?: boolean;
 }) {

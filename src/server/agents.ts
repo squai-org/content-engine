@@ -3,13 +3,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { basename, join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Monitor } from './monitor.ts';
-import type { Job, Store } from './db.ts';
+import type { Store } from './db.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   buildEdit,
   type EditPlan,
   FORMATS,
   type Item,
+  type Job,
   MOMENT_KINDS,
   normalizeFormat,
   normalizePlan,

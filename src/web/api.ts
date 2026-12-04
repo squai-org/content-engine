@@ -1,74 +1,37 @@
-export type Status =
-  | 'idea'
-  | 'produciendo'
-  | 'revision'
-  | 'ajustes'
-  | 'aprobada'
-  | 'publicando'
-  | 'publicada'
-  | 'error';
-export type Format = 'post' | 'carrusel' | 'reel' | 'story';
-export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
-export type ItemEvent = { id: number; at: string; kind: string; detail: string };
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
-export type Job = {
-  id: string;
-  action: string;
-  agent: string;
-  item_id: string | null;
-  item_title?: string | null;
-  status: JobStatus;
-  attempts: number;
-  error: string | null;
-  created_at: string;
-  started_at: string | null;
-  finished_at: string | null;
-};
-export type JobEvent = { id: number; at: string; kind: string; name: string; body: string };
-export type Item = {
-  id: string;
-  title: string;
-  message: string;
-  pillar: string;
-  format: Format;
-  service: string;
-  funnel: string;
-  cta: string;
-  scheduled_at: string | null;
-  status: Status;
-  copy: string;
-  spec: { template: string; slides: Slide[]; script: string } | null;
-  assets: string[];
-  notes: string;
-  iteration: number;
-  permalink: string | null;
-  error: string | null;
-  first_comment: string;
-  footage: string;
-  events?: ItemEvent[];
-  job?: Job | null;
-};
-export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]; ctas: string[] };
-export type Slot = { weekday: number; time: string };
-export type Planning = { pieces: number; slots: Slot[] };
+import type {
+  Format,
+  ItemView,
+  JobStatus,
+  Planning,
+  Status,
+  Taxonomy,
+} from '../server/domain.ts';
+
+export type {
+  Allowed,
+  Format,
+  Hook,
+  Insights,
+  ItemEvent,
+  ItemView,
+  Job,
+  JobEvent,
+  JobStatus,
+  MediaInsight,
+  Planning,
+  Slide,
+  Slot,
+  Status,
+  Taxonomy,
+} from '../server/domain.ts';
+export { FORMATS, isVideo, MAX_CAPTION } from '../server/domain.ts';
+
 export type AppStatus = {
   instagram: boolean;
   timezone: string;
   taxonomy: Taxonomy;
   planning: Planning;
   paused: string;
-};
-export type Hook = {
-  id: string;
-  name: string;
-  trigger: 'status' | 'weekly';
-  status: Status | null;
-  weekday: number | null;
-  time: string | null;
-  action: string;
-  agent: string;
-  enabled: boolean;
-  last_fired: string | null;
 };
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {
@@ -93,29 +56,8 @@ export type ServerSnapshot = {
   warnings: string[];
   history: Sample[];
 };
-export type MediaInsight = {
-  id: string;
-  caption: string;
-  type: string;
-  permalink: string;
-  thumbnail: string;
-  timestamp: string;
-  likes: number;
-  comments: number;
-  reach: number | null;
-  saved: number | null;
-  shares: number | null;
-  views: number | null;
-};
-export type Insights = {
-  fetchedAt: number;
-  username: string;
-  followers: number;
-  mediaCount: number;
-  media: MediaInsight[];
-  warning: string;
-};
-export type InstagramConnection = {
+/** Lo que devuelve /api/connections sobre Instagram. */
+export type InstagramStatus = {
   configured: boolean;
   redirectUri: string;
   connected: boolean;
@@ -167,29 +109,26 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data;
 }
 
-export async function upload(itemId: string, file: File): Promise<Item> {
+export async function upload(itemId: string, file: File): Promise<ItemView> {
   const response = await fetch(
     `/api/items/${itemId}/assets?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
-  const data = (await response.json()) as Item & { error?: string };
+  const data = (await response.json()) as ItemView & { error?: string };
   if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
   return data;
 }
 
-export async function uploadFootage(itemId: string, file: File): Promise<Item> {
+export async function uploadFootage(itemId: string, file: File): Promise<ItemView> {
   const response = await fetch(
     `/api/items/${itemId}/footage?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
-  const data = (await response.json()) as Item & { error?: string };
+  const data = (await response.json()) as ItemView & { error?: string };
   if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
   return data;
 }
 
-export function isVideo(asset: string): boolean {
-  return /\.(mp4|mov)$/i.test(asset);
-}
 
 export function isBusy(status: JobStatus): boolean {
   return status === 'queued' || status === 'running';

@@ -1,7 +1,7 @@
-import { FORMAT_LABEL, type Item, STATUS_LABEL, type Status } from '../api.ts';
+import { FORMAT_LABEL, type ItemView, STATUS_LABEL, type Status } from '../api.ts';
 import { Thumb } from '../ui.tsx';
 
-type Props = { items: Item[]; onOpen: (id: string) => void };
+type Props = { items: ItemView[]; onOpen: (id: string) => void };
 
 const SECTIONS: { title: string; statuses: Status[] }[] = [
   { title: 'Esperan tu revisión', statuses: ['revision'] },

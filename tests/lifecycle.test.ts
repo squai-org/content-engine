@@ -66,6 +66,11 @@ test('una pieza con error sin versión no puede volver a revisión', () => {
   assert.equal(failed.status, 'error');
   assert.equal(failed.error, 'límite de uso');
   rejects(() => lifecycle.edit(ctx, pieza.id, { status: 'revision' }), 409, /versión/);
+  rejects(
+    () => lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() }),
+    409,
+    /versión/,
+  );
   const retried = lifecycle.edit(ctx, pieza.id, { status: 'idea' });
   assert.equal(retried.status, 'produciendo');
   assert.equal(retried.error, null);
@@ -112,4 +117,33 @@ test('reemplazar el video grabado cancela la ejecución en cola y produce de nue
 
   const post = lifecycle.create(ctx, { title: 'p', format: 'post' });
   await assert.rejects(lifecycle.replaceFootage(ctx, post.id, async () => 'x'), /Solo un reel/);
+});
+
+test('la pieza dice qué permite su estado', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const nueva = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  assert.deepEqual(lifecycle.allowed(ctx.store.getItem(nueva.id) as Item), {
+    moves: [],
+    runs: [],
+    content: false,
+    format: false,
+    date: true,
+    footage: true,
+  });
+  const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
+  assert.deepEqual(lifecycle.allowed(revisada), {
+    moves: ['ajustes', 'aprobada'],
+    runs: ['produce', 'revise'],
+    content: true,
+    format: false,
+    date: true,
+    footage: false,
+  });
+});
+
+test('con una versión producida el formato ya no cambia', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const pieza = await reach(ctx, 'revision');
+  rejects(() => lifecycle.edit(ctx, pieza.id, { format: 'post' }), 409, /formato/);
+  assert.equal(lifecycle.edit(ctx, pieza.id, { format: 'carrusel', copy: 'nuevo' }).copy, 'nuevo');
 });

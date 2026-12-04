@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   FORMAT_LABEL,
+  FORMATS,
   type Format,
   isBusy,
   isVideo,
-  type Item,
+  type ItemView,
+  MAX_CAPTION,
   STATUS_LABEL,
   type Status,
   type Taxonomy,
@@ -39,8 +41,8 @@ type Fields = {
   first_comment: string;
 };
 
-const FORMATS: Format[] = ['post', 'carrusel', 'reel', 'story'];
-const BUSY: Status[] = ['produciendo', 'ajustes', 'publicando'];
+/** Estados en los que se muestra que el agente o la publicación están en curso. */
+const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
 function toLocalInput(iso: string | null): string {
   if (!iso) return '';
@@ -53,7 +55,7 @@ function fromLocalInput(value: string): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
-function fieldsOf(item: Item | null, draft: Draft | null): Fields {
+function fieldsOf(item: ItemView | null, draft: Draft | null): Fields {
   return {
     title: item?.title ?? '',
     message: item?.message ?? '',
@@ -78,7 +80,7 @@ export function ItemModal({
   onCreated,
   onShowJob,
 }: Props) {
-  const [item, setItem] = useState<Item | null>(null);
+  const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft));
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -90,7 +92,7 @@ export function ItemModal({
 
   const load = useCallback(async () => {
     if (!itemId) return;
-    const loaded = await api<Item>(`/items/${itemId}`);
+    const loaded = await api<ItemView>(`/items/${itemId}`);
     setItem(loaded);
     if (!dirtyRef.current) setFields(fieldsOf(loaded, null));
   }, [itemId]);
@@ -124,7 +126,7 @@ export function ItemModal({
   async function create() {
     setError('');
     try {
-      const created = await api<Item>('/items', 'POST', payload());
+      const created = await api<ItemView>('/items', 'POST', payload());
       onCreated(created.id);
     } catch (failure) {
       setError((failure as Error).message);
@@ -176,7 +178,8 @@ export function ItemModal({
   };
 
   const status = item?.status;
-  const locked = status ? BUSY.includes(status) || status === 'publicada' : false;
+  const can = item?.allowed;
+  const locked = can ? !can.content : false;
   const activeJob = item?.job && isBusy(item.job.status) ? item.job : null;
   const produced = item !== null && item.iteration > 0;
   const options = (id: string, values: string[]) => (
@@ -235,7 +238,7 @@ export function ItemModal({
                 <pre className="script">{item.spec.script}</pre>
               </div>
             )}
-            {(status === 'revision' || status === 'error' || status === 'aprobada') && (
+            {can?.content && (
               <div>
                 <input
                   ref={fileInput}
@@ -259,7 +262,7 @@ export function ItemModal({
         <div className="sheet-form">
           {item?.error && <p className="banner error">{item.error}</p>}
           {error && <p className="banner error">{error}</p>}
-          {status && BUSY.includes(status) && (
+          {status && WORKING.includes(status) && (
             <p className="banner working">
               <span className="typing">
                 <i />
@@ -306,7 +309,7 @@ export function ItemModal({
               <span>Formato</span>
               <select
                 value={fields.format}
-                disabled={locked || produced}
+                disabled={can ? !can.format : false}
                 onChange={(event) => set('format', event.target.value as Format)}
               >
                 {FORMATS.map((format) => (
@@ -356,7 +359,7 @@ export function ItemModal({
           {options('funnel', taxonomy.funnel)}
           {options('ctas', taxonomy.ctas)}
 
-          {item?.format === 'reel' && status !== 'publicada' && status !== 'publicando' && (
+          {item && can?.footage && (
             <div className="footage">
               <input
                 ref={footageInput}
@@ -398,7 +401,7 @@ export function ItemModal({
                 disabled={locked}
                 onChange={(event) => set('copy', event.target.value)}
               />
-              <small className="muted">{fields.copy.length} / 2200</small>
+              <small className="muted">{fields.copy.length} / {MAX_CAPTION}</small>
             </label>
           )}
 
@@ -415,7 +418,7 @@ export function ItemModal({
             </label>
           )}
 
-          {status === 'revision' && (
+          {can?.moves.includes('ajustes') && (
             <label className="field">
               <span>Anotaciones para el agente</span>
               <textarea
@@ -481,21 +484,29 @@ export function ItemModal({
                 Guardar
               </button>
             )}
-            {status === 'idea' && (
-              <button type="button" className="primary" onClick={produce}>
-                <Icon name="sparkle" size={14} />
-                Producir
+            {can?.runs.includes('produce') && (
+              <button
+                type="button"
+                className={status === 'idea' ? 'primary' : undefined}
+                onClick={produce}
+                title={status === 'revision' ? 'El agente crea la propuesta otra vez desde cero' : undefined}
+              >
+                <Icon name={status === 'idea' ? 'sparkle' : 'refresh'} size={14} />
+                {status === 'idea' ? 'Producir' : status === 'revision' ? 'Regenerar' : 'Producir de nuevo'}
               </button>
             )}
-            {status === 'revision' && (
+            {can?.moves.includes('ajustes') && (
+              <button type="button" onClick={() => save('ajustes')}>
+                Pedir ajustes
+              </button>
+            )}
+            {can?.moves.includes('revision') && (
+              <button type="button" className={status === 'error' ? 'primary' : undefined} onClick={() => save('revision')}>
+                Volver a revisión
+              </button>
+            )}
+            {can?.moves.includes('aprobada') && (
               <>
-                <button type="button" onClick={produce} title="El agente crea la propuesta otra vez desde cero">
-                  <Icon name="refresh" size={14} />
-                  Regenerar
-                </button>
-                <button type="button" onClick={() => save('ajustes')}>
-                  Pedir ajustes
-                </button>
                 <button type="button" onClick={publishNow}>
                   <Icon name="send" size={14} />
                   Publicar ahora
@@ -503,24 +514,6 @@ export function ItemModal({
                 <button type="button" className="primary" onClick={() => save('aprobada')}>
                   Aprobar
                 </button>
-              </>
-            )}
-            {status === 'aprobada' && (
-              <button type="button" onClick={() => save('revision')}>
-                Volver a revisión
-              </button>
-            )}
-            {status === 'error' && (
-              <>
-                <button type="button" onClick={produce}>
-                  <Icon name="refresh" size={14} />
-                  Producir de nuevo
-                </button>
-                {produced && (
-                  <button type="button" className="primary" onClick={() => save('revision')}>
-                    Volver a revisión
-                  </button>
-                )}
               </>
             )}
           </>

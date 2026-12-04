@@ -1,4 +1,5 @@
 import type { Format } from './domain.ts';
+import { isVideo } from './domain.ts';
 
 export type InstagramAccount = { graphUrl: string; userId: string; token: string };
 export type Publication = {
@@ -14,9 +15,6 @@ type Options = { fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>
 
 const POLL_MS = 5000;
 
-function isVideo(url: string): boolean {
-  return /\.(mp4|mov)$/i.test(url);
-}
 
 export function instagramPublisher(options: Options = {}): Publish {
   const fetchImpl = options.fetchImpl ?? fetch;

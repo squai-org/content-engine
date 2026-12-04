@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type InstagramConnection } from '../api.ts';
+import { api, type InstagramStatus } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { notice: string; onChanged: () => void };
@@ -7,11 +7,11 @@ type Props = { notice: string; onChanged: () => void };
 const DAY_MS = 86400000;
 
 export function Connections({ notice, onChanged }: Props) {
-  const [info, setInfo] = useState<InstagramConnection | null>(null);
+  const [info, setInfo] = useState<InstagramStatus | null>(null);
   const [error, setError] = useState(notice);
 
   const load = useCallback(async () => {
-    const data = await api<{ instagram: InstagramConnection }>('/connections');
+    const data = await api<{ instagram: InstagramStatus }>('/connections');
     setInfo(data.instagram);
   }, []);
 
