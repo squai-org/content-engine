@@ -227,16 +227,27 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
   };
 }
 
-/** El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM). */
+/**
+ * El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM).
+ * En un cambio de horario: si esa hora se repite, el primer instante; si no existe, se corre hacia adelante.
+ */
 export function zonedToUtc(date: string, time: string, timezone: string): Date {
   const wall = Date.parse(`${date}T${time}:00Z`);
   const offset = (instant: number) => {
     const clock = localClock(new Date(instant), timezone);
     return Date.parse(`${clock.date}T${clock.time}:00Z`) - instant;
   };
-  // Dos pasadas: el desfase se corrige con el que rige en el instante ya ajustado (cambios de horario).
-  const first = wall - offset(wall);
-  return new Date(wall - offset(first));
+  // Hay a lo sumo un cambio de horario por día: los desfases de un día antes y uno después cubren ambos lados.
+  const DAY = 86_400_000;
+  const before = wall - offset(wall - DAY);
+  const after = wall - offset(wall + DAY);
+  const matches = (instant: number) => {
+    const clock = localClock(new Date(instant), timezone);
+    return clock.date === date && clock.time === time;
+  };
+  const valid = [before, after].filter(matches);
+  // Sin coincidencia la hora cae en el salto; con el desfase de antes del salto queda corrida hacia adelante.
+  return new Date(valid.length ? Math.min(...valid) : before);
 }
 
 /** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */

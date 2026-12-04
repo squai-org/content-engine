@@ -291,8 +291,15 @@ export async function recordVersion(
   const media = mediaFolder(ctx.config);
   const iteration = item.iteration + 1;
   const assets = version.render ? await version.render(media.version(item.id, iteration)) : item.assets;
-  signal?.throwIfAborted();
-  const updated = ctx.store.updateItem(item.id, { copy: version.copy, spec: version.spec, assets, iteration });
+  let updated: Item;
+  try {
+    signal?.throwIfAborted();
+    updated = ctx.store.updateItem(item.id, { copy: version.copy, spec: version.spec, assets, iteration });
+  } catch (error) {
+    // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
+    if (version.render) media.prune(item.id, item.assets);
+    throw error;
+  }
   if (version.render) media.prune(item.id, assets);
   return updated;
 }

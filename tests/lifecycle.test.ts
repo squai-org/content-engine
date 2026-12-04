@@ -200,6 +200,10 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
   const pieza = await reach(ctx, 'revision');
   assert.equal(pieza.assets.length, 2);
   writeAssets(ctx, pieza);
+  // Lo que dejaría el render de la versión 2 (el renderer falso no escribe archivos).
+  const media = mediaFolder(ctx.config);
+  const rendered = `${pieza.id}/v2-1.jpg`;
+  writeFileSync(media.path(rendered), 'medio');
   const save = ctx.store.updateItem;
   ctx.store.updateItem = (id, patch) => {
     if ('iteration' in patch) throw new Error('disco lleno');
@@ -210,8 +214,8 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
   const after = ctx.store.getItem(pieza.id) as Item;
   assert.equal(after.iteration, 1);
   assert.deepEqual(after.assets, pieza.assets);
-  const media = mediaFolder(ctx.config);
   assert.ok(pieza.assets.every((asset) => media.has(asset)));
+  assert.equal(media.has(rendered), false);
 });
 
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {

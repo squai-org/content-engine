@@ -39,6 +39,13 @@ test('las fechas de la web van y vuelven por la zona del servidor', () => {
     assert.equal(fromZonedInput(input, timezone), iso, `${input} en ${timezone}`);
   }
   assert.equal(zonedToUtc('2026-03-29', '12:00', 'Europe/Madrid').toISOString(), '2026-03-29T10:00:00.000Z');
+  // Una hora que no existe (el reloj salta) se corre hacia adelante, sin cambiar de día.
+  assert.equal(zonedToUtc('2026-03-08', '02:30', 'America/New_York').toISOString(), '2026-03-08T07:30:00.000Z');
+  assert.equal(zonedToUtc('2026-03-29', '02:30', 'Europe/Madrid').toISOString(), '2026-03-29T01:30:00.000Z');
+  assert.equal(zonedToUtc('2026-09-06', '00:30', 'America/Santiago').toISOString(), '2026-09-06T04:30:00.000Z');
+  // Una hora que se repite (el reloj retrocede) toma el primer instante.
+  assert.equal(zonedToUtc('2026-11-01', '01:30', 'America/New_York').toISOString(), '2026-11-01T05:30:00.000Z');
+  assert.equal(zonedToUtc('2026-10-25', '02:30', 'Europe/Madrid').toISOString(), '2026-10-25T00:30:00.000Z');
   assert.equal(toZonedInput(null, 'Europe/Madrid'), '');
   assert.equal(fromZonedInput('', 'Europe/Madrid'), null);
 });

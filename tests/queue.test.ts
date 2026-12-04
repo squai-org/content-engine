@@ -137,13 +137,20 @@ test('corre una sola ejecución a la vez', async () => {
   const { run, started } = hanging();
   const h = harness(run);
   const first = h.enqueue();
-  h.enqueue();
+  const second = h.enqueue();
   const work = h.queue.work();
   await started;
   assert.equal(await h.queue.work(), false);
   assert.equal(h.runs(), 1);
+  assert.equal(h.store.getJob(second.id)?.status, 'queued');
   await h.queue.cancel(first.id);
   await work;
+  // Liberada la cola, la segunda corre (y también queda colgada hasta cancelarla).
+  const next = h.queue.work();
+  assert.equal(h.runs(), 2);
+  assert.equal(h.store.getJob(second.id)?.status, 'running');
+  await h.queue.cancel(second.id);
+  assert.equal(await next, true);
 });
 
 test('al arrancar, una ejecución interrumpida vuelve a la cola', () => {

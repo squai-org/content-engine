@@ -33,13 +33,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!adminPassword || !sessionSecret) {
     throw new Error('ADMIN_PASSWORD y SESSION_SECRET son obligatorios.');
   }
+  const timezone = env.TIMEZONE ?? 'America/Bogota';
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+  } catch {
+    throw new Error(`TIMEZONE no es una zona horaria válida: ${timezone}`);
+  }
   return {
     port,
     host: env.HOST ?? '127.0.0.1',
     publicUrl: (env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, ''),
     adminPassword,
     sessionSecret,
-    timezone: env.TIMEZONE ?? 'America/Bogota',
+    timezone,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
     seedDir: resolve('seed'),
     webDir: resolve('dist/web'),
