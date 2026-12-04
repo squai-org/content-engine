@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ACTION_LABEL, api, isBusy, type Job, JOB_LABEL, type JobEvent } from '../api.ts';
+import { ACTION_LABEL, api, isBusy, type Job, JOB_LABEL, type JobEvent, tokens, type Usage, usd } from '../api.ts';
 import { Icon, Markdown, useAutoScroll } from '../ui.tsx';
 
 type Props = {
@@ -138,9 +138,12 @@ export function Activity({ selected, onSelect, onOpenItem, onChanged }: Props) {
   const [job, setJob] = useState<Job | null>(null);
   const [events, setEvents] = useState<JobEvent[]>([]);
   const [error, setError] = useState('');
+  const [week, setWeek] = useState<Usage | null>(null);
 
   const loadJobs = useCallback(async () => {
-    setJobs(await api<Job[]>('/jobs'));
+    const [list, costs] = await Promise.all([api<Job[]>('/jobs'), api<{ week: Usage }>('/costs')]);
+    setJobs(list);
+    setWeek(costs.week);
   }, []);
 
   useEffect(() => {
@@ -204,6 +207,7 @@ export function Activity({ selected, onSelect, onOpenItem, onChanged }: Props) {
       <header className="toolbar">
         <h1 className="title">Actividad</h1>
         <div className="spacer" />
+        {week && <span className="muted">Esta semana {usd(week.cost_usd)}</span>}
         {error && <span className="error-text">{error}</span>}
         {job?.item_id && job.item_title && (
           <button type="button" onClick={() => onOpenItem(job.item_id as string)}>
@@ -239,6 +243,7 @@ export function Activity({ selected, onSelect, onOpenItem, onChanged }: Props) {
                 <span className="muted">
                   {entry.item_title ? `${ACTION_LABEL[entry.action]} · ` : ''}
                   {entry.agent} · {clock(entry.created_at)}
+                  {entry.cost_usd > 0 ? ` · ${usd(entry.cost_usd)}` : ''}
                 </span>
               </span>
               <span className={`pill j-${entry.status}`}>{JOB_LABEL[entry.status]}</span>
@@ -259,6 +264,13 @@ export function Activity({ selected, onSelect, onOpenItem, onChanged }: Props) {
                     {ACTION_LABEL[job.action]}
                     {job.item_title ? ` · ${job.item_title}` : ''} · intento {Math.max(1, job.attempts)}
                   </span>
+                  {job.cost_usd > 0 && (
+                    <span className="muted">
+                      {usd(job.cost_usd)} · {tokens(job.input_tokens)} entrada · {tokens(job.output_tokens)} salida ·{' '}
+                      {tokens(job.cache_read_tokens)} caché leída · {tokens(job.cache_write_tokens)} caché escrita ·{' '}
+                      {job.turns} turnos
+                    </span>
+                  )}
                 </div>
               </div>
               {list.map((turn) => (

@@ -6,7 +6,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem } from './domain.ts';
+import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem, weekStart } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -260,7 +260,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), job: store.latestJob(item.id) });
+    return c.json({
+      ...lifecycle.view(item),
+      events: store.listEvents(item.id),
+      job: store.latestJob(item.id),
+      cost: store.itemUsage(item.id),
+    });
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -367,6 +372,10 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/jobs', (c) => c.json(store.listJobs()));
+
+  app.get('/api/costs', (c) =>
+    c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),
+  );
 
   app.get('/api/jobs/:id', (c) => {
     const job = store.getJob(c.req.param('id'));
