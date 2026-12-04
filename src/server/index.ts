@@ -9,12 +9,13 @@ import { startPipeline } from './pipeline.ts';
 import { withQueue } from './queue.ts';
 import { instagramPublisher } from './publisher.ts';
 import { mediaTools, videoComposer } from './engines.ts';
+import { mediaFolder } from './media.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
 
 const config = loadConfig();
-mkdirSync(join(config.dataDir, 'media'), { recursive: true });
+mkdirSync(mediaFolder(config).root, { recursive: true });
 
 const now = () => new Date();
 const store = createStore(join(config.dataDir, 'content.db'), now);

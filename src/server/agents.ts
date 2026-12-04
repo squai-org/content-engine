@@ -1,6 +1,4 @@
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Monitor } from './monitor.ts';
 import type { Store } from './db.ts';
@@ -16,20 +14,15 @@ import {
   normalizePlan,
   planViolations,
   proposalViolations,
-  sceneSeconds,
   type Slide,
   type Transcript,
 } from './domain.ts';
+import { mediaFolder } from './media.ts';
 import type { Publish } from './publisher.ts';
-import {
-  buildSlideHtml,
-  type Composer,
-  compositionData,
-  type MediaTools,
-  type Renderer,
-} from './render.ts';
+import type { Composer, MediaTools, Renderer } from './render.ts';
+import { render, type RenderOptions, type Template } from './rendering.ts';
 import type { Queue } from './queue.ts';
-import type { Workspace } from './workspace.ts';
+import type { TemplateInfo, Workspace } from './workspace.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -537,32 +530,26 @@ async function propose<T extends Proposal>(
   throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
 }
 
-const MATERIAL = 'material';
-
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
   const { ctx } = run;
-  const dir = join(ctx.config.dataDir, 'media', item.id);
-  const video = `${item.id}/${MATERIAL}.mp4`;
-  const videoPath = join(dir, `${MATERIAL}.mp4`);
-  const transcriptPath = join(dir, `${MATERIAL}.json`);
+  const media = mediaFolder(ctx.config);
+  const video = media.footage(item.id);
   if (item.footage !== video) {
     log(run, 'step', 'Preparando el video', 'Se convierte a 1080×1920, 30 fps.');
-    rmSync(transcriptPath, { force: true });
-    const source = join(ctx.config.dataDir, 'media', item.footage);
-    const duration = await ctx.media.normalize(source, videoPath, run.signal);
-    writeFileSync(transcriptPath, JSON.stringify({ duration, words: null }));
+    await media.normalizeFootage(item.id, item.footage, (source, target) =>
+      ctx.media.normalize(source, target, run.signal),
+    );
     ctx.store.updateItem(item.id, { footage: video });
-    rmSync(source, { force: true });
+    media.discard(item.footage);
   }
-  const saved = JSON.parse(readFileSync(transcriptPath, 'utf8')) as { duration: number; words: Transcript['words'] | null };
-  if (!saved.words) {
+  const transcript = await media.transcript(item.id, async (path) => {
     log(run, 'step', 'Transcribiendo el audio', 'Whisper local, palabra por palabra.');
-    saved.words = await ctx.media.transcribe(videoPath, run.signal);
-    writeFileSync(transcriptPath, JSON.stringify(saved));
-    log(run, 'step', 'Transcripción lista', `${saved.words.length} palabras`);
-  }
-  if (!saved.words.length) throw new Error('No se detectó voz en el video. Los subtítulos necesitan audio hablado.');
-  return { video, transcript: { duration: saved.duration, words: saved.words } };
+    const words = await ctx.media.transcribe(path, run.signal);
+    log(run, 'step', 'Transcripción lista', `${words.length} palabras`);
+    return words;
+  });
+  if (!transcript.words.length) throw new Error('No se detectó voz en el video. Los subtítulos necesitan audio hablado.');
+  return { video, transcript };
 }
 
 async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; learning: string }> {
@@ -586,35 +573,17 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   }
   if (!plan || !output) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
 
-  const template = ctx.workspace.pickTemplate(output.template ?? '', 'reel', true);
-  const built = buildEdit(transcript, plan);
+  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
   const iteration = item.iteration + 1;
-  const mediaDir = join(ctx.config.dataDir, 'media');
-  const assets = [`${item.id}/v${iteration}.mp4`];
-  run.signal?.throwIfAborted();
-  log(
-    run,
-    'step',
-    'Renderizando video',
-    `${Math.round(built.duration)} s · ${built.edit.captions.length} subtítulos · ${built.edit.moments.length} animaciones · ${template.name}`,
+  const media = mediaFolder(ctx.config);
+  const assets = await render(
+    ctx,
+    template,
+    { service: item.service, footage: { ...buildEdit(transcript, plan), start: plan.trim.start, path: media.path(video) } },
+    media.version(item.id, iteration),
+    renderOptions(run),
   );
-  await ctx.compose({
-    template: ctx.workspace.read('templates', template.name) as string,
-    data: {
-      service: item.service,
-      duration: built.duration,
-      scenes: [],
-      footage: { src: '', start: plan.trim.start },
-      edit: built.edit,
-    },
-    width: template.width,
-    height: template.height,
-    path: join(mediaDir, assets[0]),
-    footage: join(mediaDir, video),
-    signal: run.signal,
-  });
-  run.signal?.throwIfAborted();
-  pruneMedia(join(mediaDir, item.id), assets);
+  media.prune(item.id, assets);
   const updated = ctx.store.updateItem(item.id, {
     copy: output.copy,
     spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
@@ -624,55 +593,31 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   return { updated, learning: output.learning?.trim() ?? '' };
 }
 
-function pruneMedia(dir: string, keep: string[]): void {
-  if (!existsSync(dir)) return;
-  const names = new Set(keep.map((asset) => basename(asset)));
-  for (const name of readdirSync(dir)) {
-    if (!names.has(name) && !name.startsWith(MATERIAL)) rmSync(join(dir, name), { force: true });
-  }
+function withHtml(ctx: Context, info: TemplateInfo): Template {
+  return { ...info, html: ctx.workspace.read('templates', info.name) as string };
+}
+
+function renderOptions(run: Run): RenderOptions {
+  return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
 async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<Item> {
   const { ctx } = run;
   const iteration = item.iteration + 1;
-  const mediaDir = join(ctx.config.dataDir, 'media');
   let assets = item.assets;
   let templateName = '';
   if (proposal.slides.length) {
-    const template = ctx.workspace.pickTemplate(proposal.template, item.format);
-    const html = ctx.workspace.read('templates', template.name) as string;
-    const tokens = ctx.workspace.tokens();
-    const total = proposal.slides.length;
-    const build = (slide: Slide, index: number) =>
-      buildSlideHtml(html, tokens, slide, index, total, { service: item.service });
+    const template = withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format));
     templateName = template.name;
-    run.signal?.throwIfAborted();
-    if (item.format === 'reel') {
-      assets = [`${item.id}/v${iteration}.mp4`];
-      const data = compositionData(item.service, proposal.slides, sceneSeconds);
-      log(run, 'step', 'Renderizando video', `${total} escenas · ${Math.round(data.duration)} s · ${template.name}`);
-      await ctx.compose({
-        template: html,
-        data,
-        width: template.width,
-        height: template.height,
-        path: join(mediaDir, assets[0]),
-        signal: run.signal,
-      });
-    } else {
-      assets = proposal.slides.map((_, index) => `${item.id}/v${iteration}-${index + 1}.jpg`);
-      log(run, 'step', 'Renderizando láminas', `${total} · ${template.name}`);
-      await ctx.renderer(
-        proposal.slides.map((slide, index) => ({
-          html: build(slide, index),
-          width: template.width,
-          height: template.height,
-          path: join(mediaDir, assets[index]),
-        })),
-      );
-    }
-    run.signal?.throwIfAborted();
-    pruneMedia(join(mediaDir, item.id), assets);
+    const media = mediaFolder(ctx.config);
+    assets = await render(
+      ctx,
+      template,
+      { service: item.service, slides: proposal.slides },
+      media.version(item.id, iteration),
+      renderOptions(run),
+    );
+    media.prune(item.id, assets);
   }
   run.signal?.throwIfAborted();
   return ctx.store.updateItem(item.id, {
