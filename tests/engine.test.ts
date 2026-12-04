@@ -269,7 +269,8 @@ test('planner crea ideas y encola producción', async () => {
   assert.equal(items[1].format, 'carrusel');
   assert.equal(ctx.store.listJobs().filter((job) => job.action === 'produce').length, 2);
   const research = readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8');
-  assert.match(research, /^# Research semanal\n\nSemana del 2026-11-1\d al 2026-11-2\d\./);
+  const week = nextWeek(new Date(), ctx.config.timezone);
+  assert.ok(research.startsWith(`# Research semanal\n\nSemana del ${week.from} al ${week.to}.`));
   assert.match(research, /Cierre de año/);
 });
 
