@@ -27,6 +27,7 @@ import {
   type MediaTools,
   type Renderer,
 } from './render.ts';
+import type { Queue } from './queue.ts';
 import type { Workspace } from './workspace.ts';
 
 export type AgentEvent = {
@@ -46,6 +47,8 @@ export type Executor = (input: ExecutorInput) => Promise<unknown>;
 
 export type Context = {
   config: Config;
+  now: () => Date;
+  queue: Queue;
   store: Store;
   workspace: Workspace;
   executor: Executor;
@@ -609,6 +612,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     footage: join(mediaDir, video),
     signal: run.signal,
   });
+  run.signal?.throwIfAborted();
   pruneMedia(join(mediaDir, item.id), assets);
   const updated = ctx.store.updateItem(item.id, {
     copy: output.copy,
@@ -666,8 +670,10 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<
         })),
       );
     }
+    run.signal?.throwIfAborted();
     pruneMedia(join(mediaDir, item.id), assets);
   }
+  run.signal?.throwIfAborted();
   return ctx.store.updateItem(item.id, {
     copy: proposal.copy,
     spec: { template: templateName, slides: proposal.slides, script: proposal.script ?? '' },
@@ -715,7 +721,7 @@ async function revise(run: Run): Promise<void> {
 
 async function plan(run: Run): Promise<void> {
   const { ctx } = run;
-  const { from, to } = nextWeek(new Date(), ctx.config.timezone);
+  const { from, to } = nextWeek(ctx.now(), ctx.config.timezone);
   const prompt = planPrompt(ctx, from, to);
   let output = await ask<Plan>(run, prompt, PLAN_SCHEMA);
   if (!Array.isArray(output.items) || !output.items.length) {
@@ -747,6 +753,7 @@ async function plan(run: Run): Promise<void> {
   const ideas = Array.isArray(output.items) ? output.items : [];
   const created: Item[] = [];
   const rejected: string[] = [];
+  run.signal?.throwIfAborted();
   for (const idea of ideas) {
     const title = String(idea.title ?? '').trim();
     const format = normalizeFormat(idea.format);

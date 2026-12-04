@@ -29,7 +29,6 @@ import {
 import { fetchInsights, type Insights } from './insights.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
-  cancelJob,
   fireHook,
   instagramAccount,
   instagramReady,
@@ -256,7 +255,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       .listItems()
       .filter((item) => item.scheduled_at && item.id !== c.req.query('except'))
       .map((item) => item.scheduled_at as string);
-    return c.json({ at: nextSlot(store.getPlanning().slots, taken, new Date(), config.timezone) });
+    return c.json({ at: nextSlot(store.getPlanning().slots, taken, ctx.now(), config.timezone) });
   });
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
@@ -458,11 +457,11 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     return c.json(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch));
   });
 
-  app.delete('/api/items/:id', (c) => {
+  app.delete('/api/items/:id', async (c) => {
     const id = c.req.param('id');
     if (!store.getItem(id)) return c.json({ ok: true });
     const active = store.latestJob(id);
-    if (active) cancelJob(ctx, active.id);
+    if (active) await ctx.queue.cancel(active.id);
     store.deleteItem(id);
     rmSync(join(config.dataDir, 'media', id), { recursive: true, force: true });
     return c.json({ ok: true });
@@ -589,8 +588,8 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     return c.json({ job, events: store.listJobEvents(job.id, after) });
   });
 
-  app.post('/api/jobs/:id/cancel', (c) => {
-    const job = cancelJob(ctx, c.req.param('id'));
+  app.post('/api/jobs/:id/cancel', async (c) => {
+    const job = await ctx.queue.cancel(c.req.param('id'));
     if (!job) return c.json({ error: 'No existe.' }, 404);
     return c.json(job);
   });

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { cancelJob } from '../src/server/pipeline.ts';
 import { proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
@@ -30,7 +29,7 @@ test('una persona solo mueve la pieza por transiciones permitidas', async () => 
   rejects(() => lifecycle.edit(ctx, pieza.id, { status: 'publicada' }), 409, /No se puede pasar de revision a publicada/);
   rejects(() => lifecycle.edit(ctx, pieza.id, { status: 'ajustes' }), 400, /anotaciones/);
   rejects(() => lifecycle.edit(ctx, pieza.id, { status: 'aprobada' }), 400, /fecha/);
-  const when = new Date(Date.now() + 86400000).toISOString();
+  const when = new Date(ctx.now().getTime() + 86400000).toISOString();
   const approved = lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: when });
   assert.equal(approved.status, 'aprobada');
   assert.equal(approved.scheduled_at, when);
@@ -52,7 +51,7 @@ test('mientras el agente trabaja el contenido queda bloqueado, la fecha no', () 
   const { ctx } = setup(async () => proposal);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   rejects(() => lifecycle.edit(ctx, pieza.id, { copy: 'otro' }), 409, /produciendo/);
-  const when = new Date(Date.now() + 86400000).toISOString();
+  const when = new Date(ctx.now().getTime() + 86400000).toISOString();
   assert.equal(lifecycle.edit(ctx, pieza.id, { scheduled_at: when }).scheduled_at, when);
   assert.equal(lifecycle.edit(ctx, pieza.id, { title: 'x' }).title, 'x');
 });
@@ -72,11 +71,11 @@ test('una pieza con error sin versión no puede volver a revisión', () => {
   assert.equal(retried.error, null);
 });
 
-test('cancelar una ejecución vuelve atrás sin encolar otra', () => {
+test('cancelar una ejecución vuelve atrás sin encolar otra', async () => {
   const { ctx } = setup(async () => proposal);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const [job] = ctx.store.listJobs();
-  cancelJob(ctx, job.id);
+  await ctx.queue.cancel(job.id);
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'idea');
   assert.equal(ctx.store.listJobs().filter((entry) => entry.status === 'queued').length, 0);
   assert.ok(ctx.store.listEvents(pieza.id).some((event) => event.kind === 'cancelada'));

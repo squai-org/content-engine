@@ -19,3 +19,7 @@ _Avoid_: flujo, workflow, máquina de estados
 **Ejecución**:
 Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
 _Avoid_: job, run, tarea
+
+**Cola de ejecuciones**:
+El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
+_Avoid_: worker, jobs, cola de trabajos
