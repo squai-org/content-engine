@@ -10,7 +10,6 @@ import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../s
 import { fetchInsights } from '../src/server/insights.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import {
-  cancelJob,
   fireWeeklyHooks,
   instagramAccount,
   instagramReady,
@@ -18,7 +17,6 @@ import {
   nextSlot,
   publishDue,
   savedConnection,
-  workOnce,
 } from '../src/server/pipeline.ts';
 import { instagramPublisher } from '../src/server/publisher.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
@@ -80,7 +78,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
     body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
-  assert.equal(await workOnce(ctx), true);
+  assert.equal(await ctx.queue.work(), true);
   let item = ctx.store.getItem(id);
   assert.equal(item?.status, 'revision');
   assert.equal(item?.assets.length, 2);
@@ -100,7 +98,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
     headers,
     body: JSON.stringify({ status: 'ajustes', notes: 'Quita revolución.' }),
   });
-  assert.equal(await workOnce(ctx), true);
+  assert.equal(await ctx.queue.work(), true);
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'revision');
   assert.equal(item?.copy, 'Copy ajustado.');
@@ -119,7 +117,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   });
   assert.equal(unscheduled.status, 400);
 
-  const when = new Date(Date.now() - 60000).toISOString();
+  const when = new Date(ctx.now().getTime() - 60000).toISOString();
   const approved = await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
@@ -135,23 +133,24 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
 
 test('reintenta con las reglas incumplidas y falla a error', async () => {
   const prompts: string[] = [];
-  const { ctx } = setup(async ({ prompt }) => {
+  const { ctx, clock } = setup(async ({ prompt }) => {
     prompts.push(prompt);
     return { ...proposal, copy: 'Uno 🙂 dos 🙂' };
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
-  await workOnce(ctx);
+  await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /máximo un emoji/);
-  const later = new Date(Date.now() + 3600000);
-  await workOnce(ctx, later);
-  await workOnce(ctx, new Date(later.getTime() + 3600000));
+  clock.advance(3600000);
+  await ctx.queue.work();
+  clock.advance(3600000);
+  await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'error');
   assert.equal(ctx.store.listJobs()[0].status, 'failed');
 });
 
 test('planner crea ideas y encola producción', async () => {
-  const { ctx } = setup(async ({ agent }) =>
+  const { ctx, clock } = setup(async ({ agent }) =>
     agent === 'planner'
       ? {
           items: [
@@ -181,17 +180,19 @@ test('planner crea ideas y encola producción', async () => {
         }
       : { ...proposal, slides: [slide] },
   );
-  fireWeeklyHooks(ctx, new Date('2026-11-15T23:30:00Z'));
-  fireWeeklyHooks(ctx, new Date('2026-11-15T23:40:00Z'));
+  clock.set('2026-11-15T23:30:00Z');
+  fireWeeklyHooks(ctx);
+  clock.set('2026-11-15T23:40:00Z');
+  fireWeeklyHooks(ctx);
   assert.equal(ctx.store.listJobs().length, 1);
-  await workOnce(ctx);
+  await ctx.queue.work();
   const items = ctx.store.listItems();
   assert.equal(items.length, 2);
   assert.equal(items[0].scheduled_at, '2026-11-17T17:00:00.000Z');
   assert.equal(items[1].format, 'carrusel');
   assert.equal(ctx.store.listJobs().filter((job) => job.action === 'produce').length, 2);
   const research = readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8');
-  const week = nextWeek(new Date(), ctx.config.timezone);
+  const week = nextWeek(ctx.now(), ctx.config.timezone);
   assert.ok(research.startsWith(`# Research semanal\n\nSemana del ${week.from} al ${week.to}.`));
   assert.match(research, /Cierre de año/);
 });
@@ -201,19 +202,19 @@ test('el error del planner explica qué descartó', async () => {
     items: [{ title: 'Idea rara', format: 'Infografía', scheduled_at: '2026-11-17T12:00:00-05:00' }],
     research: '',
   }));
-  ctx.store.enqueue('plan', 'planner', null);
-  await workOnce(ctx);
+  ctx.queue.enqueue('plan', 'planner', null);
+  await ctx.queue.work();
   assert.match(ctx.store.listJobs()[0].error ?? '', /"Idea rara" con formato "Infografía"/);
 
   const empty = setup(async () => ({ ideas: [], research: '' })).ctx;
-  empty.store.enqueue('plan', 'planner', null);
-  await workOnce(empty);
+  empty.queue.enqueue('plan', 'planner', null);
+  await empty.queue.work();
   assert.match(empty.store.listJobs()[0].error ?? '', /no propuso ninguna idea en dos intentos/);
 });
 
 test('no publica piezas vencidas hace más de un día', async () => {
   const { ctx, published } = setup(async () => proposal, { IG_USER_ID: '1', IG_ACCESS_TOKEN: 't' });
-  const item = await reach(ctx, 'aprobada', undefined, new Date(Date.now() - 3 * 86400000).toISOString());
+  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
   await publishDue(ctx);
   assert.equal(published.length, 0);
   assert.equal(ctx.store.getItem(item.id)?.status, 'error');
@@ -402,8 +403,8 @@ test('el planner reintenta cuando no propone ideas', async () => {
       : { items: [planned], research: '' };
   });
   ctx.store.setSetting('planning', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
-  const job = ctx.store.enqueue('plan', 'planner', null);
-  await workOnce(ctx);
+  const job = ctx.queue.enqueue('plan', 'planner', null);
+  await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /Cantidad: 5 piezas/);
   assert.match(prompts[0], /martes 09:30/);
@@ -436,7 +437,7 @@ test('cancelar una ejecución en curso y en cola', async () => {
   const headers = { cookie: await login(app) };
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const [job] = ctx.store.listJobs();
-  const work = workOnce(ctx);
+  const work = ctx.queue.work();
   await running;
   assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
   const response = await app.request(`/api/jobs/${job?.id}/cancel`, { method: 'POST', headers });
@@ -445,10 +446,10 @@ test('cancelar una ejecución en curso y en cola', async () => {
   assert.equal(ctx.store.getJob(job?.id as string)?.status, 'cancelled');
   assert.equal(ctx.store.getItem(item.id)?.status, 'idea');
 
-  const queued = ctx.store.enqueue('plan', 'planner', null);
-  cancelJob(ctx, queued?.id as string);
+  const queued = ctx.queue.enqueue('plan', 'planner', null);
+  await ctx.queue.cancel(queued?.id as string);
   assert.equal(ctx.store.getJob(queued?.id as string)?.status, 'cancelled');
-  assert.equal(await workOnce(ctx), false);
+  assert.equal(await ctx.queue.work(), false);
 });
 
 test('regenerar una propuesta y reejecutar una ejecución', async () => {
@@ -474,7 +475,7 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
     body: JSON.stringify({ action: 'produce' }),
   });
   assert.equal(again.status, 400);
-  await workOnce(ctx);
+  await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   assert.equal(rendered.length, 4);
@@ -483,7 +484,7 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
   const [last] = ctx.store.listJobs();
   const rerun = await app.request(`/api/jobs/${last.id}/rerun`, { method: 'POST', headers });
   assert.equal(rerun.status, 200);
-  await workOnce(ctx);
+  await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.iteration, 3);
 
   const detail = await app.request(`/api/jobs/${last.id}`, { headers });
@@ -726,7 +727,7 @@ test('un reel se compone con hyperframes, una escena por lámina', async () => {
       : { ...proposal, template: 'no-existe.html', slides: scenes, script: 'Guion.' };
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
-  await workOnce(ctx);
+  await ctx.queue.work();
   assert.match(prompts[0], /para este formato: reel-hyperframes\.html\./);
   assert.match(prompts[1], /entre 3 y 9 escenas/);
   const produced = ctx.store.getItem(item.id);
@@ -873,7 +874,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(ctx.store.getItem(item.id)?.footage, `${item.id}/material-original.mov`);
   assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
 
-  await workOnce(ctx);
+  await ctx.queue.work();
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
   assert.equal(produced?.footage, `${item.id}/material.mp4`);
@@ -910,7 +911,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     headers,
     body: JSON.stringify({ status: 'ajustes', notes: 'El hook no debe ser pregunta.' }),
   });
-  await workOnce(ctx);
+  await ctx.queue.work();
   assert.match(prompts[2], /Edición actual:/);
   assert.match(prompts[2], /El hook no debe ser pregunta/);
   assert.equal(compositions[1].data.edit?.hook, 'Agentes, [[sin humo]]');

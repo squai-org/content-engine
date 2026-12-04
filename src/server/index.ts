@@ -1,11 +1,12 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { claudeExecutor, type Context } from './agents.ts';
+import { claudeExecutor } from './agents.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
+import { withQueue } from './queue.ts';
 import { instagramPublisher } from './publisher.ts';
 import { mediaTools, videoComposer } from './engines.ts';
 import { createMonitor } from './monitor.ts';
@@ -15,10 +16,12 @@ import { createWorkspace } from './workspace.ts';
 const config = loadConfig();
 mkdirSync(join(config.dataDir, 'media'), { recursive: true });
 
-const store = createStore(join(config.dataDir, 'content.db'));
+const now = () => new Date();
+const store = createStore(join(config.dataDir, 'content.db'), now);
 const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir);
-const ctx: Context = {
+const ctx = withQueue({
   config,
+  now,
   store,
   workspace,
   executor: claudeExecutor(config.claudeBin),
@@ -27,7 +30,7 @@ const ctx: Context = {
   media: mediaTools(config),
   publish: instagramPublisher(),
   monitor: createMonitor(config, store),
-};
+});
 
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));
 serve({ fetch: createApp(ctx).fetch, port: config.port, hostname: config.host });

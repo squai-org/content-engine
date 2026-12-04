@@ -198,7 +198,7 @@ function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
 }
 
-export function createStore(path: string) {
+export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
   const itemColumns = db.prepare('PRAGMA table_info(items)').all() as Row[];
@@ -225,12 +225,11 @@ export function createStore(path: string) {
       hook.enabled ? 1 : 0,
     );
   }
-  db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
   db.exec(
-    `UPDATE items SET status = 'produciendo' WHERE status = 'idea' AND id IN (SELECT item_id FROM jobs WHERE action = 'produce' AND status = 'queued')`,
+    `UPDATE items SET status = 'produciendo' WHERE status = 'idea' AND id IN (SELECT item_id FROM jobs WHERE action = 'produce' AND status IN ('queued', 'running'))`,
   );
 
-  const now = () => new Date().toISOString();
+  const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
     const row = db.prepare('SELECT * FROM items WHERE id = ?').get(id) as Row | undefined;
@@ -378,6 +377,10 @@ export function createStore(path: string) {
         'INSERT INTO jobs (id, action, agent, item_id, run_after, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(id, action, agent, itemId, at, at);
       return db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as Job;
+    },
+
+    requeueInterrupted(): void {
+      db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
     },
 
     claimJob(nowIso: string): Job | null {

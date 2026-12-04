@@ -8,7 +8,7 @@ import { createStore, type NewItem } from '../src/server/db.ts';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import { workOnce } from '../src/server/pipeline.ts';
+import { withQueue } from '../src/server/queue.ts';
 import type { Publication } from '../src/server/publisher.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
@@ -37,8 +37,19 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     PUBLIC_URL: 'https://ce.test',
     ...env,
   });
-  const store = createStore(':memory:');
-  const ctx: Context = {
+  const clock = {
+    current: new Date(),
+    set(date: Date | string) {
+      clock.current = new Date(date);
+    },
+    advance(ms: number) {
+      clock.current = new Date(clock.current.getTime() + ms);
+    },
+  };
+  const now = () => new Date(clock.current);
+  const store = createStore(':memory:', now);
+  const ctx = withQueue({
+    now,
     config: { ...config, seedDir: resolve('seed') },
     store,
     workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
@@ -58,9 +69,9 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
       return { id: '1', permalink: 'https://instagram.com/p/x' };
     },
     monitor: createMonitor(config, store),
-  };
+  });
   ctx.monitor.stop();
-  return { ctx, rendered, published, compositions };
+  return { ctx, clock, rendered, published, compositions };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
@@ -76,10 +87,10 @@ export async function reach(
   ctx: Context,
   status: 'revision' | 'aprobada',
   input: NewItem = { title: 'x', format: 'carrusel' },
-  scheduledAt = new Date(Date.now() + 86400000).toISOString(),
+  scheduledAt = new Date(ctx.now().getTime() + 86400000).toISOString(),
 ): Promise<Item> {
   const pieza = lifecycle.create(ctx, input);
-  await workOnce(ctx);
+  await ctx.queue.work();
   if (status === 'revision') return ctx.store.getItem(pieza.id) as Item;
   return lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: scheduledAt });
 }
