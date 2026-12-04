@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
-import { claudeExecutor } from './agents.ts';
+import { claudeExecutor } from './claude.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
@@ -9,12 +9,13 @@ import { startPipeline } from './pipeline.ts';
 import { withQueue } from './queue.ts';
 import { instagramPublisher } from './publisher.ts';
 import { mediaTools, videoComposer } from './engines.ts';
+import { mediaFolder } from './media.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
 
 const config = loadConfig();
-mkdirSync(join(config.dataDir, 'media'), { recursive: true });
+mkdirSync(mediaFolder(config).root, { recursive: true });
 
 const now = () => new Date();
 const store = createStore(join(config.dataDir, 'content.db'), now);

@@ -1,0 +1,234 @@
+import { readFileSync } from 'node:fs';
+import { buildEdit, type Edit, sceneSeconds, type Slide } from './domain.ts';
+import type { Files } from './media.ts';
+import {
+  buildCompositionHtml,
+  buildSlideHtml,
+  type Composer,
+  type CompositionData,
+  compositionData,
+  gsapPath,
+  localGsap,
+  type Renderer,
+} from './render.ts';
+import { templateMeta, type TemplateInfo } from './workspace.ts';
+
+/**
+ * Template rendering: turns a template plus content into láminas or a video. The template's own
+ * meta (`engine`) is the only thing that decides the engine; the pieza's format plays no part here.
+ */
+
+export type Template = TemplateInfo & { html: string };
+
+/** A recorded video already planned: its edit, where it starts and, in production, its file. */
+export type Footage = { duration: number; edit: Edit; start: number; path?: string };
+export type Content = { service: string } & ({ slides: Slide[] } | { footage: Footage });
+
+export type Engines = { renderer: Renderer; compose: Composer; workspace: { tokens(): string } };
+export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
+
+type Plan =
+  | { engine: 'nativo'; pages: string[] }
+  | { engine: 'hyperframes'; data: CompositionData; footage?: string };
+
+const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'hyperframes';
+
+function plan(engines: Engines, template: Template, content: Content): Plan {
+  if (isVideo(template)) {
+    if ('slides' in content) {
+      return { engine: 'hyperframes', data: compositionData(content.service, content.slides, sceneSeconds) };
+    }
+    const { duration, edit, start, path } = content.footage;
+    return {
+      engine: 'hyperframes',
+      data: { service: content.service, duration, scenes: [], footage: { src: '', start }, edit },
+      footage: path,
+    };
+  }
+  if (!('slides' in content)) throw new Error('El video grabado necesita un template de video.');
+  const tokens = engines.workspace.tokens();
+  const total = content.slides.length;
+  return {
+    engine: 'nativo',
+    pages: content.slides.map((slide, index) =>
+      buildSlideHtml(template.html, tokens, slide, index, total, { service: content.service }),
+    ),
+  };
+}
+
+function summary(template: Template, content: Content, planned: Plan): [string, string] {
+  if (planned.engine === 'nativo') return ['Renderizando láminas', `${planned.pages.length} · ${template.name}`];
+  const seconds = Math.round(planned.data.duration);
+  if ('slides' in content) {
+    return ['Renderizando video', `${content.slides.length} escenas · ${seconds} s · ${template.name}`];
+  }
+  const { edit } = content.footage;
+  return [
+    'Renderizando video',
+    `${seconds} s · ${edit.captions.length} subtítulos · ${edit.moments.length} animaciones · ${template.name}`,
+  ];
+}
+
+/** Renders `content` with `template` into `files`; returns the assets written. */
+export async function render(
+  engines: Engines,
+  template: Template,
+  content: Content,
+  files: Files,
+  { signal, onStep }: RenderOptions = {},
+): Promise<string[]> {
+  signal?.throwIfAborted();
+  const planned = plan(engines, template, content);
+  onStep?.(...summary(template, content, planned));
+  let assets: string[];
+  if (planned.engine === 'hyperframes') {
+    assets = [files.video];
+    await engines.compose({
+      template: template.html,
+      data: planned.data,
+      width: template.width,
+      height: template.height,
+      path: files.path(files.video),
+      ...(planned.footage ? { footage: planned.footage } : {}),
+      signal,
+    });
+  } else {
+    assets = files.images(planned.pages.length);
+    await engines.renderer(
+      planned.pages.map((html, index) => ({
+        html,
+        width: template.width,
+        height: template.height,
+        path: files.path(assets[index]),
+      })),
+    );
+  }
+  signal?.throwIfAborted();
+  return assets;
+}
+
+const PLAYER = `
+(() => {
+  const timeline = (window.__timelines || {}).main;
+  if (!timeline) return;
+  const report = () => parent.postMessage({ player: { time: timeline.time(), playing: !timeline.paused() } }, "*");
+  timeline.eventCallback("onUpdate", report);
+  timeline.eventCallback("onComplete", () => { timeline.pause(); report(); });
+  addEventListener("message", (event) => {
+    const command = event.data && event.data.player;
+    if (!command) return;
+    if (command.seek !== undefined) timeline.pause().seek(command.seek);
+    if (command.play) { if (timeline.progress() >= 1) timeline.seek(0); timeline.play(); }
+    if (command.pause) timeline.pause();
+    report();
+  });
+  timeline.play(0);
+})();`;
+
+const SAMPLE_WORDS =
+  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van etiquetas, notas y acercamientos.';
+
+function sampleFootage(): Footage {
+  const words = SAMPLE_WORDS.split(' ').map((text, index) => ({
+    text,
+    start: 0.2 + index * 0.42,
+    end: 0.2 + index * 0.42 + 0.38,
+  }));
+  const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
+  const built = buildEdit(transcript, {
+    trim: { start: 0, end: transcript.duration },
+    fixes: [],
+    emphasis: [6, 17],
+    hook: 'El título que abre con una [[frase clave]]',
+    cta: 'La llamada a la acción del cierre',
+    moments: [
+      { word: 8, seconds: 2, kind: 'keyword', text: 'Etiqueta' },
+      { word: 14, seconds: 2, kind: 'zoom', text: '' },
+      { word: 19, seconds: 2.2, kind: 'note', text: 'una nota a mano' },
+    ],
+  });
+  return { ...built, start: 0 };
+}
+
+const SAMPLE_SLIDES: Slide[] = [
+  {
+    kicker: 'Guía',
+    title: 'Un título con la [[frase clave]] resaltada',
+    body: 'Línea de apoyo que explica la idea.',
+    note: '(anotación breve y humana)',
+    source: 'Fuente del dato, 2026',
+  },
+  {
+    kicker: 'Paso 1',
+    title: 'Primera idea, [[una sola]] por lámina',
+    body: 'El apoyo desarrolla el título en dos o tres líneas, sin repetirlo.',
+    note: 'Una nota al margen.',
+    source: 'Fuente del dato, 2026',
+  },
+  {
+    kicker: 'Paso 2',
+    title: 'Segunda idea con [[énfasis]]',
+    body: 'Texto de apoyo de ejemplo para medir cuánto cabe en la lámina.',
+    note: 'Otra nota corta.',
+    source: '',
+  },
+  {
+    kicker: 'Paso 3',
+    title: 'Tercera idea, [[directa]]',
+    body: 'El contenido real lo escribe el agente al producir la pieza.',
+    note: '',
+    source: 'Fuente del dato, 2026',
+  },
+  {
+    kicker: 'Paso 4',
+    title: 'Cuarta idea para [[cerrar]] el argumento',
+    body: 'Apoyo breve.',
+    note: 'Última nota.',
+    source: '',
+  },
+  {
+    kicker: 'Cierre',
+    title: 'El cierre con la [[llamada a la acción]]',
+    body: 'Una línea que dice qué hacer ahora.',
+    note: '',
+    source: 'Fuentes del carrusel',
+  },
+];
+
+/** Sample content for a template: a recorded video when it takes one, otherwise sample láminas. */
+function sampleContent(template: Template, service: string, slides: Slide[]): Content {
+  return template.footage && isVideo(template) ? { service, footage: sampleFootage() } : { service, slides };
+}
+
+function fromHtml(html: string): Template | null {
+  const meta = templateMeta(html);
+  return meta ? { name: '', ...meta, html } : null;
+}
+
+export type Preview = Omit<TemplateInfo, 'name'> & { duration?: number; slides: string[] };
+
+/** HTML of `html` filled with sample content, one page per lámina or a single playable video page. */
+export function preview(engines: Engines, html: string, service: string): Preview | null {
+  const template = fromHtml(html);
+  if (!template) return null;
+  const { name: _name, html: _html, ...meta } = template;
+  const multiple = meta.formats.includes('carrusel') || meta.formats.includes('reel');
+  const content = sampleContent(template, service, multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1));
+  const planned = plan(engines, template, content);
+  if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
+  const page = localGsap(
+    buildCompositionHtml(html, engines.workspace.tokens(), planned.data),
+    `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
+  ).replace(/<\/body>/i, () => `<script>${PLAYER}</script></body>`);
+  return { ...meta, duration: planned.data.duration, slides: [page] };
+}
+
+/** The template when it is a reel template that renders as video, the only kind with a video sample. */
+export function sampleTemplate(html: string): Template | null {
+  const template = fromHtml(html);
+  return template?.formats.includes('reel') && isVideo(template) ? template : null;
+}
+
+export function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
+  return render(engines, template, sampleContent(template, service, SAMPLE_SLIDES.slice(0, 4)), files);
+}
