@@ -68,7 +68,20 @@ export type ItemEvent = { id: number; item_id: string; at: string; kind: string;
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
-export type Job = {
+/** Lo que costó y consumió una ejecución de Claude Code, tal como lo informa su línea `result`. */
+export type Usage = {
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  turns: number;
+  duration_ms: number;
+  /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
+  session_id: string;
+};
+
+export type Job = Usage & {
   id: string;
   action: Action;
   agent: string;
@@ -109,7 +122,13 @@ export type Allowed = {
 };
 
 /** Una pieza tal como la entrega la API. */
-export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+export type ItemView = Item & {
+  allowed: Allowed;
+  events?: ItemEvent[];
+  job?: Job | null;
+  /** Uso acumulado de las ejecuciones de la pieza. */
+  cost?: Usage;
+};
 
 export type MediaInsight = {
   id: string;
@@ -272,6 +291,13 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
     weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
     time: `${get('hour')}:${get('minute')}`,
   };
+}
+
+/** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
+export function weekStart(now: Date, timezone: string): Date {
+  const { date, weekday } = localClock(now, timezone);
+  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * 86_400_000);
+  return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
 /**

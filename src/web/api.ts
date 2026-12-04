@@ -22,6 +22,7 @@ export type {
   Slot,
   Status,
   Taxonomy,
+  Usage,
 } from '../server/domain.ts';
 export { FORMATS, fromZonedInput, isVideo, localClock, LOG_LEVELS, logLine, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
 
@@ -52,6 +53,16 @@ export const FORMAT_LABEL: Record<Format, string> = {
   reel: 'Reel',
   story: 'Story',
 };
+/** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
+export function usd(amount: number): string {
+  return `US$ ${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`;
+}
+
+/** Tokens en miles ("12,3 k") desde mil. */
+export function tokens(count: number): string {
+  return count < 1000 ? String(count) : `${(count / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} k`;
+}
+
 export const JOB_LABEL: Record<JobStatus, string> = {
   queued: 'En cola',
   running: 'En curso',

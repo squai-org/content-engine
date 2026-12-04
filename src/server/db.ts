@@ -17,6 +17,7 @@ import {
   type Spec,
   type Status,
   type Taxonomy,
+  type Usage,
 } from './domain.ts';
 
 
@@ -107,6 +108,27 @@ CREATE INDEX IF NOT EXISTS logs_at ON logs (at);
 `;
 
 const MAX_EVENT_BODY = 20000;
+
+/** Columnas de uso de `jobs`, que se suman intento a intento. `session_id` guarda la del último. */
+const USAGE_SUMS = [
+  'cost_usd',
+  'input_tokens',
+  'output_tokens',
+  'cache_read_tokens',
+  'cache_write_tokens',
+  'turns',
+  'duration_ms',
+] as const;
+const ZERO_USAGE: Usage = {
+  cost_usd: 0,
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  turns: 0,
+  duration_ms: 0,
+  session_id: '',
+};
 const KEEP_JOBS = 300;
 const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const LOG_LIMIT = 200;
@@ -162,6 +184,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
   }
+  const jobColumns = db.prepare('PRAGMA table_info(jobs)').all() as Row[];
+  for (const column of [...USAGE_SUMS, 'session_id']) {
+    if (jobColumns.some((existing) => existing.name === column)) continue;
+    const type = column === 'session_id' ? `TEXT NOT NULL DEFAULT ''` : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
+    db.exec(`ALTER TABLE jobs ADD COLUMN ${column} ${type}`);
+  }
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -187,6 +215,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     db.prepare(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ).run(key, JSON.stringify(value));
+  }
+
+  function sumUsage(where: string, params: string[]): Usage {
+    const sums = USAGE_SUMS.map((column) => `COALESCE(SUM(${column}), 0) AS ${column}`).join(', ');
+    const row = db.prepare(`SELECT ${sums} FROM jobs ${where}`).get(...params) as Row;
+    return { ...ZERO_USAGE, ...(row as unknown as Usage), session_id: '' };
   }
 
   return {
@@ -381,6 +415,26 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
         .get(itemId) as Row | undefined;
       return row ? (row as unknown as Job) : null;
+    },
+
+    /** Suma el uso de un intento al de la ejecución. */
+    addJobUsage(id: string, usage: Usage): void {
+      const sums = USAGE_SUMS.map((column) => `${column} = ${column} + ?`).join(', ');
+      db.prepare(`UPDATE jobs SET ${sums}, session_id = ? WHERE id = ?`).run(
+        ...USAGE_SUMS.map((column) => usage[column]),
+        usage.session_id,
+        id,
+      );
+    },
+
+    /** Uso acumulado de las ejecuciones de una pieza. */
+    itemUsage(itemId: string): Usage {
+      return sumUsage(`WHERE item_id = ?`, [itemId]);
+    },
+
+    /** Uso acumulado de las ejecuciones creadas desde `sinceIso`. */
+    usageSince(sinceIso: string): Usage {
+      return sumUsage(`WHERE created_at >= ?`, [sinceIso]);
     },
 
     countJobsSince(sinceIso: string): number {

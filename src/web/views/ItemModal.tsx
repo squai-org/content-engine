@@ -15,6 +15,7 @@ import {
   toZonedInput,
   upload,
   uploadFootage,
+  usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
 import { Icon, Modal } from '../ui.tsx';
@@ -193,6 +194,7 @@ export function ItemModal({
           <span className="pill">Nueva idea</span>
         )}
         {produced && <span className="muted">Versión {item.iteration}</span>}
+        {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
         {item?.job && (
           <button type="button" className="plain" onClick={() => onShowJob(item.job?.id as string)}>
