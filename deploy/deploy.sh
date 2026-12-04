@@ -7,6 +7,7 @@ APP_HOME="${APP_HOME:-/var/lib/content-engine/home}"
 SERVICE="${SERVICE:-content-engine}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:8787/api/health}"
 BRANCH="${BRANCH:-main}"
+WAIT_SECONDS="${DEPLOY_WAIT_SECONDS:-600}"
 BROWSERS="${PLAYWRIGHT_BROWSERS_PATH:-/opt/ms-playwright}"
 PLAYWRIGHT_CLI="${PLAYWRIGHT_CLI:-$APP_DIR/node_modules/.bin/playwright-core}"
 TARGET="${1:-origin/$BRANCH}"
@@ -71,11 +72,25 @@ healthy() {
   return 1
 }
 
+wait_idle() {
+  local waited=0
+  while [ "$waited" -lt "$WAIT_SECONDS" ]; do
+    if ! curl -fsS --max-time 3 "$HEALTH_URL" 2>/dev/null | grep -q '"busy": *true'; then
+      return 0
+    fi
+    [ "$waited" -eq 0 ] && echo "Hay una ejecución corriendo. Espero hasta ${WAIT_SECONDS}s."
+    sleep 5
+    waited=$((waited + 5))
+  done
+  echo "Sigue ocupado tras ${WAIT_SECONDS}s. Reinicio igual; la ejecución se reintentará desde cero."
+}
+
 activate() {
   if [ -f "$APP_DIR/deploy/$SERVICE.service" ]; then
     install -m 644 "$APP_DIR/deploy/$SERVICE.service" "/etc/systemd/system/$SERVICE.service"
     systemctl daemon-reload
   fi
+  wait_idle
   systemctl restart "$SERVICE" || return 1
   healthy
 }

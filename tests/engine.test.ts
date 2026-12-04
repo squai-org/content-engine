@@ -259,6 +259,31 @@ test('api: estado, conexión y analítica de instagram', async () => {
   assert.equal(await status(), false);
 });
 
+test('health avisa si hay una ejecución corriendo', async () => {
+  let release = () => {};
+  let started = () => {};
+  const running = new Promise<void>((done) => {
+    started = done;
+  });
+  const { ctx } = setup(
+    () =>
+      new Promise((done) => {
+        release = () => done(proposal);
+        started();
+      }),
+  );
+  const app = createApp(ctx);
+  const health = async () => (await app.request('/api/health')).json();
+  assert.deepEqual(await health(), { ok: true, busy: false });
+  lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  const work = ctx.queue.work();
+  await running;
+  assert.deepEqual(await health(), { ok: true, busy: true });
+  release();
+  await work;
+  assert.deepEqual(await health(), { ok: true, busy: false });
+});
+
 test('api exige sesión y protege rutas de archivos', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
