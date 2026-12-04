@@ -4,6 +4,7 @@ import {
   FORMAT_LABEL,
   FORMATS,
   type Format,
+  fromZonedInput,
   isBusy,
   isVideo,
   type ItemView,
@@ -11,6 +12,7 @@ import {
   STATUS_LABEL,
   type Status,
   type Taxonomy,
+  toZonedInput,
   upload,
   uploadFootage,
 } from '../api.ts';
@@ -21,6 +23,8 @@ type Props = {
   itemId: string | null;
   draft: Draft | null;
   taxonomy: Taxonomy;
+  /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
+  timezone: string;
   onClose: () => void;
   onChanged: () => void;
   onCreated: (id: string) => void;
@@ -44,18 +48,7 @@ type Fields = {
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
-function toLocalInput(iso: string | null): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function fromLocalInput(value: string): string | null {
-  return value ? new Date(value).toISOString() : null;
-}
-
-function fieldsOf(item: ItemView | null, draft: Draft | null): Fields {
+function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string): Fields {
   return {
     title: item?.title ?? '',
     message: item?.message ?? '',
@@ -64,7 +57,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null): Fields {
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
-    scheduled_at: toLocalInput(item?.scheduled_at ?? draft?.scheduled_at ?? null),
+    scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     copy: item?.copy ?? '',
     notes: item?.notes ?? '',
     first_comment: item?.first_comment ?? '',
@@ -75,13 +68,14 @@ export function ItemModal({
   itemId,
   draft,
   taxonomy,
+  timezone,
   onClose,
   onChanged,
   onCreated,
   onShowJob,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
-  const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft));
+  const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
@@ -94,8 +88,8 @@ export function ItemModal({
     if (!itemId) return;
     const loaded = await api<ItemView>(`/items/${itemId}`);
     setItem(loaded);
-    if (!dirtyRef.current) setFields(fieldsOf(loaded, null));
-  }, [itemId]);
+    if (!dirtyRef.current) setFields(fieldsOf(loaded, null, timezone));
+  }, [itemId, timezone]);
 
   useEffect(() => {
     load().catch((failure) => setError((failure as Error).message));
@@ -121,7 +115,7 @@ export function ItemModal({
     }
   }
 
-  const payload = () => ({ ...fields, scheduled_at: fromLocalInput(fields.scheduled_at) });
+  const payload = () => ({ ...fields, scheduled_at: fromZonedInput(fields.scheduled_at, timezone) });
 
   async function create() {
     setError('');
@@ -158,7 +152,7 @@ export function ItemModal({
     try {
       const query = itemId ? `?except=${itemId}` : '';
       const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
-      if (at) set('scheduled_at', toLocalInput(at));
+      if (at) set('scheduled_at', toZonedInput(at, timezone));
       else setError('No hay horarios definidos. Agrégalos en Automatización.');
     } catch (failure) {
       setError((failure as Error).message);
@@ -330,7 +324,7 @@ export function ItemModal({
               </select>
             </label>
             <div className="row">
-              <span>Fecha</span>
+              <span title={`Hora de ${timezone}`}>Fecha</span>
               <input
                 type="datetime-local"
                 value={fields.scheduled_at}

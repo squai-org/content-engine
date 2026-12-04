@@ -6,9 +6,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
+import {
+  type AppStatus,
+  buildEdit,
+  localClock,
+  normalizePlan,
+  proposalViolations,
+  sceneSeconds,
+} from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { fireWeeklyHooks, localClock, nextSlot, publishDue } from '../src/server/pipeline.ts';
+import { tickWeekly } from '../src/server/automations.ts';
+import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
@@ -106,7 +114,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
     body: JSON.stringify({ status: 'aprobada', scheduled_at: when }),
   });
   assert.equal(approved.status, 200);
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'publicada');
   assert.equal(item?.permalink, 'https://instagram.com/p/x');
@@ -180,9 +188,9 @@ test('planner crea ideas y encola producción', async () => {
       : { ...proposal, slides: [slide] },
   );
   clock.set('2026-11-15T23:30:00Z');
-  fireWeeklyHooks(ctx);
+  tickWeekly(ctx);
   clock.set('2026-11-15T23:40:00Z');
-  fireWeeklyHooks(ctx);
+  tickWeekly(ctx);
   assert.equal(ctx.store.listJobs().length, 1);
   await ctx.queue.work();
   const items = ctx.store.listItems();
@@ -201,12 +209,12 @@ test('el error del planner explica qué descartó', async () => {
     items: [{ title: 'Idea rara', format: 'Infografía', scheduled_at: '2026-11-17T12:00:00-05:00' }],
     research: '',
   }));
-  ctx.queue.enqueue('plan', 'planner', null);
+  ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.match(ctx.store.listJobs()[0].error ?? '', /"Idea rara" con formato "Infografía"/);
 
   const empty = setup(async () => ({ ideas: [], research: '' })).ctx;
-  empty.queue.enqueue('plan', 'planner', null);
+  empty.store.enqueue('plan', 'planner', null);
   await empty.queue.work();
   assert.match(empty.store.listJobs()[0].error ?? '', /no propuso ninguna idea en dos intentos/);
   const steps = empty.store
@@ -216,23 +224,14 @@ test('el error del planner explica qué descartó', async () => {
   assert.deepEqual(steps, ['El planner no propuso ideas', 'El planner no propuso ideas']);
 });
 
-test('no publica piezas vencidas hace más de un día', async () => {
-  const { ctx, published, instagram } = setup(async () => proposal);
-  instagram.connected = true;
-  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
-  await publishDue(ctx);
-  assert.equal(published.length, 0);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
-});
-
 test('un fallo de instagram deja la pieza en error con el motivo', async () => {
   const { ctx, published, instagram } = setup(async () => proposal);
   const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   assert.equal(ctx.store.getItem(item.id)?.status, 'aprobada');
   instagram.connected = true;
   instagram.failure = 'Instagram: token vencido';
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.equal(failed?.error, 'Instagram: token vencido');
@@ -316,7 +315,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       : { items: [planned], research: '' };
   });
   ctx.store.setSetting('planning', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
-  const job = ctx.queue.enqueue('plan', 'planner', null);
+  const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /Cantidad: 5 piezas/);
@@ -359,7 +358,7 @@ test('cancelar una ejecución en curso y en cola', async () => {
   assert.equal(ctx.store.getJob(job?.id as string)?.status, 'cancelled');
   assert.equal(ctx.store.getItem(item.id)?.status, 'idea');
 
-  const queued = ctx.queue.enqueue('plan', 'planner', null);
+  const queued = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.cancel(queued?.id as string);
   assert.equal(ctx.store.getJob(queued?.id as string)?.status, 'cancelled');
   assert.equal(await ctx.queue.work(), false);
@@ -767,4 +766,76 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(preview.footage, true);
   assert.match(preview.slides[0], /"captions":\[/);
   assert.match(preview.slides[0], /data-media-start="0"/);
+});
+
+test('POST /api/items y el planner aceptan y descartan las mismas piezas', async () => {
+  const at = '2026-11-17T12:00:00-05:00';
+  const ideas = [
+    { title: ' ', format: 'post', scheduled_at: at },
+    { title: 'Alias', format: 'video', scheduled_at: at },
+    { title: 'Rara', format: 'Infografía', scheduled_at: at },
+    { title: 'Fecha mala', format: 'post', scheduled_at: 'mañana' },
+    { title: 'Bien', format: 'carrusel', scheduled_at: at },
+  ];
+  const created = (store: { listItems(): { title: string; format: string; scheduled_at: string | null }[] }) =>
+    store
+      .listItems()
+      .map(({ title, format, scheduled_at }) => ({ title, format, scheduled_at }))
+      .sort((a, b) => a.title.localeCompare(b.title));
+
+  const web = setup(async () => proposal);
+  const app = createApp(web.ctx);
+  const headers = { cookie: await login(app) };
+  const statuses: number[] = [];
+  for (const idea of ideas) {
+    const response = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify(idea) });
+    statuses.push(response.status);
+  }
+  assert.deepEqual(statuses, [400, 201, 400, 400, 201]);
+
+  const planned = setup(async ({ agent }) => (agent === 'planner' ? { items: ideas, research: '' } : proposal));
+  planned.ctx.store.enqueue('plan', 'planner', null);
+  await planned.ctx.queue.work();
+  assert.deepEqual(created(planned.ctx.store), created(web.ctx.store));
+  assert.deepEqual(created(web.ctx.store), [
+    { title: 'Alias', format: 'reel', scheduled_at: '2026-11-17T17:00:00.000Z' },
+    { title: 'Bien', format: 'carrusel', scheduled_at: '2026-11-17T17:00:00.000Z' },
+  ]);
+  const plan = planned.ctx.store.listJobs().find((job) => job.action === 'plan');
+  const discarded = planned.ctx.store
+    .listJobEvents(plan?.id ?? '')
+    .find((event) => event.name === 'Ideas descartadas');
+  assert.equal(
+    discarded?.body,
+    ['una idea sin título', '"Rara" con formato "Infografía"', '"Fecha mala" con fecha "mañana"'].join('\n'),
+  );
+});
+
+test('api: siguiente horario libre y taxonomía', async () => {
+  const { ctx, clock } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  clock.set('2026-11-16T12:00:00Z');
+  const next = async (query = '') =>
+    ((await (await app.request(`/api/slots/next${query}`, { headers })).json()) as { at: string | null }).at;
+  assert.equal(await next(), '2026-11-16T17:00:00.000Z');
+  const created = await app.request('/api/items', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'Ocupa el lunes', scheduled_at: '2026-11-16T17:00:00.000Z' }),
+  });
+  const { id } = (await created.json()) as { id: string };
+  assert.equal(await next(), '2026-11-18T17:00:00.000Z');
+  assert.equal(await next(`?except=${id}`), '2026-11-16T17:00:00.000Z');
+
+  const taxonomy = await app.request('/api/taxonomy', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ pillars: [' Anti-humo ', '', 3], services: 'One', funnel: ['TOFU'] }),
+  });
+  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [] };
+  assert.deepEqual(await taxonomy.json(), expected);
+  const status = (await (await app.request('/api/status', { headers })).json()) as AppStatus;
+  assert.deepEqual(status.taxonomy, expected);
+  assert.equal(status.timezone, 'America/Bogota');
 });

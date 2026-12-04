@@ -3,12 +3,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
-import type { Context } from './agents.ts';
+import * as automations from './automations.ts';
+import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, isFormat, isStatus } from './domain.ts';
+import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
-import { fireHook, nextSlot } from './pipeline.ts';
+import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
 import { isKind } from './workspace.ts';
 
@@ -41,7 +42,6 @@ const TEXT_FIELDS = [
   'notes',
   'first_comment',
 ] as const;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
@@ -118,7 +118,7 @@ export function createApp(ctx: Context): Hono {
       taxonomy: store.getTaxonomy(),
       planning: store.getPlanning(),
       paused: ctx.monitor.pausedReason(),
-    }),
+    } satisfies AppStatus),
   );
 
   app.put('/api/planning', async (c) => {
@@ -129,7 +129,7 @@ export function createApp(ctx: Context): Hono {
         weekday: Number(slot.weekday),
         time: String(slot.time ?? ''),
       }))
-      .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && TIME.test(slot.time))
+      .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
     store.setSetting('planning', { pieces, slots });
     return c.json(store.getPlanning());
@@ -252,20 +252,9 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const body = (await c.req.json()) as Record<string, string | null>;
-    if (!body.title?.trim()) return c.json({ error: 'El título es obligatorio.' }, 400);
-    const item = lifecycle.create(ctx, {
-      title: body.title.trim(),
-      message: body.message ?? '',
-      pillar: body.pillar ?? '',
-      format: isFormat(body.format) ? body.format : 'post',
-      service: body.service ?? '',
-      funnel: body.funnel ?? '',
-      cta: body.cta ?? '',
-      scheduled_at: body.scheduled_at ?? null,
-      first_comment: body.first_comment ?? '',
-    });
-    return c.json(lifecycle.view(item), 201);
+    const input = normalizeNewItem(await c.req.json());
+    if (!input.ok) return c.json({ error: input.error }, 400);
+    return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
@@ -295,12 +284,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.delete('/api/items/:id', async (c) => {
-    const id = c.req.param('id');
-    if (!store.getItem(id)) return c.json({ ok: true });
-    const active = store.latestJob(id);
-    if (active) await ctx.queue.cancel(active.id);
-    store.deleteItem(id);
-    media.remove(id);
+    await lifecycle.remove(ctx, c.req.param('id'));
     return c.json({ ok: true });
   });
 
@@ -312,16 +296,12 @@ export function createApp(ctx: Context): Hono {
       return c.json({ error: `Formatos permitidos: ${UPLOAD_EXTENSIONS.join(', ')}.` }, 400);
     }
     const asset = media.upload(item.id, extension, Buffer.from(await c.req.arrayBuffer()));
-    const assets = c.req.query('mode') === 'append' ? [...item.assets, asset] : [asset];
-    let updated;
     try {
-      updated = lifecycle.edit(ctx, item.id, { assets });
+      return c.json(lifecycle.view(lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
     } catch (error) {
       media.discard(asset);
       throw error;
     }
-    store.addEvent(item.id, 'archivo', asset);
-    return c.json(lifecycle.view(updated));
   });
 
   app.post('/api/items/:id/footage', async (c) => {
@@ -369,30 +349,13 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/hooks', (c) => c.json(store.listHooks()));
 
   app.patch('/api/hooks/:id', async (c) => {
-    const hook = store.getHook(c.req.param('id'));
-    if (!hook) return c.json({ error: 'No existe.' }, 404);
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const patch: Parameters<typeof store.updateHook>[1] = {};
-    if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
-    if (typeof body.agent === 'string' && workspace.list('agents').includes(`${body.agent}.md`)) {
-      patch.agent = body.agent;
-    }
-    if (typeof body.weekday === 'number' && body.weekday >= 0 && body.weekday <= 6) {
-      patch.weekday = body.weekday;
-    }
-    if (typeof body.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
-      patch.time = body.time;
-    }
-    store.updateHook(hook.id, patch);
-    return c.json(store.getHook(hook.id));
+    const hook = automations.edit(ctx, c.req.param('id'), await c.req.json());
+    return hook ? c.json(hook) : c.json({ error: 'No existe.' }, 404);
   });
 
-  app.post('/api/hooks/:id/fire', (c) => {
-    const hook = store.getHook(c.req.param('id'));
-    if (!hook || hook.trigger !== 'weekly') return c.json({ error: 'No existe.' }, 404);
-    fireHook(ctx, hook);
-    return c.json({ ok: true });
-  });
+  app.post('/api/hooks/:id/fire', (c) =>
+    automations.fire(store, c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: 'No existe.' }, 404),
+  );
 
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };

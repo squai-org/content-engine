@@ -1,14 +1,9 @@
-import type {
-  Format,
-  ItemView,
-  JobStatus,
-  Planning,
-  Status,
-  Taxonomy,
-} from '../server/domain.ts';
+import type { Format, ItemView, JobStatus, Status } from '../server/domain.ts';
 
 export type {
   Allowed,
+  AppStatus,
+  ConnectionInfo,
   Format,
   Hook,
   Insights,
@@ -19,20 +14,15 @@ export type {
   JobStatus,
   MediaInsight,
   Planning,
+  ServerSample,
+  ServerSnapshot,
   Slide,
   Slot,
   Status,
   Taxonomy,
 } from '../server/domain.ts';
-export { FORMATS, isVideo, MAX_CAPTION } from '../server/domain.ts';
+export { FORMATS, fromZonedInput, isVideo, localClock, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
 
-export type AppStatus = {
-  instagram: boolean;
-  timezone: string;
-  taxonomy: Taxonomy;
-  planning: Planning;
-  paused: string;
-};
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {
   width: number;
@@ -44,27 +34,6 @@ export type TemplatePreview = {
   slides: string[];
 };
 export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
-export type Sample = { at: number; cpu: number; memory: number };
-export type ServerSnapshot = {
-  limits: { ocpu: number; memoryGb: number; storageGb: number; egressTb: number };
-  cpu: { used: number; cores: number; load: number };
-  memory: { used: number; total: number };
-  disk: { total: number; used: number; media: number; workspace: number; database: number };
-  egress: { month: string; bytes: number };
-  uptime: number;
-  jobsToday: number;
-  warnings: string[];
-  history: Sample[];
-};
-/** Lo que devuelve /api/connections sobre Instagram. */
-export type InstagramStatus = {
-  configured: boolean;
-  redirectUri: string;
-  connected: boolean;
-  username: string | null;
-  expiresAt: number | null;
-};
-
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
   produciendo: 'Produciendo',

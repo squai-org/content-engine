@@ -115,7 +115,7 @@ export function Automation({ status, onSaved }: Props) {
                     <input
                       type="time"
                       value={hook.time ?? '18:00'}
-                      onChange={(event) => patch(hook.id, { time: event.target.value })}
+                      onChange={(event) => event.target.value && patch(hook.id, { time: event.target.value })}
                     />
                     <button
                       type="button"

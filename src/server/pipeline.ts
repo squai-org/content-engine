@@ -1,38 +1,10 @@
-import type { Context } from './agents.ts';
-import type { Hook, Slot } from './domain.ts';
+import { tickWeekly } from './automations.ts';
+import type { Context } from './context.ts';
+import { localClock, type Slot, zonedToUtc } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
-import { mediaFolder } from './media.ts';
-
-const STALE_MS = 24 * 60 * 60 * 1000;
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-export function localClock(now: Date, timezone: string): { date: string; weekday: number; time: string } {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-    weekday: 'short',
-  }).formatToParts(now);
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
-  return {
-    date: `${get('year')}-${get('month')}-${get('day')}`,
-    weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
-    time: `${get('hour')}:${get('minute')}`,
-  };
-}
-
-function zonedToUtc(date: string, time: string, timezone: string): Date {
-  const guess = new Date(`${date}T${time}:00Z`);
-  const clock = localClock(guess, timezone);
-  const shown = new Date(`${clock.date}T${clock.time}:00Z`);
-  return new Date(guess.getTime() - (shown.getTime() - guess.getTime()));
 }
 
 export function nextSlot(
@@ -58,47 +30,10 @@ export function nextSlot(
   return null;
 }
 
-export function fireHook(ctx: Context, hook: Hook): void {
-  ctx.queue.enqueue(hook.action, hook.agent, null);
-}
-
-export function fireWeeklyHooks(ctx: Context): void {
-  const clock = localClock(ctx.now(), ctx.config.timezone);
-  for (const hook of ctx.store.listHooks()) {
-    if (!hook.enabled || hook.trigger !== 'weekly' || hook.time === null) continue;
-    if (hook.weekday !== clock.weekday || clock.time < hook.time) continue;
-    if (hook.last_fired === clock.date) continue;
-    ctx.store.updateHook(hook.id, { last_fired: clock.date });
-    fireHook(ctx, hook);
-  }
-}
-
-export async function publishDue(ctx: Context): Promise<void> {
-  if (!ctx.instagram.ready()) return;
-  const now = ctx.now();
-  for (const item of ctx.store.dueItems(now.toISOString())) {
-    if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
-      lifecycle.publishFailed(ctx, item, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
-      continue;
-    }
-    const publishing = lifecycle.publishStarted(ctx, item);
-    try {
-      const result = await ctx.instagram.publish({
-        format: publishing.format,
-        caption: publishing.copy,
-        firstComment: publishing.first_comment,
-        mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
-      });
-      lifecycle.published(ctx, publishing, result);
-    } catch (error) {
-      lifecycle.publishFailed(ctx, publishing, message(error));
-    }
-  }
-}
-
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {
   let ticking = false;
   ctx.store.pruneJobs();
+  lifecycle.recover(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {
@@ -111,8 +46,8 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     if (ticking) return;
     ticking = true;
     try {
-      fireWeeklyHooks(ctx);
-      await publishDue(ctx);
+      tickWeekly(ctx);
+      await lifecycle.publishDue(ctx);
     } catch (error) {
       console.error(message(error));
     } finally {

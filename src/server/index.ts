@@ -7,7 +7,7 @@ import { graphInstagram } from './instagram.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
-import { withQueue } from './queue.ts';
+import { createContext } from './wiring.ts';
 import { mediaTools, videoComposer } from './engines.ts';
 import { mediaFolder } from './media.ts';
 import { createMonitor } from './monitor.ts';
@@ -20,7 +20,7 @@ mkdirSync(mediaFolder(config).root, { recursive: true });
 const now = () => new Date();
 const store = createStore(join(config.dataDir, 'content.db'), now);
 const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir);
-const ctx = withQueue({
+const ctx = createContext({
   config,
   now,
   store,

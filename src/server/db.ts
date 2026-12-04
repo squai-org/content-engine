@@ -4,12 +4,12 @@ import {
   type Action,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
-  type Format,
   type Hook,
   type Item,
   type ItemEvent,
   type Job,
   type JobEvent,
+  type NewItem,
   type Planning,
   type Spec,
   type Status,
@@ -17,16 +17,8 @@ import {
 } from './domain.ts';
 
 
-export type NewItem = {
-  title: string;
-  message?: string;
-  pillar?: string;
-  format?: Format;
-  service?: string;
-  funnel?: string;
-  cta?: string;
-  scheduled_at?: string | null;
-};
+/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto. */
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem>;
 
 type Row = Record<string, unknown>;
 
@@ -99,42 +91,6 @@ CREATE TABLE IF NOT EXISTS hooks (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
-const DEFAULT_HOOKS: Omit<Hook, 'last_fired'>[] = [
-  {
-    id: 'parrilla-semanal',
-    name: 'Parrilla semanal',
-    trigger: 'weekly',
-    status: null,
-    weekday: 0,
-    time: '18:00',
-    action: 'plan',
-    agent: 'planner',
-    enabled: true,
-  },
-  {
-    id: 'producir-propuesta',
-    name: 'Producir propuesta',
-    trigger: 'status',
-    status: 'idea',
-    weekday: null,
-    time: null,
-    action: 'produce',
-    agent: 'productor',
-    enabled: true,
-  },
-  {
-    id: 'aplicar-ajustes',
-    name: 'Aplicar ajustes',
-    trigger: 'status',
-    status: 'ajustes',
-    weekday: null,
-    time: null,
-    action: 'revise',
-    agent: 'revisor',
-    enabled: true,
-  },
-];
-
 const MAX_EVENT_BODY = 20000;
 const KEEP_JOBS = 300;
 
@@ -181,27 +137,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
   }
-  const insertHook = db.prepare(
-    `INSERT OR IGNORE INTO hooks (id, name, trigger, status, weekday, time, action, agent, enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  for (const hook of DEFAULT_HOOKS) {
-    insertHook.run(
-      hook.id,
-      hook.name,
-      hook.trigger,
-      hook.status,
-      hook.weekday,
-      hook.time,
-      hook.action,
-      hook.agent,
-      hook.enabled ? 1 : 0,
-    );
-  }
-  db.exec(
-    `UPDATE items SET status = 'produciendo' WHERE status = 'idea' AND id IN (SELECT item_id FROM jobs WHERE action = 'produce' AND status IN ('queued', 'running'))`,
-  );
-
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -235,7 +170,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    createItem(input: NewItem): Item {
+    createItem(input: ItemSeed): Item {
       const id = randomUUID();
       const at = now();
       db.prepare(
@@ -284,12 +219,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return rows.map((row) => row.title as string);
     },
 
-    dueItems(nowIso: string): Item[] {
+    /** Las piezas en `status` con fecha hasta `untilIso`, la más antigua primero. */
+    scheduledUntil(status: Status, untilIso: string): Item[] {
       const rows = db
         .prepare(
-          `SELECT * FROM items WHERE status = 'aprobada' AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at`,
+          `SELECT * FROM items WHERE status = ? AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at`,
         )
-        .all(nowIso) as Row[];
+        .all(status, untilIso) as Row[];
       return rows.map(toItem);
     },
 
@@ -453,6 +389,27 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     listHooks(): Hook[] {
       return (db.prepare('SELECT * FROM hooks ORDER BY rowid').all() as Row[]).map(toHook);
+    },
+
+    /** Inserta las que falten; las que ya existen quedan como están. */
+    seedHooks(hooks: Omit<Hook, 'last_fired'>[]): void {
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO hooks (id, name, trigger, status, weekday, time, action, agent, enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const hook of hooks) {
+        insert.run(
+          hook.id,
+          hook.name,
+          hook.trigger,
+          hook.status,
+          hook.weekday,
+          hook.time,
+          hook.action,
+          hook.agent,
+          hook.enabled ? 1 : 0,
+        );
+      }
     },
 
     getHook(id: string): Hook | null {

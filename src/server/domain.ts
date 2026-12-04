@@ -139,6 +139,39 @@ export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]
 export type Slot = { weekday: number; time: string };
 export type Planning = { pieces: number; slots: Slot[] };
 
+/** Lo que devuelve GET /api/status. Las fechas de las piezas se leen y se escriben en `timezone`. */
+export type AppStatus = {
+  instagram: boolean;
+  timezone: string;
+  taxonomy: Taxonomy;
+  planning: Planning;
+  paused: string;
+};
+
+export type ServerSample = { at: number; cpu: number; memory: number };
+
+/** Lo que devuelve GET /api/server: el uso de la máquina frente a la capa gratuita. */
+export type ServerSnapshot = {
+  limits: { ocpu: number; memoryGb: number; storageGb: number; egressTb: number };
+  cpu: { used: number; cores: number; load: number };
+  memory: { used: number; total: number };
+  disk: { total: number; used: number; media: number; workspace: number; database: number };
+  egress: { month: string; bytes: number };
+  uptime: number;
+  jobsToday: number;
+  warnings: string[];
+  history: ServerSample[];
+};
+
+/** Lo que devuelve GET /api/connections sobre la cuenta de Instagram. */
+export type ConnectionInfo = {
+  configured: boolean;
+  redirectUri: string;
+  connected: boolean;
+  username: string | null;
+  expiresAt: number | null;
+};
+
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
   slots: [
@@ -169,6 +202,67 @@ export function isFormat(value: unknown): value is Format {
   return FORMATS.includes(value as Format);
 }
 
+/** Una hora del día como "HH:MM", de 00:00 a 23:59. */
+export function isTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/** La fecha, el día de la semana (0 = domingo) y la hora que marca el reloj en `timezone`. */
+export function localClock(now: Date, timezone: string): { date: string; weekday: number; time: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
+    time: `${get('hour')}:${get('minute')}`,
+  };
+}
+
+/**
+ * El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM).
+ * En un cambio de horario: si esa hora se repite, el primer instante; si no existe, se corre hacia adelante.
+ */
+export function zonedToUtc(date: string, time: string, timezone: string): Date {
+  const wall = Date.parse(`${date}T${time}:00Z`);
+  const offset = (instant: number) => {
+    const clock = localClock(new Date(instant), timezone);
+    return Date.parse(`${clock.date}T${clock.time}:00Z`) - instant;
+  };
+  // Hay a lo sumo un cambio de horario por día: los desfases de un día antes y uno después cubren ambos lados.
+  const DAY = 86_400_000;
+  const before = wall - offset(wall - DAY);
+  const after = wall - offset(wall + DAY);
+  const matches = (instant: number) => {
+    const clock = localClock(new Date(instant), timezone);
+    return clock.date === date && clock.time === time;
+  };
+  const valid = [before, after].filter(matches);
+  // Sin coincidencia la hora cae en el salto; con el desfase de antes del salto queda corrida hacia adelante.
+  return new Date(valid.length ? Math.min(...valid) : before);
+}
+
+/** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */
+export function toZonedInput(iso: string | null, timezone: string): string {
+  if (!iso) return '';
+  const clock = localClock(new Date(iso), timezone);
+  return `${clock.date}T${clock.time}`;
+}
+
+/** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
+export function fromZonedInput(value: string, timezone: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(value);
+  return match ? zonedToUtc(match[1], match[2], timezone).toISOString() : null;
+}
+
 const FORMAT_ALIASES: Record<string, Format> = {
   carousel: 'carrusel',
   imagen: 'post',
@@ -184,6 +278,57 @@ export function normalizeFormat(value: unknown): Format | null {
   const key = String(value ?? '').trim().toLowerCase();
   if (isFormat(key)) return key;
   return FORMAT_ALIASES[key] ?? null;
+}
+
+/** Una pieza nueva ya normalizada: lo que crean la persona (POST /api/items) y el planner. */
+export type NewItem = {
+  title: string;
+  message: string;
+  pillar: string;
+  format: Format;
+  service: string;
+  funnel: string;
+  cta: string;
+  scheduled_at: string | null;
+  first_comment: string;
+};
+
+export type NewItemResult =
+  | { ok: true; item: NewItem }
+  | { ok: false; field: 'title' | 'format' | 'scheduled_at'; error: string };
+
+/**
+ * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
+ * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
+ */
+export function normalizeNewItem(input: unknown): NewItemResult {
+  const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '');
+  const title = text('title').trim();
+  if (!title) return { ok: false, field: 'title', error: 'El título es obligatorio.' };
+  const blank = (value: unknown) => value === undefined || value === null || String(value).trim() === '';
+  const format = blank(raw.format) ? 'post' : normalizeFormat(raw.format);
+  if (!format) return { ok: false, field: 'format', error: `El formato "${raw.format}" no existe.` };
+  let scheduled_at: string | null = null;
+  if (!blank(raw.scheduled_at)) {
+    const date = new Date(typeof raw.scheduled_at === 'string' ? raw.scheduled_at : Number.NaN);
+    if (Number.isNaN(date.getTime())) return { ok: false, field: 'scheduled_at', error: 'Fecha inválida.' };
+    scheduled_at = date.toISOString();
+  }
+  return {
+    ok: true,
+    item: {
+      title,
+      message: text('message'),
+      pillar: text('pillar'),
+      format,
+      service: text('service'),
+      funnel: text('funnel'),
+      cta: text('cta'),
+      scheduled_at,
+      first_comment: text('first_comment'),
+    },
+  };
 }
 
 const EMOJI = /\p{Extended_Pictographic}/gu;

@@ -20,6 +20,10 @@ _Avoid_: flujo, workflow, máquina de estados
 Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
 _Avoid_: job, run, tarea
 
+**Automatización**:
+La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción; apagarla solo evita que se dispare sola, y el agente se sigue usando cuando la persona la pide a mano.
+_Avoid_: hook (en prosa), trigger, disparador, regla automática
+
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
 _Avoid_: worker, jobs, cola de trabajos

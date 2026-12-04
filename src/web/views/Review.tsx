@@ -1,7 +1,7 @@
 import { FORMAT_LABEL, type ItemView, STATUS_LABEL, type Status } from '../api.ts';
 import { Thumb } from '../ui.tsx';
 
-type Props = { items: ItemView[]; onOpen: (id: string) => void };
+type Props = { items: ItemView[]; timezone: string; onOpen: (id: string) => void };
 
 const SECTIONS: { title: string; statuses: Status[] }[] = [
   { title: 'Esperan tu revisión', statuses: ['revision'] },
@@ -10,9 +10,10 @@ const SECTIONS: { title: string; statuses: Status[] }[] = [
   { title: 'Programadas', statuses: ['aprobada'] },
 ];
 
-function when(iso: string | null): string {
+function when(iso: string | null, timezone: string): string {
   if (!iso) return 'Sin fecha';
   return new Date(iso).toLocaleString('es', {
+    timeZone: timezone,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -21,7 +22,7 @@ function when(iso: string | null): string {
   });
 }
 
-export function Review({ items, onOpen }: Props) {
+export function Review({ items, timezone, onOpen }: Props) {
   return (
     <section className="view">
       <header className="toolbar">
@@ -46,7 +47,7 @@ export function Review({ items, onOpen }: Props) {
                       <span className="muted">
                         {FORMAT_LABEL[item.format]} · {item.pillar || 'Sin pilar'}
                       </span>
-                      <span className="muted">{when(item.scheduled_at)}</span>
+                      <span className="muted">{when(item.scheduled_at, timezone)}</span>
                     </span>
                   </button>
                 ))}
