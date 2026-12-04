@@ -148,6 +148,53 @@ export type AppStatus = {
   paused: string;
 };
 
+/** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
+export class InputError extends Error {}
+
+export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Un registro: un evento del servidor, con la pieza, la ejecución o el request a los que toca. */
+export type LogEntry = {
+  id: number;
+  at: string;
+  level: LogLevel;
+  event: string;
+  message: string;
+  item_id: string | null;
+  job_id: string | null;
+  request_id: string | null;
+  details: Record<string, unknown> | null;
+};
+
+/** Los filtros de GET /api/logs. Las fechas son ISO; sin límite se devuelven los más recientes. */
+export type LogQuery = {
+  level?: LogLevel;
+  q?: string;
+  item?: string;
+  job?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+/** Un registro como una línea de texto plano, con sus referencias y detalles: lo que se pega para depurar. */
+export function logLine(entry: LogEntry): string {
+  const refs = (
+    [
+      ['pieza', entry.item_id],
+      ['ejecución', entry.job_id],
+      ['request', entry.request_id],
+    ] as const
+  )
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${value}`);
+  const details = entry.details ? JSON.stringify(entry.details) : '';
+  return [entry.at, entry.level.toUpperCase(), entry.event, entry.message, ...refs, details]
+    .filter(Boolean)
+    .join(' | ');
+}
+
 export type ServerSample = { at: number; cpu: number; memory: number };
 
 /** Lo que devuelve GET /api/server: el uso de la máquina frente a la capa gratuita. */

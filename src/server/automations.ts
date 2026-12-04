@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Action, type Hook, isTime, localClock, type Status } from './domain.ts';
+import { type Action, type Hook, InputError, isTime, localClock, type Status } from './domain.ts';
 
 /**
  * Automatizaciones: qué agente corre cada acción y cuándo una acción se dispara sola (al entrar
@@ -112,28 +112,28 @@ export type AutomationEdit = Partial<Pick<Hook, 'enabled' | 'agent' | 'weekday' 
  * semanales, día y hora. Lanza un Error con el motivo si algo no vale.
  */
 export function parseEdit(hook: Hook, body: unknown, agents: string[]): AutomationEdit {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Cambio inválido.');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new InputError('Cambio inválido.');
   const patch: AutomationEdit = {};
   for (const [key, value] of Object.entries(body)) {
     if (key === 'enabled') {
-      if (typeof value !== 'boolean') throw new Error('enabled debe ser verdadero o falso.');
+      if (typeof value !== 'boolean') throw new InputError('enabled debe ser verdadero o falso.');
       patch.enabled = value;
     } else if (key === 'agent') {
-      if (typeof value !== 'string' || !agents.includes(value)) throw new Error(`No existe el agente ${value}.`);
+      if (typeof value !== 'string' || !agents.includes(value)) throw new InputError(`No existe el agente ${value}.`);
       patch.agent = value;
     } else if (key === 'weekday' || key === 'time') {
-      if (hook.trigger !== 'weekly') throw new Error('Solo una automatización semanal tiene día y hora.');
+      if (hook.trigger !== 'weekly') throw new InputError('Solo una automatización semanal tiene día y hora.');
       if (key === 'weekday') {
         if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 6) {
-          throw new Error('El día va de 0 (domingo) a 6.');
+          throw new InputError('El día va de 0 (domingo) a 6.');
         }
         patch.weekday = value as number;
       } else {
-        if (!isTime(value)) throw new Error('La hora va como HH:MM.');
+        if (!isTime(value)) throw new InputError('La hora va como HH:MM.');
         patch.time = value;
       }
     } else {
-      throw new Error(`${key} no se puede cambiar.`);
+      throw new InputError(`${key} no se puede cambiar.`);
     }
   }
   return patch;

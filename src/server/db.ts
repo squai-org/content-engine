@@ -9,6 +9,9 @@ import {
   type ItemEvent,
   type Job,
   type JobEvent,
+  type LogEntry,
+  type LogLevel,
+  type LogQuery,
   type NewItem,
   type Planning,
   type Spec,
@@ -89,10 +92,25 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  level TEXT NOT NULL,
+  event TEXT NOT NULL,
+  message TEXT NOT NULL,
+  item_id TEXT,
+  job_id TEXT,
+  request_id TEXT,
+  details TEXT
+);
+CREATE INDEX IF NOT EXISTS logs_at ON logs (at);
 `;
 
 const MAX_EVENT_BODY = 20000;
 const KEEP_JOBS = 300;
+const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const LOG_LIMIT = 200;
+const LOG_LIMIT_MAX = 1000;
 
 const ITEM_COLUMNS = [
   'title',
@@ -120,6 +138,13 @@ function toItem(row: Row): Item {
     ...(row as unknown as Item),
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
+  };
+}
+
+function toLog(row: Row): LogEntry {
+  return {
+    ...(row as unknown as LogEntry),
+    details: row.details ? (JSON.parse(row.details as string) as Record<string, unknown>) : null,
   };
 }
 
@@ -446,6 +471,64 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       if (!sets.length) return;
       params.push(id);
       db.prepare(`UPDATE hooks SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+    },
+
+    /** Guarda un registro y lo devuelve. */
+    addLog(
+      level: LogLevel,
+      event: string,
+      message: string,
+      refs: { item_id?: string; job_id?: string; request_id?: string; details?: Record<string, unknown> } = {},
+    ): LogEntry {
+      const result = db
+        .prepare(
+          'INSERT INTO logs (at, level, event, message, item_id, job_id, request_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          now(),
+          level,
+          event,
+          message,
+          refs.item_id ?? null,
+          refs.job_id ?? null,
+          refs.request_id ?? null,
+          refs.details ? JSON.stringify(refs.details) : null,
+        );
+      return toLog(db.prepare('SELECT * FROM logs WHERE id = ?').get(result.lastInsertRowid) as Row);
+    },
+
+    /** Los registros que cumplen los filtros, del más reciente al más antiguo. */
+    listLogs(query: LogQuery = {}): LogEntry[] {
+      const where: string[] = [];
+      const params: (string | number)[] = [];
+      const equals = (column: string, value: string | undefined) => {
+        if (!value) return;
+        where.push(`${column} = ?`);
+        params.push(value);
+      };
+      equals('level', query.level);
+      equals('item_id', query.item);
+      equals('job_id', query.job);
+      if (query.from) {
+        where.push('at >= ?');
+        params.push(query.from);
+      }
+      if (query.to) {
+        where.push('at < ?');
+        params.push(query.to);
+      }
+      if (query.q) {
+        where.push(`instr(lower(event || char(10) || message || char(10) || coalesce(details, '')), lower(?)) > 0`);
+        params.push(query.q);
+      }
+      const limit = Math.min(LOG_LIMIT_MAX, Math.max(1, Math.floor(query.limit ?? LOG_LIMIT) || LOG_LIMIT));
+      const sql = `SELECT * FROM logs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ?`;
+      return (db.prepare(sql).all(...params, limit) as Row[]).map(toLog);
+    },
+
+    /** Borra los registros de más de 30 días. */
+    pruneLogs(): void {
+      db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
     },
 
     getTaxonomy(): Taxonomy {
