@@ -147,3 +147,15 @@ test('con una versión producida el formato ya no cambia', async () => {
   rejects(() => lifecycle.edit(ctx, pieza.id, { format: 'post' }), 409, /formato/);
   assert.equal(lifecycle.edit(ctx, pieza.id, { format: 'carrusel', copy: 'nuevo' }).copy, 'nuevo');
 });
+
+test('pedir ajustes encola al revisor aunque la automatización esté apagada', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const pieza = await reach(ctx, 'revision');
+  for (const hook of ctx.store.listHooks()) ctx.store.updateHook(hook.id, { enabled: false });
+  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Quita revolución.' });
+  assert.equal(moved.status, 'ajustes');
+  const revisions = ctx.store.listJobs().filter((job) => job.action === 'revise' && job.status === 'queued');
+  assert.equal(revisions.length, 1);
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(pieza.id)?.status, 'revision');
+});

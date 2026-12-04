@@ -114,7 +114,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  enter(ctx, updated, moved);
+  // Pedir ajustes es una orden de la persona: encola al revisor aunque la automatización esté apagada.
+  if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
   return ctx.store.getItem(id) as Item;
 }
 
