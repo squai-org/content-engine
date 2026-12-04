@@ -198,9 +198,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       hook.enabled ? 1 : 0,
     );
   }
-  db.exec(
-    `UPDATE items SET status = 'produciendo' WHERE status = 'idea' AND id IN (SELECT item_id FROM jobs WHERE action = 'produce' AND status IN ('queued', 'running'))`,
-  );
 
   const now = () => clock().toISOString();
 
@@ -284,12 +281,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return rows.map((row) => row.title as string);
     },
 
-    dueItems(nowIso: string): Item[] {
+    /** Las piezas en `status` con fecha hasta `untilIso`, la más antigua primero. */
+    scheduledUntil(status: Status, untilIso: string): Item[] {
       const rows = db
         .prepare(
-          `SELECT * FROM items WHERE status = 'aprobada' AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at`,
+          `SELECT * FROM items WHERE status = ? AND scheduled_at IS NOT NULL AND scheduled_at <= ? ORDER BY scheduled_at`,
         )
-        .all(nowIso) as Row[];
+        .all(status, untilIso) as Row[];
       return rows.map(toItem);
     },
 

@@ -1,9 +1,6 @@
 import type { Context } from './agents.ts';
 import type { Hook, Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
-import { mediaFolder } from './media.ts';
-
-const STALE_MS = 24 * 60 * 60 * 1000;
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -73,32 +70,10 @@ export function fireWeeklyHooks(ctx: Context): void {
   }
 }
 
-export async function publishDue(ctx: Context): Promise<void> {
-  if (!ctx.instagram.ready()) return;
-  const now = ctx.now();
-  for (const item of ctx.store.dueItems(now.toISOString())) {
-    if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
-      lifecycle.publishFailed(ctx, item, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
-      continue;
-    }
-    const publishing = lifecycle.publishStarted(ctx, item);
-    try {
-      const result = await ctx.instagram.publish({
-        format: publishing.format,
-        caption: publishing.copy,
-        firstComment: publishing.first_comment,
-        mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
-      });
-      lifecycle.published(ctx, publishing, result);
-    } catch (error) {
-      lifecycle.publishFailed(ctx, publishing, message(error));
-    }
-  }
-}
-
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {
   let ticking = false;
   ctx.store.pruneJobs();
+  lifecycle.recover(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {
@@ -112,7 +87,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     ticking = true;
     try {
       fireWeeklyHooks(ctx);
-      await publishDue(ctx);
+      await lifecycle.publishDue(ctx);
     } catch (error) {
       console.error(message(error));
     } finally {

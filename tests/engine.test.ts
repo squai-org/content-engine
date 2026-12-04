@@ -8,7 +8,7 @@ import { nextWeek } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { fireWeeklyHooks, localClock, nextSlot, publishDue } from '../src/server/pipeline.ts';
+import { fireWeeklyHooks, localClock, nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
@@ -106,7 +106,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
     body: JSON.stringify({ status: 'aprobada', scheduled_at: when }),
   });
   assert.equal(approved.status, 200);
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'publicada');
   assert.equal(item?.permalink, 'https://instagram.com/p/x');
@@ -216,23 +216,14 @@ test('el error del planner explica qué descartó', async () => {
   assert.deepEqual(steps, ['El planner no propuso ideas', 'El planner no propuso ideas']);
 });
 
-test('no publica piezas vencidas hace más de un día', async () => {
-  const { ctx, published, instagram } = setup(async () => proposal);
-  instagram.connected = true;
-  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
-  await publishDue(ctx);
-  assert.equal(published.length, 0);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
-});
-
 test('un fallo de instagram deja la pieza en error con el motivo', async () => {
   const { ctx, published, instagram } = setup(async () => proposal);
   const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   assert.equal(ctx.store.getItem(item.id)?.status, 'aprobada');
   instagram.connected = true;
   instagram.failure = 'Instagram: token vencido';
-  await publishDue(ctx);
+  await lifecycle.publishDue(ctx);
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.equal(failed?.error, 'Instagram: token vencido');

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import { proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
@@ -87,20 +91,168 @@ test('cancelar una ejecución vuelve atrás sin encolar otra', async () => {
 });
 
 test('publicar deja la pieza publicada o en error, y bloquea la fecha', async () => {
-  const { ctx } = setup(async () => structuredClone(proposal));
+  const { ctx, clock, instagram } = setup(async () => structuredClone(proposal));
+  instagram.connected = true;
   const ok = await reach(ctx, 'aprobada');
-  lifecycle.published(ctx, lifecycle.publishStarted(ctx, ok), { id: '1', permalink: 'https://instagram.com/p/x' });
+  await lifecycle.publishDue(ctx);
+  assert.equal(ctx.store.getItem(ok.id)?.status, 'aprobada');
+  clock.advance(86400000 + 60000);
+  await lifecycle.publishDue(ctx);
   const done = ctx.store.getItem(ok.id) as Item;
   assert.equal(done.status, 'publicada');
   assert.equal(done.permalink, 'https://instagram.com/p/x');
+  assert.equal(instagram.published.length, 1);
   rejects(() => lifecycle.edit(ctx, ok.id, { scheduled_at: new Date().toISOString() }), 409, /publicada/);
 
   const failing = await reach(ctx, 'aprobada');
-  lifecycle.publishFailed(ctx, lifecycle.publishStarted(ctx, failing), 'Instagram: token vencido');
+  clock.advance(86400000 + 60000);
+  instagram.failure = 'Instagram: token vencido';
+  await lifecycle.publishDue(ctx);
   const failed = ctx.store.getItem(failing.id) as Item;
   assert.equal(failed.status, 'error');
   assert.equal(failed.error, 'Instagram: token vencido');
   assert.equal(lifecycle.edit(ctx, failing.id, { status: 'aprobada' }).status, 'aprobada');
+});
+
+test('una pieza vencida hace más de un día pasa a error sin publicarse', async () => {
+  const { ctx, published, instagram } = setup(async () => structuredClone(proposal));
+  instagram.connected = true;
+  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
+  await lifecycle.publishDue(ctx);
+  assert.equal(published.length, 0);
+  const failed = ctx.store.getItem(item.id) as Item;
+  assert.equal(failed.status, 'error');
+  assert.match(failed.error ?? '', /venció/);
+});
+
+test('al arrancar, una pieza cortada a mitad de publicar pasa a error para revisarla en Instagram', async () => {
+  const { ctx, instagram } = setup(async () => structuredClone(proposal));
+  instagram.connected = true;
+  // El servidor se detiene mientras Instagram publica: la promesa nunca vuelve.
+  instagram.publish = () => new Promise(() => {});
+  const pieza = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
+  void lifecycle.publishDue(ctx);
+  assert.equal(ctx.store.getItem(pieza.id)?.status, 'publicando');
+  const idea = ctx.store.createItem({ title: 'y', format: 'post' });
+  ctx.queue.enqueue('produce', 'productor', idea.id);
+
+  lifecycle.recover(ctx);
+  const recovered = ctx.store.getItem(pieza.id) as Item;
+  assert.equal(recovered.status, 'error');
+  assert.match(recovered.error ?? '', /Revisa en Instagram/);
+  assert.ok(
+    ctx.store.listEvents(pieza.id).some((event) => event.kind === 'error' && /Revisa en Instagram/.test(event.detail)),
+  );
+  assert.equal(lifecycle.edit(ctx, pieza.id, { status: 'aprobada' }).status, 'aprobada');
+  assert.equal(ctx.store.getItem(idea.id)?.status, 'produciendo');
+});
+
+test('borrar una pieza cancela su ejecución en curso y borra sus medios', async () => {
+  let started!: () => void;
+  const running = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const { ctx } = setup(({ signal }) => {
+    started();
+    return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+  });
+  const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  const media = mediaFolder(ctx.config);
+  const asset = media.upload(pieza.id, '.jpg', Buffer.from('x'));
+  const work = ctx.queue.work();
+  await running;
+  const [job] = ctx.store.listJobs();
+  assert.equal(ctx.store.getJob(job.id)?.status, 'running');
+
+  await lifecycle.remove(ctx, pieza.id);
+  await work;
+  assert.equal(ctx.store.getJob(job.id)?.status, 'cancelled');
+  assert.equal(ctx.store.getItem(pieza.id), null);
+  assert.equal(media.has(asset), false);
+  assert.equal(existsSync(join(media.root, pieza.id)), false);
+});
+
+/** Escribe en disco los medios de la pieza, que el renderer falso no escribe. */
+function writeAssets(ctx: ReturnType<typeof setup>['ctx'], item: Item): void {
+  const media = mediaFolder(ctx.config);
+  mkdirSync(join(media.root, item.id), { recursive: true });
+  for (const asset of item.assets) writeFileSync(media.path(asset), 'medio');
+}
+
+test('cada versión sube la iteración una vez y borra la anterior después de guardar', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const pieza = await reach(ctx, 'revision');
+  assert.equal(pieza.iteration, 1);
+  writeAssets(ctx, pieza);
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  await ctx.queue.work();
+  const revised = ctx.store.getItem(pieza.id) as Item;
+  assert.equal(revised.status, 'revision');
+  assert.equal(revised.iteration, 2);
+  assert.deepEqual(revised.assets, [`${pieza.id}/v2-1.jpg`, `${pieza.id}/v2-2.jpg`]);
+  const media = mediaFolder(ctx.config);
+  assert.ok(pieza.assets.every((asset) => !media.has(asset)));
+});
+
+test('si guardar la versión falla, la pieza conserva sus medios anteriores', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const pieza = await reach(ctx, 'revision');
+  assert.equal(pieza.assets.length, 2);
+  writeAssets(ctx, pieza);
+  const save = ctx.store.updateItem;
+  ctx.store.updateItem = (id, patch) => {
+    if ('iteration' in patch) throw new Error('disco lleno');
+    return save(id, patch);
+  };
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  await ctx.queue.work();
+  const after = ctx.store.getItem(pieza.id) as Item;
+  assert.equal(after.iteration, 1);
+  assert.deepEqual(after.assets, pieza.assets);
+  const media = mediaFolder(ctx.config);
+  assert.ok(pieza.assets.every((asset) => media.has(asset)));
+});
+
+test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
+  const edit = {
+    copy: 'Un agente decide solo.',
+    template: 'video-hyperframes.html',
+    script: 'Guion corregido.',
+    trim: { start: 0.5, end: 15 },
+    fixes: [{ from: 11, to: 12, text: 'el agente' }],
+    emphasis: [4],
+    hook: '¿Qué es un [[agente]]?',
+    cta: 'Inscríbete',
+    moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+    learning: '',
+  };
+  const { ctx } = setup(async () => structuredClone(edit));
+  const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
+  const media = mediaFolder(ctx.config);
+  await lifecycle.replaceFootage(ctx, reel.id, () =>
+    media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
+  );
+  await ctx.queue.work();
+  const produced = ctx.store.getItem(reel.id) as Item;
+  assert.equal(produced.status, 'revision');
+  assert.equal(produced.iteration, 1);
+  writeAssets(ctx, produced);
+
+  // La persona cancela mientras se compone el video.
+  let cancelling: Promise<unknown> | undefined;
+  ctx.compose = async () => {
+    cancelling = ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
+  };
+  lifecycle.edit(ctx, reel.id, { status: 'ajustes', notes: 'Más corto.' });
+  await ctx.queue.work();
+  await cancelling;
+  const after = ctx.store.getItem(reel.id) as Item;
+  assert.equal(after.status, 'revision');
+  assert.equal(after.iteration, 1);
+  assert.equal(after.copy, produced.copy);
+  assert.deepEqual(after.assets, produced.assets);
+  assert.deepEqual(after.spec, produced.spec);
+  assert.ok(produced.assets.every((asset) => media.has(asset)));
 });
 
 test('reemplazar el video grabado cancela la ejecución en cola y produce de nuevo', async () => {

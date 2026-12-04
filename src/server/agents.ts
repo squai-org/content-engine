@@ -435,17 +435,11 @@ async function propose<T extends Proposal>(
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
   const { ctx } = run;
-  const media = mediaFolder(ctx.config);
-  const video = media.footage(item.id);
-  if (item.footage !== video) {
+  const video = await lifecycle.normalizeFootage(ctx, item, (source, target) => {
     log(run, 'step', 'Preparando el video', 'Se convierte a 1080×1920, 30 fps.');
-    await media.normalizeFootage(item.id, item.footage, (source, target) =>
-      ctx.media.normalize(source, target, run.signal),
-    );
-    ctx.store.updateItem(item.id, { footage: video });
-    media.discard(item.footage);
-  }
-  const transcript = await media.transcript(item.id, async (path) => {
+    return ctx.media.normalize(source, target, run.signal);
+  });
+  const transcript = await mediaFolder(ctx.config).transcript(item.id, async (path) => {
     log(run, 'step', 'Transcribiendo el audio', 'Whisper local, palabra por palabra.');
     const words = await ctx.media.transcribe(path, run.signal);
     log(run, 'step', 'Transcripción lista', `${words.length} palabras`);
@@ -471,22 +465,17 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   const plan = normalizePlan(output, transcript);
 
   const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
-  const iteration = item.iteration + 1;
-  const media = mediaFolder(ctx.config);
-  const assets = await render(
+  const footage = { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) };
+  const updated = await lifecycle.recordVersion(
     ctx,
-    template,
-    { service: item.service, footage: { ...buildEdit(transcript, plan), start: plan.trim.start, path: media.path(video) } },
-    media.version(item.id, iteration),
-    renderOptions(run),
+    item,
+    {
+      copy: output.copy,
+      spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
+      render: (files) => render(ctx, template, { service: item.service, footage }, files, renderOptions(run)),
+    },
+    run.signal,
   );
-  media.prune(item.id, assets);
-  const updated = ctx.store.updateItem(item.id, {
-    copy: output.copy,
-    spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
-    assets,
-    iteration,
-  });
   return { updated, learning: output.learning?.trim() ?? '' };
 }
 
@@ -500,29 +489,21 @@ function renderOptions(run: Run): RenderOptions {
 
 async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<Item> {
   const { ctx } = run;
-  const iteration = item.iteration + 1;
-  let assets = item.assets;
-  let templateName = '';
-  if (proposal.slides.length) {
-    const template = withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format));
-    templateName = template.name;
-    const media = mediaFolder(ctx.config);
-    assets = await render(
-      ctx,
-      template,
-      { service: item.service, slides: proposal.slides },
-      media.version(item.id, iteration),
-      renderOptions(run),
-    );
-    media.prune(item.id, assets);
-  }
-  run.signal?.throwIfAborted();
-  return ctx.store.updateItem(item.id, {
-    copy: proposal.copy,
-    spec: { template: templateName, slides: proposal.slides, script: proposal.script ?? '' },
-    assets,
-    iteration,
-  });
+  const template = proposal.slides.length
+    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format))
+    : null;
+  return lifecycle.recordVersion(
+    ctx,
+    item,
+    {
+      copy: proposal.copy,
+      spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '' },
+      render: template
+        ? (files) => render(ctx, template, { service: item.service, slides: proposal.slides }, files, renderOptions(run))
+        : undefined,
+    },
+    run.signal,
+  );
 }
 
 function requireItem(ctx: Context, job: Job): Item {

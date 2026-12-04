@@ -295,12 +295,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.delete('/api/items/:id', async (c) => {
-    const id = c.req.param('id');
-    if (!store.getItem(id)) return c.json({ ok: true });
-    const active = store.latestJob(id);
-    if (active) await ctx.queue.cancel(active.id);
-    store.deleteItem(id);
-    media.remove(id);
+    await lifecycle.remove(ctx, c.req.param('id'));
     return c.json({ ok: true });
   });
 
@@ -312,16 +307,12 @@ export function createApp(ctx: Context): Hono {
       return c.json({ error: `Formatos permitidos: ${UPLOAD_EXTENSIONS.join(', ')}.` }, 400);
     }
     const asset = media.upload(item.id, extension, Buffer.from(await c.req.arrayBuffer()));
-    const assets = c.req.query('mode') === 'append' ? [...item.assets, asset] : [asset];
-    let updated;
     try {
-      updated = lifecycle.edit(ctx, item.id, { assets });
+      return c.json(lifecycle.view(lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
     } catch (error) {
       media.discard(asset);
       throw error;
     }
-    store.addEvent(item.id, 'archivo', asset);
-    return c.json(lifecycle.view(updated));
   });
 
   app.post('/api/items/:id/footage', async (c) => {

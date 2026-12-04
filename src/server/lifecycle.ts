@@ -1,7 +1,8 @@
 import type { Context } from './agents.ts';
 import type { ItemPatch, NewItem } from './db.ts';
-import type { Action, Allowed, Item, ItemView, Job, Status } from './domain.ts';
+import type { Action, Allowed, Item, ItemView, Job, Spec, Status } from './domain.ts';
 import type { Published } from './instagram.ts';
+import { type Files, mediaFolder } from './media.ts';
 
 const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
   produce: ['idea', 'revision', 'error'],
@@ -13,6 +14,9 @@ const RUNNING_STATUS: Record<Exclude<Action, 'plan'>, Status> = {
   revise: 'ajustes',
 };
 
+/** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
+const STALE_MS = 24 * 60 * 60 * 1000;
+
 export class LifecycleError extends Error {
   readonly code: 400 | 404 | 409;
 
@@ -20,6 +24,10 @@ export class LifecycleError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function enter(ctx: Context, item: Item, status: Status, error: string | null = null): Item {
@@ -37,7 +45,7 @@ function fireAutomations(ctx: Context, item: Item): void {
     try {
       queueRun(ctx, hook.action, current);
     } catch (error) {
-      ctx.store.addEvent(item.id, 'aviso', error instanceof Error ? error.message : String(error));
+      ctx.store.addEvent(item.id, 'aviso', message(error));
     }
   }
 }
@@ -185,24 +193,125 @@ export function runFailed(ctx: Context, job: Job, error: string): void {
   enter(ctx, item, 'error', error);
 }
 
-export function publishStarted(ctx: Context, item: Item): Item {
-  return enter(ctx, item, 'publicando');
-}
-
-export function published(
-  ctx: Context,
-  item: Item,
-  result: Published,
-): void {
+function published(ctx: Context, item: Item, result: Published): void {
   ctx.store.updateItem(item.id, { permalink: result.permalink });
   ctx.store.addEvent(item.id, 'publicada', result.permalink ?? result.id);
   if (result.warning) ctx.store.addEvent(item.id, 'aviso', result.warning);
   enter(ctx, item, 'publicada');
 }
 
-export function publishFailed(ctx: Context, item: Item, error: string): void {
+function publishFailed(ctx: Context, item: Item, error: string): void {
   ctx.store.addEvent(item.id, 'error', error);
   enter(ctx, item, 'error', error);
+}
+
+/**
+ * Publica en la Cuenta de Instagram las piezas aprobadas cuya fecha llegó. La que venció hace
+ * más de 24 horas pasa a error sin publicarse. Sin cuenta lista no toca nada.
+ */
+export async function publishDue(ctx: Context): Promise<void> {
+  if (!ctx.instagram.ready()) return;
+  const now = ctx.now();
+  for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
+    if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
+      publishFailed(ctx, item, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
+      continue;
+    }
+    const publishing = enter(ctx, item, 'publicando');
+    try {
+      const result = await ctx.instagram.publish({
+        format: publishing.format,
+        caption: publishing.copy,
+        firstComment: publishing.first_comment,
+        mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
+      });
+      published(ctx, publishing, result);
+    } catch (error) {
+      publishFailed(ctx, publishing, message(error));
+    }
+  }
+}
+
+/** Al arrancar el servidor, deja cada pieza en un estado del que puede salir. */
+export function recover(ctx: Context): void {
+  // Una pieza con su producción en cola o corriendo está produciendo, aunque se haya encolado sin moverla.
+  for (const item of ctx.store.listItems({ status: 'idea' })) {
+    const job = ctx.store.latestJob(item.id);
+    if (job?.action === 'produce' && (job.status === 'queued' || job.status === 'running')) {
+      ctx.store.setStatus(item.id, 'produciendo', null);
+    }
+  }
+  // Se cortó a mitad de publicar: no se sabe si Instagram alcanzó a publicarla.
+  for (const item of ctx.store.listItems({ status: 'publicando' })) {
+    publishFailed(
+      ctx,
+      item,
+      'El servidor se detuvo mientras se publicaba. Revisa en Instagram si la pieza salió antes de aprobarla de nuevo.',
+    );
+  }
+}
+
+/** Borra la pieza: cancela su ejecución, y después su fila, su historial y sus medios. */
+export async function remove(ctx: Context, id: string): Promise<void> {
+  if (!ctx.store.getItem(id)) return;
+  const active = ctx.store.latestJob(id);
+  if (active) await ctx.queue.cancel(active.id);
+  ctx.store.deleteItem(id);
+  mediaFolder(ctx.config).remove(id);
+}
+
+/** Un archivo que sube la persona: reemplaza los medios de la pieza o se agrega al final. */
+export function attach(ctx: Context, id: string, asset: string, append: boolean): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  const updated = edit(ctx, id, { assets: append ? [...item.assets, asset] : [asset] });
+  ctx.store.addEvent(id, 'archivo', asset);
+  return updated;
+}
+
+export type Version = {
+  copy: string;
+  spec: Spec;
+  /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
+  render?: (files: Files) => Promise<string[]>;
+};
+
+/**
+ * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
+ * se canceló, guarda, y solo entonces borra los medios de la versión anterior. Si algo falla
+ * antes de guardar, la pieza sigue apuntando a archivos que existen.
+ */
+export async function recordVersion(
+  ctx: Context,
+  item: Item,
+  version: Version,
+  signal?: AbortSignal,
+): Promise<Item> {
+  const media = mediaFolder(ctx.config);
+  const iteration = item.iteration + 1;
+  const assets = version.render ? await version.render(media.version(item.id, iteration)) : item.assets;
+  signal?.throwIfAborted();
+  const updated = ctx.store.updateItem(item.id, { copy: version.copy, spec: version.spec, assets, iteration });
+  if (version.render) media.prune(item.id, assets);
+  return updated;
+}
+
+/**
+ * Deja el video grabado de un reel listo para editar y devuelve su asset. Solo lo normaliza la
+ * primera vez: después la pieza ya apunta al video normalizado y el original se descarta.
+ */
+export async function normalizeFootage(
+  ctx: Context,
+  item: Item,
+  normalize: (source: string, target: string) => Promise<number>,
+): Promise<string> {
+  const media = mediaFolder(ctx.config);
+  const video = media.footage(item.id);
+  if (item.footage === video) return video;
+  await media.normalizeFootage(item.id, item.footage, normalize);
+  ctx.store.updateItem(item.id, { footage: video });
+  media.discard(item.footage);
+  return video;
 }
 
 export async function replaceFootage(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
