@@ -12,6 +12,8 @@ export type {
   Job,
   JobEvent,
   JobStatus,
+  LogEntry,
+  LogLevel,
   MediaInsight,
   Planning,
   ServerSample,
@@ -22,7 +24,7 @@ export type {
   Taxonomy,
   Usage,
 } from '../server/domain.ts';
-export { FORMATS, fromZonedInput, isVideo, localClock, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
+export { FORMATS, fromZonedInput, isVideo, localClock, LOG_LEVELS, logLine, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {

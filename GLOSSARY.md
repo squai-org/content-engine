@@ -43,3 +43,7 @@ _Avoid_: assets, adjuntos, material (material es solo el video grabado)
 **Cuenta de Instagram**:
 La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
 _Avoid_: conexión (para la cuenta completa), perfil, Meta
+
+**Registro**:
+Un evento del servidor (arranque, error de una ruta) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor y se borra a los 30 días.
+_Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)

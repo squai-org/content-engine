@@ -3,10 +3,24 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem, weekStart } from './domain.ts';
+import {
+  ACTIONS,
+  type Action,
+  type AppStatus,
+  InputError,
+  isFormat,
+  isStatus,
+  isTime,
+  LOG_LEVELS,
+  type LogQuery,
+  normalizeNewItem,
+  weekStart,
+} from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -78,9 +92,19 @@ export function createApp(ctx: Context): Hono {
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
-  app.onError((error, c) =>
-    c.json({ error: error.message }, error instanceof lifecycle.LifecycleError ? error.code : 400),
-  );
+  app.use(requestId());
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
+    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
+    const route = `${c.req.method} ${c.req.path}`;
+    ctx.log.error('http.error', `${route}: ${error.message}`, {
+      request_id: c.get('requestId'),
+      details: { route, stack: error.stack },
+    });
+    return c.json({ error: error.message }, 500);
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy() }));
 
@@ -144,6 +168,22 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
+
+  app.get('/api/logs', (c) => {
+    const { level, q, item, job, from, to, limit } = c.req.query();
+    const query: LogQuery = { q, item, job, limit: limit ? Number(limit) : undefined };
+    if (level) {
+      if (!(LOG_LEVELS as readonly string[]).includes(level)) throw new InputError('Nivel inválido.');
+      query.level = level as LogQuery['level'];
+    }
+    for (const [key, value] of [['from', from], ['to', to]] as const) {
+      if (!value) continue;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new InputError('Fecha inválida.');
+      query[key] = date.toISOString();
+    }
+    return c.json(ctx.store.listLogs(query));
+  });
 
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);

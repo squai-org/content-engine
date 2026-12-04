@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import type { Format } from './domain.ts';
+import { type Format, InputError } from './domain.ts';
 
 export const KINDS = ['bases', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -122,13 +122,13 @@ export function createWorkspace(root: string, seedDir: string) {
 
   function pathFor(kind: Kind, name: string): string {
     const spec = SPECS[kind];
-    if (!NAME.test(name)) throw new Error('Nombre inválido.');
+    if (!NAME.test(name)) throw new InputError('Nombre inválido.');
     if (spec.nested) {
-      if (name.includes('.')) throw new Error('Nombre inválido.');
+      if (name.includes('.')) throw new InputError('Nombre inválido.');
       return join(root, spec.dir, name, spec.nested);
     }
     if (!spec.extensions.some((extension) => name.endsWith(extension))) {
-      throw new Error(`Extensión permitida: ${spec.extensions.join(', ')}.`);
+      throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
     }
     return join(root, spec.dir, name);
   }

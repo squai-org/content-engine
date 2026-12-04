@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
 export type Config = {
@@ -23,7 +24,17 @@ export type Config = {
   igAppSecret: string;
   igConfigId: string;
   igAuthUrl: string;
+  /** El commit desplegado: COMMIT_SHA o, si falta, el HEAD del repositorio. */
+  commit: string;
 };
+
+function gitHead(): string {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'desconocido';
+  }
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? 8787);
@@ -62,5 +73,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     igAppSecret: env.IG_APP_SECRET ?? '',
     igConfigId: env.IG_CONFIG_ID ?? '',
     igAuthUrl: env.IG_AUTH_URL ?? `https://www.facebook.com/${graphVersion}/dialog/oauth`,
+    commit: env.COMMIT_SHA || gitHead(),
   };
 }
