@@ -82,7 +82,7 @@ export function createApp(ctx: Context): Hono {
     c.json({ error: error.message }, error instanceof lifecycle.LifecycleError ? error.code : 400),
   );
 
-  app.get('/api/health', (c) => c.json({ ok: true }));
+  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy() }));
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };

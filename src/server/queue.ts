@@ -23,6 +23,8 @@ export type Queue = {
   work(): Promise<boolean>;
   /** Cancela y espera a que la ejecución termine (hasta 30 s); `cancelled` ya se avisó al resolver. */
   cancel(id: string): Promise<Job | null>;
+  /** true mientras una ejecución corre. */
+  busy(): boolean;
 };
 
 function message(error: unknown): string {
@@ -61,6 +63,7 @@ export function createQueue(deps: QueueDeps): Queue {
   }
 
   return {
+    busy: () => running.size > 0,
     async work() {
       if (working) return false;
       const job = store.claimJob(now().toISOString());

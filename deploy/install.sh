@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DOMAIN="${1:?Uso: sudo bash install.sh dominio.ejemplo.com}"
+DOMAIN="${1:?Uso: sudo [DEPLOY_PUBLIC_KEY='ssh-ed25519 AAAA...'] bash install.sh dominio.ejemplo.com}"
 REPO="${REPO:-https://github.com/squai-org/content-engine.git}"
 BRANCH="${BRANCH:-main}"
 APP_USER=contenido
@@ -100,6 +100,37 @@ open_firewall() {
   fi
 }
 
+# Usuario `deploy`: solo entra por SSH con la llave de GitHub Actions y solo puede lanzar deploy.sh.
+# La llave pública sale de DEPLOY_PUBLIC_KEY (no se crea si falta).
+install_deploy_user() {
+  [ -n "${DEPLOY_PUBLIC_KEY:-}" ] || return 0
+  local home=/home/deploy forced='command="/usr/local/sbin/content-engine-deploy",no-port-forwarding,no-X11-forwarding,no-agent-forwarding,no-pty'
+  if ! id deploy >/dev/null 2>&1; then
+    useradd --create-home --home-dir "$home" --shell /bin/bash deploy
+    passwd -l deploy >/dev/null
+  fi
+  install -m 755 -o root -g root "$APP_DIR/deploy/ssh-deploy.sh" /usr/local/sbin/content-engine-deploy
+  install -d -m 700 -o deploy -g deploy "$home/.ssh"
+  printf '%s %s
+' "$forced" "$DEPLOY_PUBLIC_KEY" > "$home/.ssh/authorized_keys"
+  chown deploy:deploy "$home/.ssh/authorized_keys"
+  chmod 600 "$home/.ssh/authorized_keys"
+  local sudoers
+  sudoers="$(mktemp)"
+  echo "deploy ALL=(root) NOPASSWD: /usr/bin/bash $APP_DIR/deploy/deploy.sh [0-9a-f]*" > "$sudoers"
+  if visudo -cf "$sudoers" >/dev/null; then
+    install -m 440 -o root -g root "$sudoers" /etc/sudoers.d/content-engine-deploy
+  else
+    rm -f "$sudoers"
+    echo "sudoers inválido para deploy." >&2
+    exit 1
+  fi
+  rm -f "$sudoers"
+  if command -v restorecon >/dev/null; then
+    restorecon -R "$home/.ssh" /usr/local/sbin/content-engine-deploy || true
+  fi
+}
+
 install_packages
 if ! node_ok; then
   install_node
@@ -177,6 +208,8 @@ install -m 644 "$APP_DIR/deploy/caddy.service" /etc/systemd/system/caddy.service
 sed "s/__DOMAIN__/$DOMAIN/" "$APP_DIR/deploy/Caddyfile" > /etc/caddy/Caddyfile
 chmod +x "$APP_DIR/deploy/deploy.sh" "$APP_DIR/deploy/backup.sh"
 ln -sf "$APP_DIR/deploy/deploy.sh" /usr/sbin/content-engine-deploy
+
+install_deploy_user
 
 systemctl daemon-reload
 systemctl enable content-engine content-engine-backup.timer
