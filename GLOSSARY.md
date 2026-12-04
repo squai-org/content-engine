@@ -23,3 +23,11 @@ _Avoid_: job, run, tarea
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
 _Avoid_: worker, jobs, cola de trabajos
+
+**Plantilla**:
+El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
+_Avoid_: template (en prosa), diseño, tema
+
+**Medios de la pieza**:
+Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
+_Avoid_: assets, adjuntos, material (material es solo el video grabado)

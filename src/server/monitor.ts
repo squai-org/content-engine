@@ -3,6 +3,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
+import { mediaFolder } from './media.ts';
 
 export type Sample = { at: number; cpu: number; memory: number };
 type Egress = { month: string; bytes: number; last: number };
@@ -72,7 +73,7 @@ export function createMonitor(config: Config, store: Store) {
       at: Date.now(),
       total,
       used: total - fs.bavail * fs.bsize,
-      media: sizeOf(join(config.dataDir, 'media')),
+      media: sizeOf(mediaFolder(config).root),
       workspace: sizeOf(join(config.dataDir, 'workspace')),
       database: ['content.db', 'content.db-wal'].reduce(
         (sum, name) => sum + sizeOf(join(config.dataDir, name)),

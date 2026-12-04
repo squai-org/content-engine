@@ -1,17 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import {
-  createWriteStream,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import type { Context } from './agents.ts';
@@ -20,15 +9,13 @@ import { appConfigured, authorizeUrl, callbackUrl, CONNECTION_KEY, completeConne
 import {
   ACTIONS,
   type Action,
-  buildEdit,
   type Insights,
   isFormat,
   isStatus,
-  sceneSeconds,
-  type Slide,
 } from './domain.ts';
 import { fetchInsights } from './insights.ts';
 import * as lifecycle from './lifecycle.ts';
+import { mediaFolder } from './media.ts';
 import {
   fireHook,
   instagramAccount,
@@ -36,8 +23,8 @@ import {
   nextSlot,
   savedConnection,
 } from './pipeline.ts';
-import { buildCompositionHtml, buildSlideHtml, compositionData, gsapPath, localGsap } from './render.ts';
-import { isKind, templateMeta } from './workspace.ts';
+import { preview, renderSample, sampleTemplate } from './rendering.ts';
+import { isKind } from './workspace.ts';
 
 const COOKIE = 'ce_session';
 const STATE_COOKIE = 'ce_oauth';
@@ -72,95 +59,7 @@ const INSIGHTS_KEY = 'insights';
 const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_PIECES = 21;
-const SAMPLES = '_muestras';
-const PLAYER = `
-(() => {
-  const timeline = (window.__timelines || {}).main;
-  if (!timeline) return;
-  const report = () => parent.postMessage({ player: { time: timeline.time(), playing: !timeline.paused() } }, "*");
-  timeline.eventCallback("onUpdate", report);
-  timeline.eventCallback("onComplete", () => { timeline.pause(); report(); });
-  addEventListener("message", (event) => {
-    const command = event.data && event.data.player;
-    if (!command) return;
-    if (command.seek !== undefined) timeline.pause().seek(command.seek);
-    if (command.play) { if (timeline.progress() >= 1) timeline.seek(0); timeline.play(); }
-    if (command.pause) timeline.pause();
-    report();
-  });
-  timeline.play(0);
-})();`;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
-const SAMPLE_WORDS =
-  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van etiquetas, notas y acercamientos.';
-
-function sampleEdit(service: string) {
-  const words = SAMPLE_WORDS.split(' ').map((text, index) => ({
-    text,
-    start: 0.2 + index * 0.42,
-    end: 0.2 + index * 0.42 + 0.38,
-  }));
-  const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
-  const built = buildEdit(transcript, {
-    trim: { start: 0, end: transcript.duration },
-    fixes: [],
-    emphasis: [6, 17],
-    hook: 'El título que abre con una [[frase clave]]',
-    cta: 'La llamada a la acción del cierre',
-    moments: [
-      { word: 8, seconds: 2, kind: 'keyword', text: 'Etiqueta' },
-      { word: 14, seconds: 2, kind: 'zoom', text: '' },
-      { word: 19, seconds: 2.2, kind: 'note', text: 'una nota a mano' },
-    ],
-  });
-  return { service, duration: built.duration, scenes: [], footage: { src: '', start: 0 }, edit: built.edit };
-}
-const KEEP_SAMPLES = 6;
-
-const SAMPLE_SLIDES: Slide[] = [
-  {
-    kicker: 'Guía',
-    title: 'Un título con la [[frase clave]] resaltada',
-    body: 'Línea de apoyo que explica la idea.',
-    note: '(anotación breve y humana)',
-    source: 'Fuente del dato, 2026',
-  },
-  {
-    kicker: 'Paso 1',
-    title: 'Primera idea, [[una sola]] por lámina',
-    body: 'El apoyo desarrolla el título en dos o tres líneas, sin repetirlo.',
-    note: 'Una nota al margen.',
-    source: 'Fuente del dato, 2026',
-  },
-  {
-    kicker: 'Paso 2',
-    title: 'Segunda idea con [[énfasis]]',
-    body: 'Texto de apoyo de ejemplo para medir cuánto cabe en la lámina.',
-    note: 'Otra nota corta.',
-    source: '',
-  },
-  {
-    kicker: 'Paso 3',
-    title: 'Tercera idea, [[directa]]',
-    body: 'El contenido real lo escribe el agente al producir la pieza.',
-    note: '',
-    source: 'Fuente del dato, 2026',
-  },
-  {
-    kicker: 'Paso 4',
-    title: 'Cuarta idea para [[cerrar]] el argumento',
-    body: 'Apoyo breve.',
-    note: 'Última nota.',
-    source: '',
-  },
-  {
-    kicker: 'Cierre',
-    title: 'El cierre con la [[llamada a la acción]]',
-    body: 'Una línea que dice qué hacer ahora.',
-    note: '',
-    source: 'Fuentes del carrusel',
-  },
-];
 
 function digest(value: string): Buffer {
   return createHash('sha256').update(value).digest();
@@ -191,6 +90,7 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
 
 export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   const { config, store, workspace } = ctx;
+  const media = mediaFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
@@ -273,32 +173,14 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string };
-    const content = body.content ?? '';
-    const meta = templateMeta(content);
-    if (!meta) {
+    const result = preview(ctx, body.content ?? '', body.service ?? '');
+    if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
         400,
       );
     }
-    const multiple = meta.formats.includes('carrusel') || meta.formats.includes('reel');
-    const slides = multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1);
-    const tokens = workspace.tokens();
-    const service = body.service ?? '';
-    if (meta.engine === 'hyperframes') {
-      const data = meta.footage ? sampleEdit(service) : compositionData(service, slides, sceneSeconds);
-      const html = localGsap(
-        buildCompositionHtml(content, tokens, data),
-        `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
-      ).replace(/<\/body>/i, () => `<script>${PLAYER}</script></body>`);
-      return c.json({ ...meta, duration: data.duration, slides: [html] });
-    }
-    return c.json({
-      ...meta,
-      slides: slides.map((slide, index) =>
-        buildSlideHtml(content, tokens, slide, index, slides.length, { service }),
-      ),
-    });
+    return c.json(result);
   });
 
   let sampling = false;
@@ -307,33 +189,18 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     const body = (await c.req.json()) as { content?: string; service?: string };
     const content = body.content ?? '';
     const service = body.service ?? '';
-    const meta = templateMeta(content);
-    if (!meta?.formats.includes('reel') || meta.engine !== 'hyperframes') {
+    const template = sampleTemplate(content);
+    if (!template) {
       return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
     }
-    const name = `${createHash('sha256').update(`${service}\n${content}`).digest('hex').slice(0, 16)}.mp4`;
-    const dir = join(config.dataDir, 'media', SAMPLES);
-    const path = join(dir, name);
-    const url = `/media/${SAMPLES}/${name}`;
-    if (existsSync(path)) return c.json({ url });
+    const files = media.sample(`${service}\n${content}`);
+    const url = media.url(files.video);
+    if (media.has(files.video)) return c.json({ url });
     if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
     sampling = true;
     try {
-      mkdirSync(dir, { recursive: true });
-      await ctx.compose({
-        width: meta.width,
-        height: meta.height,
-        path,
-        template: content,
-        data: meta.footage
-          ? sampleEdit(service)
-          : compositionData(service, SAMPLE_SLIDES.slice(0, 4), sceneSeconds),
-      });
-      const old = readdirSync(dir)
-        .map((file) => ({ file, at: statSync(join(dir, file)).mtimeMs }))
-        .sort((a, b) => b.at - a.at)
-        .slice(KEEP_SAMPLES);
-      for (const entry of old) rmSync(join(dir, entry.file), { force: true });
+      await renderSample(ctx, template, service, files);
+      media.pruneSamples();
       return c.json({ url });
     } finally {
       sampling = false;
@@ -468,7 +335,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     const active = store.latestJob(id);
     if (active) await ctx.queue.cancel(active.id);
     store.deleteItem(id);
-    rmSync(join(config.dataDir, 'media', id), { recursive: true, force: true });
+    media.remove(id);
     return c.json({ ok: true });
   });
 
@@ -479,16 +346,13 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     if (!UPLOAD_EXTENSIONS.includes(extension)) {
       return c.json({ error: `Formatos permitidos: ${UPLOAD_EXTENSIONS.join(', ')}.` }, 400);
     }
-    const asset = `${item.id}/upload-${Date.now()}${extension}`;
-    const path = join(config.dataDir, 'media', asset);
-    mkdirSync(join(config.dataDir, 'media', item.id), { recursive: true });
-    writeFileSync(path, Buffer.from(await c.req.arrayBuffer()));
+    const asset = media.upload(item.id, extension, Buffer.from(await c.req.arrayBuffer()));
     const assets = c.req.query('mode') === 'append' ? [...item.assets, asset] : [asset];
     let updated;
     try {
       updated = lifecycle.edit(ctx, item.id, { assets });
     } catch (error) {
-      rmSync(path, { force: true });
+      media.discard(asset);
       throw error;
     }
     store.addEvent(item.id, 'archivo', asset);
@@ -502,19 +366,9 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       return c.json({ error: `Formatos permitidos: ${FOOTAGE_EXTENSIONS.join(', ')}.` }, 400);
     }
     const id = c.req.param('id');
-    const updated = await lifecycle.replaceFootage(ctx, id, async () => {
-      const dir = join(config.dataDir, 'media', id);
-      mkdirSync(dir, { recursive: true });
-      for (const name of readdirSync(dir)) {
-        if (name.startsWith('material')) rmSync(join(dir, name), { force: true });
-      }
-      const footage = `${id}/material-original${extension}`;
-      await pipeline(
-        Readable.fromWeb(body as import('node:stream/web').ReadableStream),
-        createWriteStream(join(config.dataDir, 'media', footage)),
-      );
-      return footage;
-    });
+    const updated = await lifecycle.replaceFootage(ctx, id, () =>
+      media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+    );
     return c.json(lifecycle.view(updated));
   });
 
@@ -609,7 +463,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   });
 
   app.get('/media/*', (c) => {
-    const response = sendFile(c, join(config.dataDir, 'media'), c.req.path.slice('/media/'.length));
+    const response = sendFile(c, media.root, c.req.path.slice('/media/'.length));
     return response ?? c.notFound();
   });
 

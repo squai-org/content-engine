@@ -2,6 +2,7 @@ import type { Context } from './agents.ts';
 import { CONNECTION_KEY, type InstagramConnection } from './connections.ts';
 import type { Hook, Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { mediaFolder } from './media.ts';
 
 const STALE_MS = 24 * 60 * 60 * 1000;
 
@@ -106,7 +107,7 @@ export async function publishDue(ctx: Context): Promise<void> {
         format: publishing.format,
         caption: publishing.copy,
         firstComment: publishing.first_comment,
-        mediaUrls: publishing.assets.map((asset) => `${ctx.config.publicUrl}/media/${asset}`),
+        mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
       });
       lifecycle.published(ctx, publishing, result);
     } catch (error) {
