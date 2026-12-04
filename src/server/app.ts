@@ -21,22 +21,19 @@ import {
   ACTIONS,
   type Action,
   buildEdit,
-  canHumanMove,
   isFormat,
   isStatus,
-  RUNNABLE_FROM,
   sceneSeconds,
   type Slide,
 } from './domain.ts';
 import { fetchInsights, type Insights } from './insights.ts';
+import * as lifecycle from './lifecycle.ts';
 import {
   cancelJob,
-  dispatchStatusHooks,
   fireHook,
   instagramAccount,
   instagramReady,
   nextSlot,
-  requestRun,
   savedConnection,
 } from './pipeline.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData, gsapPath, localGsap } from './render.ts';
@@ -197,7 +194,9 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
-  app.onError((error, c) => c.json({ error: error.message }, 400));
+  app.onError((error, c) =>
+    c.json({ error: error.message }, error instanceof lifecycle.LifecycleError ? error.code : 400),
+  );
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
@@ -421,7 +420,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
   app.post('/api/items', async (c) => {
     const body = (await c.req.json()) as Record<string, string | null>;
     if (!body.title?.trim()) return c.json({ error: 'El título es obligatorio.' }, 400);
-    const item = store.createItem({
+    const item = lifecycle.create(ctx, {
       title: body.title.trim(),
       message: body.message ?? '',
       pillar: body.pillar ?? '',
@@ -430,9 +429,8 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       funnel: body.funnel ?? '',
       cta: body.cta ?? '',
       scheduled_at: body.scheduled_at ?? null,
+      first_comment: body.first_comment ?? '',
     });
-    if (body.first_comment) store.updateItem(item.id, { first_comment: body.first_comment });
-    dispatchStatusHooks(ctx, item);
     return c.json(item, 201);
   });
 
@@ -457,28 +455,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
-    const moved = isStatus(body.status) && body.status !== item.status ? body.status : null;
-    if (moved) {
-      if (!canHumanMove(item.status, moved)) {
-        return c.json({ error: `No se puede pasar de ${item.status} a ${moved}.` }, 409);
-      }
-      const notes = patch.notes ?? item.notes;
-      if (moved === 'ajustes' && !notes.trim()) {
-        return c.json({ error: 'Escribe las anotaciones antes de pedir ajustes.' }, 400);
-      }
-      const scheduled = 'scheduled_at' in patch ? patch.scheduled_at : item.scheduled_at;
-      if (moved === 'aprobada' && !scheduled) {
-        return c.json({ error: 'Define fecha y hora antes de aprobar.' }, 400);
-      }
-      patch.status = moved;
-      patch.error = null;
-    }
-    const updated = store.updateItem(item.id, patch);
-    if (moved) {
-      store.addEvent(item.id, 'estado', `${item.status} → ${moved}`);
-      dispatchStatusHooks(ctx, updated);
-    }
-    return c.json(updated);
+    return c.json(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch));
   });
 
   app.delete('/api/items/:id', (c) => {
@@ -503,38 +480,38 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     mkdirSync(join(config.dataDir, 'media', item.id), { recursive: true });
     writeFileSync(path, Buffer.from(await c.req.arrayBuffer()));
     const assets = c.req.query('mode') === 'append' ? [...item.assets, asset] : [asset];
+    let updated;
+    try {
+      updated = lifecycle.edit(ctx, item.id, { assets });
+    } catch (error) {
+      rmSync(path, { force: true });
+      throw error;
+    }
     store.addEvent(item.id, 'archivo', asset);
-    return c.json(store.updateItem(item.id, { assets }));
+    return c.json(updated);
   });
 
   app.post('/api/items/:id/footage', async (c) => {
-    const item = store.getItem(c.req.param('id'));
-    if (!item) return c.json({ error: 'No existe.' }, 404);
-    if (item.format !== 'reel') return c.json({ error: 'Solo un reel admite video grabado.' }, 400);
-    if (item.status === 'publicando' || item.status === 'publicada') {
-      return c.json({ error: 'La pieza ya se publicó.' }, 409);
-    }
     const extension = extname(c.req.query('name') ?? '').toLowerCase();
-    if (!FOOTAGE_EXTENSIONS.includes(extension) || !c.req.raw.body) {
+    const body = c.req.raw.body;
+    if (!FOOTAGE_EXTENSIONS.includes(extension) || !body) {
       return c.json({ error: `Formatos permitidos: ${FOOTAGE_EXTENSIONS.join(', ')}.` }, 400);
     }
-    const active = store.latestJob(item.id);
-    if (active) cancelJob(ctx, active.id);
-    const dir = join(config.dataDir, 'media', item.id);
-    mkdirSync(dir, { recursive: true });
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith('material')) rmSync(join(dir, name), { force: true });
-    }
-    const footage = `${item.id}/material-original${extension}`;
-    await pipeline(
-      Readable.fromWeb(c.req.raw.body as import('node:stream/web').ReadableStream),
-      createWriteStream(join(config.dataDir, 'media', footage)),
-    );
-    store.updateItem(item.id, { footage });
-    store.addEvent(item.id, 'material', 'Video grabado subido');
-    const current = store.getItem(item.id);
-    if (current && RUNNABLE_FROM.produce.includes(current.status)) requestRun(ctx, 'produce', item.id);
-    return c.json(store.getItem(item.id));
+    const id = c.req.param('id');
+    const updated = await lifecycle.replaceFootage(ctx, id, async () => {
+      const dir = join(config.dataDir, 'media', id);
+      mkdirSync(dir, { recursive: true });
+      for (const name of readdirSync(dir)) {
+        if (name.startsWith('material')) rmSync(join(dir, name), { force: true });
+      }
+      const footage = `${id}/material-original${extension}`;
+      await pipeline(
+        Readable.fromWeb(body as import('node:stream/web').ReadableStream),
+        createWriteStream(join(config.dataDir, 'media', footage)),
+      );
+      return footage;
+    });
+    return c.json(updated);
   });
 
   app.get('/api/files/:kind', (c) => {
@@ -600,7 +577,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     if (!action || !ACTIONS.includes(action) || action === 'plan') {
       return c.json({ error: 'Acción inválida.' }, 400);
     }
-    return c.json(requestRun(ctx, action, c.req.param('id')));
+    return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
   app.get('/api/jobs', (c) => c.json(store.listJobs()));
@@ -624,7 +601,7 @@ export function createApp(ctx: Context, fetchImpl: typeof fetch = fetch): Hono {
     if (job.status === 'queued' || job.status === 'running') {
       return c.json({ error: 'La ejecución sigue en curso.' }, 409);
     }
-    return c.json(requestRun(ctx, job.action, job.item_id));
+    return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 
   app.get('/media/*', (c) => {

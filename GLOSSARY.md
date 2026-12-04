@@ -1,0 +1,21 @@
+# Content Engine
+
+Planea, produce, revisa y publica contenido de Instagram con agentes de Claude Code y una persona que aprueba.
+
+## Lenguaje
+
+**Pieza**:
+Una publicación de Instagram (post, carrusel, reel o story) desde que es idea hasta que se publica.
+_Avoid_: item, post (para la unidad completa), contenido
+
+**Estado**:
+La etapa en la que está una pieza: idea, produciendo, revision, ajustes, aprobada, publicando, publicada o error.
+_Avoid_: status (en prosa), fase
+
+**Ciclo de vida de la pieza**:
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar).
+_Avoid_: flujo, workflow, máquina de estados
+
+**Ejecución**:
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
+_Avoid_: job, run, tarea
