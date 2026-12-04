@@ -76,11 +76,6 @@ export const DEFAULT_PLANNING: Planning = {
   ],
 };
 
-export const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
-  produce: ['idea', 'revision', 'error'],
-  revise: ['revision', 'ajustes'],
-};
-
 export const DEFAULT_TAXONOMY: Taxonomy = {
   pillars: [
     'Entender la IA',
@@ -93,21 +88,6 @@ export const DEFAULT_TAXONOMY: Taxonomy = {
   funnel: ['TOFU', 'MOFU', 'BOFU'],
   ctas: ['Lista de espera', 'Inscripción', 'Diagnóstico'],
 };
-
-const HUMAN_TRANSITIONS: Record<Status, Status[]> = {
-  idea: [],
-  produciendo: [],
-  revision: ['ajustes', 'aprobada'],
-  ajustes: [],
-  aprobada: ['revision'],
-  publicando: [],
-  publicada: [],
-  error: ['idea', 'revision', 'aprobada'],
-};
-
-export function canHumanMove(from: Status, to: Status): boolean {
-  return HUMAN_TRANSITIONS[from].includes(to);
-}
 
 export function isStatus(value: unknown): value is Status {
   return STATUSES.includes(value as Status);

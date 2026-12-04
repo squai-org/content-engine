@@ -2,20 +2,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import {
-  agentEvents,
-  type Context,
-  type Executor,
-  nextWeek,
-  parseClaudeOutput,
-} from '../src/server/agents.ts';
+import { agentEvents, nextWeek, parseClaudeOutput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { loadConfig } from '../src/server/config.ts';
-import { createStore } from '../src/server/db.ts';
-import { buildEdit, canHumanMove, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
+import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
 import { fetchInsights } from '../src/server/insights.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
 import {
   cancelJob,
   fireWeeklyHooks,
@@ -27,82 +20,12 @@ import {
   savedConnection,
   workOnce,
 } from '../src/server/pipeline.ts';
-import { instagramPublisher, type Publication } from '../src/server/publisher.ts';
-import { addEgress, createMonitor, transmittedBytes } from '../src/server/monitor.ts';
+import { instagramPublisher } from '../src/server/publisher.ts';
+import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
-import {
-  buildCompositionHtml,
-  buildSlideHtml,
-  type CompositionJob,
-  compositionData,
-  type RenderJob,
-} from '../src/server/render.ts';
-import { createWorkspace, syncSeed } from '../src/server/workspace.ts';
-
-const transcript = 'Sabes qué es un agente Es un proceso con inteligencia artificial la gente decide sola'
-  .split(' ')
-  .map((text, index) => ({ text, start: 1 + index, end: 1.8 + index }));
-
-const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
-const proposal = {
-  copy: 'Tesis directa.\n\nLista de espera en el perfil.',
-  template: 'editorial.html',
-  slides: [slide, { ...slide, title: 'Qué delegar' }],
-  script: '',
-};
-
-function setup(executor: Executor, env: Record<string, string> = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
-  const rendered: RenderJob[] = [];
-  const published: Publication[] = [];
-  const compositions: CompositionJob[] = [];
-  const config = loadConfig({
-    ADMIN_PASSWORD: 'clave',
-    SESSION_SECRET: 'secreto',
-    DATA_DIR: dataDir,
-    PUBLIC_URL: 'https://ce.test',
-    ...env,
-  });
-  const store = createStore(':memory:');
-  const ctx: Context = {
-    config: { ...config, seedDir: resolve('seed') },
-    store,
-    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
-    executor,
-    renderer: async (jobs) => {
-      rendered.push(...jobs);
-    },
-    compose: async (job) => {
-      compositions.push(job);
-    },
-    media: {
-      normalize: async () => 20,
-      transcribe: async () => transcript,
-    },
-    publish: async (_account, publication) => {
-      published.push(publication);
-      return { id: '1', permalink: 'https://instagram.com/p/x' };
-    },
-    monitor: createMonitor(config, store),
-  };
-  ctx.monitor.stop();
-  return { ctx, rendered, published, compositions };
-}
-
-async function login(app: ReturnType<typeof createApp>): Promise<string> {
-  const response = await app.request('/api/login', {
-    method: 'POST',
-    body: JSON.stringify({ password: 'clave' }),
-  });
-  return (response.headers.get('set-cookie') ?? '').split(';')[0];
-}
-
-test('transiciones humanas', () => {
-  assert.equal(canHumanMove('revision', 'aprobada'), true);
-  assert.equal(canHumanMove('revision', 'ajustes'), true);
-  assert.equal(canHumanMove('idea', 'aprobada'), false);
-  assert.equal(canHumanMove('publicada', 'revision'), false);
-});
+import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
+import { syncSeed } from '../src/server/workspace.ts';
+import { login, proposal, reach, setup, slide, transcript } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -216,8 +139,7 @@ test('reintenta con las reglas incumplidas y falla a error', async () => {
     prompts.push(prompt);
     return { ...proposal, copy: 'Uno 🙂 dos 🙂' };
   });
-  const item = ctx.store.createItem({ title: 'x', format: 'carrusel' });
-  ctx.store.enqueue('produce', 'productor', item.id);
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await workOnce(ctx);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /máximo un emoji/);
@@ -291,11 +213,7 @@ test('el error del planner explica qué descartó', async () => {
 
 test('no publica piezas vencidas hace más de un día', async () => {
   const { ctx, published } = setup(async () => proposal, { IG_USER_ID: '1', IG_ACCESS_TOKEN: 't' });
-  const item = ctx.store.createItem({
-    title: 'x',
-    scheduled_at: new Date(Date.now() - 3 * 86400000).toISOString(),
-  });
-  ctx.store.updateItem(item.id, { status: 'aprobada' });
+  const item = await reach(ctx, 'aprobada', undefined, new Date(Date.now() - 3 * 86400000).toISOString());
   await publishDue(ctx);
   assert.equal(published.length, 0);
   assert.equal(ctx.store.getItem(item.id)?.status, 'error');
@@ -516,8 +434,8 @@ test('cancelar una ejecución en curso y en cola', async () => {
   );
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const item = ctx.store.createItem({ title: 'x', format: 'carrusel' });
-  const job = ctx.store.enqueue('produce', 'productor', item.id);
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  const [job] = ctx.store.listJobs();
   const work = workOnce(ctx);
   await running;
   assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
@@ -537,9 +455,7 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const item = ctx.store.createItem({ title: 'x', format: 'carrusel' });
-  ctx.store.enqueue('produce', 'productor', item.id);
-  await workOnce(ctx);
+  const item = await reach(ctx, 'revision');
   assert.equal(ctx.store.getItem(item.id)?.iteration, 1);
   const stale = join(ctx.config.dataDir, 'media', item.id, 'v1-1.jpg');
   mkdirSync(join(ctx.config.dataDir, 'media', item.id), { recursive: true });
@@ -809,8 +725,7 @@ test('un reel se compone con hyperframes, una escena por lámina', async () => {
       ? { ...proposal, slides: [], script: 'Guion.' }
       : { ...proposal, template: 'no-existe.html', slides: scenes, script: 'Guion.' };
   });
-  const item = ctx.store.createItem({ title: 'x', format: 'reel', service: 'One' });
-  ctx.store.enqueue('produce', 'productor', item.id);
+  const item = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   await workOnce(ctx);
   assert.match(prompts[0], /para este formato: reel-hyperframes\.html\./);
   assert.match(prompts[1], /entre 3 y 9 escenas/);

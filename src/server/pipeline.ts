@@ -1,7 +1,8 @@
 import { type Context, runJob } from './agents.ts';
 import { CONNECTION_KEY, type InstagramConnection } from './connections.ts';
 import type { Hook, Job } from './db.ts';
-import { type Action, type Item, RUNNABLE_FROM, type Slot } from './domain.ts';
+import type { Slot } from './domain.ts';
+import * as lifecycle from './lifecycle.ts';
 
 const MAX_JOB_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
@@ -11,28 +12,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function dispatchStatusHooks(ctx: Context, item: Item): void {
-  for (const hook of ctx.store.listHooks()) {
-    if (hook.enabled && hook.trigger === 'status' && hook.status === item.status) {
-      ctx.store.enqueue(hook.action, hook.agent, item.id);
-    }
-  }
-}
-
 const running = new Map<string, AbortController>();
-
-function restoreItem(ctx: Context, job: Job): void {
-  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  if (!item) return;
-  if (item.status === 'produciendo') {
-    ctx.store.updateItem(item.id, { status: item.iteration > 0 ? 'revision' : 'idea' });
-  } else if (item.status === 'ajustes') {
-    ctx.store.updateItem(item.id, { status: 'revision' });
-  } else {
-    return;
-  }
-  ctx.store.addEvent(item.id, 'cancelada', 'Ejecución del agente cancelada');
-}
 
 export function cancelJob(ctx: Context, id: string): Job | null {
   const job = ctx.store.getJob(id);
@@ -44,30 +24,9 @@ export function cancelJob(ctx: Context, id: string): Job | null {
   } else {
     ctx.store.cancelJob(id);
     ctx.store.addJobEvent(id, 'step', 'Cancelada', '');
-    restoreItem(ctx, job);
+    lifecycle.runCancelled(ctx, job);
   }
   return ctx.store.getJob(id);
-}
-
-export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
-  const hook = ctx.store.listHooks().find((entry) => entry.action === action);
-  if (!hook) throw new Error('Sin agente para la acción.');
-  if (action === 'plan') return ctx.store.enqueue('plan', hook.agent, null) as Job;
-  const item = itemId ? ctx.store.getItem(itemId) : null;
-  if (!item) throw new Error('La pieza ya no existe.');
-  if (!RUNNABLE_FROM[action].includes(item.status)) {
-    throw new Error('La pieza no está en un estado que permita esta ejecución.');
-  }
-  if (action === 'revise' && !item.notes.trim()) {
-    throw new Error('Escribe las anotaciones antes de pedir ajustes.');
-  }
-  const job = ctx.store.enqueue(action, hook.agent, item.id);
-  if (!job) throw new Error('Ya hay una ejecución en curso para esta pieza.');
-  ctx.store.updateItem(item.id, {
-    status: action === 'produce' ? 'produciendo' : 'ajustes',
-    error: null,
-  });
-  return job;
 }
 
 export async function workOnce(ctx: Context, now = new Date()): Promise<boolean> {
@@ -76,16 +35,16 @@ export async function workOnce(ctx: Context, now = new Date()): Promise<boolean>
   const controller = new AbortController();
   running.set(job.id, controller);
   try {
-    const touched = await runJob(ctx, job, controller.signal);
+    await runJob(ctx, job, controller.signal);
     controller.signal.throwIfAborted();
     ctx.store.finishJob(job.id);
-    for (const item of touched) dispatchStatusHooks(ctx, item);
+    lifecycle.runFinished(ctx, job);
   } catch (error) {
     const text = message(error);
     if (controller.signal.aborted) {
       ctx.store.cancelJob(job.id);
       ctx.store.addJobEvent(job.id, 'step', 'Cancelada', '');
-      restoreItem(ctx, job);
+      lifecycle.runCancelled(ctx, job);
     } else if (job.attempts < MAX_JOB_ATTEMPTS) {
       const runAfter = new Date(now.getTime() + job.attempts * RETRY_MINUTES * 60000);
       ctx.store.retryJob(job.id, text, runAfter.toISOString());
@@ -93,10 +52,7 @@ export async function workOnce(ctx: Context, now = new Date()): Promise<boolean>
     } else {
       ctx.store.failJob(job.id, text);
       ctx.store.addJobEvent(job.id, 'error', 'Falló', text);
-      if (job.item_id && ctx.store.getItem(job.item_id)) {
-        ctx.store.updateItem(job.item_id, { status: 'error', error: text });
-        ctx.store.addEvent(job.item_id, 'error', text);
-      }
+      lifecycle.runFailed(ctx, job, text);
     }
   } finally {
     running.delete(job.id);
@@ -191,30 +147,20 @@ export async function publishDue(ctx: Context, now = new Date()): Promise<void> 
   if (!instagramReady(ctx)) return;
   for (const item of ctx.store.dueItems(now.toISOString())) {
     if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
-      const text = 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.';
-      ctx.store.updateItem(item.id, { status: 'error', error: text });
-      ctx.store.addEvent(item.id, 'error', text);
+      lifecycle.publishFailed(ctx, item, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
       continue;
     }
-    ctx.store.updateItem(item.id, { status: 'publicando' });
+    const publishing = lifecycle.publishStarted(ctx, item);
     try {
-      const published = await ctx.publish(instagramAccount(ctx), {
-        format: item.format,
-        caption: item.copy,
-        firstComment: item.first_comment,
-        mediaUrls: item.assets.map((asset) => `${ctx.config.publicUrl}/media/${asset}`),
+      const result = await ctx.publish(instagramAccount(ctx), {
+        format: publishing.format,
+        caption: publishing.copy,
+        firstComment: publishing.first_comment,
+        mediaUrls: publishing.assets.map((asset) => `${ctx.config.publicUrl}/media/${asset}`),
       });
-      ctx.store.updateItem(item.id, {
-        status: 'publicada',
-        permalink: published.permalink,
-        error: null,
-      });
-      ctx.store.addEvent(item.id, 'publicada', published.permalink ?? published.id);
-      if (published.warning) ctx.store.addEvent(item.id, 'aviso', published.warning);
+      lifecycle.published(ctx, publishing, result);
     } catch (error) {
-      const text = message(error);
-      ctx.store.updateItem(item.id, { status: 'error', error: text });
-      ctx.store.addEvent(item.id, 'error', text);
+      lifecycle.publishFailed(ctx, publishing, message(error));
     }
   }
 }

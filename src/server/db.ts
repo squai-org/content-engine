@@ -174,14 +174,12 @@ const ITEM_COLUMNS = [
   'funnel',
   'cta',
   'scheduled_at',
-  'status',
   'copy',
   'spec',
   'assets',
   'notes',
   'iteration',
   'permalink',
-  'error',
   'first_comment',
   'footage',
 ] as const;
@@ -228,6 +226,9 @@ export function createStore(path: string) {
     );
   }
   db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
+  db.exec(
+    `UPDATE items SET status = 'produciendo' WHERE status = 'idea' AND id IN (SELECT item_id FROM jobs WHERE action = 'produce' AND status = 'queued')`,
+  );
 
   const now = () => new Date().toISOString();
 
@@ -334,6 +335,16 @@ export function createStore(path: string) {
       sets.push('updated_at = ?');
       params.push(now(), id);
       db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+      return getItem(id) as Item;
+    },
+
+    setStatus(id: string, status: Status, error: string | null): Item {
+      db.prepare('UPDATE items SET status = ?, error = ?, updated_at = ? WHERE id = ?').run(
+        status,
+        error,
+        now(),
+        id,
+      );
       return getItem(id) as Item;
     },
 

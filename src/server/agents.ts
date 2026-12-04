@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Monitor } from './monitor.ts';
 import type { Job, Store } from './db.ts';
+import * as lifecycle from './lifecycle.ts';
 import {
   buildEdit,
   type EditPlan,
@@ -614,8 +615,6 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
     assets,
     iteration,
-    status: 'revision',
-    error: null,
   });
   return { updated, learning: output.learning?.trim() ?? '' };
 }
@@ -674,8 +673,6 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<
     spec: { template: templateName, slides: proposal.slides, script: proposal.script ?? '' },
     assets,
     iteration,
-    status: 'revision',
-    error: null,
   });
 }
 
@@ -685,11 +682,10 @@ function requireItem(ctx: Context, job: Job): Item {
   return item;
 }
 
-async function produce(run: Run): Promise<Item[]> {
+async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
-  if (item.status !== 'idea' && item.status !== 'produciendo') return [];
-  ctx.store.updateItem(item.id, { status: 'produciendo' });
+  if (item.status !== 'produciendo') return;
   const updated =
     item.format === 'reel' && item.footage
       ? (await editFootage(run, item, false)).updated
@@ -698,32 +694,26 @@ async function produce(run: Run): Promise<Item[]> {
           item,
           await propose<Proposal>(run, item, producePrompt(ctx, item), PROPOSAL_SCHEMA),
         );
-  ctx.store.addEvent(item.id, 'propuesta', `Versión ${updated.iteration}`);
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
-  return [updated];
 }
 
-async function revise(run: Run): Promise<Item[]> {
+async function revise(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
-  if (item.status !== 'ajustes') return [];
-  let updated: Item;
+  if (item.status !== 'ajustes') return;
   let learning: string;
   if (item.format === 'reel' && item.footage) {
-    ({ updated, learning } = await editFootage(run, item, true));
+    ({ learning } = await editFootage(run, item, true));
   } else {
     const revision = await propose<Revision>(run, item, revisePrompt(ctx, item), REVISION_SCHEMA);
-    updated = await applyProposal(run, item, revision);
+    await applyProposal(run, item, revision);
     learning = revision.learning?.trim() ?? '';
   }
-  ctx.store.addEvent(item.id, 'ajustes', item.notes);
-  ctx.store.updateItem(item.id, { notes: '' });
   if (learning) ctx.workspace.appendLearning(learning);
   log(run, 'step', 'Ajustes aplicados', learning);
-  return [{ ...updated, notes: '' }];
 }
 
-async function plan(run: Run): Promise<Item[]> {
+async function plan(run: Run): Promise<void> {
   const { ctx } = run;
   const { from, to } = nextWeek(new Date(), ctx.config.timezone);
   const prompt = planPrompt(ctx, from, to);
@@ -774,7 +764,7 @@ async function plan(run: Run): Promise<Item[]> {
       continue;
     }
     created.push(
-      ctx.store.createItem({
+      lifecycle.create(ctx, {
         title,
         message: idea.message,
         pillar: idea.pillar,
@@ -794,10 +784,9 @@ async function plan(run: Run): Promise<Item[]> {
     throw new Error(`El planner no devolvió ideas válidas: ${detail}`);
   }
   log(run, 'step', 'Parrilla creada', created.map((item) => `${item.format} · ${item.title}`).join('\n'));
-  return created;
 }
 
-export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<Item[]> {
+export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<void> {
   const run: Run = { ctx, job, signal };
   if (job.action === 'plan') return plan(run);
   if (job.action === 'produce') return produce(run);
