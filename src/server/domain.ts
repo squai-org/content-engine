@@ -169,6 +169,31 @@ export function isFormat(value: unknown): value is Format {
   return FORMATS.includes(value as Format);
 }
 
+/** Una hora del día como "HH:MM", de 00:00 a 23:59. */
+export function isTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+/** La fecha, el día de la semana (0 = domingo) y la hora que marca el reloj en `timezone`. */
+export function localClock(now: Date, timezone: string): { date: string; weekday: number; time: string } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    weekday: 'short',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
+    time: `${get('hour')}:${get('minute')}`,
+  };
+}
+
 const FORMAT_ALIASES: Record<string, Format> = {
   carousel: 'carrusel',
   imagen: 'post',

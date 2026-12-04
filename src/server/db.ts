@@ -99,42 +99,6 @@ CREATE TABLE IF NOT EXISTS hooks (
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
-const DEFAULT_HOOKS: Omit<Hook, 'last_fired'>[] = [
-  {
-    id: 'parrilla-semanal',
-    name: 'Parrilla semanal',
-    trigger: 'weekly',
-    status: null,
-    weekday: 0,
-    time: '18:00',
-    action: 'plan',
-    agent: 'planner',
-    enabled: true,
-  },
-  {
-    id: 'producir-propuesta',
-    name: 'Producir propuesta',
-    trigger: 'status',
-    status: 'idea',
-    weekday: null,
-    time: null,
-    action: 'produce',
-    agent: 'productor',
-    enabled: true,
-  },
-  {
-    id: 'aplicar-ajustes',
-    name: 'Aplicar ajustes',
-    trigger: 'status',
-    status: 'ajustes',
-    weekday: null,
-    time: null,
-    action: 'revise',
-    agent: 'revisor',
-    enabled: true,
-  },
-];
-
 const MAX_EVENT_BODY = 20000;
 const KEEP_JOBS = 300;
 
@@ -181,24 +145,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
   }
-  const insertHook = db.prepare(
-    `INSERT OR IGNORE INTO hooks (id, name, trigger, status, weekday, time, action, agent, enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  for (const hook of DEFAULT_HOOKS) {
-    insertHook.run(
-      hook.id,
-      hook.name,
-      hook.trigger,
-      hook.status,
-      hook.weekday,
-      hook.time,
-      hook.action,
-      hook.agent,
-      hook.enabled ? 1 : 0,
-    );
-  }
-
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -451,6 +397,27 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     listHooks(): Hook[] {
       return (db.prepare('SELECT * FROM hooks ORDER BY rowid').all() as Row[]).map(toHook);
+    },
+
+    /** Inserta las que falten; las que ya existen quedan como están. */
+    seedHooks(hooks: Omit<Hook, 'last_fired'>[]): void {
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO hooks (id, name, trigger, status, weekday, time, action, agent, enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const hook of hooks) {
+        insert.run(
+          hook.id,
+          hook.name,
+          hook.trigger,
+          hook.status,
+          hook.weekday,
+          hook.time,
+          hook.action,
+          hook.agent,
+          hook.enabled ? 1 : 0,
+        );
+      }
     },
 
     getHook(id: string): Hook | null {

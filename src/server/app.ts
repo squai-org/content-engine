@@ -3,12 +3,13 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, isFormat, isStatus } from './domain.ts';
+import { ACTIONS, type Action, isFormat, isStatus, isTime } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
-import { fireHook, nextSlot } from './pipeline.ts';
+import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
 import { isKind } from './workspace.ts';
 
@@ -41,7 +42,6 @@ const TEXT_FIELDS = [
   'notes',
   'first_comment',
 ] as const;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
@@ -129,7 +129,7 @@ export function createApp(ctx: Context): Hono {
         weekday: Number(slot.weekday),
         time: String(slot.time ?? ''),
       }))
-      .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && TIME.test(slot.time))
+      .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
     store.setSetting('planning', { pieces, slots });
     return c.json(store.getPlanning());
@@ -360,30 +360,13 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/hooks', (c) => c.json(store.listHooks()));
 
   app.patch('/api/hooks/:id', async (c) => {
-    const hook = store.getHook(c.req.param('id'));
-    if (!hook) return c.json({ error: 'No existe.' }, 404);
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const patch: Parameters<typeof store.updateHook>[1] = {};
-    if (typeof body.enabled === 'boolean') patch.enabled = body.enabled;
-    if (typeof body.agent === 'string' && workspace.list('agents').includes(`${body.agent}.md`)) {
-      patch.agent = body.agent;
-    }
-    if (typeof body.weekday === 'number' && body.weekday >= 0 && body.weekday <= 6) {
-      patch.weekday = body.weekday;
-    }
-    if (typeof body.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.time)) {
-      patch.time = body.time;
-    }
-    store.updateHook(hook.id, patch);
-    return c.json(store.getHook(hook.id));
+    const hook = automations.edit(ctx, c.req.param('id'), await c.req.json());
+    return hook ? c.json(hook) : c.json({ error: 'No existe.' }, 404);
   });
 
-  app.post('/api/hooks/:id/fire', (c) => {
-    const hook = store.getHook(c.req.param('id'));
-    if (!hook || hook.trigger !== 'weekly') return c.json({ error: 'No existe.' }, 404);
-    fireHook(ctx, hook);
-    return c.json({ ok: true });
-  });
+  app.post('/api/hooks/:id/fire', (c) =>
+    automations.fire(store, c.req.param('id')) ? c.json({ ok: true }) : c.json({ error: 'No existe.' }, 404),
+  );
 
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };

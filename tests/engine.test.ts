@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { buildEdit, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
+import { buildEdit, localClock, normalizePlan, proposalViolations, sceneSeconds } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { fireWeeklyHooks, localClock, nextSlot } from '../src/server/pipeline.ts';
+import { tickWeekly } from '../src/server/automations.ts';
+import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
@@ -180,9 +181,9 @@ test('planner crea ideas y encola producción', async () => {
       : { ...proposal, slides: [slide] },
   );
   clock.set('2026-11-15T23:30:00Z');
-  fireWeeklyHooks(ctx);
+  tickWeekly(ctx);
   clock.set('2026-11-15T23:40:00Z');
-  fireWeeklyHooks(ctx);
+  tickWeekly(ctx);
   assert.equal(ctx.store.listJobs().length, 1);
   await ctx.queue.work();
   const items = ctx.store.listItems();

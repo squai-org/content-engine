@@ -1,3 +1,4 @@
+import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch, NewItem } from './db.ts';
 import type { Action, Allowed, Item, ItemView, Job, Spec, Status } from './domain.ts';
@@ -37,26 +38,29 @@ function enter(ctx: Context, item: Item, status: Status, error: string | null = 
 }
 
 function fireAutomations(ctx: Context, item: Item): void {
-  for (const hook of ctx.store.listHooks()) {
-    if (!hook.enabled || hook.trigger !== 'status' || hook.status !== item.status) continue;
-    if (hook.action === 'plan') continue;
+  for (const action of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
-    if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
+    if (!current || !RUNNABLE_FROM[action].includes(current.status)) continue;
     try {
-      queueRun(ctx, hook.action, current);
+      queueRun(ctx, action, current);
     } catch (error) {
       ctx.store.addEvent(item.id, 'aviso', message(error));
     }
   }
 }
 
+function agentFor(ctx: Context, action: Action): string {
+  const agent = automations.agentFor(ctx.store, action);
+  if (!agent) throw new LifecycleError('Sin agente para la acción.', 400);
+  return agent;
+}
+
 function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
-  const hook = ctx.store.listHooks().find((entry) => entry.action === action);
-  if (!hook) throw new LifecycleError('Sin agente para la acción.', 400);
+  const agent = agentFor(ctx, action);
   if (action === 'revise' && !item.notes.trim()) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
-  const job = ctx.store.enqueue(action, hook.agent, item.id);
+  const job = ctx.store.enqueue(action, agent, item.id);
   if (job) enter(ctx, item, RUNNING_STATUS[action]);
   return job;
 }
@@ -122,7 +126,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  // Pedir ajustes es una orden de la persona: encola al revisor aunque la automatización esté apagada.
+  // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
+  // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
   return ctx.store.getItem(id) as Item;
 }
@@ -146,11 +151,7 @@ export function view(item: Item): ItemView {
 }
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
-  if (action === 'plan') {
-    const hook = ctx.store.listHooks().find((entry) => entry.action === 'plan');
-    if (!hook) throw new LifecycleError('Sin agente para la acción.', 400);
-    return ctx.store.enqueue('plan', hook.agent, null) as Job;
-  }
+  if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {
