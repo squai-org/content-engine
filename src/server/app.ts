@@ -428,7 +428,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
-  app.get('/api/jobs', (c) => c.json(store.listJobs()));
+  app.get('/api/queue', (c) => c.json(store.listQueue()));
 
   app.get('/api/costs', (c) =>
     c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),

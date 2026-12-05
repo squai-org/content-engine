@@ -431,6 +431,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(limit) as unknown as Job[];
     },
 
+    /** La Cola: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
+    listQueue(): Job[] {
+      return db
+        .prepare(
+          `SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id
+           WHERE jobs.status IN ('queued', 'running') OR jobs.action = 'plan'
+           ORDER BY jobs.created_at DESC, jobs.rowid DESC`,
+        )
+        .all() as unknown as Job[];
+    },
+
     latestJob(itemId: string): Job | null {
       const row = db
         .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
