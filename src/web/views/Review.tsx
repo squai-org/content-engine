@@ -29,6 +29,7 @@ export function Review({ items, timezone, onOpen }: Props) {
         <h1 className="title">Revisión</h1>
       </header>
       <div className="scroll">
+        <p className="muted">Ninguna pieza se publica sin tu aprobación: solo las aprobadas salen en su fecha.</p>
         {SECTIONS.map((section) => {
           const rows = items.filter((item) => section.statuses.includes(item.status));
           if (!rows.length) return null;

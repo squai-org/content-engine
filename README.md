@@ -7,7 +7,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 1. El planner crea las ideas de la semana.
 2. El productor escribe el copy y genera las láminas, o las escenas del reel que el servidor anima y exporta en video.
 3. Una persona revisa, anota ajustes y aprueba.
-4. El sistema publica en la fecha programada.
+4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
 Cada ejecución de un agente se ve en Actividad como una conversación, y se puede cancelar o reejecutar.
 
