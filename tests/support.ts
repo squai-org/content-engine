@@ -24,7 +24,7 @@ export const proposal = {
   copy: 'Tesis directa.\n\nLista de espera en el perfil.',
   cta_word: 'LISTA',
   template: 'editorial.html',
-  slides: [slide, { ...slide, title: 'Qué delegar' }],
+  slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Qué hace Squai' }],
   script: '',
 };
 

@@ -63,7 +63,7 @@ const SLIDES_SCHEMA = {
       note: { type: 'string' },
       source: { type: 'string' },
     },
-    required: ['kicker', 'title', 'body', 'note', 'source'],
+    required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
   },
 };
@@ -233,8 +233,9 @@ function sheetBrief(ctx: PromptContext, services: string[]): string {
 
 const FORMAT_RULES = [
   'Reglas del formato:',
-  '- Cada lámina lleva kicker, title, body, note y source. Deja en cadena vacía lo que no uses.',
-  '- En title puedes resaltar una sola frase con dobles corchetes: [[frase clave]].',
+  '- Cada lámina lleva title, body, note y source. Deja en cadena vacía lo que no uses.',
+  '- En title resalta una sola palabra con dobles corchetes: [[palabra]]. En un reel, una frase corta.',
+  '- Un carrusel lleva entre 4 y 8 láminas. La penúltima es la acción; la última, qué hace Squai por el lector y la llamada a la acción.',
   '- note es una anotación breve y humana. source es la fuente verificable de un dato; sin dato, vacío.',
   '- Si el formato es reel: aplica la skill video-reel y lee bases/sistema-de-video.md. Escribe el guion completo en script y divide el video en 3 a 9 escenas dentro de slides, con el texto que aparece en pantalla en cada una. El servidor anima y exporta el video.',
   '- Si el formato no es reel, deja script vacío.',

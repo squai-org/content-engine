@@ -82,7 +82,7 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 
 | Marcador | Contenido |
 | --- | --- |
-| `{{kicker}}`, `{{title}}`, `{{body}}`, `{{note}}`, `{{source}}` | Texto de la lámina. `[[frase]]` en `title` o `body` sale como `<mark>`. |
+| `{{kicker}}`, `{{title}}`, `{{body}}`, `{{note}}`, `{{source}}` | Texto de la lámina. `[[palabra]]` en `title` o `body` sale como `<mark>`. Los agentes no usan `kicker`: llega vacío salvo en láminas escritas a mano. |
 | `{{index}}`, `{{total}}`, `{{position}}` | Número de lámina, total y `first`, `middle`, `last` o `single`. |
 | `{{service}}` | Servicio de la pieza. |
 | `{{tokens}}` | Contenido de `tokens.css`. |
