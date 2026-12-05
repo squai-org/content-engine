@@ -30,7 +30,8 @@ _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
-_Avoid_: worker, jobs, cola de trabajos
+La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
+_Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.

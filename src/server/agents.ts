@@ -655,7 +655,7 @@ async function plan(run: Run): Promise<void> {
   if (!created.length) {
     const detail = ideas.length
       ? `descartó ${rejected.slice(0, 3).join('; ')}`
-      : 'no propuso ninguna idea en dos intentos. Abre la ejecución en Actividad para leer su razonamiento';
+      : 'no propuso ninguna idea en dos intentos. Abre la ejecución en la Cola para leer su razonamiento';
     throw new Error(`El planner no devolvió ideas válidas: ${detail}`);
   }
   log(run, 'step', 'Parrilla creada', created.map((item) => `${item.format} · ${item.title}`).join('\n'));

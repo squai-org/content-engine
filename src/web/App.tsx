@@ -1,13 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { type AppStatus, api, type ItemView, type Notice, Unauthorized } from './api.ts';
 import { Icon, Modal, Toasts } from './ui.tsx';
-import { Activity } from './views/Activity.tsx';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
+import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
 import { Server } from './views/Server.tsx';
 import { Templates } from './views/Templates.tsx';
@@ -21,7 +21,7 @@ type View =
   | 'templates'
   | 'skills'
   | 'agents'
-  | 'actividad'
+  | 'cola'
   | 'automatizacion'
   | 'conexiones'
   | 'servidor';
@@ -51,7 +51,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
   {
     group: 'Sistema',
     entries: [
-      { id: 'actividad', label: 'Actividad', icon: 'activity', tone: 'green' },
+      { id: 'cola', label: 'Cola', icon: 'activity', tone: 'green' },
       { id: 'automatizacion', label: 'Automatización', icon: 'bolt', tone: 'indigo' },
       { id: 'conexiones', label: 'Conexiones', icon: 'link', tone: 'blue' },
       { id: 'servidor', label: 'Servidor', icon: 'server', tone: 'gray' },
@@ -101,7 +101,7 @@ export function App() {
   const [items, setItems] = useState<ItemView[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [job, setJob] = useState<string | null>(null);
+  const [run, setRun] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [watching, setWatching] = useState<string | null>(null);
 
@@ -157,6 +157,7 @@ export function App() {
 
   const close = useCallback(() => {
     setSelected(null);
+    setRun(null);
     setDraft(null);
   }, []);
 
@@ -168,10 +169,9 @@ export function App() {
     setDraft(null);
     setSelected(id);
   };
-  const showJob = (id: string) => {
-    close();
-    setJob(id);
-    setView('actividad');
+  const openRun = (id: string, runId: string) => {
+    open(id);
+    setRun(runId);
   };
 
   return (
@@ -234,9 +234,7 @@ export function App() {
         )}
         {view === 'skills' && <Files kind="skills" title="Skills" extension="" />}
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
-        {view === 'actividad' && (
-          <Activity selected={job} onSelect={setJob} onOpenItem={open} onChanged={refresh} />
-        )}
+        {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
         {view === 'conexiones' && <Connections notice={notice} onChanged={boot} />}
         {view === 'servidor' && <Server />}
@@ -260,12 +258,12 @@ export function App() {
         <ItemModal
           key={selected ?? 'nuevo'}
           itemId={selected}
+          runId={run}
           draft={draft}
           taxonomy={status.taxonomy}
           timezone={status.timezone}
           onClose={close}
           onChanged={refresh}
-          onShowJob={showJob}
           onCreated={(id) => {
             setDraft(null);
             setSelected(id);
