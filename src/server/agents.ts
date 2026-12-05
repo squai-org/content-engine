@@ -15,6 +15,7 @@ import {
   type Insights,
   type Item,
   type Job,
+  localClock,
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeNewItem,
@@ -33,7 +34,7 @@ import {
   type Usage,
   withRegenerated,
 } from './domain.ts';
-import { type Figure, unsupportedFigures } from './figures.ts';
+import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
@@ -645,12 +646,14 @@ function editProblems(output: EditProposal, transcript: Transcript, recent: stri
 }
 
 /**
- * Lo que respalda una cifra de la pieza: la ficha de su servicio y las bases que mantiene una
- * persona. No cuentan las fichas de otros servicios, el research semanal ni la idea de la pieza.
+ * Lo que respalda una cifra de la pieza: la ficha de su servicio (sin lo que nunca se afirma ni los
+ * datos vencidos) y las bases que mantiene una persona. No cuentan las fichas de otros servicios,
+ * el research semanal ni la idea de la pieza.
  */
 function figureSources(ctx: PromptContext, item: Item): string[] {
   const sheet = item.service ? ctx.workspace.serviceSheet(item.service) : null;
-  return [sheet ?? '', ...ctx.workspace.humanBases()];
+  const today = localClock(ctx.now(), ctx.config.timezone).date;
+  return [sheet ? sheetBacking(sheet, today) : '', ...ctx.workspace.humanBases()];
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */

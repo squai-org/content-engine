@@ -10,7 +10,7 @@ type Answer = Record<string, unknown>;
 /** Un productor falso que responde, en orden, cada respuesta de `answers` (la última se repite). */
 async function scenario(answers: Answer[], idea: Answer = {}) {
   const prompts: ExecutorInput[] = [];
-  const { ctx } = setup(async (input) => {
+  const { ctx, clock } = setup(async (input) => {
     prompts.push(input);
     const answer = answers[Math.min(prompts.length - 1, answers.length - 1)];
     return { ...structuredClone(proposal), ...answer };
@@ -30,7 +30,7 @@ async function scenario(answers: Answer[], idea: Answer = {}) {
       events: ItemEvent[];
     };
   };
-  return { ctx, app, headers, prompts, produce };
+  return { ctx, clock, app, headers, prompts, produce };
 }
 
 const figuresEvent = (events: ItemEvent[]) => events.find((event) => event.kind === 'cifras');
@@ -90,6 +90,27 @@ test('una cifra que solo aparece en el research semanal o en otra ficha se recha
   await produce();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1].prompt, /"50 %", "25 personas"/);
+});
+
+test('lo que la ficha dice que nunca se afirma no respalda una cifra', async () => {
+  const { prompts, produce } = await scenario([{ copy: 'Son 20 horas en 5 semanas.' }, {}], { service: 'One' });
+  await produce();
+  assert.equal(prompts.length, 2);
+  // "20 horas" sí está en la ficha; "5 semanas" solo aparece en lo que nunca se afirma.
+  assert.match(prompts[1].prompt, /Cifras sin respaldo en la ficha del servicio ni en las bases; quítalas o usa solo las de esas fuentes: "5 semanas"\./);
+});
+
+test('un dato de la ficha con la vigencia vencida no respalda una cifra', async () => {
+  const vigente = await scenario([{ copy: 'Un 20% de descuento.' }, {}], { service: 'One' });
+  vigente.clock.set('2026-12-30T12:00:00Z');
+  await vigente.produce();
+  assert.equal(vigente.prompts.length, 1);
+
+  const vencido = await scenario([{ copy: 'Un 20% de descuento.' }, {}], { service: 'One' });
+  vencido.clock.set('2027-01-05T12:00:00Z');
+  await vencido.produce();
+  assert.equal(vencido.prompts.length, 2);
+  assert.match(vencido.prompts[1].prompt, /Cifras sin respaldo.*"20%"/);
 });
 
 test('la verificación cubre el plan de edición de un reel con video grabado', async () => {

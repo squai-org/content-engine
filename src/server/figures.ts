@@ -102,6 +102,25 @@ export function extractFigures(text: string): Figure[] {
   return figures;
 }
 
+/**
+ * Lo que de una ficha de servicio respalda cifras: sin la sección "Lo que nunca se afirma", que
+ * nombra justo lo que no se dice, y sin los datos cuya vigencia ("vigente hasta AAAA-MM-DD")
+ * terminó antes de `today` (AAAA-MM-DD).
+ */
+export function sheetBacking(sheet: string, today: string): string {
+  let forbidden = false;
+  return sheet
+    .split(/\r?\n/)
+    .filter((line) => {
+      const heading = /^#{1,6}\s+(.*)$/.exec(line);
+      if (heading) forbidden = plain(heading[1]).includes('nunca se afirma');
+      if (forbidden) return false;
+      const until = /vigente hasta (?:el )?(\d{4}-\d{2}-\d{2})/i.exec(line)?.[1];
+      return !until || until >= today;
+    })
+    .join('\n');
+}
+
 const keyOf = (figure: Figure) => `${figure.value} ${figure.unit}`;
 
 /** Las cifras de `texts` que no aparecen en ninguna fuente, sin repetir: mismo valor y misma categoría de unidad. */
