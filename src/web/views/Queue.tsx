@@ -2,15 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, isBusy, type Job, JOB_LABEL, jobLabel, type Usage, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { Conversation, clock, useConversation } from './Conversation.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   /** Abre la pieza en su ejecución. */
   onOpenRun: (itemId: string, jobId: string) => void;
   onChanged: () => void;
+  onShowLogs: (scope: LogsScope) => void;
 };
 
 /** La Cola: lo que espera o corre y las ejecuciones del planner; las de una pieza se abren en su hilo. */
-export function Queue({ onOpenRun, onChanged }: Props) {
+export function Queue({ onOpenRun, onChanged, onShowLogs }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState('');
@@ -51,6 +53,12 @@ export function Queue({ onOpenRun, onChanged }: Props) {
         <div className="spacer" />
         {week && <span className="muted">Esta semana {usd(week.cost_usd)}</span>}
         {(error || loadError) && <span className="error-text">{error || loadError}</span>}
+        {job && (
+          <button type="button" onClick={() => onShowLogs({ job: job.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
+          </button>
+        )}
         {job && busy && (
           <button type="button" className="destructive" onClick={() => act('cancel')}>
             <Icon name="stop" size={12} />
