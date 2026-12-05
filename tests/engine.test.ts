@@ -364,6 +364,22 @@ test('el planner reintenta cuando no propone ideas', async () => {
   assert.deepEqual(kinds, ['prompt', 'step', 'prompt', 'step']);
 });
 
+test('la planificación de semilla pide 4 piezas en 4 franjas, una por día', async () => {
+  const prompts: string[] = [];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return { items: [planned], research: '' };
+  });
+  const { pieces, slots } = ctx.store.getPlanning();
+  assert.equal(pieces, 4);
+  assert.equal(slots.length, pieces);
+  assert.equal(new Set(slots.map((slot) => slot.weekday)).size, pieces);
+  ctx.store.enqueue('plan', 'planner', null);
+  await ctx.queue.work();
+  assert.match(prompts[0], /Cantidad: 4 piezas/);
+  assert.match(prompts[0], /Horarios preferidos de publicación: lunes 12:00, martes 12:00, jueves 12:00, viernes 12:00\./);
+});
+
 test('cancelar una ejecución en curso y en cola', async () => {
   let started: () => void = () => {};
   const running = new Promise<void>((done) => {
@@ -884,7 +900,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
     body: JSON.stringify({ title: 'Ocupa el lunes', scheduled_at: '2026-11-16T17:00:00.000Z' }),
   });
   const { id } = (await created.json()) as { id: string };
-  assert.equal(await next(), '2026-11-18T17:00:00.000Z');
+  assert.equal(await next(), '2026-11-17T17:00:00.000Z');
   assert.equal(await next(`?except=${id}`), '2026-11-16T17:00:00.000Z');
 
   const taxonomy = await app.request('/api/taxonomy', {
