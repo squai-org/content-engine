@@ -3,6 +3,7 @@ import {
   type Annotation,
   type AnnotationTarget,
   api,
+  currentFigures,
   FORMAT_LABEL,
   FORMATS,
   type Format,
@@ -221,6 +222,7 @@ export function ItemModal({
   };
 
   const status = item?.status;
+  const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
   const lastJob = item?.jobs?.at(-1) ?? null;
@@ -315,6 +317,11 @@ export function ItemModal({
 
         <div className="sheet-form">
           {item?.error && <p className="banner error">{item.error}</p>}
+          {figures && (
+            <p className="banner warning">
+              Cifras sin respaldo en la ficha del servicio ni en las bases: {figures}. Verifícalas antes de aprobar.
+            </p>
+          )}
           {item?.missing_template && (
             <p className="banner working">
               Formato sin plantilla: la pieza no se produce hasta que haya una plantilla para este formato.

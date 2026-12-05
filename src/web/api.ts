@@ -34,6 +34,7 @@ export type {
   VersionOrigin,
 } from '../server/domain.ts';
 export {
+  currentFigures,
   FORMATS,
   fromZonedInput,
   interactionsOf,

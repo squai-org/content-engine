@@ -33,6 +33,10 @@ const SPECS: Record<Kind, KindSpec> = {
 
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
 
+const LEARNINGS = 'aprendizajes.md';
+/** Bases que escribe un agente, no una persona: no respaldan cifras. El research vive en RESEARCH_DIR, fuera de las bases. */
+const AGENT_BASES = [LEARNINGS];
+
 export const ENGINES = ['nativo', 'hyperframes'] as const;
 export type Engine = (typeof ENGINES)[number];
 export type TemplateInfo = {
@@ -353,13 +357,20 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       return name ? read('servicios', name) : null;
     },
 
+    /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
+    humanBases(): string[] {
+      return list('bases')
+        .filter((name) => !AGENT_BASES.includes(name))
+        .map((name) => read('bases', name) ?? '');
+    },
+
     tokens(): string {
       return read('templates', 'tokens.css') ?? '';
     },
 
     appendLearning(text: string): void {
-      const current = read('bases', 'aprendizajes.md') ?? '';
-      write('bases', 'aprendizajes.md', `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
+      const current = read('bases', LEARNINGS) ?? '';
+      write('bases', LEARNINGS, `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
     },
   };
 }
