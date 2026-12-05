@@ -168,6 +168,13 @@ export function ItemModal({
       await api(`/items/${itemId}/run`, 'POST', { action: 'produce' });
     });
 
+  /** Rehace solo esa parte con el revisor, con la anotación que tenga escrita. */
+  const regenerate = (target: AnnotationTarget) =>
+    run(async () => {
+      if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
+      await api(`/items/${itemId}/regenerate`, 'POST', { target });
+    });
+
   const publishNow = () => {
     if (!window.confirm('¿Publicar esta pieza ahora en Instagram?')) return;
     run(() =>
@@ -476,10 +483,23 @@ export function ItemModal({
                       value={fields.notes[String(target)] ?? ''}
                       onChange={(event) => note(target, event.target.value)}
                     />
+                    {can.regenerate && (target === 'copy' || typeof target === 'number') && (
+                      <button
+                        type="button"
+                        title={`Regenerar solo ${typeof target === 'number' ? `la lámina ${target}` : 'el copy'}`}
+                        onClick={() => regenerate(target)}
+                      >
+                        <Icon name="refresh" size={12} />
+                        Regenerar
+                      </button>
+                    )}
                   </label>
                 ))}
               </div>
-              <small className="muted">El agente cambia solo lo que anotes. La general vale para toda la pieza.</small>
+              <small className="muted">
+                El agente cambia solo lo que anotes. La general vale para toda la pieza. Regenerar rehace solo esa
+                lámina o el copy, con su anotación si la escribiste.
+              </small>
             </div>
           )}
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ACTION_LABEL, api, isBusy, type Job, type JobEvent, tokens, usd } from '../api.ts';
+import { api, isBusy, type Job, type JobEvent, jobLabel, tokens, usd } from '../api.ts';
 import { Icon, Markdown } from '../ui.tsx';
 
 type Turn =
@@ -176,7 +176,7 @@ export function Conversation({ job, events }: { job: Job; events: JobEvent[] }) 
         <div>
           <b>{job.agent}</b>
           <span className="muted">
-            {ACTION_LABEL[job.action]}
+            {jobLabel(job)}
             {job.item_title ? ` · ${job.item_title}` : ''} · intento {Math.max(1, job.attempts)}
           </span>
           {job.cost_usd > 0 && (

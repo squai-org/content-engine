@@ -1,7 +1,18 @@
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
-import { type Action, type Allowed, annotationList, type Item, type ItemView, type Job, type Spec, type Status } from './domain.ts';
+import {
+  type Action,
+  type Allowed,
+  annotationLabel,
+  annotationList,
+  type Item,
+  type ItemView,
+  type Job,
+  type RegenerationTarget,
+  type Spec,
+  type Status,
+} from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
 
@@ -41,6 +52,9 @@ function fireAutomations(ctx: Context, item: Item): void {
   for (const action of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
     if (!current || !RUNNABLE_FROM[action].includes(current.status)) continue;
+    // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
+    const pending = ctx.store.latestJob(current.id);
+    if (pending?.action === action && (pending.status === 'queued' || pending.status === 'running')) continue;
     try {
       queueRun(ctx, action, current);
     } catch (error) {
@@ -55,12 +69,18 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
-function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
+function queueRun(
+  ctx: Context,
+  action: Exclude<Action, 'plan'>,
+  item: Item,
+  target: RegenerationTarget | null = null,
+): Job | null {
   const agent = agentFor(ctx, action);
-  if (action === 'revise' && !item.annotations.length) {
+  // Una regeneración no necesita anotación: sin ella, el revisor propone otra versión de esa parte.
+  if (action === 'revise' && target === null && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
-  const job = ctx.store.enqueue(action, agent, item.id);
+  const job = ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, RUNNING_STATUS[action]);
   return job;
 }
@@ -145,12 +165,34 @@ export function allowed(item: Item): Allowed {
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
     footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+    regenerate: canRegenerate(item),
   };
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
 export function view(item: Item): ItemView {
   return { ...item, allowed: allowed(item) };
+}
+
+/** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que rehacer por separado. */
+function canRegenerate(item: Item): boolean {
+  return item.status === 'revision' && item.iteration > 0 && !(item.format === 'reel' && item.footage);
+}
+
+/**
+ * Encola al revisor para rehacer solo `target`, con la anotación que tenga ese destino, si tiene.
+ * El resto de la propuesta se conserva tal cual.
+ */
+export function regenerate(ctx: Context, id: string, target: RegenerationTarget): Job {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!canRegenerate(item)) throw new LifecycleError('Solo se regenera una parte de una pieza en revisión.', 409);
+  if (typeof target === 'number' && target > (item.spec?.slides.length ?? 0)) {
+    throw new LifecycleError(`La pieza no tiene lámina ${target}.`, 400);
+  }
+  const job = queueRun(ctx, 'revise', item, target);
+  if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
+  return job;
 }
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
@@ -174,6 +216,11 @@ export function runFinished(ctx: Context, job: Job): void {
   if (!item || job.action === 'plan' || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
+  } else if (job.target !== null) {
+    // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.
+    const used = item.annotations.filter((annotation) => annotation.target === job.target);
+    ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
+    ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
     ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations));
     ctx.store.updateItem(item.id, { annotations: [] });

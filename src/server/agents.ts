@@ -1,6 +1,7 @@
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
+  annotationLabel,
   annotationList,
   buildEdit,
   type EditPlan,
@@ -13,10 +14,12 @@ import {
   normalizePlan,
   planViolations,
   proposalViolations,
+  type RegenerationTarget,
   type Slide,
   type Transcript,
   unrequestedSlideChanges,
   type Usage,
+  withRegenerated,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
@@ -273,6 +276,24 @@ function revisePrompt(ctx: Context, item: Item): string {
   ].join('\n\n');
 }
 
+function regeneratePrompt(ctx: Context, item: Item, target: RegenerationTarget): string {
+  const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
+  const annotations = item.annotations.filter((annotation) => annotation.target === target);
+  return [
+    `Regenera solo ${part} de esta pieza de Instagram: escribe una versión nueva y mejor.`,
+    `${READ_BASES} Aplica la skill revision-ajustes.`,
+    `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
+    `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
+    annotations.length
+      ? `Anotación de la persona:\n${annotationList(annotations)}`
+      : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
+    FORMAT_RULES,
+    `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
+    'Devuelve solo el JSON pedido.',
+  ].join('\n\n');
+}
+
 const EDIT_RULES = [
   'Reglas de la edición:',
   '- Aplica la skill edicion-video y lee bases/sistema-de-video.md.',
@@ -478,20 +499,25 @@ export function productionRequest(
   };
 }
 
+/**
+ * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
+ * de revisarla (en una regeneración, a la parte pedida): se revisa y se devuelve lo que se guarda.
+ */
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
   prompt: string,
   schema: object,
+  scope: (output: T) => T = (output) => output,
 ): Promise<T> {
   const { answers, problems } = await askChecked<T>(run, {
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    check: (output) => proposalProblems(item.format, output),
+    check: (output) => proposalProblems(item.format, scope(output)),
   });
   if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
-  const output = answers[answers.length - 1];
+  const output = scope(answers[answers.length - 1]);
   return { ...output, slides: slidesOf(output) };
 }
 
@@ -549,7 +575,8 @@ function renderOptions(run: Run): RenderOptions {
   return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
-async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<Item> {
+/** Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales. */
+async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const template = proposal.slides.length
     ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format))
@@ -560,7 +587,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<
     {
       copy: proposal.copy,
       spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '' },
-      render: template
+      render: template && rerender
         ? (files) => render(ctx, template, { service: item.service, slides: proposal.slides }, files, renderOptions(run))
         : undefined,
     },
@@ -589,10 +616,28 @@ async function produce(run: Run): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
+/** Rehace solo `target` con el revisor; el resto de la propuesta queda tal cual. */
+async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
+  const current: Proposal = {
+    copy: item.copy,
+    template: item.spec?.template ?? '',
+    slides: item.spec?.slides ?? [],
+    script: item.spec?.script ?? '',
+  };
+  const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, item, target), PROPOSAL_SCHEMA, (output) =>
+    withRegenerated(current, { copy: output.copy ?? '', slides: slidesOf(output) }, target),
+  );
+  // El render se rehace solo si cambió una lámina.
+  const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
+  await applyProposal(run, item, proposal, changed);
+  log(run, 'step', 'Regenerada', annotationLabel(target));
+}
+
 async function revise(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
   if (item.status !== 'ajustes') return;
+  if (job.target !== null) return regenerate(run, item, job.target);
   let learning: string;
   if (item.format === 'reel' && item.footage) {
     ({ learning } = await editFootage(run, item, true));

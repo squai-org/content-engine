@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ACTION_LABEL, api, isBusy, type Job, JOB_LABEL, usd } from '../api.ts';
+import { api, isBusy, type Job, JOB_LABEL, jobLabel, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { clock, Conversation, useConversation } from './Conversation.tsx';
 
@@ -41,7 +41,7 @@ export function ItemRuns({ jobs, initial, onAct }: Props) {
           >
             <span className={`run-dot j-${entry.status}`} />
             <span className="list-main">
-              <b>{ACTION_LABEL[entry.action]}</b>
+              <b>{jobLabel(entry)}</b>
               <span className="muted">
                 {entry.agent} · {clock(entry.created_at)}
                 {entry.cost_usd > 0 ? ` · ${usd(entry.cost_usd)}` : ''}
