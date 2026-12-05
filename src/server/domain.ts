@@ -39,7 +39,9 @@ export type Edit = {
   moments: { start: number; seconds: number; kind: MomentKind; text: string }[];
 };
 export type Transcript = { duration: number; words: Word[] };
-export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan };
+/** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
+export type AppliedRule = { base: string; rule: string };
+export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan; rules?: AppliedRule[] };
 
 /** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
@@ -565,6 +567,16 @@ export function normalizeCtaWord(word: string): string {
 }
 
 /** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
+/** Las reglas aplicadas que informó el agente, sin las entradas mal formadas. */
+export function appliedRules(value: unknown): AppliedRule[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const base = typeof entry?.base === 'string' ? entry.base.trim() : '';
+    const rule = typeof entry?.rule === 'string' ? entry.rule.trim() : '';
+    return base && rule ? [{ base, rule }] : [];
+  });
+}
+
 export function ctaWordViolations(word: string, recent: string[]): string[] {
   const normalized = normalizeCtaWord(word);
   if (!normalized) return ['Falta la palabra de CTA.'];

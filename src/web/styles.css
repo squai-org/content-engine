@@ -2331,3 +2331,8 @@ a:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.rules ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
