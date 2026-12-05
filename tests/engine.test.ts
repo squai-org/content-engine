@@ -389,6 +389,33 @@ test('cancelar una ejecución en curso y en cola', async () => {
   assert.equal(await ctx.queue.work(), false);
 });
 
+test('el detalle de la pieza trae sus ejecuciones en orden y solo las suyas', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const item = await reach(ctx, 'revision');
+  const other = await reach(ctx, 'revision', { title: 'otra', format: 'carrusel' });
+  await app.request(`/api/items/${item.id}/run`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'produce' }),
+  });
+
+  const detail = await app.request(`/api/items/${item.id}`, { headers });
+  const body = (await detail.json()) as { jobs: { id: string; item_id: string; action: string; status: string }[] };
+  assert.deepEqual(
+    body.jobs.map((job) => [job.action, job.status]),
+    [
+      ['produce', 'done'],
+      ['produce', 'queued'],
+    ],
+  );
+  assert.ok(body.jobs.every((job) => job.item_id === item.id));
+  const otherJobs = ctx.store.listJobs().filter((job) => job.item_id === other.id);
+  assert.equal(otherJobs.length, 1);
+  assert.ok(!body.jobs.some((job) => job.id === otherJobs[0].id));
+});
+
 test('regenerar una propuesta y reejecutar una ejecución', async () => {
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);

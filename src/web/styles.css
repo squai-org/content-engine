@@ -1299,6 +1299,17 @@ a:focus-visible {
   color: var(--accent);
 }
 
+.item-runs .run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-runs .chat {
+  max-height: 420px;
+  padding: 12px 4px 16px;
+}
+
 .run-dot {
   width: 9px;
   height: 9px;

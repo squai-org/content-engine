@@ -125,7 +125,7 @@ export type Allowed = {
 export type ItemView = Item & {
   allowed: Allowed;
   events?: ItemEvent[];
-  job?: Job | null;
+  jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
   cost?: Usage;
 };

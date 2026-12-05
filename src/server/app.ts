@@ -303,7 +303,7 @@ export function createApp(ctx: Context): Hono {
     return c.json({
       ...lifecycle.view(item),
       events: store.listEvents(item.id),
-      job: store.latestJob(item.id),
+      jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
     });
   });
