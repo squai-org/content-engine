@@ -333,6 +333,12 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
   return { from: day(untilMonday), to: day(untilMonday + 6) };
 }
 
+/** Los formatos que el planner puede proponer: los que tienen plantilla para producirse sin video grabado. */
+function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
+  const missing = ctx.workspace.missingTemplates().filter((need) => !need.footage);
+  return FORMATS.filter((format) => !missing.some((need) => need.format === format));
+}
+
 function planPrompt(ctx: Context, from: string, to: string): string {
   const taxonomy = ctx.store.getTaxonomy();
   const planning = ctx.store.getPlanning();
@@ -354,7 +360,7 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     `Ganchos: ${taxonomy.hooks.join(', ')}.`,
     `Situaciones: ${taxonomy.situations.join(', ')}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
-    `Formatos: ${FORMATS.join(', ')}.`,
+    `Formatos: ${plannableFormats(ctx).join(', ') || 'ninguno'}.`,
     `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,

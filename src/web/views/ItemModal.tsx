@@ -292,6 +292,11 @@ export function ItemModal({
 
         <div className="sheet-form">
           {item?.error && <p className="banner error">{item.error}</p>}
+          {item?.missing_template && (
+            <p className="banner working">
+              Formato sin plantilla: la pieza no se produce hasta que haya una plantilla para este formato.
+            </p>
+          )}
           {error && <p className="banner error">{error}</p>}
           {status && WORKING.includes(status) && (
             <p className="banner working">

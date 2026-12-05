@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { type Format, InputError } from './domain.ts';
+import { FORMATS, type Format, InputError, type MissingTemplate } from './domain.ts';
 
 export const KINDS = ['bases', 'servicios', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -183,11 +183,24 @@ export function createWorkspace(root: string, seedDir: string) {
       );
   }
 
+  /**
+   * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+   * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+   */
+  function missingTemplates(): MissingTemplate[] {
+    return FORMATS.flatMap((format) =>
+      (format === 'reel' ? [false, true] : [false])
+        .filter((footage) => templatesFor(format, footage).length === 0)
+        .map((footage) => ({ format, footage })),
+    );
+  }
+
   return {
     root,
     list,
     read,
     templatesFor,
+    missingTemplates,
 
     write(kind: Kind, name: string, content: string): void {
       const path = pathFor(kind, name);

@@ -17,6 +17,7 @@ export type {
   LogEntry,
   LogLevel,
   MediaInsight,
+  MissingTemplate,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
