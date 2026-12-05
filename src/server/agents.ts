@@ -18,8 +18,8 @@ import {
   unrequestedSlideChanges,
   type Usage,
 } from './domain.ts';
-import { mediaFolder } from './media.ts';
-import { render, type RenderOptions, type Template } from './rendering.ts';
+import { type Files, mediaFolder } from './media.ts';
+import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
 export type AgentEvent = {
@@ -377,8 +377,25 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 
 type Run = { ctx: Context; job: Job; signal?: AbortSignal };
 
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
   run.ctx.store.addJobEvent(run.job.id, kind, name, body);
+}
+
+/** Si `work` falla y la ejecución sigue en pie, deja el error en los registros con su pieza y ejecución; siempre lo relanza. */
+async function logged<T>(run: Run, event: string, what: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!run.signal?.aborted) {
+      const { item_id, id } = run.job;
+      run.ctx.log.error(event, `${what}: ${message(error)}`, { job_id: id, ...(item_id ? { item_id } : {}) });
+    }
+    throw error;
+  }
 }
 
 /** El contrato del JSON Schema va al final del prompt, arriba del seam: el executor recibe el prompt completo. */
@@ -499,11 +516,15 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   const { ctx } = run;
   const video = await lifecycle.normalizeFootage(ctx, item, (source, target) => {
     log(run, 'step', 'Preparando el video', 'Se convierte a 1080×1920, 30 fps.');
-    return ctx.media.normalize(source, target, run.signal);
+    return logged(run, 'normalizar.error', 'No se preparó el video', () =>
+      ctx.media.normalize(source, target, run.signal),
+    );
   });
   const transcript = await mediaFolder(ctx.config).transcript(item.id, async (path) => {
     log(run, 'step', 'Transcribiendo el audio', 'Whisper local, palabra por palabra.');
-    const words = await ctx.media.transcribe(path, run.signal);
+    const words = await logged(run, 'transcripcion.error', 'No se transcribió el audio', () =>
+      ctx.media.transcribe(path, run.signal),
+    );
     log(run, 'step', 'Transcripción lista', `${words.length} palabras`);
     return words;
   });
@@ -534,7 +555,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     {
       copy: output.copy,
       spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
-      render: (files) => render(ctx, template, { service: item.service, footage }, files, renderOptions(run)),
+      render: rendered(run, template, { service: item.service, footage }),
     },
     run.signal,
   );
@@ -549,6 +570,15 @@ function renderOptions(run: Run): RenderOptions {
   return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
+/** El render de la versión, que deja su error en los registros: composición si la plantilla es de video, render si son láminas. */
+function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<string[]> {
+  const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
+  return (files) =>
+    logged(run, event, `No se renderizó con ${template.name}`, () =>
+      render(run.ctx, template, content, files, renderOptions(run)),
+    );
+}
+
 async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<Item> {
   const { ctx } = run;
   const template = proposal.slides.length
@@ -561,7 +591,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<
       copy: proposal.copy,
       spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '' },
       render: template
-        ? (files) => render(ctx, template, { service: item.service, slides: proposal.slides }, files, renderOptions(run))
+        ? rendered(run, template, { service: item.service, slides: proposal.slides })
         : undefined,
     },
     run.signal,
