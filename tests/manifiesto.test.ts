@@ -180,3 +180,26 @@ test('guardar un agente con herramientas que escriben o ejecutan se rechaza', as
   const response = await app.request('/api/files/agents/productor.md', { headers });
   assert.equal(((await response.json()) as { content: string }).content, productor);
 });
+
+test('el manifiesto no se borra por la API y los informes son de solo lectura; el research sí se edita', async () => {
+  const { app, headers, ctx } = await harness();
+  const removed = await app.request('/api/files/manifiesto/manifiesto.md', { method: 'DELETE', headers });
+  assert.equal(removed.status, 400);
+  assert.ok(ctx.workspace.read('manifiesto', 'manifiesto.md'));
+
+  ctx.workspace.write('informes', '2026-11-30.md', '# Informe semanal\n', 'informe');
+  const body = JSON.stringify({ content: 'cambiado' });
+  for (const [method, path] of [
+    ['PUT', '/api/files/informes/2026-11-30.md'],
+    ['DELETE', '/api/files/informes/2026-11-30.md'],
+    ['POST', '/api/files/informes/2026-11-30.md/versions/1/restore'],
+  ]) {
+    const response = await app.request(path, { method, headers, body: method === 'PUT' ? body : undefined });
+    assert.equal(response.status, 400, `${method} ${path}`);
+  }
+  const report = await app.request('/api/files/informes/2026-11-30.md', { headers });
+  assert.equal(((await report.json()) as { content: string }).content, '# Informe semanal\n');
+
+  const research = await app.request('/api/files/research/2026-11-23.md', { method: 'PUT', headers, body });
+  assert.equal(research.status, 200);
+});
