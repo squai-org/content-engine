@@ -15,6 +15,7 @@ import {
   type LogQuery,
   type NewItem,
   type Planning,
+  type RegenerationTarget,
   type Spec,
   type Status,
   type Taxonomy,
@@ -71,7 +72,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   error TEXT,
   created_at TEXT NOT NULL,
   started_at TEXT,
-  finished_at TEXT
+  finished_at TEXT,
+  target
 );
 CREATE TABLE IF NOT EXISTS job_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,6 +219,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     const type = column === 'session_id' ? `TEXT NOT NULL DEFAULT ''` : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     db.exec(`ALTER TABLE jobs ADD COLUMN ${column} ${type}`);
   }
+  // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
+  if (!jobColumns.some((existing) => existing.name === 'target')) db.exec('ALTER TABLE jobs ADD COLUMN target');
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -370,7 +374,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(itemId) as unknown as ItemEvent[];
     },
 
-    enqueue(action: Action, agent: string, itemId: string | null): Job | null {
+    enqueue(action: Action, agent: string, itemId: string | null, target: RegenerationTarget | null = null): Job | null {
       if (itemId) {
         const pending = db
           .prepare(
@@ -382,8 +386,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const id = randomUUID();
       const at = now();
       db.prepare(
-        'INSERT INTO jobs (id, action, agent, item_id, run_after, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      ).run(id, action, agent, itemId, at, at);
+        'INSERT INTO jobs (id, action, agent, item_id, target, run_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).run(id, action, agent, itemId, target, at, at);
       return db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as Job;
     },
 

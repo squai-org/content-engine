@@ -132,6 +132,7 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 | `SESSION_SECRET` | Secreto de la sesión. |
 | `TIMEZONE` | Zona horaria de los hooks semanales. |
 | `CLAUDE_BIN` | Ruta de Claude Code. |
+| `AGENT_MAX_BUDGET_USD` | Tope de gasto en dólares de cada llamada a un agente. Por defecto `3`. Al superarlo, la ejecución falla sin reintentos y conserva su costo. |
 | `CHROMIUM_PATH` | Ruta de Chromium. |
 | `FFMPEG_PATH` | Ruta de ffmpeg. Por defecto `ffmpeg`. |
 | `TRANSCRIBE_MODEL` | Modelo de Whisper. Por defecto `small`. `medium` acierta más y tarda más. |

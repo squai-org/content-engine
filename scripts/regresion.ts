@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { claudeExecutor } from '../src/server/claude.ts';
+import { agentMaxBudgetUsd } from '../src/server/config.ts';
 import {
   compareRuns,
   loadFixtures,
@@ -39,7 +40,7 @@ if (command === 'correr') {
     process.exit(1);
   }
   const workspace = createWorkspace(join(resolve(process.env.DATA_DIR ?? 'data'), 'workspace'), resolve('seed'));
-  const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude');
+  const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', agentMaxBudgetUsd(process.env));
   console.log(`Corriendo ${fixtures.length} piezas con el workspace ${workspace.root}`);
   const run = await runRegression({
     label,
