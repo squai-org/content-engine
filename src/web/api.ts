@@ -2,6 +2,8 @@ import type { Format, ItemView, JobStatus, Status } from '../server/domain.ts';
 
 export type {
   Allowed,
+  Annotation,
+  AnnotationTarget,
   AppStatus,
   ConnectionInfo,
   Format,

@@ -19,6 +19,7 @@ import {
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
   weekStart,
@@ -55,7 +56,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -327,6 +327,13 @@ export function createApp(ctx: Context): Hono {
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);

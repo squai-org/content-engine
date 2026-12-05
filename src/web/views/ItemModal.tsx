@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  type Annotation,
+  type AnnotationTarget,
   api,
   FORMAT_LABEL,
   FORMATS,
@@ -46,9 +48,28 @@ type Fields = {
   situation: string;
   scheduled_at: string;
   copy: string;
-  notes: string;
+  notes: Notes;
   first_comment: string;
 };
+
+/** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina. */
+type Notes = Record<string, string>;
+
+function notesOf(annotations: Annotation[]): Notes {
+  const notes: Notes = {};
+  for (const { target, text } of annotations) {
+    const key = String(target);
+    notes[key] = notes[key] ? `${notes[key]}
+${text}` : text;
+  }
+  return notes;
+}
+
+function annotationsOf(notes: Notes): Annotation[] {
+  return Object.entries(notes)
+    .filter(([, text]) => text.trim())
+    .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
+}
 
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
@@ -66,7 +87,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     copy: item?.copy ?? '',
-    notes: item?.notes ?? '',
+    notes: notesOf(item?.annotations ?? []),
     first_comment: item?.first_comment ?? '',
   };
 }
@@ -122,7 +143,11 @@ export function ItemModal({
     }
   }
 
-  const payload = () => ({ ...fields, scheduled_at: fromZonedInput(fields.scheduled_at, timezone) });
+  const payload = () => {
+    const { notes, ...rest } = fields;
+    return { ...rest, annotations: annotationsOf(notes), scheduled_at: fromZonedInput(fields.scheduled_at, timezone) };
+  };
+  const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
   async function create() {
     setError('');
@@ -184,6 +209,15 @@ export function ItemModal({
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && item.iteration > 0;
+  /** Las partes de la pieza que la persona puede anotar en la revisión. */
+  const targets: [AnnotationTarget, string, string][] = [
+    ['general', 'General', 'Qué debe cambiar en toda la pieza'],
+    ['copy', 'Copy', 'Qué cambiar en el copy'],
+    ...(item?.spec?.slides ?? []).map(
+      (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
+    ),
+    ...(item?.spec?.script ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
+  ];
   const options = (id: string, values: string[]) => (
     <datalist id={id}>
       {values.map((value) => (
@@ -430,15 +464,23 @@ export function ItemModal({
           )}
 
           {can?.moves.includes('ajustes') && (
-            <label className="field">
+            <div className="field">
               <span>Anotaciones para el agente</span>
-              <textarea
-                rows={3}
-                placeholder="Qué debe cambiar"
-                value={fields.notes}
-                onChange={(event) => set('notes', event.target.value)}
-              />
-            </label>
+              <div className="group annotations">
+                {targets.map(([target, label, placeholder]) => (
+                  <label key={target} className="row">
+                    <span>{label}</span>
+                    <textarea
+                      rows={target === 'general' ? 2 : 1}
+                      placeholder={placeholder}
+                      value={fields.notes[String(target)] ?? ''}
+                      onChange={(event) => note(target, event.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+              <small className="muted">El agente cambia solo lo que anotes. La general vale para toda la pieza.</small>
+            </div>
           )}
 
           {item?.permalink && (
