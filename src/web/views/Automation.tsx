@@ -120,7 +120,7 @@ export function Automation({ status, onSaved }: Props) {
                     <button
                       type="button"
                       onClick={() =>
-                        persist(() => api(`/hooks/${hook.id}/fire`, 'POST'), 'En cola. Míralo en Actividad')
+                        persist(() => api(`/hooks/${hook.id}/fire`, 'POST'), 'En cola. Míralo en la Cola')
                       }
                     >
                       <Icon name="play" size={12} />
