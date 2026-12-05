@@ -41,6 +41,10 @@ _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la 
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
 _Avoid_: template (en prosa), diseño, tema
 
+**Formato sin plantilla**:
+Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+_Avoid_: formato bloqueado, plantilla faltante
+
 **Medios de la pieza**:
 Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, FORMAT_LABEL, type Format, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
@@ -97,6 +97,14 @@ export function Templates({ services, sampling, onSample }: Props) {
   const [fit, setFit] = useState(520);
   const [history, setHistory] = useState(false);
   const { loadList } = files;
+  const [missing, setMissing] = useState<MissingTemplate[]>([]);
+
+  useEffect(() => {
+    if (files.current) return;
+    api<{ missing: MissingTemplate[] }>('/templates')
+      .then((result) => setMissing(result.missing))
+      .catch(() => setMissing([]));
+  }, [files.current, files.names]);
 
   useEffect(() => {
     loadList();
@@ -140,6 +148,13 @@ export function Templates({ services, sampling, onSample }: Props) {
           </button>
         </header>
         <div className="scroll">
+          {missing.length > 0 && (
+            <p className="banner working">
+              Formato sin plantilla:{' '}
+              {missing.map((need) => `${FORMAT_LABEL[need.format]}${need.footage ? ' con video grabado' : ''}`).join(', ')}.
+              Sus piezas se crean como idea y no se producen hasta que haya una plantilla.
+            </p>
+          )}
           <div className="template-grid">
             {templates.map((name) => (
               <Card key={name} name={name} service={service} onOpen={() => files.open(name)} />
