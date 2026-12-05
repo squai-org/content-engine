@@ -1,5 +1,6 @@
 // Cifras con unidad o peso comercial: las que no pueden aparecer en una pieza sin respaldo. Se
 // usan para verificar lo que escribe el productor y, más adelante, los aprendizajes.
+import { withoutAccents } from './domain.ts';
 
 /** Una cifra encontrada en un texto: cómo estaba escrita, su valor y la categoría de su unidad. */
 export type Figure = { text: string; value: number; unit: string };
@@ -49,7 +50,7 @@ const UNITS: Record<string, string> = {
   profesores: 'docentes',
 };
 
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const plain = (text: string) => withoutAccents(text).toLowerCase();
 
 function unitOf(raw: string): string {
   const key = plain(raw);

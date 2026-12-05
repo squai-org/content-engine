@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Action, type Hook, InputError, type Job, isTime, localClock, type PieceAction, type Status } from './domain.ts';
+import { type Action, type Hook, InputError, isPieceAction, type Job, isTime, localClock, type PieceAction, type Status } from './domain.ts';
 
 /**
  * Automatizaciones: qué agente corre cada acción y cuándo una acción se dispara sola (al entrar
@@ -78,7 +78,7 @@ export function onStatus(store: Store, status: Status): (Hook & { action: PieceA
   return store
     .listHooks()
     .filter((hook): hook is Hook & { action: PieceAction } =>
-      hook.enabled && hook.trigger === 'status' && hook.status === status && hook.action !== 'plan' && hook.action !== 'report',
+      hook.enabled && hook.trigger === 'status' && hook.status === status && isPieceAction(hook.action),
     );
 }
 

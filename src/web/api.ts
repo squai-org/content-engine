@@ -103,7 +103,7 @@ export const ACTION_LABEL: Record<string, string> = {
   revise: 'Aplicar ajustes',
   report: 'Informe semanal',
 };
-/** Qué hace una ejecución; una regeneración dice qué parte rehace. */
+/** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
   return job.target != null ? `Regenerar ${annotationLabel(job.target).toLowerCase()}` : ACTION_LABEL[job.action];
 }

@@ -11,6 +11,7 @@ import {
   type ItemView,
   type Job,
   type MissingTemplate,
+  isPieceAction,
   type PieceAction,
   type RegenerationTarget,
   type Spec,
@@ -206,13 +207,13 @@ export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
   };
 }
 
-/** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que rehacer por separado. */
+/** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que regenerar por separado. */
 function canRegenerate(item: Item): boolean {
   return item.status === 'revision' && item.iteration > 0 && !(item.format === 'reel' && item.footage);
 }
 
 /**
- * Encola al revisor para rehacer solo `target`, con la anotación que tenga ese destino, si tiene.
+ * Encola al revisor para regenerar solo `target`, con la anotación que tenga ese destino, si tiene.
  * El resto de la propuesta se conserva tal cual.
  */
 export function regenerate(ctx: Context, id: string, target: RegenerationTarget): Job {
@@ -247,7 +248,7 @@ function jobItem(ctx: Context, job: Job): Item | null {
 
 export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || job.action === 'report' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
   } else if (job.target !== null) {
@@ -264,7 +265,7 @@ export function runFinished(ctx: Context, job: Job): void {
 
 export function runCancelled(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || job.action === 'report' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   // Volver atrás no dispara automatizaciones: si no, entrar a idea encolaría otra producción y desharía la cancelación.
   const back: Status = job.action === 'produce' && item.iteration === 0 ? 'idea' : 'revision';
   ctx.store.setStatus(item.id, back, null);

@@ -64,7 +64,7 @@ test('se comparan dos versiones y se restaura una anterior', async () => {
   assert.equal((await call(`/agents/nuevo.md/diff?from=${older.id}&to=999`)).status, 404);
 
   assert.equal((await call(`/agents/nuevo.md/versions/${older.id}/restore`, 'POST')).status, 200);
-  assert.equal(ctx.workspace.read('agents', 'nuevo.md'), 'a\nb\nc\n');
+  assert.equal((await call<{ content: string }>('/agents/nuevo.md')).data.content, 'a\nb\nc\n');
   const after = (await call<FileVersion[]>('/agents/nuevo.md/versions')).data;
   assert.deepEqual(after.map((version) => version.origin), ['restauracion', 'archivos', 'archivos']);
 });

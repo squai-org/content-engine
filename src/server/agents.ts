@@ -948,7 +948,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     }),
     (proposal) => regeneratedPart(proposal, target),
   );
-  // El render se rehace solo si cambió una lámina.
+  // Las láminas se renderizan de nuevo solo si cambió una.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
   await applyProposal(run, item, proposal, changed);
   log(run, 'step', 'Regenerada', annotationLabel(target));

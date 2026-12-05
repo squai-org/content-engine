@@ -105,7 +105,7 @@ test('el informe cuenta las publicadas sin métricas y avisa la muestra chica co
 test('sin cuenta conectada el informe se genera con el aviso', async () => {
   const { ctx, clock } = setup(async () => proposal);
   await runReport(ctx, clock);
-  const report = ctx.workspace.read('informes', '2026-11-30.md') ?? '';
+  const { report } = await readReport(ctx, '2026-11-30.md');
   assert.match(report, /La cuenta de Instagram no está conectada/);
   assert.equal(ctx.store.listJobs()[0].status, 'done');
 });

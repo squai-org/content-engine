@@ -188,7 +188,7 @@ export function ItemModal({
       await api(`/items/${itemId}/run`, 'POST', { action: 'produce' });
     });
 
-  /** Rehace solo esa parte con el revisor, con la anotación que tenga escrita. */
+  /** Regenera solo esa parte con el revisor, con la anotación que tenga escrita. */
   const regenerate = (target: AnnotationTarget) =>
     run(async () => {
       if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
@@ -577,7 +577,7 @@ export function ItemModal({
                 ))}
               </div>
               <small className="muted">
-                El agente cambia solo lo que anotes. La general vale para toda la pieza. Regenerar rehace solo esa
+                El agente cambia solo lo que anotes. La general vale para toda la pieza. Regenerar escribe de nuevo solo esa
                 lámina o el copy, con su anotación si la escribiste.
               </small>
             </div>

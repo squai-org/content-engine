@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
+import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import {
   type AgentSettings,
   EFFORTS,
@@ -17,6 +18,7 @@ import {
   InputError,
   type MissingTemplate,
   SAFE_TOOLS,
+  withoutAccents,
   type VersionOrigin,
 } from './domain.ts';
 
@@ -135,9 +137,7 @@ export type TemplateInfo = {
 
 /** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
 export function serviceSheetName(service: string): string | null {
-  const slug = service
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
+  const slug = withoutAccents(service)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
@@ -157,7 +157,6 @@ export const VERSIONS_DIR = '.versiones';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
-export const DEFAULT_VERSIONS_KEPT = 20;
 const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VERSIONS_KEPT };
 
 type StoredVersion = FileVersion & { content: string };

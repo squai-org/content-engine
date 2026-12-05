@@ -24,6 +24,11 @@ export type Action = (typeof ACTIONS)[number];
 /** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
 export type PieceAction = Exclude<Action, 'plan' | 'report'>;
 
+/** Si la acción trabaja sobre una pieza (producir o ajustar); el planner y el informe semanal no tienen pieza. */
+export function isPieceAction(action: Action): action is PieceAction {
+  return action !== 'plan' && action !== 'report';
+}
+
 export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
 export type Word = { text: string; start: number; end: number };
 export type MomentKind = 'keyword' | 'zoom' | 'note';
@@ -51,7 +56,7 @@ export type Spec = { template: string; slides: Slide[]; script: string; edit?: E
 /** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
 export type Annotation = { target: AnnotationTarget; text: string };
-/** Lo que se puede regenerar solo, sin rehacer la propuesta: el copy o la lámina N, desde 1. */
+/** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
@@ -127,7 +132,7 @@ export type Job = Usage & {
   action: Action;
   agent: string;
   item_id: string | null;
-  /** En una regeneración, la parte que el revisor rehace; null en cualquier otra ejecución. */
+  /** En una regeneración, la parte que el revisor regenera; null en cualquier otra ejecución. */
   target: RegenerationTarget | null;
   status: JobStatus;
   attempts: number;
@@ -739,16 +744,18 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
 /** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
 export const CTA_WORD_WINDOW = 10;
 
+/** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
+export function withoutAccents(text: string): string {
+  return text.normalize('NFD').replace(/\p{M}/gu, '');
+}
+
 /** La palabra de CTA como se guarda y se compara: sin tildes ni mayúsculas, en mayúsculas. */
 export function normalizeCtaWord(word: string): string {
-  return word
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
+  return withoutAccents(word)
     .trim()
     .toUpperCase();
 }
 
-/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
 /** Las reglas aplicadas que informó el agente, sin las entradas mal formadas. */
 export function appliedRules(value: unknown): AppliedRule[] {
   if (!Array.isArray(value)) return [];
@@ -759,6 +766,7 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
+/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
 export function ctaWordViolations(word: string, recent: string[]): string[] {
   const normalized = normalizeCtaWord(word);
   if (!normalized) return ['Falta la palabra de CTA.'];

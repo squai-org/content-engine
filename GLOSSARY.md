@@ -17,7 +17,7 @@ Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
-Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
 **Costo de la ejecución**:

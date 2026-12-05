@@ -9,6 +9,7 @@ import {
   type Learning,
   type LearningScope,
   type LearningStatus,
+  withoutAccents,
 } from './domain.ts';
 import { extractFigures } from './figures.ts';
 
@@ -44,7 +45,7 @@ export function applies(scope: LearningScope, item: Pick<Item, 'format' | 'servi
 
 /** Las palabras con contenido de un texto, sin tildes ni mayúsculas. */
 function words(text: string): Set<string> {
-  const plain = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const plain = withoutAccents(text).toLowerCase();
   return new Set(plain.match(/\p{L}{4,}/gu) ?? []);
 }
 
