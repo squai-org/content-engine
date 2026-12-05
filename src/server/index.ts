@@ -19,7 +19,10 @@ mkdirSync(mediaFolder(config).root, { recursive: true });
 
 const now = () => new Date();
 const store = createStore(join(config.dataDir, 'content.db'), now);
-const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir);
+const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir, {
+  now,
+  keep: config.versionsKept,
+});
 const ctx = createContext({
   config,
   now,

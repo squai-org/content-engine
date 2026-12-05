@@ -101,7 +101,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     now,
     config: { ...config, seedDir: resolve('seed') },
     store,
-    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
+    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed'), { now, keep: config.versionsKept }),
     executor,
     renderer: async (jobs) => {
       rendered.push(...jobs);

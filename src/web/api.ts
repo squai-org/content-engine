@@ -4,6 +4,8 @@ export type {
   Allowed,
   AppStatus,
   ConnectionInfo,
+  DiffLine,
+  FileVersion,
   Format,
   Hook,
   Insights,
@@ -20,6 +22,7 @@ export type {
   Slot,
   Status,
   Taxonomy,
+  VersionOrigin,
 } from '../server/domain.ts';
 export { FORMATS, fromZonedInput, isVideo, localClock, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
 
