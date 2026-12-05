@@ -4,7 +4,7 @@
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
-import type { Usage } from './domain.ts';
+import { LimitReachedError, type Usage } from './domain.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -20,6 +20,7 @@ type Block = {
 };
 type StreamLine = {
   type?: string;
+  subtype?: string;
   message?: { content?: Block[] | string };
   is_error?: boolean;
   result?: string;
@@ -36,8 +37,11 @@ type StreamLine = {
   session_id?: string;
 };
 
-/** Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. */
-export type Answer = { output: unknown } | { error: string } | null;
+/**
+ * Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. `limit` marca que
+ * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar.
+ */
+export type Answer = { output: unknown } | { error: string; limit?: true } | null;
 
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
@@ -86,6 +90,13 @@ function extractJson(text: string): unknown {
 /** La respuesta sale de structured_output, del JSON en result o del JSON del último texto. */
 function answerOf(result: StreamLine | null, lastText: string): Answer {
   if (!result) return null;
+  if (result.subtype === 'error_max_turns') {
+    return { error: `El agente alcanzó su tope de turnos sin terminar (${result.num_turns ?? 0} turnos).`, limit: true };
+  }
+  if (result.subtype === 'error_max_budget_usd') {
+    const spent = (result.total_cost_usd ?? 0).toFixed(4);
+    return { error: `El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $${spent}).`, limit: true };
+  }
   if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.' };
   if (result.structured_output !== undefined) return { output: result.structured_output };
   try {
@@ -153,10 +164,15 @@ export function claudeStream(): ClaudeStream {
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
 /**
- * Los argumentos de `claude -p`. Las herramientas permitidas son exactamente las del frontmatter
- * del agente; sin herramientas declaradas no se permite ninguna que pida permiso.
+ * Los argumentos de `claude -p`. Modelo, turnos y esfuerzo no van aquí: los fija el frontmatter
+ * del agente (`model`, `maxTurns`, `effort`) y un flag los pisaría. El presupuesto sí, porque es
+ * del server y vale igual para todos los agentes. Las herramientas permitidas son exactamente
+ * las del frontmatter del agente; sin herramientas declaradas no se permite ninguna que pida permiso.
  */
-export function claudeArgs({ agent, prompt, schema, tools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'tools'>): string[] {
+export function claudeArgs(
+  { agent, prompt, schema, tools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'tools'>,
+  maxBudgetUsd: number,
+): string[] {
   return [
     '-p',
     prompt,
@@ -167,18 +183,21 @@ export function claudeArgs({ agent, prompt, schema, tools }: Pick<ExecutorInput,
     '--verbose',
     '--json-schema',
     JSON.stringify(schema),
+    '--max-budget-usd',
+    String(maxBudgetUsd),
     ...(tools.length ? ['--allowedTools', ...tools] : []),
   ];
 }
 
-export function claudeExecutor(bin: string): Executor {
-  return ({ agent, prompt, schema, tools, cwd, signal, onEvent, onUsage }) =>
+export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
+  return (input) =>
     new Promise((resolve, reject) => {
+      const { cwd, signal, onEvent, onUsage } = input;
       if (signal?.aborted) {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const child = spawn(bin, claudeArgs({ agent, prompt, schema, tools }), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(bin, claudeArgs(input, maxBudgetUsd), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
       const stream = claudeStream();
       const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
       let stderr = '';
@@ -208,7 +227,7 @@ export function claudeExecutor(bin: string): Executor {
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
-        if ('error' in answer) return reject(new Error(answer.error));
+        if ('error' in answer) return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
         resolve(answer.output);
       });
     });

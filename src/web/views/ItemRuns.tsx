@@ -1,17 +1,25 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ACTION_LABEL, api, isBusy, type Job, JOB_LABEL, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { clock, Conversation, useConversation } from './Conversation.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   jobs: Job[];
+  /** La ejecución abierta al entrar; si viene, la sección se lleva a la vista. */
+  initial: string | null;
   /** Ejecuta un cambio y recarga la pieza. */
   onAct: (action: () => Promise<unknown>) => void;
+  onShowLogs: (scope: LogsScope) => void;
 };
 
 /** El hilo de ejecuciones de una pieza: la lista y, al abrir una, su conversación. */
-export function ItemRuns({ jobs, onAct }: Props) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function ItemRuns({ jobs, initial, onAct, onShowLogs }: Props) {
+  const [selected, setSelected] = useState<string | null>(initial);
+  const section = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (initial) section.current?.scrollIntoView({ block: 'start' });
+  }, [initial]);
   const { job, events } = useConversation(selected);
   const scroll = useAutoScroll(events.length);
   const busy = job ? isBusy(job.status) : false;
@@ -23,7 +31,7 @@ export function ItemRuns({ jobs, onAct }: Props) {
     });
 
   return (
-    <div className="field item-runs">
+    <div className="field item-runs" ref={section}>
       <span>Ejecuciones</span>
       <div className="run-list">
         {jobs.map((entry) => (
@@ -50,6 +58,10 @@ export function ItemRuns({ jobs, onAct }: Props) {
           <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
             <Conversation job={job} events={events} />
           </div>
+          <button type="button" onClick={() => onShowLogs({ job: job.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
+          </button>
           {busy ? (
             <button
               type="button"

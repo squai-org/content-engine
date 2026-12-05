@@ -9,7 +9,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
-Cada ejecución de un agente se ve en Actividad como una conversación, y se puede cancelar o reejecutar.
+Cada ejecución de un agente se ve como una conversación, y se puede cancelar o reejecutar: las de una pieza, en el hilo de la pieza; las que esperan o corren y las del planner, en la Cola.
 
 ## Requisitos
 
@@ -99,7 +99,7 @@ HyperFrames usa licencia Apache 2.0 y GSAP su licencia estándar sin costo.
 
 ### Video grabado
 
-Un reel admite una grabación subida desde la pieza. Al subirla, el productor corre de nuevo y la ejecución hace cuatro pasos, visibles en Actividad:
+Un reel admite una grabación subida desde la pieza. Al subirla, el productor corre de nuevo y la ejecución hace cuatro pasos, visibles en el hilo de la pieza:
 
 1. Convierte el video a 1080×1920, 30 fps, H.264. El original se borra.
 2. Transcribe el audio palabra por palabra con Whisper local, a través de `hyperframes transcribe`.
@@ -132,6 +132,7 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 | `SESSION_SECRET` | Secreto de la sesión. |
 | `TIMEZONE` | Zona horaria de los hooks semanales. |
 | `CLAUDE_BIN` | Ruta de Claude Code. |
+| `AGENT_MAX_BUDGET_USD` | Tope de gasto en dólares de cada llamada a un agente. Por defecto `3`. Al superarlo, la ejecución falla sin reintentos y conserva su costo. |
 | `CHROMIUM_PATH` | Ruta de Chromium. |
 | `FFMPEG_PATH` | Ruta de ffmpeg. Por defecto `ffmpeg`. |
 | `TRANSCRIBE_MODEL` | Modelo de Whisper. Por defecto `small`. `medium` acierta más y tarda más. |

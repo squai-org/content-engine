@@ -28,8 +28,19 @@ function clock(iso: string): string {
   });
 }
 
-export function Logs() {
-  const [filters, setFilters] = useState<Filters>({ level: '', q: '', item: '', job: '', from: '', to: '', limit: '200' });
+/** Los registros de una pieza o de una ejecución, que es lo que abre "Ver registros". */
+export type LogsScope = { item?: string; job?: string };
+
+export function Logs({ scope }: { scope?: LogsScope }) {
+  const [filters, setFilters] = useState<Filters>({
+    level: '',
+    q: '',
+    item: scope?.item ?? '',
+    job: scope?.job ?? '',
+    from: '',
+    to: '',
+    limit: '200',
+  });
   const [entries, setEntries] = useState<LogEntry[] | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);

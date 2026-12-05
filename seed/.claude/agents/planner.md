@@ -2,7 +2,9 @@
 name: planner
 description: Planifica la parrilla semanal de contenido a partir de la estrategia.
 tools: Read, Glob, Grep, WebSearch, WebFetch, Skill
-model: sonnet
+model: claude-sonnet-5-5
+maxTurns: 40
+effort: high
 skills: estrategia-parrilla
 ---
 

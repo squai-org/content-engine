@@ -95,7 +95,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(item?.status, 'revision');
   assert.equal(item?.copy, 'Copy ajustado.');
   assert.equal(item?.iteration, 2);
-  assert.equal(item?.notes, '');
+  assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
   assert.match(
     readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'),
@@ -749,6 +749,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     prompts.push(prompt);
     return {
       copy: 'Un agente decide solo.',
+      cta_word: 'LISTA',
       template: 'video-hyperframes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },

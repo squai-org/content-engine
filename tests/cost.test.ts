@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { type Job, type Usage, weekStart } from '../src/server/domain.ts';
+import { LimitReachedError, type Usage, weekStart } from '../src/server/domain.ts';
 import { login, proposal, setup } from './support.ts';
 
 const usage = (cost_usd: number, extra: Partial<Usage> = {}): Usage => ({
@@ -37,7 +37,7 @@ test('la ejecución guarda el costo y el uso que reporta el executor', async () 
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
 
-  const [job] = await json<Job[]>(app, cookie, '/api/jobs');
+  const [job] = ctx.store.listJobs();
   assert.equal(job.cost_usd, 0.12);
   assert.equal(job.input_tokens, 100);
   assert.equal(job.output_tokens, 50);
@@ -70,7 +70,7 @@ test('los intentos de una ejecución suman costo y tokens, también los reintent
   clock.advance(10 * 60000);
   await ctx.queue.work();
 
-  const [job] = await json<Job[]>(app, cookie, '/api/jobs');
+  const [job] = ctx.store.listJobs();
   assert.equal(job.status, 'done');
   assert.equal(job.attempts, 2);
   assert.equal(job.cost_usd.toFixed(2), '0.20');
@@ -97,9 +97,31 @@ test('una ejecución fallida conserva su costo', async () => {
     await ctx.queue.work();
     clock.advance(30 * 60000);
   }
-  const [job] = await json<Job[]>(app, cookie, '/api/jobs');
+  const [job] = ctx.store.listJobs();
   assert.equal(job.status, 'failed');
   assert.equal(job.cost_usd.toFixed(2), '0.12');
+});
+
+test('un tope alcanzado falla la ejecución de una vez, con su mensaje y su costo', async () => {
+  let calls = 0;
+  const { ctx } = setup(async (input: ExecutorInput) => {
+    calls += 1;
+    input.onUsage?.(usage(3.04));
+    throw new LimitReachedError('El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $3.0400).');
+  });
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  await app.request('/api/items', {
+    method: 'POST',
+    headers: { cookie },
+    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+  });
+  await ctx.queue.work();
+  const [job] = ctx.store.listJobs();
+  assert.equal(calls, 1);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.error, 'El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $3.0400).');
+  assert.equal(job.cost_usd, 3.04);
 });
 
 test('el acumulado de la pieza suma sus ejecuciones y el de la semana las de esta semana', async () => {

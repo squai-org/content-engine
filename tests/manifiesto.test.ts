@@ -152,7 +152,7 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
   inputs.length = 0;
   await produce('carrusel');
   assert.deepEqual(tools('productor'), ['Read', 'Skill']);
-  assert.deepEqual(claudeArgs({ agent: 'productor', prompt: 'p', schema: {}, tools: ['Read', 'Skill'] }).slice(-3), [
+  assert.deepEqual(claudeArgs({ agent: 'productor', prompt: 'p', schema: {}, tools: ['Read', 'Skill'] }, 3).slice(-3), [
     '--allowedTools',
     'Read',
     'Skill',
