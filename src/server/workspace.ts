@@ -10,7 +10,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
 
-export const KINDS = ['bases', 'servicios', 'research', 'templates', 'skills', 'agents'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
@@ -26,6 +26,7 @@ const SPECS: Record<Kind, KindSpec> = {
   bases: { dir: 'bases', extensions: ['.md'] },
   servicios: { dir: 'bases/servicios', extensions: ['.md'] },
   research: { dir: RESEARCH_DIR, extensions: ['.md'] },
+  informes: { dir: 'informes', extensions: ['.md'] },
   templates: { dir: 'templates', extensions: ['.html', '.css'] },
   skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },

@@ -34,6 +34,7 @@ import {
 } from './domain.ts';
 import { type Figure, unsupportedFigures } from './figures.ts';
 import { type Files, mediaFolder } from './media.ts';
+import { weeklyReport } from './reports.ts';
 import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
@@ -984,6 +985,7 @@ async function plan(run: Run): Promise<void> {
 export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<void> {
   const run: Run = { ctx, job, signal };
   if (job.action === 'plan') return plan(run);
+  if (job.action === 'report') return weeklyReport(ctx);
   if (job.action === 'produce') return produce(run);
   return revise(run);
 }

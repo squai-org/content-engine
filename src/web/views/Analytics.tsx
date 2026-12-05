@@ -71,6 +71,43 @@ function bestMoment(media: MediaInsight[]): string {
   return best ? best[0] : 'Sin datos';
 }
 
+/** Los informes semanales del workspace: el último abierto y los anteriores a un clic. */
+function Reports() {
+  const [names, setNames] = useState<string[]>([]);
+  const [open, setOpen] = useState('');
+  const [content, setContent] = useState('');
+
+  useEffect(() => {
+    api<string[]>('/files/informes').then((files) => {
+      const newest = files.filter((name) => name.endsWith('.md')).sort().reverse();
+      setNames(newest);
+      setOpen(newest[0] ?? '');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    api<{ content: string }>(`/files/informes/${open}`).then((file) => setContent(file.content));
+  }, [open]);
+
+  return (
+    <div className="list-section">
+      <h2>Informes semanales</h2>
+      {!names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
+      {names.length > 1 && (
+        <select value={open} aria-label="Informe" onChange={(event) => setOpen(event.target.value)}>
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name.replace(/\.md$/, '')}
+            </option>
+          ))}
+        </select>
+      )}
+      {open && <pre className="prose">{content}</pre>}
+    </div>
+  );
+}
+
 export function Analytics({ connected }: Props) {
   const [data, setData] = useState<InsightsView | null>(null);
   const [error, setError] = useState('');
@@ -114,6 +151,7 @@ export function Analytics({ connected }: Props) {
         </button>
       </header>
       <div className="scroll">
+        <Reports />
         {!connected && <p className="empty">Conecta Instagram en Conexiones para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
