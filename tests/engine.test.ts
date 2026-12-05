@@ -747,6 +747,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     prompts.push(prompt);
     return {
       copy: 'Un agente decide solo.',
+      cta_word: 'LISTA',
       template: 'video-hyperframes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },

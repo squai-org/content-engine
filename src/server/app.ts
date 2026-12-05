@@ -342,6 +342,13 @@ export function createApp(ctx: Context): Hono {
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
+    if (body.conversions === null) patch.conversions = null;
+    if (body.conversions !== undefined && body.conversions !== null) {
+      if (!Number.isInteger(body.conversions) || (body.conversions as number) < 0) {
+        return c.json({ error: 'Las conversiones son un número entero, cero o más.' }, 400);
+      }
+      patch.conversions = body.conversions as number;
+    }
     return c.json(
       lifecycle.view(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
     );
