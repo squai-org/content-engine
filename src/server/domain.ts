@@ -13,6 +13,9 @@ export type Status = (typeof STATUSES)[number];
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
+/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+export type MissingTemplate = { format: Format; footage: boolean };
+
 export const ACTIONS = ['plan', 'produce', 'revise'] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -104,6 +107,12 @@ export type Usage = {
   session_id: string;
 };
 
+/**
+ * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
+ * volvería a gastar hasta el mismo tope.
+ */
+export class LimitReachedError extends Error {}
+
 export type Job = Usage & {
   id: string;
   action: Action;
@@ -148,6 +157,8 @@ export type Allowed = {
 /** Una pieza tal como la entrega la API. */
 export type ItemView = Item & {
   allowed: Allowed;
+  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
+  missing_template: boolean;
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */

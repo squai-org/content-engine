@@ -1,7 +1,7 @@
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
-import { type Action, type Allowed, annotationList, type Item, type ItemView, type Job, type Spec, type Status } from './domain.ts';
+import { type Action, type Allowed, annotationList, type Item, type ItemView, type Job, type MissingTemplate, type Spec, type Status } from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
 
@@ -41,13 +41,31 @@ function fireAutomations(ctx: Context, item: Item): void {
   for (const hook of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
     if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
-    try {
-      const job = queueRun(ctx, hook.action, current);
-      if (job) automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
-    } catch (error) {
-      ctx.store.addEvent(item.id, 'aviso', message(error));
-    }
+    const job = tryQueueRun(ctx, hook.action, current);
+    if (job) automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
   }
+}
+
+/** Encola la acción de una automatización o de una subida; si no puede, lo deja como aviso en el historial. */
+function tryQueueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
+  try {
+    return queueRun(ctx, action, item);
+  } catch (error) {
+    ctx.store.addEvent(item.id, 'aviso', message(error));
+    return null;
+  }
+}
+
+/** La plantilla que necesita producir la pieza: la de su formato, y en el reel, la de video grabado si lo tiene. */
+function templateNeed(item: Item): MissingTemplate {
+  return { format: item.format, footage: item.format === 'reel' && !!item.footage };
+}
+
+/** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
+function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
+  const { format, footage } = templateNeed(item);
+  if (ctx.workspace.templatesFor(format, footage).length) return null;
+  return `Formato sin plantilla: no hay una plantilla para ${format}${footage ? ' con video grabado' : ''}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -61,6 +79,8 @@ function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Jo
   if (action === 'revise' && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
+  const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
+  if (noTemplate) throw new LifecycleError(noTemplate, 400);
   const job = ctx.store.enqueue(action, agent, item.id);
   if (job) enter(ctx, item, RUNNING_STATUS[action]);
   return job;
@@ -152,8 +172,14 @@ export function allowed(item: Item): Allowed {
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(item: Item): ItemView {
-  return { ...item, allowed: allowed(item) };
+export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
+  const noTemplate = missingTemplate(ctx, item) !== null;
+  const can = allowed(item);
+  return {
+    ...item,
+    allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
+    missing_template: noTemplate,
+  };
 }
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
@@ -353,6 +379,6 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   ctx.store.updateItem(id, { footage });
   ctx.store.addEvent(id, 'material', 'Video grabado subido');
   const current = ctx.store.getItem(id);
-  if (current && RUNNABLE_FROM.produce.includes(current.status)) queueRun(ctx, 'produce', current);
+  if (current && RUNNABLE_FROM.produce.includes(current.status)) tryQueueRun(ctx, 'produce', current);
   return ctx.store.getItem(id) as Item;
 }
