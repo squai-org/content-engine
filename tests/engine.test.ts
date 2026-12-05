@@ -761,6 +761,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     prompts.push(prompt);
     return {
       copy: 'Un agente decide solo.',
+      rules: [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }],
       cta_word: 'LISTA',
       template: 'video-hyperframes.html',
       script: 'Guion corregido.',
@@ -804,6 +805,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.match(job.data.edit?.words.map((word) => word.text).join(' ') ?? '', /el agente decide$/);
   assert.equal(produced?.spec?.template, 'video-hyperframes.html');
   assert.equal(produced?.spec?.edit?.cta, 'Inscríbete');
+  assert.deepEqual(produced?.spec?.rules, [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }]);
   const steps = ctx.store
     .listJobEvents(ctx.store.latestJob(item.id)?.id as string)
     .filter((event) => event.kind === 'step')

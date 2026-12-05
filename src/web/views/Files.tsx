@@ -3,7 +3,8 @@ import { api } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
-type Props = { kind: string; title: string; extension: string };
+/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. */
+type Props = { kind: string; title: string; extension: string; initial?: string };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -140,7 +141,7 @@ export function useFiles(kind: string) {
   };
 }
 
-export function Files({ kind, title, extension }: Props) {
+export function Files({ kind, title, extension, initial }: Props) {
   const files = useFiles(kind);
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
@@ -153,7 +154,8 @@ export function Files({ kind, title, extension }: Props) {
     setMode('vista');
     setEditing(null);
     loadList().then((list) => {
-      if (list[0]) open(list[0]);
+      const first = initial && list.includes(initial) ? initial : list[0];
+      if (first) open(first);
     });
   }, [kind]);
 

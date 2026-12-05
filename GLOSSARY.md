@@ -92,3 +92,7 @@ _Avoid_: backup, revisión, snapshot
 **Research semanal**:
 Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
 _Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
+
+**Reglas aplicadas**:
+La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
+_Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
