@@ -170,13 +170,14 @@ export const UNTRUSTED_READS = [`Read(./${RESEARCH_DIR}/**)`, `Read(./${VERSIONS
  * Los argumentos de `claude -p`. Modelo, tope de turnos y esfuerzo salen del frontmatter del agente
  * y van como flags explícitos: con `--agent`, la sesión principal no garantiza tomarlos del
  * frontmatter. El presupuesto es del server y vale igual para todos los agentes. Las herramientas
- * son las del frontmatter que están en SAFE_TOOLS, y `--tools` deja disponibles solo esas.
+ * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
  */
 export function claudeArgs(
   { agent, prompt, schema, tools, model, maxTurns, effort }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema'> & AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
-  const allowed = tools.filter((tool) => SAFE_TOOLS.includes(tool));
+  // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
+  const allowed = tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
   return [
     '-p',
     prompt,

@@ -7,7 +7,7 @@ import type { AgentEvent } from '../src/server/agents.ts';
 import type { Usage } from '../src/server/domain.ts';
 import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { LimitReachedError } from '../src/server/domain.ts';
+import { LimitReachedError, SAFE_TOOLS } from '../src/server/domain.ts';
 
 const fixture = (name: string) => readFileSync(join('tests/fixtures/claude', `${name}.jsonl`), 'utf8');
 
@@ -144,10 +144,10 @@ test('argumentos de claude: solo herramientas seguras y nunca leer el research',
   const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'));
   assert.deepEqual(denied, ['Read(./research/**)', 'Read(./.versiones/research/**)']);
   for (const tool of ['Bash', 'Write', 'Edit']) assert.ok(!args.includes(tool), tool);
-  // Sin herramientas declaradas no queda ninguna disponible.
+  // Sin `tools` en el frontmatter rige el conjunto SAFE_TOOLS completo (comportamiento previo a #38).
   const none = claudeArgs({ agent: 'revisor', prompt: 'p', schema: SCHEMA, tools: [] }, 3);
-  assert.equal(none[none.indexOf('--tools') + 1], '');
-  assert.ok(!none.includes('--allowedTools'));
+  assert.equal(none[none.indexOf('--tools') + 1], SAFE_TOOLS.join(','));
+  assert.deepEqual(none.slice(none.indexOf('--allowedTools')), ['--allowedTools', ...SAFE_TOOLS]);
 });
 
 test('el presupuesto por ejecución se configura en el server', () => {
