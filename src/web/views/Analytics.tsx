@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Insights, type MediaInsight } from '../api.ts';
+import {
+  api,
+  type InsightsView,
+  interactionsOf as interactions,
+  type MediaInsight,
+  PERFORMANCE_DIMENSIONS,
+  type PerformanceDimension,
+} from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { connected: boolean };
@@ -8,9 +15,13 @@ const number = new Intl.NumberFormat('es');
 const HOUR_BLOCKS = ['Madrugada', 'Mañana', 'Tarde', 'Noche'];
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
-function interactions(media: MediaInsight): number {
-  return media.likes + media.comments + (media.saved ?? 0) + (media.shares ?? 0);
-}
+const DIMENSION_TITLES: Record<PerformanceDimension, { title: string; blank: string }> = {
+  hook: { title: 'Gancho', blank: 'Sin gancho' },
+  situation: { title: 'Situación', blank: 'Sin situación' },
+  pillar: { title: 'Pilar', blank: 'Sin pilar' },
+  format: { title: 'Formato', blank: 'Sin formato' },
+  cta: { title: 'CTA', blank: 'Sin CTA' },
+};
 
 function bestMoment(media: MediaInsight[]): string {
   const totals = new Map<string, { sum: number; count: number }>();
@@ -25,7 +36,7 @@ function bestMoment(media: MediaInsight[]): string {
 }
 
 export function Analytics({ connected }: Props) {
-  const [data, setData] = useState<Insights | null>(null);
+  const [data, setData] = useState<InsightsView | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -33,7 +44,7 @@ export function Analytics({ connected }: Props) {
     setLoading(true);
     setError('');
     try {
-      setData(await api<Insights>(`/insights${refresh ? '?refresh=1' : ''}`));
+      setData(await api<InsightsView>(`/insights${refresh ? '?refresh=1' : ''}`));
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -93,6 +104,38 @@ export function Analytics({ connected }: Props) {
                 <Icon name="clock" size={18} />
                 <b>{bestMoment(media)}</b>
                 <span>Mejor momento hasta ahora</span>
+              </div>
+            </div>
+            <div className="list-section">
+              <h2>Rendimiento de las piezas publicadas</h2>
+              <div className="taxonomy">
+                {PERFORMANCE_DIMENSIONS.map((dimension) => {
+                  const groups = data.performance[dimension];
+                  const best = Math.max(1, ...groups.map((group) => group.interactions / group.pieces));
+                  return (
+                    <div key={dimension} className="taxonomy-card">
+                      <div className="taxonomy-head">
+                        <b>{DIMENSION_TITLES[dimension].title}</b>
+                      </div>
+                      {groups.map((group) => {
+                        const average = group.interactions / group.pieces;
+                        return (
+                          <div key={group.value} className="list-main">
+                            <b>{group.value || DIMENSION_TITLES[dimension].blank}</b>
+                            <span className="muted">
+                              {group.pieces} {group.pieces === 1 ? 'pieza' : 'piezas'} · {number.format(Math.round(average))}{' '}
+                              interacciones por pieza · alcance {number.format(group.reach)}
+                            </span>
+                            <span className="meter">
+                              <i style={{ width: `${(average / best) * 100}%` }} />
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {!groups.length && <p className="empty">Aún no hay piezas publicadas con métricas.</p>}
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="list-section">

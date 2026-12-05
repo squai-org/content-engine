@@ -24,6 +24,8 @@ import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   itemId: string | null;
+  /** La ejecución que se abre al entrar, si viene de la Cola. */
+  runId: string | null;
   draft: Draft | null;
   taxonomy: Taxonomy;
   /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
@@ -31,7 +33,6 @@ type Props = {
   onClose: () => void;
   onChanged: () => void;
   onCreated: (id: string) => void;
-  onShowJob: (id: string) => void;
   onShowLogs: (scope: LogsScope) => void;
 };
 
@@ -43,6 +44,8 @@ type Fields = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   scheduled_at: string;
   copy: string;
   notes: string;
@@ -61,6 +64,8 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
+    hook: item?.hook ?? '',
+    situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     copy: item?.copy ?? '',
     notes: item?.notes ?? '',
@@ -70,13 +75,13 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
 
 export function ItemModal({
   itemId,
+  runId,
   draft,
   taxonomy,
   timezone,
   onClose,
   onChanged,
   onCreated,
-  onShowJob,
   onShowLogs,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
@@ -201,12 +206,6 @@ export function ItemModal({
         {produced && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
-        {lastJob && (
-          <button type="button" className="plain" onClick={() => onShowJob(lastJob.id)}>
-            <Icon name="activity" size={14} />
-            Ver ejecución
-          </button>
-        )}
         {item && (
           <button type="button" className="plain" onClick={() => onShowLogs({ item: item.id })}>
             <Icon name="doc" size={14} />
@@ -357,6 +356,8 @@ export function ItemModal({
                 ['service', 'Servicio', 'services'],
                 ['funnel', 'Etapa', 'funnel'],
                 ['cta', 'CTA', 'ctas'],
+                ['hook', 'Gancho', 'hooks'],
+                ['situation', 'Situación', 'situations'],
               ] as const
             ).map(([key, label, list]) => (
               <label key={key} className="row">
@@ -375,6 +376,8 @@ export function ItemModal({
           {options('services', taxonomy.services)}
           {options('funnel', taxonomy.funnel)}
           {options('ctas', taxonomy.ctas)}
+          {options('hooks', taxonomy.hooks)}
+          {options('situations', taxonomy.situations)}
 
           {item && can?.footage && (
             <div className="footage">
@@ -453,7 +456,7 @@ export function ItemModal({
             </a>
           )}
 
-          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} onAct={run} onShowLogs={onShowLogs} />}
+          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
           {item?.events && item.events.length > 0 && (
             <details className="field">

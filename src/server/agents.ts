@@ -4,6 +4,7 @@ import {
   buildEdit,
   type EditPlan,
   FORMATS,
+  type Format,
   type Item,
   type Job,
   MOMENT_KINDS,
@@ -151,6 +152,8 @@ const PLAN_SCHEMA = {
           service: { type: 'string' },
           funnel: { type: 'string' },
           cta: { type: 'string' },
+          hook: { type: 'string' },
+          situation: { type: 'string' },
           scheduled_at: { type: 'string' },
         },
         required: [
@@ -161,6 +164,8 @@ const PLAN_SCHEMA = {
           'service',
           'funnel',
           'cta',
+          'hook',
+          'situation',
           'scheduled_at',
         ],
         additionalProperties: false,
@@ -187,11 +192,35 @@ function itemBrief(item: Item): string {
       servicio: item.service,
       etapa: item.funnel,
       cta: item.cta,
+      gancho: item.hook,
+      situacion: item.situation,
       fecha: item.scheduled_at,
     },
     null,
     2,
   );
+}
+
+const READ_BASES = 'Lee todo bases/ antes de escribir, salvo bases/servicios/: la ficha de servicio que aplica va en este mensaje.';
+
+const SHEET_RULES =
+  'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
+
+/** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
+export type PromptContext = Pick<Context, 'workspace'> & { config: Pick<Context['config'], 'timezone'>; now: Context['now'] };
+
+function todayBrief(ctx: PromptContext): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.config.timezone }).format(ctx.now());
+  return `Hoy es ${today}.`;
+}
+
+/** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
+function sheetBrief(ctx: PromptContext, services: string[]): string {
+  const sheets = services.map((service) => {
+    const sheet = service ? ctx.workspace.serviceSheet(service) : null;
+    return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
+  });
+  return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
 }
 
 const FORMAT_RULES = [
@@ -203,18 +232,19 @@ const FORMAT_RULES = [
   '- Si el formato no es reel, deja script vacío.',
 ].join('\n');
 
-function templatesBrief(ctx: Context, item: Item, footage = false): string {
+function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
   const names = ctx.workspace
     .templatesFor(item.format, footage)
     .map((template) => template.name);
   return names.length ? names.join(', ') : 'ninguno';
 }
 
-function producePrompt(ctx: Context, item: Item): string {
+function producePrompt(ctx: PromptContext, item: Item): string {
   return [
     'Crea la propuesta de esta pieza de Instagram.',
-    'Lee todo bases/ antes de escribir. Aplica las skills copy-instagram y diseno-pieza.',
+    `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
     'Devuelve solo el JSON pedido.',
@@ -224,8 +254,9 @@ function producePrompt(ctx: Context, item: Item): string {
 function revisePrompt(ctx: Context, item: Item): string {
   return [
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram.',
-    'Lee todo bases/ antes de escribir. Aplica la skill revision-ajustes.',
+    `${READ_BASES} Aplica la skill revision-ajustes.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${item.notes}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
@@ -253,11 +284,12 @@ function transcriptBrief(transcript: Transcript): string {
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: Context, item: Item, transcript: Transcript): string {
+function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript): string {
   return [
     'Planifica la edición de este reel de Instagram a partir del video grabado.',
-    'Lee todo bases/ antes de escribir. Aplica las skills copy-instagram y edicion-video.',
+    `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
@@ -268,8 +300,9 @@ function editPrompt(ctx: Context, item: Item, transcript: Transcript): string {
 function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): string {
   return [
     'Aplica las anotaciones del revisor humano a la edición de este reel grabado.',
-    'Lee todo bases/ antes de escribir. Aplica la skill revision-ajustes.',
+    `${READ_BASES} Aplica la skill revision-ajustes.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
     `Anotaciones:\n${item.notes}`,
@@ -308,8 +341,12 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     'Lee todo bases/ antes de planificar. Aplica la skill estrategia-parrilla.',
     `Pilares: ${taxonomy.pillars.join(', ')}.`,
     `Servicios: ${taxonomy.services.join(', ')}.`,
+    sheetBrief(ctx, taxonomy.services),
     `Etapas del embudo: ${taxonomy.funnel.join(', ')}.`,
     `Llamadas a la acción: ${taxonomy.ctas.join(', ')}.`,
+    `Ganchos: ${taxonomy.hooks.join(', ')}.`,
+    `Situaciones: ${taxonomy.situations.join(', ')}.`,
+    'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${FORMATS.join(', ')}.`,
     `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
@@ -415,6 +452,42 @@ function slidesOf(proposal: Proposal): Slide[] {
   return normalizeSlides(Array.isArray(proposal.slides) ? proposal.slides : []);
 }
 
+/** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
+function proposalProblems(format: Format, output: Proposal): string[] {
+  const problems = proposalViolations(format, output.copy ?? '', slidesOf(output));
+  if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
+  return problems;
+}
+
+/** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
+function editProblems(output: EditProposal, transcript: Transcript): string[] {
+  return planViolations(normalizePlan(output, transcript), output.copy ?? '');
+}
+
+/**
+ * Lo que se le pide al productor para producir una pieza, y cómo se revisa lo que responde. Con
+ * `transcript` la pieza es un reel con video grabado y se le pide el plan de edición. Lo comparte
+ * la ejecución real y el set de regresión (regression.ts), para que midan lo mismo.
+ */
+export function productionRequest(
+  ctx: PromptContext,
+  item: Item,
+  transcript?: Transcript,
+): { prompt: string; schema: object; check: (output: unknown) => string[] } {
+  if (transcript) {
+    return {
+      prompt: withContract(editPrompt(ctx, item, transcript), EDIT_SCHEMA),
+      schema: EDIT_SCHEMA,
+      check: (output) => editProblems(output as EditProposal, transcript),
+    };
+  }
+  return {
+    prompt: withContract(producePrompt(ctx, item), PROPOSAL_SCHEMA),
+    schema: PROPOSAL_SCHEMA,
+    check: (output) => proposalProblems(item.format, output as Proposal),
+  };
+}
+
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
@@ -425,11 +498,7 @@ async function propose<T extends Proposal>(
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    check: (output) => {
-      const problems = proposalViolations(item.format, output.copy ?? '', slidesOf(output));
-      if (item.format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
-      return problems;
-    },
+    check: (output) => proposalProblems(item.format, output),
   });
   if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
@@ -465,7 +534,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     prompt,
     schema,
     failure: 'La edición incumple reglas',
-    check: (output) => planViolations(normalizePlan(output, transcript), output.copy ?? ''),
+    check: (output) => editProblems(output, transcript),
   });
   if (problems.length) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
@@ -600,7 +669,7 @@ async function plan(run: Run): Promise<void> {
   const rejected: string[] = [];
   run.signal?.throwIfAborted();
   for (const idea of ideas) {
-    const input = normalizeNewItem(idea);
+    const input = normalizeNewItem(idea, ctx.store.getTaxonomy());
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
     if (input.ok && input.item.scheduled_at) {
       created.push(lifecycle.create(ctx, input.item));
@@ -616,7 +685,7 @@ async function plan(run: Run): Promise<void> {
   if (!created.length) {
     const detail = ideas.length
       ? `descartó ${rejected.slice(0, 3).join('; ')}`
-      : 'no propuso ninguna idea en dos intentos. Abre la ejecución en Actividad para leer su razonamiento';
+      : 'no propuso ninguna idea en dos intentos. Abre la ejecución en la Cola para leer su razonamiento';
     throw new Error(`El planner no devolvió ideas válidas: ${detail}`);
   }
   log(run, 'step', 'Parrilla creada', created.map((item) => `${item.format} · ${item.title}`).join('\n'));

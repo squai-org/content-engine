@@ -11,13 +11,14 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { type Format, InputError } from './domain.ts';
 
-export const KINDS = ['bases', 'templates', 'skills', 'agents'] as const;
+export const KINDS = ['bases', 'servicios', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
 
 const SPECS: Record<Kind, KindSpec> = {
   bases: { dir: 'bases', extensions: ['.md'] },
+  servicios: { dir: 'bases/servicios', extensions: ['.md'] },
   templates: { dir: 'templates', extensions: ['.html', '.css'] },
   skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },
@@ -35,6 +36,17 @@ export type TemplateInfo = {
   engine: Engine;
   footage: boolean;
 };
+
+/** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
+export function serviceSheetName(service: string): string | null {
+  const slug = service
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug ? `${slug}.md` : null;
+}
 
 export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
@@ -196,6 +208,12 @@ export function createWorkspace(root: string, seedDir: string) {
         throw new Error(`No hay template para el formato ${format}${footage ? ' con video grabado' : ''}.`);
       }
       return match;
+    },
+
+    /** La ficha del servicio, o null si el servicio no tiene. */
+    serviceSheet(service: string): string | null {
+      const name = serviceSheetName(service);
+      return name ? read('servicios', name) : null;
     },
 
     tokens(): string {
