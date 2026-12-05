@@ -29,7 +29,7 @@ Decididas en diciembre de 2026 con la evidencia de `docs/research/marketing.md`.
 ### Story
 
 - Rol: **recordatorios de cierre de inscripciones y respuesta a objeciones de One**, solo cerca de las fechas de la ficha de servicio (inscripciones, inicio).
-- Hoy story no tiene plantilla: **no se planifica hasta que la tenga.**
+- **Sin una plantilla de story en `templates/` no se planifica** (en diciembre de 2026 producción no la tiene).
 
 ### Arquetipos de gancho
 
