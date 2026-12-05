@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { type Usage, weekStart } from '../src/server/domain.ts';
+import { LimitReachedError, type Usage, weekStart } from '../src/server/domain.ts';
 import { login, proposal, setup } from './support.ts';
 
 const usage = (cost_usd: number, extra: Partial<Usage> = {}): Usage => ({
@@ -100,6 +100,28 @@ test('una ejecución fallida conserva su costo', async () => {
   const [job] = ctx.store.listJobs();
   assert.equal(job.status, 'failed');
   assert.equal(job.cost_usd.toFixed(2), '0.12');
+});
+
+test('un tope alcanzado falla la ejecución de una vez, con su mensaje y su costo', async () => {
+  let calls = 0;
+  const { ctx } = setup(async (input: ExecutorInput) => {
+    calls += 1;
+    input.onUsage?.(usage(3.04));
+    throw new LimitReachedError('El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $3.0400).');
+  });
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  await app.request('/api/items', {
+    method: 'POST',
+    headers: { cookie },
+    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+  });
+  await ctx.queue.work();
+  const [job] = ctx.store.listJobs();
+  assert.equal(calls, 1);
+  assert.equal(job.status, 'failed');
+  assert.equal(job.error, 'El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $3.0400).');
+  assert.equal(job.cost_usd, 3.04);
 });
 
 test('el acumulado de la pieza suma sus ejecuciones y el de la semana las de esta semana', async () => {

@@ -26,7 +26,7 @@ const ctx = createContext({
   now,
   store,
   workspace,
-  executor: claudeExecutor(config.claudeBin),
+  executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
   compose: videoComposer(config, workspace.tokens),
   media: mediaTools(config),
