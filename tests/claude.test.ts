@@ -16,7 +16,7 @@ function read(transcript: string, size = transcript.length) {
     events.push(...stream.push(transcript.slice(start, start + size)));
   }
   const end = stream.end();
-  return { events: [...events, ...end.events], answer: end.answer };
+  return { events: [...events, ...end.events], answer: end.answer, costUsd: end.costUsd };
 }
 
 test('stream de claude: structured_output es la respuesta', () => {
@@ -33,6 +33,12 @@ test('stream de claude: structured_output es la respuesta', () => {
       ['text', ''],
     ],
   );
+});
+
+test('stream de claude: el costo sale de la línea result', () => {
+  assert.equal(read(fixture('structured-output')).costUsd, 0.12);
+  assert.equal(read(fixture('is-error')).costUsd, 0);
+  assert.equal(read('{"type":"assistant"}\n').costUsd, null);
 });
 
 test('stream de claude: JSON dentro del texto de result', () => {

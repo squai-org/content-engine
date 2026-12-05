@@ -3,7 +3,7 @@
 // en tests/fixtures/claude; `claudeExecutor` solo lanza el proceso, le pasa stdout y vigila
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
-import type { AgentEvent, Executor } from './agents.ts';
+import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 
 const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -24,6 +24,7 @@ type StreamLine = {
   is_error?: boolean;
   result?: string;
   structured_output?: unknown;
+  total_cost_usd?: number;
 };
 
 /** Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. */
@@ -32,8 +33,8 @@ export type Answer = { output: unknown } | { error: string } | null;
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
   push(chunk: string): AgentEvent[];
-  /** Lee la última línea, aunque no termine en salto, y entrega la respuesta. */
-  end(): { events: AgentEvent[]; answer: Answer };
+  /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y su costo en USD (`null` sin línea `result`). */
+  end(): { events: AgentEvent[]; answer: Answer; costUsd: number | null };
 };
 
 function blockText(content: unknown): string {
@@ -118,10 +119,13 @@ export function claudeStream(): ClaudeStream {
     end() {
       const events = read(pending);
       pending = '';
-      return { events, answer: answerOf(result, lastText) };
+      return { events, answer: answerOf(result, lastText), costUsd: result?.total_cost_usd ?? null };
     },
   };
 }
+
+/** Lo que devuelve una corrida de Claude Code: la respuesta y lo que costó. */
+export type ClaudeRun = { output: unknown; costUsd: number | null };
 
 /**
  * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
@@ -129,6 +133,12 @@ export function claudeStream(): ClaudeStream {
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
 export function claudeExecutor(bin: string): Executor {
+  const run = claudeRun(bin);
+  return async (input) => (await run(input)).output;
+}
+
+/** Lo mismo que `claudeExecutor`, pero devuelve también el costo; lo usa el set de regresión. */
+export function claudeRun(bin: string): (input: ExecutorInput) => Promise<ClaudeRun> {
   return ({ agent, prompt, schema, cwd, signal, onEvent }) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) {
@@ -172,13 +182,13 @@ export function claudeExecutor(bin: string): Executor {
       child.on('close', (code) => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', stop);
-        const { events, answer } = stream.end();
+        const { events, answer, costUsd } = stream.end();
         emit(events);
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
         if ('error' in answer) return reject(new Error(answer.error));
-        resolve(answer.output);
+        resolve({ output: answer.output, costUsd });
       });
     });
 }
