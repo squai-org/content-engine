@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","cwd":"/srv/content-engine/workspace","session_id":"9b41","tools":["Read","Glob","Grep","WebSearch","WebFetch","Skill"],"model":"claude-sonnet-5-5"}
+{"type":"assistant","message":{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"WebSearch","input":{"query":"agentes de IA pymes 2026"}}]},"session_id":"9b41"}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_01","type":"tool_result","content":"Resultados"}]},"session_id":"9b41"}
+{"type":"result","subtype":"error_max_budget_usd","duration_ms":240000,"duration_api_ms":230000,"is_error":true,"num_turns":22,"session_id":"9b41","total_cost_usd":3.0412,"usage":{"input_tokens":18000,"output_tokens":7400,"cache_read_input_tokens":210000,"cache_creation_input_tokens":31000},"permission_denials":[],"errors":["Reached maximum budget ($3)"]}

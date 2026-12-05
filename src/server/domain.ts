@@ -13,6 +13,9 @@ export type Status = (typeof STATUSES)[number];
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
+/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+export type MissingTemplate = { format: Format; footage: boolean };
+
 export const ACTIONS = ['plan', 'produce', 'revise'] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -53,6 +56,10 @@ export type Item = {
   cta: string;
   hook: string;
   situation: string;
+  /** La palabra que el lector escribe para pedir más información; identifica la pieza al atribuir conversaciones. */
+  cta_word: string;
+  /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
+  conversions: number | null;
   network: string;
   scheduled_at: string | null;
   status: Status;
@@ -86,6 +93,12 @@ export type Usage = {
   /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
   session_id: string;
 };
+
+/**
+ * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
+ * volvería a gastar hasta el mismo tope.
+ */
+export class LimitReachedError extends Error {}
 
 export type Job = Usage & {
   id: string;
@@ -125,11 +138,14 @@ export type Allowed = {
   format: boolean;
   date: boolean;
   footage: boolean;
+  conversions: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
 export type ItemView = Item & {
   allowed: Allowed;
+  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
+  missing_template: boolean;
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
@@ -514,6 +530,29 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   }
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
   return problems;
+}
+
+/** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
+export const CTA_WORD_WINDOW = 10;
+
+/** La palabra de CTA como se guarda y se compara: sin tildes ni mayúsculas, en mayúsculas. */
+export function normalizeCtaWord(word: string): string {
+  return word
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toUpperCase();
+}
+
+/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
+export function ctaWordViolations(word: string, recent: string[]): string[] {
+  const normalized = normalizeCtaWord(word);
+  if (!normalized) return ['Falta la palabra de CTA.'];
+  if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
+  if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
+    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
+  }
+  return [];
 }
 
 const WORDS_PER_SECOND = 3;
