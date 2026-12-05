@@ -10,7 +10,9 @@ import {
   type AppStatus,
   buildEdit,
   localClock,
+  type MediaInsight,
   normalizePlan,
+  performanceOf,
   proposalViolations,
   sceneSeconds,
 } from '../src/server/domain.ts';
@@ -93,7 +95,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(item?.status, 'revision');
   assert.equal(item?.copy, 'Copy ajustado.');
   assert.equal(item?.iteration, 2);
-  assert.equal(item?.notes, '');
+  assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
   assert.match(
     readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'),
@@ -250,7 +252,11 @@ test('api: estado, conexión y analítica de instagram', async () => {
 
   instagram.connected = true;
   assert.equal(await status(), true);
-  assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), instagram.stats);
+  const empty = { hook: [], situation: [], pillar: [], format: [], cta: [] };
+  assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
+    ...instagram.stats,
+    performance: empty,
+  });
   const connections = (await (await app.request('/api/connections', { headers })).json()) as {
     instagram: { connected: boolean };
   };
@@ -886,9 +892,176 @@ test('api: siguiente horario libre y taxonomía', async () => {
     headers,
     body: JSON.stringify({ pillars: [' Anti-humo ', '', 3], services: 'One', funnel: ['TOFU'] }),
   });
-  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [] };
+  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [], hooks: [], situations: [] };
   assert.deepEqual(await taxonomy.json(), expected);
   const status = (await (await app.request('/api/status', { headers })).json()) as AppStatus;
   assert.deepEqual(status.taxonomy, expected);
   assert.equal(status.timezone, 'America/Bogota');
+});
+
+test('api: la taxonomía trae ganchos y situaciones de semilla y se editan', async () => {
+  const { ctx } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as AppStatus).taxonomy;
+  const seeded = await status();
+  assert.deepEqual(seeded.hooks, [
+    'Situación vivida',
+    'Creencia corregida',
+    'Error común con su corrección',
+    'Antes/después de una instrucción',
+    'Pregunta con respuesta inmediata',
+    'Dato verificable de la ficha',
+  ]);
+  assert.ok(seeded.situations.length > 0);
+  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe de la semilla.
+  ctx.store.setSetting('taxonomy', { pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] });
+  assert.deepEqual((await status()).hooks, seeded.hooks);
+  const saved = await app.request('/api/taxonomy', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ hooks: [' Mito roto ', ''], situations: ['Dueño de pyme'] }),
+  });
+  assert.deepEqual(await saved.json(), {
+    pillars: [],
+    services: [],
+    funnel: [],
+    ctas: [],
+    hooks: ['Mito roto'],
+    situations: ['Dueño de pyme'],
+  });
+  assert.deepEqual((await status()).hooks, ['Mito roto']);
+});
+
+test('gancho y situación: el planner y la creación manual aceptan y descartan los mismos valores', async () => {
+  const idea = { message: 'm', format: 'post', scheduled_at: '2026-11-17T12:00:00-05:00' };
+  const ideas = [
+    { ...idea, title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
+    { ...idea, title: 'Inventada', hook: 'Clickbait', situation: 'Cualquiera' },
+    { ...idea, title: 'Sin etiquetas' },
+  ];
+  const expected = [
+    { title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
+    { title: 'Inventada', hook: '', situation: '' },
+    { title: 'Sin etiquetas', hook: '', situation: '' },
+  ];
+  const seen = (items: { title: string; hook: string; situation: string }[]) =>
+    items.map(({ title, hook, situation }) => ({ title, hook, situation }));
+
+  const inputs: { prompt: string; schema: object }[] = [];
+  const planned = setup(async ({ agent, prompt, schema }) => {
+    if (agent !== 'planner') return proposal;
+    inputs.push({ prompt, schema });
+    return { items: ideas, research: '' };
+  });
+  planned.ctx.store.enqueue('plan', 'planner', null);
+  await planned.ctx.queue.work();
+  assert.deepEqual(seen(planned.ctx.store.listItems()), expected);
+  assert.match(inputs[0].prompt, /Ganchos: Situación vivida, Creencia corregida,/);
+  assert.match(inputs[0].prompt, /Situaciones: Usa IA a ratos y sin criterio,/);
+  const properties = JSON.stringify(inputs[0].schema);
+  assert.match(properties, /"hook":\{"type":"string"\}/);
+  assert.match(properties, /"situation":\{"type":"string"\}/);
+
+  const manual = setup(async () => proposal);
+  const app = createApp(manual.ctx);
+  const headers = { cookie: await login(app) };
+  for (const entry of ideas) {
+    const created = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify(entry) });
+    assert.equal(created.status, 201);
+  }
+  assert.deepEqual(seen(manual.ctx.store.listItems()), expected);
+});
+
+test('api: la pieza guarda y edita su gancho y su situación dentro de la taxonomía', async () => {
+  const { ctx } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const created = await app.request('/api/items', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'Pieza', format: 'carrusel', hook: 'Situación vivida' }),
+  });
+  const { id, hook, situation } = (await created.json()) as { id: string; hook: string; situation: string };
+  assert.deepEqual([hook, situation], ['Situación vivida', '']);
+  await ctx.queue.work();
+  const patch = async (body: object) =>
+    (await (await app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) })).json()) as {
+      hook: string;
+      situation: string;
+    };
+  assert.deepEqual(await patch({ hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' }), {
+    ...(await patch({})),
+    hook: 'Creencia corregida',
+    situation: 'Docente que debe enseñar con IA',
+  });
+  // Un valor fuera de la taxonomía no pisa el actual; vacío lo quita.
+  const kept = await patch({ hook: 'Clickbait', situation: 'Cualquiera' });
+  assert.deepEqual([kept.hook, kept.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
+  const cleared = await patch({ hook: '' });
+  assert.deepEqual([cleared.hook, cleared.situation], ['', 'Docente que debe enseñar con IA']);
+});
+
+const metrics = (permalink: string, likes: number, reach: number): MediaInsight => ({
+  id: permalink,
+  caption: '',
+  type: 'IMAGE',
+  permalink,
+  thumbnail: '',
+  timestamp: '2026-11-17T12:00:00Z',
+  likes,
+  comments: 1,
+  reach,
+  saved: 2,
+  shares: null,
+  views: null,
+});
+
+test('rendimiento por gancho, situación, pilar, formato y CTA cruza las piezas con Instagram por permalink', () => {
+  const { ctx } = setup(async () => proposal);
+  const piece = (permalink: string | null, input: Parameters<typeof ctx.store.createItem>[0]) =>
+    ctx.store.updateItem(ctx.store.createItem(input).id, { permalink });
+  const items = [
+    piece('https://instagram.com/p/a', { title: 'a', format: 'reel', hook: 'Creencia corregida', cta: 'Diagnóstico' }),
+    piece('https://instagram.com/p/b', { title: 'b', format: 'post', hook: 'Creencia corregida', pillar: 'Anti-humo' }),
+    piece('https://instagram.com/p/c', { title: 'c', format: 'post', hook: 'Situación vivida', pillar: 'Anti-humo' }),
+    piece(null, { title: 'sin publicar', hook: 'Situación vivida' }),
+    piece('https://instagram.com/p/otra-cuenta', { title: 'sin métricas', hook: 'Situación vivida' }),
+  ];
+  const media = [
+    metrics('https://instagram.com/p/a', 10, 100),
+    metrics('https://instagram.com/p/b', 20, 300),
+    metrics('https://instagram.com/p/c', 1, 50),
+    metrics('https://instagram.com/p/ajena', 99, 999),
+  ];
+  const performance = performanceOf(items, media);
+  // Interacciones = me gusta + comentarios + guardados + compartidos; mejor promedio primero.
+  assert.deepEqual(performance.hook, [
+    { value: 'Creencia corregida', pieces: 2, interactions: 13 + 23, reach: 400 },
+    { value: 'Situación vivida', pieces: 1, interactions: 4, reach: 50 },
+  ]);
+  assert.deepEqual(performance.format, [
+    { value: 'post', pieces: 2, interactions: 23 + 4, reach: 350 },
+    { value: 'reel', pieces: 1, interactions: 13, reach: 100 },
+  ]);
+  // Lo que la pieza no define se agrupa con valor vacío.
+  assert.deepEqual(performance.situation, [{ value: '', pieces: 3, interactions: 40, reach: 450 }]);
+  assert.deepEqual(performance.cta.map((group) => group.value), ['', 'Diagnóstico']);
+  assert.deepEqual(performance.pillar.map((group) => group.value), ['Anti-humo', '']);
+});
+
+test('api: analítica entrega el rendimiento por dimensión de las piezas publicadas', async () => {
+  const { ctx, instagram } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const item = ctx.store.createItem({ title: 'p', format: 'post', hook: 'Dato verificable de la ficha' });
+  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/x' });
+  instagram.connected = true;
+  instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', 5, 80)] };
+  const body = (await (await app.request('/api/insights?refresh=1', { headers })).json()) as {
+    performance: { hook: unknown[] };
+  };
+  assert.deepEqual(body.performance.hook, [
+    { value: 'Dato verificable de la ficha', pieces: 1, interactions: 8, reach: 80 },
+  ]);
 });

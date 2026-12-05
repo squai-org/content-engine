@@ -861,6 +861,18 @@ a:focus-visible {
   color: var(--text);
 }
 
+.annotations .row {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.annotations textarea {
+  flex: 1;
+  resize: vertical;
+  background: none;
+}
+
 .script,
 .prose pre,
 .msg pre {

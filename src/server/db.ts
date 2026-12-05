@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   type Action,
+  type Annotation,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
   type Hook,
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS items (
   spec TEXT,
   assets TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
+  annotations TEXT NOT NULL DEFAULT '[]',
   iteration INTEGER NOT NULL DEFAULT 0,
   permalink TEXT,
   error TEXT,
@@ -142,13 +144,15 @@ const ITEM_COLUMNS = [
   'service',
   'funnel',
   'cta',
+  'hook',
+  'situation',
   'cta_word',
   'conversions',
   'scheduled_at',
   'copy',
   'spec',
   'assets',
-  'notes',
+  'annotations',
   'iteration',
   'permalink',
   'first_comment',
@@ -162,6 +166,7 @@ function toItem(row: Row): Item {
     ...(row as unknown as Item),
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
+    annotations: JSON.parse(row.annotations as string) as Annotation[],
   };
 }
 
@@ -191,6 +196,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   if (!itemColumns.some((column) => column.name === 'conversions')) {
     db.exec('ALTER TABLE items ADD COLUMN conversions INTEGER');
+  }
+  if (!itemColumns.some((column) => column.name === 'annotations')) {
+    // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
+    db.exec(`ALTER TABLE items ADD COLUMN annotations TEXT NOT NULL DEFAULT '[]'`);
+    const legacy = db.prepare(`SELECT id, notes FROM items WHERE trim(notes) != ''`).all() as Row[];
+    const migrate = db.prepare(`UPDATE items SET annotations = ?, notes = '' WHERE id = ?`);
+    for (const row of legacy) {
+      migrate.run(JSON.stringify([{ target: 'general', text: String(row.notes).trim() }]), row.id as string);
+    }
+  }
+  for (const column of ['hook', 'situation']) {
+    if (!itemColumns.some((existing) => existing.name === column)) {
+      db.exec(`ALTER TABLE items ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    }
   }
   const jobColumns = db.prepare('PRAGMA table_info(jobs)').all() as Row[];
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -241,8 +260,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const id = randomUUID();
       const at = now();
       db.prepare(
-        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         input.title,
@@ -252,6 +271,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.service ?? '',
         input.funnel ?? '',
         input.cta ?? '',
+        input.hook ?? '',
+        input.situation ?? '',
         input.scheduled_at ?? null,
         at,
         at,
@@ -315,7 +336,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
         else params.push(value as string | number | null);
       }
       sets.push('updated_at = ?');
@@ -427,6 +448,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
           'SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id ORDER BY jobs.created_at DESC, jobs.rowid DESC LIMIT ?',
         )
         .all(limit) as unknown as Job[];
+    },
+
+    /** La Cola: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
+    listQueue(): Job[] {
+      return db
+        .prepare(
+          `SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id
+           WHERE jobs.status IN ('queued', 'running') OR jobs.action = 'plan'
+           ORDER BY jobs.created_at DESC, jobs.rowid DESC`,
+        )
+        .all() as unknown as Job[];
     },
 
     latestJob(itemId: string): Job | null {
@@ -612,7 +644,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     getTaxonomy(): Taxonomy {
-      return getSetting('taxonomy', DEFAULT_TAXONOMY);
+      return { ...DEFAULT_TAXONOMY, ...getSetting<Partial<Taxonomy>>('taxonomy', {}) };
     },
 
     getPlanning(): Planning {

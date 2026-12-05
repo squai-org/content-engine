@@ -17,6 +17,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       now: parts.now,
       run: (job, signal) => runJob(ctx, job, signal),
       finished: (job) => lifecycle.runFinished(ctx, job),
+      retried: (job, error) => lifecycle.runRetried(ctx, job, error),
       failed: (job, error) => lifecycle.runFailed(ctx, job, error),
       cancelled: (job) => lifecycle.runCancelled(ctx, job),
     }),

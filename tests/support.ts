@@ -38,13 +38,14 @@ export const insights: Insights = {
 };
 
 /**
- * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure` y `stats` se
+ * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure`, `warning` y `stats` se
  * cambian desde el test. Guarda lo publicado en `published`.
  */
 export function fakeInstagram() {
   const state = {
     connected: false,
     failure: null as string | null,
+    warning: undefined as string | undefined,
     stats: insights,
     published: [] as Publication[],
   };
@@ -69,7 +70,7 @@ export function fakeInstagram() {
     publish: async (publication) => {
       if (state.failure) throw new Error(state.failure);
       state.published.push(publication);
-      return { id: '1', permalink: 'https://instagram.com/p/x' };
+      return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
     },
     insights: async () => state.stats,
   };

@@ -1,5 +1,6 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
+import type { Logger } from './logger.ts';
 import { type ConnectionInfo, type Format, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
 
 export type Publication = {
@@ -49,11 +50,11 @@ const MEDIA_FIELDS =
   'id,caption,media_type,media_product_type,permalink,thumbnail_url,media_url,timestamp,like_count,comments_count';
 
 type Payload = Record<string, unknown>;
-type Deps = { config: Config; store: Store; now: () => Date; fetch?: typeof fetch };
+type Deps = { config: Config; store: Store; now: () => Date; log: Logger; fetch?: typeof fetch };
 
 /** La cuenta de Instagram sobre la Graph API de Meta. La conexión y la analítica viven en settings. */
 export function graphInstagram(deps: Deps): Instagram {
-  const { config, store, now } = deps;
+  const { config, store, now, log } = deps;
   const request = deps.fetch ?? fetch;
 
   /** El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. */
@@ -144,26 +145,34 @@ export function graphInstagram(deps: Deps): Instagram {
     }
     const published = await api(`${account().userId}/media_publish`, { creation_id: creationId }, 'POST');
     const id = String(published.id);
-    const details = await api(id, { fields: 'permalink' }).catch(() => ({}) as Payload);
+    const warnings: string[] = [];
+    const details = await api(id, { fields: 'permalink' }).catch((error: Error) => {
+      warnings.push(`No se obtuvo el enlace de la publicación. ${error.message}`);
+      return {} as Payload;
+    });
     const result: Published = { id, permalink: details.permalink ? String(details.permalink) : null };
     const comment = publication.firstComment?.trim();
     if (comment && publication.format !== 'story') {
       await api(`${id}/comments`, { message: comment }, 'POST').catch((error: Error) => {
-        result.warning = `No se publicó el primer comentario. ${error.message}`;
+        warnings.push(`No se publicó el primer comentario. ${error.message}`);
       });
     }
+    if (warnings.length) result.warning = warnings.join(' ');
     return result;
   }
 
   async function metrics(id: string): Promise<Record<string, number>> {
+    let failure = new Error('sin permiso');
     for (const metric of METRIC_SETS) {
       try {
         const body = await api(`${id}/insights`, { metric });
         const entries = (body.data as { name: string; values?: { value: number }[] }[]) ?? [];
         return Object.fromEntries(entries.map((entry) => [entry.name, entry.values?.[0]?.value ?? 0]));
-      } catch {}
+      } catch (error) {
+        failure = error as Error;
+      }
     }
-    throw new Error('sin permiso');
+    throw failure;
   }
 
   async function fetchInsights(): Promise<Insights> {
@@ -173,7 +182,12 @@ export function graphInstagram(deps: Deps): Instagram {
     let warning = '';
     const media: MediaInsight[] = [];
     for (const entry of (list.data as Payload[] | undefined) ?? []) {
-      const extra = await metrics(String(entry.id)).catch(() => {
+      const extra = await metrics(String(entry.id)).catch((error: Error) => {
+        const piece = store.listItems().find((item) => item.permalink && item.permalink === entry.permalink);
+        log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
+          ...(piece ? { item_id: piece.id } : {}),
+          details: { media: String(entry.id) },
+        });
         warning =
           'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.';
         return {} as Record<string, number>;

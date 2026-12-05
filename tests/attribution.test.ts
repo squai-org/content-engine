@@ -63,7 +63,7 @@ test('una pieza puede conservar su palabra al revisarse y no se compara consigo 
   const { ctx } = setup(async () => ({ ...proposal, cta_word: 'Agente', learning: '' }));
   const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel' });
   assert.equal(item.cta_word, 'AGENTE');
-  lifecycle.edit(ctx, item.id, { notes: 'Más corto.', status: 'ajustes' });
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto.' }], status: 'ajustes' });
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });

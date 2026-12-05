@@ -13,12 +13,15 @@ import {
   type Action,
   type AppStatus,
   InputError,
+  inTaxonomy,
   isFormat,
   isStatus,
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  normalizeAnnotations,
   normalizeNewItem,
+  performanceOf,
   weekStart,
 } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -53,7 +56,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -187,7 +189,8 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    return c.json(await instagram.insights(c.req.query('refresh') === '1'));
+    const insights = await instagram.insights(c.req.query('refresh') === '1');
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
   });
 
   app.post('/api/templates/preview', async (c) => {
@@ -254,6 +257,7 @@ export function createApp(ctx: Context): Hono {
     try {
       await instagram.connect(code);
     } catch (error) {
+      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
     return c.redirect('/?conexion=ok');
@@ -273,6 +277,8 @@ export function createApp(ctx: Context): Hono {
       services: clean(body.services),
       funnel: clean(body.funnel),
       ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
     };
     store.setSetting('taxonomy', taxonomy);
     return c.json(taxonomy);
@@ -292,7 +298,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json());
+    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
     return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
   });
@@ -316,7 +322,19 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
+    const taxonomy = store.getTaxonomy();
+    for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
+      const value = body[field];
+      if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
+    }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);
@@ -418,7 +436,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
-  app.get('/api/jobs', (c) => c.json(store.listJobs()));
+  app.get('/api/queue', (c) => c.json(store.listQueue()));
 
   app.get('/api/costs', (c) =>
     c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),

@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Action, type Hook, InputError, isTime, localClock, type Status } from './domain.ts';
+import { type Action, type Hook, InputError, type Job, isTime, localClock, type Status } from './domain.ts';
 
 /**
  * Automatizaciones: qué agente corre cada acción y cuándo una acción se dispara sola (al entrar
@@ -62,25 +62,32 @@ export function agentFor(store: Store, action: Action): string | null {
   return store.listHooks().find((hook) => hook.action === action)?.agent ?? null;
 }
 
-/** Las acciones sobre la pieza que se disparan solas cuando entra a `status`. */
-export function onStatus(store: Store, status: Status): Exclude<Action, 'plan'>[] {
-  const actions: Exclude<Action, 'plan'>[] = [];
-  for (const hook of store.listHooks()) {
-    if (!hook.enabled || hook.trigger !== 'status' || hook.status !== status) continue;
-    if (hook.action !== 'plan') actions.push(hook.action);
-  }
-  return actions;
+/** Las automatizaciones que se disparan solas sobre la pieza cuando entra a `status`. */
+export function onStatus(store: Store, status: Status): (Hook & { action: Exclude<Action, 'plan'> })[] {
+  return store
+    .listHooks()
+    .filter((hook): hook is Hook & { action: Exclude<Action, 'plan'> } =>
+      hook.enabled && hook.trigger === 'status' && hook.status === status && hook.action !== 'plan',
+    );
 }
 
-function enqueue(store: Store, hook: Hook): void {
-  store.enqueue(hook.action, hook.agent, null);
+function enqueue(store: Store, hook: Hook): Job | null {
+  return store.enqueue(hook.action, hook.agent, null);
+}
+
+/** Deja el registro de que `hook` se disparó, con su pieza si es de una pieza y la ejecución que encoló. */
+export function logFired(ctx: Pick<Context, 'log'>, hook: Hook, refs: { item_id?: string; job_id?: string }): void {
+  ctx.log.info('automatizacion.disparada', `Se disparó la automatización "${hook.name}"`, {
+    ...refs,
+    details: { automation: hook.id },
+  });
 }
 
 /**
  * Dispara las automatizaciones semanales prendidas cuyo día y hora ya llegaron en el reloj local.
  * Cada una se dispara una vez por día aunque el reloj pase varias veces. Devuelve las que disparó.
  */
-export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config'>): Hook[] {
+export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config' | 'log'>): Hook[] {
   const clock = localClock(ctx.now(), ctx.config.timezone);
   const fired: Hook[] = [];
   for (const hook of ctx.store.listHooks()) {
@@ -88,7 +95,8 @@ export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config'>): Hook
     if (hook.weekday !== clock.weekday || clock.time < hook.time) continue;
     if (hook.last_fired === clock.date) continue;
     ctx.store.updateHook(hook.id, { last_fired: clock.date });
-    enqueue(ctx.store, hook);
+    const job = enqueue(ctx.store, hook);
+    logFired(ctx, hook, job ? { job_id: job.id } : {});
     fired.push(hook);
   }
   return fired;
