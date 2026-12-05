@@ -72,7 +72,20 @@ export type ItemEvent = { id: number; item_id: string; at: string; kind: string;
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
-export type Job = {
+/** Lo que costó y consumió una ejecución de Claude Code, tal como lo informa su línea `result`. */
+export type Usage = {
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  turns: number;
+  duration_ms: number;
+  /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
+  session_id: string;
+};
+
+export type Job = Usage & {
   id: string;
   action: Action;
   agent: string;
@@ -114,7 +127,13 @@ export type Allowed = {
 };
 
 /** Una pieza tal como la entrega la API. */
-export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+export type ItemView = Item & {
+  allowed: Allowed;
+  events?: ItemEvent[];
+  jobs?: Job[];
+  /** Uso acumulado de las ejecuciones de la pieza. */
+  cost?: Usage;
+};
 
 export type MediaInsight = {
   id: string;
@@ -152,6 +171,53 @@ export type AppStatus = {
   planning: Planning;
   paused: string;
 };
+
+/** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
+export class InputError extends Error {}
+
+export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Un registro: un evento del servidor, con la pieza, la ejecución o el request a los que toca. */
+export type LogEntry = {
+  id: number;
+  at: string;
+  level: LogLevel;
+  event: string;
+  message: string;
+  item_id: string | null;
+  job_id: string | null;
+  request_id: string | null;
+  details: Record<string, unknown> | null;
+};
+
+/** Los filtros de GET /api/logs. Las fechas son ISO; sin límite se devuelven los más recientes. */
+export type LogQuery = {
+  level?: LogLevel;
+  q?: string;
+  item?: string;
+  job?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+/** Un registro como una línea de texto plano, con sus referencias y detalles: lo que se pega para depurar. */
+export function logLine(entry: LogEntry): string {
+  const refs = (
+    [
+      ['pieza', entry.item_id],
+      ['ejecución', entry.job_id],
+      ['request', entry.request_id],
+    ] as const
+  )
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${value}`);
+  const details = entry.details ? JSON.stringify(entry.details) : '';
+  return [entry.at, entry.level.toUpperCase(), entry.event, entry.message, ...refs, details]
+    .filter(Boolean)
+    .join(' | ');
+}
 
 export type ServerSample = { at: number; cpu: number; memory: number };
 
@@ -230,6 +296,13 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
     weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
     time: `${get('hour')}:${get('minute')}`,
   };
+}
+
+/** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
+export function weekStart(now: Date, timezone: string): Date {
+  const { date, weekday } = localClock(now, timezone);
+  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * 86_400_000);
+  return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
 /**

@@ -16,6 +16,7 @@ import {
   proposalViolations,
   type Slide,
   type Transcript,
+  type Usage,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
@@ -38,6 +39,8 @@ export type ExecutorInput = {
   cwd: string;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
+  onUsage?: (usage: Usage) => void;
 };
 export type Executor = (input: ExecutorInput) => Promise<unknown>;
 
@@ -374,6 +377,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
+    onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
   }) as Promise<T>;
 }
 
