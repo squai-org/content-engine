@@ -200,8 +200,8 @@ test('planner crea ideas y encola producción', async () => {
   assert.equal(items[0].scheduled_at, '2026-11-17T17:00:00.000Z');
   assert.equal(items[1].format, 'carrusel');
   assert.equal(ctx.store.listJobs().filter((job) => job.action === 'produce').length, 2);
-  const research = readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8');
   const week = nextWeek(ctx.now(), ctx.config.timezone);
+  const research = readFileSync(join(ctx.workspace.root, `research/${week.from}.md`), 'utf8');
   assert.ok(research.startsWith(`# Research semanal\n\nSemana del ${week.from} al ${week.to}.`));
   assert.match(research, /Cierre de año/);
 });
@@ -357,7 +357,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
   assert.equal(ctx.store.listItems().length, 1);
   assert.equal(ctx.store.listJobs().find((entry) => entry.id === job?.id)?.status, 'done');
   assert.match(
-    readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8'),
+    ctx.workspace.latestResearch()?.content ?? '',
     /Research semanal: Instagram/,
   );
   const kinds = ctx.store.listJobEvents(job?.id as string).map((event) => event.kind);

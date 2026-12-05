@@ -80,3 +80,7 @@ _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 _Avoid_: backup, revisión, snapshot
+
+**Research semanal**:
+Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
+_Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
