@@ -22,6 +22,7 @@ export const transcript = 'Sabes qué es un agente Es un proceso con inteligenci
 export const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
 export const proposal = {
   copy: 'Tesis directa.\n\nLista de espera en el perfil.',
+  cta_word: 'LISTA',
   template: 'editorial.html',
   slides: [slide, { ...slide, title: 'Qué delegar' }],
   script: '',
@@ -76,6 +77,7 @@ export function fakeInstagram() {
 }
 
 export function setup(executor: Executor, env: Record<string, string> = {}) {
+  let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   const instagram = fakeInstagram();
@@ -105,7 +107,12 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     config: { ...config, seedDir: resolve('seed') },
     store,
     workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
-    executor,
+    executor: async (input) => {
+      const result = await executor(input);
+      // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
+      const word = (result as { cta_word?: string } | null)?.cta_word;
+      return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
+    },
     renderer: async (jobs) => {
       rendered.push(...jobs);
     },

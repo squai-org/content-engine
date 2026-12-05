@@ -45,6 +45,7 @@ type Fields = {
   copy: string;
   notes: string;
   first_comment: string;
+  conversions: string;
 };
 
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
@@ -63,6 +64,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     copy: item?.copy ?? '',
     notes: item?.notes ?? '',
     first_comment: item?.first_comment ?? '',
+    conversions: item?.conversions == null ? '' : String(item.conversions),
   };
 }
 
@@ -117,7 +119,14 @@ export function ItemModal({
     }
   }
 
-  const payload = () => ({ ...fields, scheduled_at: fromZonedInput(fields.scheduled_at, timezone) });
+  const payload = () => {
+    const { conversions, ...rest } = fields;
+    return {
+      ...rest,
+      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
+    };
+  };
 
   async function create() {
     setError('');
@@ -410,6 +419,26 @@ export function ItemModal({
                 onChange={(event) => set('copy', event.target.value)}
               />
               <small className="muted">{fields.copy.length} / {MAX_CAPTION}</small>
+            </label>
+          )}
+
+          {item?.cta_word && (
+            <p className="muted">
+              Palabra de CTA: <b>{item.cta_word}</b>
+            </p>
+          )}
+
+          {can?.conversions && (
+            <label className="field">
+              <span>Conversaciones / inscripciones</span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Se carga a mano"
+                value={fields.conversions}
+                onChange={(event) => set('conversions', event.target.value)}
+              />
             </label>
           )}
 
