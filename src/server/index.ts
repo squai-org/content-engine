@@ -20,7 +20,11 @@ mkdirSync(mediaFolder(config).root, { recursive: true });
 
 const now = () => new Date();
 const store = createStore(join(config.dataDir, 'content.db'), now);
-const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir);
+const workspace = createWorkspace(join(config.dataDir, 'workspace'), config.seedDir, {
+  now,
+  keep: config.versionsKept,
+});
+const log = createLogger(store);
 const ctx = createContext({
   config,
   now,
@@ -30,9 +34,9 @@ const ctx = createContext({
   renderer: chromiumRenderer(config.chromiumPath),
   compose: videoComposer(config, workspace.tokens),
   media: mediaTools(config),
-  instagram: graphInstagram({ config, store, now }),
+  instagram: graphInstagram({ config, store, now, log }),
   monitor: createMonitor(config, store),
-  log: createLogger(store),
+  log,
 });
 
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));

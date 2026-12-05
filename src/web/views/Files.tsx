@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
+import { History } from './History.tsx';
 
 type Props = { kind: string; title: string; extension: string };
 type Mode = 'vista' | 'editar';
@@ -113,6 +114,7 @@ export function useFiles(kind: string) {
     loadList,
     close,
     open: (name: string) => guard(() => open(name)),
+    reload: () => guard(async () => (current ? open(current) : undefined)),
     save: () =>
       guard(async () => {
         await api(`/files/${kind}/${current}`, 'PUT', { content });
@@ -143,6 +145,7 @@ export function Files({ kind, title, extension }: Props) {
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
+  const [history, setHistory] = useState(false);
   const { loadList, open, close } = files;
 
   useEffect(() => {
@@ -231,6 +234,12 @@ export function Files({ kind, title, extension }: Props) {
               setMode(next);
             }}
           />
+        )}
+        {files.current && (
+          <button type="button" onClick={() => setHistory(true)}>
+            <Icon name="clock" size={14} />
+            Historial
+          </button>
         )}
         {files.current && (
           <button type="button" className="destructive" onClick={files.remove}>
@@ -329,6 +338,15 @@ export function Files({ kind, title, extension }: Props) {
           </div>
         )}
       </div>
+      {history && files.current && (
+        <History
+          kind={kind}
+          name={files.current}
+          dirty={files.dirty}
+          onClose={() => setHistory(false)}
+          onRestored={files.reload}
+        />
+      )}
     </section>
   );
 }
