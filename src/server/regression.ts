@@ -73,6 +73,8 @@ function itemOf(fixture: Fixture): Item {
     spec: null,
     assets: [],
     annotations: [],
+    cta_word: '',
+    conversions: null,
     iteration: 0,
     permalink: null,
     error: null,

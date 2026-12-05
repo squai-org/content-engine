@@ -4,12 +4,15 @@ import {
   annotationLabel,
   annotationList,
   buildEdit,
+  CTA_WORD_WINDOW,
+  ctaWordViolations,
   type EditPlan,
   FORMATS,
   type Format,
   type Item,
   type Job,
   MOMENT_KINDS,
+  normalizeCtaWord,
   normalizeNewItem,
   normalizePlan,
   planViolations,
@@ -21,8 +24,8 @@ import {
   type Usage,
   withRegenerated,
 } from './domain.ts';
-import { mediaFolder } from './media.ts';
-import { render, type RenderOptions, type Template } from './rendering.ts';
+import { type Files, mediaFolder } from './media.ts';
+import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
 export type AgentEvent = {
@@ -70,6 +73,7 @@ const SLIDES_SCHEMA = {
 
 const PROPOSAL_PROPERTIES = {
   copy: { type: 'string' },
+  cta_word: { type: 'string' },
   template: { type: 'string' },
   slides: SLIDES_SCHEMA,
   script: { type: 'string' },
@@ -78,20 +82,21 @@ const PROPOSAL_PROPERTIES = {
 const PROPOSAL_SCHEMA = {
   type: 'object',
   properties: PROPOSAL_PROPERTIES,
-  required: ['copy', 'template', 'slides', 'script'],
+  required: ['copy', 'cta_word', 'template', 'slides', 'script'],
   additionalProperties: false,
 };
 
 const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, learning: { type: 'string' } },
-  required: ['copy', 'template', 'slides', 'script', 'learning'],
+  required: ['copy', 'cta_word', 'template', 'slides', 'script', 'learning'],
   additionalProperties: false,
 };
 
 const INDEX = { type: 'integer', minimum: 0 };
 const EDIT_PROPERTIES = {
   copy: { type: 'string' },
+  cta_word: { type: 'string' },
   template: { type: 'string' },
   script: { type: 'string' },
   trim: {
@@ -127,7 +132,7 @@ const EDIT_PROPERTIES = {
     },
   },
 };
-const EDIT_REQUIRED = ['copy', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
+const EDIT_REQUIRED = ['copy', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
 const EDIT_SCHEMA = {
   type: 'object',
   properties: EDIT_PROPERTIES,
@@ -182,9 +187,9 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-type Proposal = { copy: string; template: string; slides: Slide[]; script: string };
+type Proposal = { copy: string; cta_word: string; template: string; slides: Slide[]; script: string };
 type Revision = Proposal & { learning: string };
-type EditProposal = EditPlan & { copy: string; template: string; script: string; learning?: string };
+type EditProposal = EditPlan & { copy: string; cta_word: string; template: string; script: string; learning?: string };
 type Plan = { items: Record<string, string>[]; research: string };
 
 function itemBrief(item: Item): string {
@@ -199,6 +204,7 @@ function itemBrief(item: Item): string {
       cta: item.cta,
       gancho: item.hook,
       situacion: item.situation,
+      palabra_cta: item.cta_word,
       fecha: item.scheduled_at,
     },
     null,
@@ -237,6 +243,22 @@ const FORMAT_RULES = [
   '- Si el formato no es reel, deja script vacío.',
 ].join('\n');
 
+/** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
+function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
+  return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
+}
+
+function ctaBrief(item: Item, recent: string[]): string {
+  return [
+    'Palabra de CTA:',
+    '- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de bases/voz-y-tono.md. El cierre del copy se la pide al lector.',
+    item.cta_word ? `- Esta pieza ya tiene la palabra ${item.cta_word}; consérvala salvo que las anotaciones pidan otra.` : '',
+    recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
   const names = ctx.workspace
     .templatesFor(item.format, footage)
@@ -244,7 +266,7 @@ function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = f
   return names.length ? names.join(', ') : 'ninguno';
 }
 
-function producePrompt(ctx: PromptContext, item: Item): string {
+function producePrompt(ctx: PromptContext, item: Item, recent: string[]): string {
   return [
     'Crea la propuesta de esta pieza de Instagram.',
     `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
@@ -252,6 +274,7 @@ function producePrompt(ctx: PromptContext, item: Item): string {
     sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
+    ctaBrief(item, recent),
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -271,6 +294,7 @@ function revisePrompt(ctx: Context, item: Item): string {
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
+    ctaBrief(item, recentCtaWords(ctx, item)),
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
@@ -289,6 +313,7 @@ function regeneratePrompt(ctx: Context, item: Item, target: RegenerationTarget):
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
     FORMAT_RULES,
+    ctaBrief(item, recentCtaWords(ctx, item)),
     `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
@@ -312,7 +337,7 @@ function transcriptBrief(transcript: Transcript): string {
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript): string {
+function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript, recent: string[]): string {
   return [
     'Planifica la edición de este reel de Instagram a partir del video grabado.',
     `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
@@ -321,6 +346,7 @@ function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript): str
     transcriptBrief(transcript),
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
+    ctaBrief(item, recent),
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -336,6 +362,7 @@ function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): str
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
+    ctaBrief(item, recentCtaWords(ctx, item)),
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
@@ -352,6 +379,12 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
       new Date(now.getTime() + offset * 86400000),
     );
   return { from: day(untilMonday), to: day(untilMonday + 6) };
+}
+
+/** Los formatos que el planner puede proponer: los que tienen plantilla para producirse sin video grabado. */
+function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
+  const missing = ctx.workspace.missingTemplates().filter((need) => !need.footage);
+  return FORMATS.filter((format) => !missing.some((need) => need.format === format));
 }
 
 function planPrompt(ctx: Context, from: string, to: string): string {
@@ -375,7 +408,7 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     `Ganchos: ${taxonomy.hooks.join(', ')}.`,
     `Situaciones: ${taxonomy.situations.join(', ')}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
-    `Formatos: ${FORMATS.join(', ')}.`,
+    `Formatos: ${plannableFormats(ctx).join(', ') || 'ninguno'}.`,
     `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
@@ -398,8 +431,25 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 
 type Run = { ctx: Context; job: Job; signal?: AbortSignal };
 
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
   run.ctx.store.addJobEvent(run.job.id, kind, name, body);
+}
+
+/** Si `work` falla y la ejecución sigue en pie, deja el error en los registros con su pieza y ejecución; siempre lo relanza. */
+async function logged<T>(run: Run, event: string, what: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!run.signal?.aborted) {
+      const { item_id, id } = run.job;
+      run.ctx.log.error(event, `${what}: ${message(error)}`, { job_id: id, ...(item_id ? { item_id } : {}) });
+    }
+    throw error;
+  }
 }
 
 /** El contrato del JSON Schema va al final del prompt, arriba del seam: el executor recibe el prompt completo. */
@@ -464,15 +514,19 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal): string[] {
+function proposalProblems(format: Format, output: Proposal, recent: string[]): string[] {
   const problems = proposalViolations(format, output.copy ?? '', slidesOf(output));
   if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
+  problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
 }
 
 /** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
-function editProblems(output: EditProposal, transcript: Transcript): string[] {
-  return planViolations(normalizePlan(output, transcript), output.copy ?? '');
+function editProblems(output: EditProposal, transcript: Transcript, recent: string[]): string[] {
+  return [
+    ...planViolations(normalizePlan(output, transcript), output.copy ?? ''),
+    ...ctaWordViolations(output.cta_word ?? '', recent),
+  ];
 }
 
 /**
@@ -484,18 +538,19 @@ export function productionRequest(
   ctx: PromptContext,
   item: Item,
   transcript?: Transcript,
+  recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   if (transcript) {
     return {
-      prompt: withContract(editPrompt(ctx, item, transcript), EDIT_SCHEMA),
+      prompt: withContract(editPrompt(ctx, item, transcript, recentCtaWords), EDIT_SCHEMA),
       schema: EDIT_SCHEMA,
-      check: (output) => editProblems(output as EditProposal, transcript),
+      check: (output) => editProblems(output as EditProposal, transcript, recentCtaWords),
     };
   }
   return {
-    prompt: withContract(producePrompt(ctx, item), PROPOSAL_SCHEMA),
+    prompt: withContract(producePrompt(ctx, item, recentCtaWords), PROPOSAL_SCHEMA),
     schema: PROPOSAL_SCHEMA,
-    check: (output) => proposalProblems(item.format, output as Proposal),
+    check: (output) => proposalProblems(item.format, output as Proposal, recentCtaWords),
   };
 }
 
@@ -514,7 +569,7 @@ async function propose<T extends Proposal>(
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    check: (output) => proposalProblems(item.format, scope(output)),
+    check: (output) => proposalProblems(item.format, scope(output), recentCtaWords(run.ctx, item)),
   });
   if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
   const output = scope(answers[answers.length - 1]);
@@ -525,11 +580,15 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   const { ctx } = run;
   const video = await lifecycle.normalizeFootage(ctx, item, (source, target) => {
     log(run, 'step', 'Preparando el video', 'Se convierte a 1080×1920, 30 fps.');
-    return ctx.media.normalize(source, target, run.signal);
+    return logged(run, 'normalizar.error', 'No se preparó el video', () =>
+      ctx.media.normalize(source, target, run.signal),
+    );
   });
   const transcript = await mediaFolder(ctx.config).transcript(item.id, async (path) => {
     log(run, 'step', 'Transcribiendo el audio', 'Whisper local, palabra por palabra.');
-    const words = await ctx.media.transcribe(path, run.signal);
+    const words = await logged(run, 'transcripcion.error', 'No se transcribió el audio', () =>
+      ctx.media.transcribe(path, run.signal),
+    );
     log(run, 'step', 'Transcripción lista', `${words.length} palabras`);
     return words;
   });
@@ -540,13 +599,15 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
 async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; learning: string }> {
   const { ctx } = run;
   const { video, transcript } = await prepareFootage(run, item);
-  const prompt = revising ? editRevisePrompt(ctx, item, transcript) : editPrompt(ctx, item, transcript);
+  const prompt = revising
+    ? editRevisePrompt(ctx, item, transcript)
+    : editPrompt(ctx, item, transcript, recentCtaWords(ctx, item));
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
   const { answers, problems } = await askChecked<EditProposal>(run, {
     prompt,
     schema,
     failure: 'La edición incumple reglas',
-    check: (output) => editProblems(output, transcript),
+    check: (output) => editProblems(output, transcript, recentCtaWords(ctx, item)),
   });
   if (problems.length) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
@@ -559,8 +620,9 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     item,
     {
       copy: output.copy,
+      cta_word: normalizeCtaWord(output.cta_word),
       spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
-      render: (files) => render(ctx, template, { service: item.service, footage }, files, renderOptions(run)),
+      render: rendered(run, template, { service: item.service, footage }),
     },
     run.signal,
   );
@@ -575,6 +637,15 @@ function renderOptions(run: Run): RenderOptions {
   return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
+/** El render de la versión, que deja su error en los registros: composición si la plantilla es de video, render si son láminas. */
+function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<string[]> {
+  const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
+  return (files) =>
+    logged(run, event, `No se renderizó con ${template.name}`, () =>
+      render(run.ctx, template, content, files, renderOptions(run)),
+    );
+}
+
 /** Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales. */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
@@ -586,9 +657,10 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     item,
     {
       copy: proposal.copy,
+      cta_word: normalizeCtaWord(proposal.cta_word),
       spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '' },
       render: template && rerender
-        ? (files) => render(ctx, template, { service: item.service, slides: proposal.slides }, files, renderOptions(run))
+        ? rendered(run, template, { service: item.service, slides: proposal.slides })
         : undefined,
     },
     run.signal,
@@ -611,7 +683,7 @@ async function produce(run: Run): Promise<void> {
       : await applyProposal(
           run,
           item,
-          await propose<Proposal>(run, item, producePrompt(ctx, item), PROPOSAL_SCHEMA),
+          await propose<Proposal>(run, item, producePrompt(ctx, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
         );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -620,12 +692,13 @@ async function produce(run: Run): Promise<void> {
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
   const current: Proposal = {
     copy: item.copy,
+    cta_word: item.cta_word,
     template: item.spec?.template ?? '',
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
   };
   const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, item, target), PROPOSAL_SCHEMA, (output) =>
-    withRegenerated(current, { copy: output.copy ?? '', slides: slidesOf(output) }, target),
+    withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
   );
   // El render se rehace solo si cambió una lámina.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
@@ -688,6 +761,7 @@ async function plan(run: Run): Promise<void> {
       'bases',
       'research-semanal.md',
       `# Research semanal\n\nSemana del ${from} al ${to}. Lo escribe el planner y se reemplaza cada semana.\n\n${output.research.trim()}\n`,
+      'planner',
     );
   }
   const ideas = Array.isArray(output.items) ? output.items : [];

@@ -222,6 +222,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
   const edit = {
     copy: 'Un agente decide solo.',
+    cta_word: 'LISTA',
     template: 'video-hyperframes.html',
     script: 'Guion corregido.',
     trim: { start: 0.5, end: 15 },
@@ -284,6 +285,7 @@ test('la pieza dice qué permite su estado', async () => {
     moves: [],
     runs: [],
     content: false,
+    conversions: false,
     format: false,
     date: true,
     footage: true,
@@ -294,6 +296,7 @@ test('la pieza dice qué permite su estado', async () => {
     moves: ['ajustes', 'aprobada'],
     runs: ['produce', 'revise'],
     content: true,
+    conversions: false,
     format: false,
     date: true,
     footage: false,

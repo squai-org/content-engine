@@ -33,9 +33,17 @@ El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
+**Palabra de CTA**:
+La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. La propone el productor según las reglas de voz y se guarda en la pieza sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
+_Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
+
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
 _Avoid_: template (en prosa), diseño, tema
+
+**Formato sin plantilla**:
+Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+_Avoid_: formato bloqueado, plantilla faltante
 
 **Medios de la pieza**:
 Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
@@ -46,7 +54,7 @@ La cuenta donde se publican las piezas y de donde sale la analítica. Está list
 _Avoid_: conexión (para la cuenta completa), perfil, Meta
 
 **Registro**:
-Un evento del servidor (arranque, error de una ruta) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor y se borra a los 30 días.
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
@@ -68,3 +76,7 @@ _Avoid_: nota, comentario, feedback
 **Regeneración**:
 Una ejecución del revisor acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual y las láminas se renderizan de nuevo solo si cambió una. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
+
+**Versión de un archivo**:
+El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+_Avoid_: backup, revisión, snapshot

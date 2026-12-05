@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, FORMAT_LABEL, type Format, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
+import { History } from './History.tsx';
 
 type Props = {
   services: string[];
@@ -94,7 +95,16 @@ export function Templates({ services, sampling, onSample }: Props) {
   const [service, setService] = useState(services[0] ?? '');
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(520);
+  const [history, setHistory] = useState(false);
   const { loadList } = files;
+  const [missing, setMissing] = useState<MissingTemplate[]>([]);
+
+  useEffect(() => {
+    if (files.current) return;
+    api<{ missing: MissingTemplate[] }>('/templates')
+      .then((result) => setMissing(result.missing))
+      .catch(() => setMissing([]));
+  }, [files.current, files.names]);
 
   useEffect(() => {
     loadList();
@@ -138,6 +148,13 @@ export function Templates({ services, sampling, onSample }: Props) {
           </button>
         </header>
         <div className="scroll">
+          {missing.length > 0 && (
+            <p className="banner working">
+              Formato sin plantilla:{' '}
+              {missing.map((need) => `${FORMAT_LABEL[need.format]}${need.footage ? ' con video grabado' : ''}`).join(', ')}.
+              Sus piezas se crean como idea y no se producen hasta que haya una plantilla.
+            </p>
+          )}
           <div className="template-grid">
             {templates.map((name) => (
               <Card key={name} name={name} service={service} onOpen={() => files.open(name)} />
@@ -215,6 +232,10 @@ export function Templates({ services, sampling, onSample }: Props) {
             Exportar muestra
           </button>
         )}
+        <button type="button" onClick={() => setHistory(true)}>
+          <Icon name="clock" size={14} />
+          Historial
+        </button>
         <button type="button" className="destructive" onClick={files.remove}>
           <Icon name="trash" size={14} />
           Eliminar
@@ -272,6 +293,15 @@ export function Templates({ services, sampling, onSample }: Props) {
           </div>
         )}
       </div>
+      {history && files.current && (
+        <History
+          kind="templates"
+          name={files.current}
+          dirty={files.dirty}
+          onClose={() => setHistory(false)}
+          onRestored={files.reload}
+        />
+      )}
     </section>
   );
 }

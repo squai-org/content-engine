@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { type LogEntry, logLine } from '../src/server/domain.ts';
+import { tickWeekly } from '../src/server/automations.ts';
+import { graphInstagram } from '../src/server/instagram.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
 import { startPipeline } from '../src/server/pipeline.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, reach, setup } from './support.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -129,4 +132,149 @@ test('un registro se copia como una línea de texto plano con sus referencias y 
     line,
     '2026-11-10T10:00:00.000Z | ERROR | http.error | GET /api/insights: Graph caído | pieza=p1 | request=r1 | {"stack":"Error: Graph caído"}',
   );
+});
+
+const MINUTE = 60 * 1000;
+
+test('un executor que falla deja un aviso por reintento y un error por el fallo final, con pieza y ejecución', async () => {
+  const { ctx, clock } = setup(async () => {
+    throw new Error('agente caído');
+  });
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  const job = ctx.store.latestJob(item.id);
+  assert.ok(job);
+  await ctx.queue.work();
+  clock.advance(10 * MINUTE);
+  await ctx.queue.work();
+  clock.advance(20 * MINUTE);
+  await ctx.queue.work();
+
+  const app = createApp(ctx);
+  const entries = await consult(app, await login(app), `?job=${job.id}&q=agente%20ca%C3%ADdo`);
+  assert.deepEqual(
+    entries.map((entry) => entry.level),
+    ['error', 'warn', 'warn'],
+  );
+  for (const entry of entries) {
+    assert.equal(entry.item_id, item.id);
+    assert.equal(entry.job_id, job.id);
+  }
+  assert.deepEqual(entries.map((entry) => entry.event), ['cola.fallo', 'cola.reintento', 'cola.reintento']);
+});
+
+test('un Instagram que falla al publicar deja un error de la pieza', async () => {
+  const { ctx, clock, instagram } = setup(async () => proposal);
+  instagram.connected = true;
+  const item = await reach(ctx, 'aprobada');
+  instagram.failure = 'Meta caído';
+  clock.advance(DAY + MINUTE);
+  await lifecycle.publishDue(ctx);
+
+  const app = createApp(ctx);
+  const [entry, ...rest] = await consult(app, await login(app), `?item=${item.id}&level=error`);
+  assert.equal(rest.length, 0);
+  assert.equal(entry.event, 'instagram.publicar');
+  assert.match(entry.message, /Meta caído/);
+});
+
+test('un primer comentario que falla al publicar deja un error de la pieza', async () => {
+  const { ctx, clock, instagram } = setup(async () => proposal);
+  instagram.connected = true;
+  const item = await reach(ctx, 'aprobada');
+  instagram.warning = 'No se publicó el primer comentario. Sin permiso';
+  clock.advance(DAY + MINUTE);
+  await lifecycle.publishDue(ctx);
+
+  const app = createApp(ctx);
+  const entries = await consult(app, await login(app), `?item=${item.id}&level=error`);
+  assert.deepEqual(entries.map((entry) => entry.event), ['instagram.aviso']);
+  assert.match(entries[0].message, /Sin permiso/);
+});
+
+test('las métricas y el permalink que Instagram niega quedan registrados, con la pieza cuando se conoce', async () => {
+  const { ctx } = setup(async () => proposal, {
+    IG_USER_ID: '99',
+    IG_ACCESS_TOKEN: 'tok',
+    IG_GRAPH_URL: 'https://graph.test',
+  });
+  const item = ctx.store.createItem({ title: 'Publicada', format: 'post' });
+  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/mia' });
+  const instagram = graphInstagram({
+    ...ctx,
+    fetch: (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes('/insights')) return Response.json({ error: { message: 'sin permiso' } }, { status: 400 });
+      if (url.includes('/media')) {
+        return Response.json({
+          data: [
+            { id: '1', permalink: 'https://instagram.com/p/mia' },
+            { id: '2', permalink: 'https://instagram.com/p/ajena' },
+          ],
+        });
+      }
+      return Response.json({ username: 'heysquai', followers_count: 1, media_count: 2 });
+    }) as typeof fetch,
+  });
+  await instagram.insights();
+
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  const mine = await consult(app, cookie, `?item=${item.id}`);
+  assert.deepEqual(mine.map((entry) => [entry.level, entry.event]), [['error', 'instagram.metricas']]);
+  assert.match(mine[0].message, /sin permiso/);
+  const all = await consult(app, cookie, '?level=error');
+  assert.equal(all.length, 2);
+});
+
+test('un fallo de render deja un error de la pieza', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.renderer = async () => {
+    throw new Error('chromium cerrado');
+  };
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  await ctx.queue.work();
+
+  const app = createApp(ctx);
+  const entries = await consult(app, await login(app), `?item=${item.id}&q=chromium`);
+  const render = entries.find((entry) => entry.event === 'render.error');
+  assert.ok(render);
+  assert.equal(render.level, 'error');
+  assert.equal(render.job_id, ctx.store.latestJob(item.id)?.id);
+  assert.match(render.message, /chromium cerrado/);
+});
+
+test('un fallo de transcripción deja un error de la pieza', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.media.transcribe = async () => {
+    throw new Error('whisper cerrado');
+  };
+  const item = ctx.store.createItem({ title: 'Reel', format: 'reel' });
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers: { cookie }, body: 'video' });
+  await ctx.queue.work();
+
+  const entries = await consult(app, cookie, `?item=${item.id}&level=error`);
+  const transcription = entries.find((entry) => entry.event === 'transcripcion.error');
+  assert.ok(transcription);
+  assert.match(transcription.message, /whisper cerrado/);
+});
+
+test('al dispararse una automatización queda un info con la automatización y la pieza', async () => {
+  const { ctx, clock } = setup(async () => proposal);
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  clock.set('2026-11-08T23:30:00Z');
+  tickWeekly(ctx);
+
+  const app = createApp(ctx);
+  const entries = await consult(app, await login(app), '?level=info&q=automatiz');
+  const byAutomation = new Map(entries.map((entry) => [entry.details?.automation, entry]));
+  const status = byAutomation.get('producir-propuesta');
+  assert.equal(status?.event, 'automatizacion.disparada');
+  assert.equal(status?.item_id, item.id);
+  assert.equal(status?.job_id, ctx.store.latestJob(item.id)?.id);
+  const weekly = byAutomation.get('parrilla-semanal');
+  assert.equal(weekly?.event, 'automatizacion.disparada');
+  assert.equal(weekly?.item_id, null);
+  assert.ok(weekly?.job_id);
 });

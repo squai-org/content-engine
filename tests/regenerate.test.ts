@@ -164,15 +164,21 @@ test('volver a correr una regeneración regenera la misma parte', async () => {
 });
 
 test('una regeneración toma solo la parte pedida', () => {
-  const current = { copy: 'Antes.', template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
-  const output = { copy: 'Después.', slides: [{ ...slide, title: 'Uno nuevo' }, { ...slide, title: 'Dos nuevo' }] };
-  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copy: 'Después.' });
+  const current = { copy: 'Antes.', cta_word: 'GUIA', template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
+  const output = {
+    copy: 'Después.',
+    cta_word: 'MAPA',
+    slides: [{ ...slide, title: 'Uno nuevo' }, { ...slide, title: 'Dos nuevo' }],
+  };
+  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copy: 'Después.', cta_word: 'MAPA' });
   assert.deepEqual(withRegenerated(current, output, 2), {
     ...current,
     slides: [slide, { ...slide, title: 'Dos nuevo' }],
   });
   // Sin esa lámina en la respuesta, queda la actual.
-  assert.deepEqual(withRegenerated(current, { copy: '', slides: [] }, 2), current);
+  assert.deepEqual(withRegenerated(current, { copy: '', cta_word: '', slides: [] }, 2), current);
+  // Una pieza sin palabra de CTA toma la de la respuesta aunque se regenere una lámina.
+  assert.equal(withRegenerated({ ...current, cta_word: '' }, output, 1).cta_word, 'MAPA');
 });
 
 test('regenerar sin anotación no deja avisos ni encola otros ajustes', async () => {

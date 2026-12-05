@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type ServerSnapshot } from '../api.ts';
 import { Icon, Ring, Segmented, Sparkline } from '../ui.tsx';
-import { Logs } from './Logs.tsx';
+import { Logs, type LogsScope } from './Logs.tsx';
 
 const GB = 1024 ** 3;
 
@@ -145,8 +145,8 @@ function Machine() {
 
 type Tab = 'maquina' | 'registros';
 
-export function Server() {
-  const [tab, setTab] = useState<Tab>('maquina');
+export function Server({ logs }: { logs?: LogsScope }) {
+  const [tab, setTab] = useState<Tab>(logs ? 'registros' : 'maquina');
   return (
     <section className="view">
       <header className="toolbar">
@@ -161,7 +161,7 @@ export function Server() {
           onChange={setTab}
         />
       </header>
-      {tab === 'maquina' ? <Machine /> : <Logs />}
+      {tab === 'maquina' ? <Machine /> : <Logs scope={logs} />}
     </section>
   );
 }

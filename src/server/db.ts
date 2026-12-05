@@ -148,6 +148,8 @@ const ITEM_COLUMNS = [
   'cta',
   'hook',
   'situation',
+  'cta_word',
+  'conversions',
   'scheduled_at',
   'copy',
   'spec',
@@ -190,6 +192,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!itemColumns.some((column) => column.name === 'cta_word')) {
+    db.exec(`ALTER TABLE items ADD COLUMN cta_word TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!itemColumns.some((column) => column.name === 'conversions')) {
+    db.exec('ALTER TABLE items ADD COLUMN conversions INTEGER');
   }
   if (!itemColumns.some((column) => column.name === 'annotations')) {
     // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
@@ -301,6 +309,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT title FROM items ORDER BY created_at DESC LIMIT ?')
         .all(limit) as Row[];
       return rows.map((row) => row.title as string);
+    },
+
+    /** Las palabras de CTA de las `limit` piezas con fecha más recientes, sin contar `exceptId`. */
+    recentCtaWords(exceptId: string, limit: number): string[] {
+      const rows = db
+        .prepare(
+          `SELECT cta_word FROM items WHERE id != ? AND cta_word != '' AND scheduled_at IS NOT NULL
+           ORDER BY scheduled_at DESC LIMIT ?`,
+        )
+        .all(exceptId, limit) as Row[];
+      return rows.map((row) => row.cta_word as string);
     },
 
     /** Las piezas en `status` con fecha hasta `untilIso`, la más antigua primero. */

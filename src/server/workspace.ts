@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -9,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { type Format, InputError } from './domain.ts';
+import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
 
 export const KINDS = ['bases', 'servicios', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -54,6 +53,54 @@ export function isKind(value: string): value is Kind {
 
 const SEED_HISTORY = '.seed-history.json';
 const SEED_MANIFEST = '.seed.json';
+/** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
+const VERSIONS_DIR = '.versiones';
+
+/** Cómo se fechan las versiones y cuántas se conservan por archivo. */
+export type Versioning = { now: () => Date; keep: number };
+export const DEFAULT_VERSIONS_KEPT = 20;
+const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VERSIONS_KEPT };
+
+type StoredVersion = FileVersion & { content: string };
+
+function historyPath(root: string, file: string): string {
+  return join(root, VERSIONS_DIR, `${file}.json`);
+}
+
+function readHistory(root: string, file: string): StoredVersion[] {
+  return readJson<StoredVersion[]>(historyPath(root, file), []);
+}
+
+function version(history: StoredVersion[], content: string, origin: VersionOrigin, versioning: Versioning): StoredVersion {
+  return {
+    id: (history.at(-1)?.id ?? 0) + 1,
+    at: versioning.now().toISOString(),
+    origin,
+    size: Buffer.byteLength(content),
+    content,
+  };
+}
+
+/**
+ * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
+ * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
+ * como `previa`, para poder volver atrás. Escribir lo mismo que la última versión no agrega otra.
+ */
+function writeVersioned(root: string, file: string, content: string, origin: VersionOrigin, versioning: Versioning): void {
+  const target = join(root, file);
+  const history = readHistory(root, file);
+  if (!history.length && existsSync(target)) {
+    const previous = readFileSync(target, 'utf8');
+    if (previous !== content) history.push(version(history, previous, 'previa', versioning));
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+  if (history.at(-1)?.content === content) return;
+  history.push(version(history, content, origin, versioning));
+  const path = historyPath(root, file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
+}
 
 function fingerprint(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16);
@@ -89,7 +136,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
   };
 }
 
-export function syncSeed(root: string, seedDir: string): string[] {
+export function syncSeed(root: string, seedDir: string, versioning = DEFAULT_VERSIONING): string[] {
   if (!existsSync(seedDir)) return [];
   mkdirSync(root, { recursive: true });
   const history = readJson<Record<string, string[]>>(join(seedDir, SEED_HISTORY), {});
@@ -103,8 +150,7 @@ export function syncSeed(root: string, seedDir: string): string[] {
     const target = join(root, file);
     const seedHash = fingerprint(source);
     const copy = () => {
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, readFileSync(source));
+      writeVersioned(root, file, readFileSync(source, 'utf8'), 'semilla', versioning);
       manifest[file] = seedHash;
       written.push(file);
     };
@@ -129,8 +175,8 @@ export function syncSeed(root: string, seedDir: string): string[] {
   return written;
 }
 
-export function createWorkspace(root: string, seedDir: string) {
-  syncSeed(root, seedDir);
+export function createWorkspace(root: string, seedDir: string, versioning = DEFAULT_VERSIONING) {
+  syncSeed(root, seedDir, versioning);
 
   function pathFor(kind: Kind, name: string): string {
     const spec = SPECS[kind];
@@ -143,6 +189,19 @@ export function createWorkspace(root: string, seedDir: string) {
       throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
     }
     return join(root, spec.dir, name);
+  }
+
+  /** Ruta relativa al workspace, con '/': la clave del historial del archivo. */
+  function fileFor(kind: Kind, name: string): string {
+    return relative(root, pathFor(kind, name)).split(sep).join('/');
+  }
+
+  function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+    writeVersioned(root, fileFor(kind, name), content, origin, versioning);
+  }
+
+  function findVersion(kind: Kind, name: string, id: number): StoredVersion | null {
+    return readHistory(root, fileFor(kind, name)).find((entry) => entry.id === id) ?? null;
   }
 
   function list(kind: Kind): string[] {
@@ -183,16 +242,44 @@ export function createWorkspace(root: string, seedDir: string) {
       );
   }
 
+  /**
+   * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+   * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+   */
+  function missingTemplates(): MissingTemplate[] {
+    return FORMATS.flatMap((format) =>
+      (format === 'reel' ? [false, true] : [false])
+        .filter((footage) => templatesFor(format, footage).length === 0)
+        .map((footage) => ({ format, footage })),
+    );
+  }
+
   return {
     root,
     list,
     read,
     templatesFor,
+    missingTemplates,
 
-    write(kind: Kind, name: string, content: string): void {
-      const path = pathFor(kind, name);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, content);
+    write,
+
+    /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
+    versions(kind: Kind, name: string): FileVersion[] {
+      return readHistory(root, fileFor(kind, name))
+        .map(({ content: _, ...entry }) => entry)
+        .reverse();
+    },
+
+    version(kind: Kind, name: string, id: number): StoredVersion | null {
+      return findVersion(kind, name, id);
+    },
+
+    /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
+    restore(kind: Kind, name: string, id: number): boolean {
+      const found = findVersion(kind, name, id);
+      if (!found) return false;
+      write(kind, name, found.content, 'restauracion');
+      return true;
     },
 
     remove(kind: Kind, name: string): void {
@@ -221,9 +308,8 @@ export function createWorkspace(root: string, seedDir: string) {
     },
 
     appendLearning(text: string): void {
-      const path = join(root, 'bases', 'aprendizajes.md');
-      mkdirSync(dirname(path), { recursive: true });
-      appendFileSync(path, `\n- ${text.trim().replace(/\s+/g, ' ')}\n`);
+      const current = read('bases', 'aprendizajes.md') ?? '';
+      write('bases', 'aprendizajes.md', `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
     },
   };
 }

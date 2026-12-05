@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, isBusy, type Job, JOB_LABEL, jobLabel, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { clock, Conversation, useConversation } from './Conversation.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   jobs: Job[];
@@ -9,10 +10,11 @@ type Props = {
   initial: string | null;
   /** Ejecuta un cambio y recarga la pieza. */
   onAct: (action: () => Promise<unknown>) => void;
+  onShowLogs: (scope: LogsScope) => void;
 };
 
 /** El hilo de ejecuciones de una pieza: la lista y, al abrir una, su conversación. */
-export function ItemRuns({ jobs, initial, onAct }: Props) {
+export function ItemRuns({ jobs, initial, onAct, onShowLogs }: Props) {
   const [selected, setSelected] = useState<string | null>(initial);
   const section = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -56,6 +58,10 @@ export function ItemRuns({ jobs, initial, onAct }: Props) {
           <div className="chat" ref={scroll.ref} onScroll={scroll.onScroll}>
             <Conversation job={job} events={events} />
           </div>
+          <button type="button" onClick={() => onShowLogs({ job: job.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
+          </button>
           {busy ? (
             <button
               type="button"

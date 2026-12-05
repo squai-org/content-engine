@@ -22,6 +22,7 @@ import {
 import type { Draft } from '../App.tsx';
 import { Icon, Modal } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   itemId: string | null;
@@ -34,6 +35,7 @@ type Props = {
   onClose: () => void;
   onChanged: () => void;
   onCreated: (id: string) => void;
+  onShowLogs: (scope: LogsScope) => void;
 };
 
 type Fields = {
@@ -50,6 +52,7 @@ type Fields = {
   copy: string;
   notes: Notes;
   first_comment: string;
+  conversions: string;
 };
 
 /** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina. */
@@ -89,6 +92,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     copy: item?.copy ?? '',
     notes: notesOf(item?.annotations ?? []),
     first_comment: item?.first_comment ?? '',
+    conversions: item?.conversions == null ? '' : String(item.conversions),
   };
 }
 
@@ -101,6 +105,7 @@ export function ItemModal({
   onClose,
   onChanged,
   onCreated,
+  onShowLogs,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
@@ -144,8 +149,13 @@ export function ItemModal({
   }
 
   const payload = () => {
-    const { notes, ...rest } = fields;
-    return { ...rest, annotations: annotationsOf(notes), scheduled_at: fromZonedInput(fields.scheduled_at, timezone) };
+    const { notes, conversions, ...rest } = fields;
+    return {
+      ...rest,
+      annotations: annotationsOf(notes),
+      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
+    };
   };
   const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
@@ -244,6 +254,12 @@ export function ItemModal({
         {produced && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
+        {item && (
+          <button type="button" className="plain" onClick={() => onShowLogs({ item: item.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
+          </button>
+        )}
         <button type="button" className="round" onClick={onClose} aria-label="Cerrar">
           <Icon name="close" size={14} />
         </button>
@@ -299,6 +315,11 @@ export function ItemModal({
 
         <div className="sheet-form">
           {item?.error && <p className="banner error">{item.error}</p>}
+          {item?.missing_template && (
+            <p className="banner working">
+              Formato sin plantilla: la pieza no se produce hasta que haya una plantilla para este formato.
+            </p>
+          )}
           {error && <p className="banner error">{error}</p>}
           {status && WORKING.includes(status) && (
             <p className="banner working">
@@ -457,6 +478,26 @@ export function ItemModal({
             </label>
           )}
 
+          {item?.cta_word && (
+            <p className="muted">
+              Palabra de CTA: <b>{item.cta_word}</b>
+            </p>
+          )}
+
+          {can?.conversions && (
+            <label className="field">
+              <span>Conversaciones / inscripciones</span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Se carga a mano"
+                value={fields.conversions}
+                onChange={(event) => set('conversions', event.target.value)}
+              />
+            </label>
+          )}
+
           {produced && item.format !== 'story' && (
             <label className="field">
               <span>Primer comentario</span>
@@ -509,7 +550,7 @@ export function ItemModal({
             </a>
           )}
 
-          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} />}
+          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
           {item?.events && item.events.length > 0 && (
             <details className="field">

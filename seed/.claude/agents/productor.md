@@ -2,7 +2,9 @@
 name: productor
 description: Convierte una idea de la parrilla en una propuesta con copy y pieza visual.
 tools: Read, Glob, Grep, Skill
-model: sonnet
+model: claude-sonnet-5-5
+maxTurns: 30
+effort: high
 skills: copy-instagram, diseno-pieza, carrusel-squai, video-reel, edicion-video
 ---
 

@@ -13,6 +13,9 @@ export type Status = (typeof STATUSES)[number];
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
+/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+export type MissingTemplate = { format: Format; footage: boolean };
+
 export const ACTIONS = ['plan', 'produce', 'revise'] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -55,6 +58,10 @@ export type Item = {
   cta: string;
   hook: string;
   situation: string;
+  /** La palabra que el lector escribe para pedir más información; identifica la pieza al atribuir conversaciones. */
+  cta_word: string;
+  /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
+  conversions: number | null;
   network: string;
   scheduled_at: string | null;
   status: Status;
@@ -88,6 +95,12 @@ export type Usage = {
   /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
   session_id: string;
 };
+
+/**
+ * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
+ * volvería a gastar hasta el mismo tope.
+ */
+export class LimitReachedError extends Error {}
 
 export type Job = Usage & {
   id: string;
@@ -131,11 +144,14 @@ export type Allowed = {
   footage: boolean;
   /** Se puede regenerar solo una lámina o el copy. */
   regenerate: boolean;
+  conversions: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
 export type ItemView = Item & {
   allowed: Allowed;
+  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
+  missing_template: boolean;
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
@@ -294,6 +310,12 @@ export type ConnectionInfo = {
   username: string | null;
   expiresAt: number | null;
 };
+
+/** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
+export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'restauracion' | 'previa';
+/** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
+export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
+export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
@@ -516,6 +538,29 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   return problems;
 }
 
+/** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
+export const CTA_WORD_WINDOW = 10;
+
+/** La palabra de CTA como se guarda y se compara: sin tildes ni mayúsculas, en mayúsculas. */
+export function normalizeCtaWord(word: string): string {
+  return word
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toUpperCase();
+}
+
+/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
+export function ctaWordViolations(word: string, recent: string[]): string[] {
+  const normalized = normalizeCtaWord(word);
+  if (!normalized) return ['Falta la palabra de CTA.'];
+  if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
+  if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
+    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
+  }
+  return [];
+}
+
 const WORDS_PER_SECOND = 3;
 const MIN_SCENE_SECONDS = 2.5;
 const MAX_SCENE_SECONDS = 7;
@@ -651,6 +696,52 @@ export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
 }
 
+/** Mayor tabla que arma la diferencia por líneas; por encima se muestra todo como reemplazado. */
+const MAX_DIFF_CELLS = 4_000_000;
+
+/** Diferencia línea a línea entre dos textos (subsecuencia común más larga). */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const same = (lines: string[]) => lines.map((text): DiffLine => ({ op: 'same', text }));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const middle: DiffLine[] = [];
+  if (midA.length * midB.length > MAX_DIFF_CELLS) {
+    middle.push(...midA.map((text): DiffLine => ({ op: 'remove', text })));
+    middle.push(...midB.map((text): DiffLine => ({ op: 'add', text })));
+  } else {
+    // lcs[i][j]: largo de la subsecuencia común de midA[i..] y midB[j..].
+    const lcs = Array.from({ length: midA.length + 1 }, () => new Array<number>(midB.length + 1).fill(0));
+    for (let i = midA.length - 1; i >= 0; i--) {
+      for (let j = midB.length - 1; j >= 0; j--) {
+        lcs[i][j] = midA[i] === midB[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        middle.push({ op: 'same', text: midA[i++] });
+        j++;
+      } else if (j < midB.length && (i === midA.length || lcs[i][j + 1] > lcs[i + 1][j])) {
+        middle.push({ op: 'add', text: midB[j++] });
+      } else {
+        middle.push({ op: 'remove', text: midA[i++] });
+      }
+    }
+  }
+  return [...same(a.slice(0, start)), ...middle, ...same(a.slice(endA))];
+}
+
 function isAnnotationTarget(value: unknown): value is AnnotationTarget {
   return value === 'general' || value === 'copy' || value === 'guion' || (Number.isInteger(value) && (value as number) >= 1);
 }
@@ -703,14 +794,15 @@ export function isRegenerationTarget(value: unknown): value is RegenerationTarge
 
 /**
  * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
- * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual.
+ * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
+ * palabra de CTA va con el copy, que la pide en su cierre; una pieza sin palabra toma la nueva.
  */
-export function withRegenerated<T extends { copy: string; slides: Slide[] }>(
+export function withRegenerated<T extends { copy: string; cta_word: string; slides: Slide[] }>(
   current: T,
-  output: { copy: string; slides: Slide[] },
+  output: { copy: string; cta_word: string; slides: Slide[] },
   target: RegenerationTarget,
 ): T {
-  if (target === 'copy') return { ...current, copy: output.copy };
+  if (target === 'copy') return { ...current, copy: output.copy, cta_word: output.cta_word };
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
-  return { ...current, slides };
+  return { ...current, slides, cta_word: current.cta_word || output.cta_word };
 }
