@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
-import type { Item } from '../src/server/domain.ts';
+import { createApp } from '../src/server/app.ts';
+import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { proposal, reach, setup } from './support.ts';
+import { login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
   const { ctx } = setup(async () => proposal);
@@ -44,7 +45,7 @@ test('una persona solo mueve la pieza por transiciones permitidas', async () => 
 test('pedir ajustes encola la ejecución del revisor una sola vez', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
-  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Quita revolución.' });
+  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Quita revolución.' }] });
   assert.equal(moved.status, 'ajustes');
   const revisions = ctx.store.listJobs().filter((job) => job.action === 'revise');
   assert.equal(revisions.length, 1);
@@ -185,12 +186,15 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
   const pieza = await reach(ctx, 'revision');
   assert.equal(pieza.iteration, 1);
   writeAssets(ctx, pieza);
-  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   const revised = ctx.store.getItem(pieza.id) as Item;
   assert.equal(revised.status, 'revision');
   assert.equal(revised.iteration, 2);
-  assert.deepEqual(revised.assets, [`${pieza.id}/v2-1.jpg`, `${pieza.id}/v2-2.jpg`]);
+  assert.deepEqual(
+    revised.assets,
+    proposal.slides.map((_, index) => `${pieza.id}/v2-${index + 1}.jpg`),
+  );
   const media = mediaFolder(ctx.config);
   assert.ok(pieza.assets.every((asset) => !media.has(asset)));
 });
@@ -198,7 +202,7 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
 test('si guardar la versión falla, la pieza conserva sus medios anteriores', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
-  assert.equal(pieza.assets.length, 2);
+  assert.equal(pieza.assets.length, proposal.slides.length);
   writeAssets(ctx, pieza);
   // Lo que dejaría el render de la versión 2 (el renderer falso no escribe archivos).
   const media = mediaFolder(ctx.config);
@@ -209,7 +213,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
     if ('iteration' in patch) throw new Error('disco lleno');
     return save(id, patch);
   };
-  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   const after = ctx.store.getItem(pieza.id) as Item;
   assert.equal(after.iteration, 1);
@@ -221,6 +225,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
   const edit = {
     copy: 'Un agente decide solo.',
+    cta_word: 'LISTA',
     template: 'video-hyperframes.html',
     script: 'Guion corregido.',
     trim: { start: 0.5, end: 15 },
@@ -248,7 +253,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   ctx.compose = async () => {
     cancelling = ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
   };
-  lifecycle.edit(ctx, reel.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, reel.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   await cancelling;
   const after = ctx.store.getItem(reel.id) as Item;
@@ -283,18 +288,22 @@ test('la pieza dice qué permite su estado', async () => {
     moves: [],
     runs: [],
     content: false,
+    conversions: false,
     format: false,
     date: true,
     footage: true,
+    regenerate: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
     moves: ['ajustes', 'aprobada'],
     runs: ['produce', 'revise'],
     content: true,
+    conversions: false,
     format: false,
     date: true,
     footage: false,
+    regenerate: true,
   });
 });
 
@@ -309,7 +318,7 @@ test('pedir ajustes encola al revisor aunque la automatización esté apagada', 
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
   for (const hook of ctx.store.listHooks()) ctx.store.updateHook(hook.id, { enabled: false });
-  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Quita revolución.' });
+  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Quita revolución.' }] });
   assert.equal(moved.status, 'ajustes');
   const revisions = ctx.store.listJobs().filter((job) => job.action === 'revise' && job.status === 'queued');
   assert.equal(revisions.length, 1);
@@ -371,7 +380,7 @@ test('una ejecución cancelada no guarda contenido', async () => {
   cancel = () => void ctx.queue.cancel(job.id);
   await ctx.queue.work();
   const after = ctx.store.getItem(pieza.id) as Item;
-  assert.equal(rendered.length, 2);
+  assert.equal(rendered.length, proposal.slides.length);
   assert.equal(after.status, 'idea');
   assert.equal(after.copy, '');
   assert.deepEqual(after.assets, []);
@@ -391,4 +400,40 @@ test('un intento fallido del agente se reintenta y la pieza llega a revisión', 
   clock.advance(10 * 60000);
   assert.equal(await ctx.queue.work(), true);
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'revision');
+});
+
+test('ningún camino de la API publica una pieza que no está aprobada', async () => {
+  const { ctx, clock, instagram } = setup(async () => structuredClone(proposal));
+  instagram.connected = true;
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const patch = (id: string, body: object) =>
+    app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
+  const dueAt = new Date(ctx.now().getTime() - 60000).toISOString();
+
+  // Una pieza con fecha vencida en cada estado menos aprobada, sin versión producida.
+  const pending = STATUSES.filter((status) => status !== 'aprobada').map((status) => {
+    const item = lifecycle.create(ctx, { title: status, format: 'carrusel' });
+    ctx.store.updateItem(item.id, { scheduled_at: dueAt });
+    ctx.store.setStatus(item.id, status, null);
+    return item.id;
+  });
+  // Y una que sí pasó por revisión, a la espera de que la persona decida.
+  pending.push((await reach(ctx, 'revision')).id);
+
+  for (const id of pending) {
+    for (const status of STATUSES.filter((to) => to !== 'aprobada')) await patch(id, { status });
+    await app.request(`/api/items/${id}/run`, { method: 'POST', headers, body: JSON.stringify({ action: 'produce' }) });
+  }
+  while (await ctx.queue.work());
+  await lifecycle.publishDue(ctx);
+  assert.equal(instagram.published.length, 0);
+
+  // La aprobación de una persona es lo único que la habilita.
+  const reviewed = (await reach(ctx, 'revision')).id;
+  assert.equal((await patch(reviewed, { scheduled_at: dueAt })).status, 200);
+  assert.equal((await patch(reviewed, { status: 'aprobada' })).status, 200);
+  await lifecycle.publishDue(ctx);
+  assert.equal(instagram.published.length, 1);
+  assert.equal(ctx.store.getItem(reviewed)?.status, 'publicada');
 });

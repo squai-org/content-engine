@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  type Annotation,
+  type AnnotationTarget,
   api,
+  currentFigures,
   FORMAT_LABEL,
   FORMATS,
   type Format,
@@ -15,12 +18,17 @@ import {
   toZonedInput,
   upload,
   uploadFootage,
+  usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
 import { Icon, Modal } from '../ui.tsx';
+import { ItemRuns } from './ItemRuns.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   itemId: string | null;
+  /** La ejecución que se abre al entrar, si viene de la Cola. */
+  runId: string | null;
   draft: Draft | null;
   taxonomy: Taxonomy;
   /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
@@ -28,7 +36,9 @@ type Props = {
   onClose: () => void;
   onChanged: () => void;
   onCreated: (id: string) => void;
-  onShowJob: (id: string) => void;
+  onShowLogs: (scope: LogsScope) => void;
+  /** Abre una base o ficha de servicio en Archivos. */
+  onShowFile: (kind: 'bases' | 'servicios', name: string) => void;
 };
 
 type Fields = {
@@ -39,11 +49,39 @@ type Fields = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   scheduled_at: string;
   copy: string;
-  notes: string;
+  notes: Notes;
   first_comment: string;
+  conversions: string;
 };
+
+/** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina. */
+type Notes = Record<string, string>;
+
+function notesOf(annotations: Annotation[]): Notes {
+  const notes: Notes = {};
+  for (const { target, text } of annotations) {
+    const key = String(target);
+    notes[key] = notes[key] ? `${notes[key]}
+${text}` : text;
+  }
+  return notes;
+}
+
+function annotationsOf(notes: Notes): Annotation[] {
+  return Object.entries(notes)
+    .filter(([, text]) => text.trim())
+    .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
+}
+
+/** La base de una regla aplicada como archivo de Archivos; null si la ruta no es de una base ni de una ficha de servicio. */
+function baseLink(path: string): { kind: 'bases' | 'servicios'; name: string } | null {
+  const match = /^bases\/(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  return match ? { kind: match[1] ? 'servicios' : 'bases', name: match[2] } : null;
+}
 
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
@@ -57,22 +95,27 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
+    hook: item?.hook ?? '',
+    situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     copy: item?.copy ?? '',
-    notes: item?.notes ?? '',
+    notes: notesOf(item?.annotations ?? []),
     first_comment: item?.first_comment ?? '',
+    conversions: item?.conversions == null ? '' : String(item.conversions),
   };
 }
 
 export function ItemModal({
   itemId,
+  runId,
   draft,
   taxonomy,
   timezone,
   onClose,
   onChanged,
   onCreated,
-  onShowJob,
+  onShowLogs,
+  onShowFile,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
@@ -115,7 +158,16 @@ export function ItemModal({
     }
   }
 
-  const payload = () => ({ ...fields, scheduled_at: fromZonedInput(fields.scheduled_at, timezone) });
+  const payload = () => {
+    const { notes, conversions, ...rest } = fields;
+    return {
+      ...rest,
+      annotations: annotationsOf(notes),
+      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
+    };
+  };
+  const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
   async function create() {
     setError('');
@@ -134,6 +186,13 @@ export function ItemModal({
     run(async () => {
       if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
       await api(`/items/${itemId}/run`, 'POST', { action: 'produce' });
+    });
+
+  /** Rehace solo esa parte con el revisor, con la anotación que tenga escrita. */
+  const regenerate = (target: AnnotationTarget) =>
+    run(async () => {
+      if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
+      await api(`/items/${itemId}/regenerate`, 'POST', { target });
     });
 
   const publishNow = () => {
@@ -172,10 +231,21 @@ export function ItemModal({
   };
 
   const status = item?.status;
+  const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
-  const activeJob = item?.job && isBusy(item.job.status) ? item.job : null;
+  const lastJob = item?.jobs?.at(-1) ?? null;
+  const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && item.iteration > 0;
+  /** Las partes de la pieza que la persona puede anotar en la revisión. */
+  const targets: [AnnotationTarget, string, string][] = [
+    ['general', 'General', 'Qué debe cambiar en toda la pieza'],
+    ['copy', 'Copy', 'Qué cambiar en el copy'],
+    ...(item?.spec?.slides ?? []).map(
+      (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
+    ),
+    ...(item?.spec?.script ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
+  ];
   const options = (id: string, values: string[]) => (
     <datalist id={id}>
       {values.map((value) => (
@@ -193,11 +263,12 @@ export function ItemModal({
           <span className="pill">Nueva idea</span>
         )}
         {produced && <span className="muted">Versión {item.iteration}</span>}
+        {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
-        {item?.job && (
-          <button type="button" className="plain" onClick={() => onShowJob(item.job?.id as string)}>
-            <Icon name="activity" size={14} />
-            Ver ejecución
+        {item && (
+          <button type="button" className="plain" onClick={() => onShowLogs({ item: item.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
           </button>
         )}
         <button type="button" className="round" onClick={onClose} aria-label="Cerrar">
@@ -255,6 +326,16 @@ export function ItemModal({
 
         <div className="sheet-form">
           {item?.error && <p className="banner error">{item.error}</p>}
+          {figures && (
+            <p className="banner warning">
+              Cifras sin respaldo en la ficha del servicio ni en las bases: {figures}. Verifícalas antes de aprobar.
+            </p>
+          )}
+          {item?.missing_template && (
+            <p className="banner working">
+              Formato sin plantilla: la pieza no se produce hasta que haya una plantilla para este formato.
+            </p>
+          )}
           {error && <p className="banner error">{error}</p>}
           {status && WORKING.includes(status) && (
             <p className="banner working">
@@ -344,6 +425,8 @@ export function ItemModal({
                 ['service', 'Servicio', 'services'],
                 ['funnel', 'Etapa', 'funnel'],
                 ['cta', 'CTA', 'ctas'],
+                ['hook', 'Gancho', 'hooks'],
+                ['situation', 'Situación', 'situations'],
               ] as const
             ).map(([key, label, list]) => (
               <label key={key} className="row">
@@ -362,6 +445,8 @@ export function ItemModal({
           {options('services', taxonomy.services)}
           {options('funnel', taxonomy.funnel)}
           {options('ctas', taxonomy.ctas)}
+          {options('hooks', taxonomy.hooks)}
+          {options('situations', taxonomy.situations)}
 
           {item && can?.footage && (
             <div className="footage">
@@ -409,6 +494,49 @@ export function ItemModal({
             </label>
           )}
 
+          {item?.cta_word && (
+            <p className="muted">
+              Palabra de CTA: <b>{item.cta_word}</b>
+            </p>
+          )}
+
+          {!!item?.spec?.rules?.length && (
+            <section className="field rules" aria-label="Reglas aplicadas">
+              <span>Reglas aplicadas</span>
+              <ul>
+                {item.spec.rules.map(({ base, rule }) => {
+                  const link = baseLink(base);
+                  return (
+                    <li key={`${base}:${rule}`}>
+                      {link ? (
+                        <button type="button" className="plain" onClick={() => onShowFile(link.kind, link.name)}>
+                          {base}
+                        </button>
+                      ) : (
+                        <b>{base}</b>
+                      )}{' '}
+                      <span className="muted">{rule}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {can?.conversions && (
+            <label className="field">
+              <span>Conversaciones / inscripciones</span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Se carga a mano"
+                value={fields.conversions}
+                onChange={(event) => set('conversions', event.target.value)}
+              />
+            </label>
+          )}
+
           {produced && item.format !== 'story' && (
             <label className="field">
               <span>Primer comentario</span>
@@ -423,15 +551,36 @@ export function ItemModal({
           )}
 
           {can?.moves.includes('ajustes') && (
-            <label className="field">
+            <div className="field">
               <span>Anotaciones para el agente</span>
-              <textarea
-                rows={3}
-                placeholder="Qué debe cambiar"
-                value={fields.notes}
-                onChange={(event) => set('notes', event.target.value)}
-              />
-            </label>
+              <div className="group annotations">
+                {targets.map(([target, label, placeholder]) => (
+                  <label key={target} className="row">
+                    <span>{label}</span>
+                    <textarea
+                      rows={target === 'general' ? 2 : 1}
+                      placeholder={placeholder}
+                      value={fields.notes[String(target)] ?? ''}
+                      onChange={(event) => note(target, event.target.value)}
+                    />
+                    {can.regenerate && (target === 'copy' || typeof target === 'number') && (
+                      <button
+                        type="button"
+                        title={`Regenerar solo ${typeof target === 'number' ? `la lámina ${target}` : 'el copy'}`}
+                        onClick={() => regenerate(target)}
+                      >
+                        <Icon name="refresh" size={12} />
+                        Regenerar
+                      </button>
+                    )}
+                  </label>
+                ))}
+              </div>
+              <small className="muted">
+                El agente cambia solo lo que anotes. La general vale para toda la pieza. Regenerar rehace solo esa
+                lámina o el copy, con su anotación si la escribiste.
+              </small>
+            </div>
           )}
 
           {item?.permalink && (
@@ -439,6 +588,8 @@ export function ItemModal({
               Ver en Instagram
             </a>
           )}
+
+          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
           {item?.events && item.events.length > 0 && (
             <details className="field">

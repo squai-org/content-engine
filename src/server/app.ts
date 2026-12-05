@@ -3,10 +3,30 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem } from './domain.ts';
+import {
+  ACTIONS,
+  type Action,
+  type AppStatus,
+  diffLines,
+  InputError,
+  inTaxonomy,
+  isFormat,
+  isStatus,
+  isTime,
+  LOG_LEVELS,
+  type LogQuery,
+  isRegenerationTarget,
+  normalizeAnnotations,
+  normalizeNewItem,
+  performanceOf,
+  weekStart,
+} from './domain.ts';
+import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -39,7 +59,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -78,9 +97,20 @@ export function createApp(ctx: Context): Hono {
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
-  app.onError((error, c) =>
-    c.json({ error: error.message }, error instanceof lifecycle.LifecycleError ? error.code : 400),
-  );
+  app.use(requestId());
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
+    if (error instanceof learnings.LearningError) return c.json({ error: error.message, ...error.details }, error.code);
+    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
+    const route = `${c.req.method} ${c.req.path}`;
+    ctx.log.error('http.error', `${route}: ${error.message}`, {
+      request_id: c.get('requestId'),
+      details: { route, stack: error.stack },
+    });
+    return c.json({ error: error.message }, 500);
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy() }));
 
@@ -145,10 +175,29 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
 
+  app.get('/api/logs', (c) => {
+    const { level, q, item, job, from, to, limit } = c.req.query();
+    const query: LogQuery = { q, item, job, limit: limit ? Number(limit) : undefined };
+    if (level) {
+      if (!(LOG_LEVELS as readonly string[]).includes(level)) throw new InputError('Nivel inválido.');
+      query.level = level as LogQuery['level'];
+    }
+    for (const [key, value] of [['from', from], ['to', to]] as const) {
+      if (!value) continue;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new InputError('Fecha inválida.');
+      query[key] = date.toISOString();
+    }
+    return c.json(ctx.store.listLogs(query));
+  });
+
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    return c.json(await instagram.insights(c.req.query('refresh') === '1'));
+    const insights = await instagram.insights(c.req.query('refresh') === '1');
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
   });
+
+  app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string };
@@ -214,6 +263,7 @@ export function createApp(ctx: Context): Hono {
     try {
       await instagram.connect(code);
     } catch (error) {
+      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
     return c.redirect('/?conexion=ok');
@@ -233,6 +283,8 @@ export function createApp(ctx: Context): Hono {
       services: clean(body.services),
       funnel: clean(body.funnel),
       ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
     };
     store.setSetting('taxonomy', taxonomy);
     return c.json(taxonomy);
@@ -247,20 +299,25 @@ export function createApp(ctx: Context): Hono {
           to: c.req.query('to'),
           status: isStatus(status) ? status : undefined,
         })
-        .map(lifecycle.view),
+        .map((item) => lifecycle.view(ctx, item)),
     );
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json());
+    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), job: store.latestJob(item.id) });
+    return c.json({
+      ...lifecycle.view(ctx, item),
+      events: store.listEvents(item.id),
+      jobs: store.listItemJobs(item.id),
+      cost: store.itemUsage(item.id),
+    });
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -271,15 +328,34 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
+    const taxonomy = store.getTaxonomy();
+    for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
+      const value = body[field];
+      if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
+    }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
+    if (body.conversions === null) patch.conversions = null;
+    if (body.conversions !== undefined && body.conversions !== null) {
+      if (!Number.isInteger(body.conversions) || (body.conversions as number) < 0) {
+        return c.json({ error: 'Las conversiones son un número entero, cero o más.' }, 400);
+      }
+      patch.conversions = body.conversions as number;
+    }
     return c.json(
-      lifecycle.view(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
+      lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
     );
   });
 
@@ -297,7 +373,7 @@ export function createApp(ctx: Context): Hono {
     }
     const asset = media.upload(item.id, extension, Buffer.from(await c.req.arrayBuffer()));
     try {
-      return c.json(lifecycle.view(lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
+      return c.json(lifecycle.view(ctx, lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
     } catch (error) {
       media.discard(asset);
       throw error;
@@ -314,7 +390,7 @@ export function createApp(ctx: Context): Hono {
     const updated = await lifecycle.replaceFootage(ctx, id, () =>
       media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
     );
-    return c.json(lifecycle.view(updated));
+    return c.json(lifecycle.view(ctx, updated));
   });
 
   app.get('/api/files/:kind', (c) => {
@@ -335,8 +411,39 @@ export function createApp(ctx: Context): Hono {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
     const body = (await c.req.json()) as { content?: string };
-    workspace.write(kind, c.req.param('name'), body.content ?? '');
+    workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
+  });
+
+  app.get('/api/files/:kind/:name/versions', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return c.json(workspace.versions(kind, c.req.param('name')));
+  });
+
+  app.get('/api/files/:kind/:name/versions/:id', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const found = workspace.version(kind, c.req.param('name'), Number(c.req.param('id')));
+    return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
+  });
+
+  app.get('/api/files/:kind/:name/diff', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const name = c.req.param('name');
+    const from = workspace.version(kind, name, Number(c.req.query('from')));
+    const to = workspace.version(kind, name, Number(c.req.query('to')));
+    if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
+    return c.json(diffLines(from.content, to.content));
+  });
+
+  app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
+      ? c.json({ ok: true })
+      : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.delete('/api/files/:kind/:name', (c) => {
@@ -345,6 +452,27 @@ export function createApp(ctx: Context): Hono {
     workspace.remove(kind, c.req.param('name'));
     return c.json({ ok: true });
   });
+
+  app.get('/api/aprendizajes', (c) =>
+    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
+  );
+
+  app.patch('/api/aprendizajes/:id', async (c) => {
+    const body = (await c.req.json()) as { text?: unknown };
+    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  });
+
+  app.post('/api/aprendizajes/:id/aprobar', async (c) =>
+    c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),
+  );
+
+  app.post('/api/aprendizajes/:id/descartar', (c) => c.json(learnings.discard(ctx, Number(c.req.param('id')))));
+
+  app.post('/api/aprendizajes/:id/archivar', (c) => c.json(learnings.archive(ctx, Number(c.req.param('id')))));
+
+  app.post('/api/aprendizajes/:id/promover', async (c) =>
+    c.json(learnings.promote(ctx, Number(c.req.param('id')), (await c.req.json()) as { kind?: unknown; name?: unknown })),
+  );
 
   app.get('/api/hooks', (c) => c.json(store.listHooks()));
 
@@ -360,13 +488,23 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };
     const action = body.action;
-    if (!action || !ACTIONS.includes(action) || action === 'plan') {
+    if (!action || !ACTIONS.includes(action) || action === 'plan' || action === 'report') {
       return c.json({ error: 'Acción inválida.' }, 400);
     }
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
-  app.get('/api/jobs', (c) => c.json(store.listJobs()));
+  app.post('/api/items/:id/regenerate', async (c) => {
+    const { target } = (await c.req.json()) as { target?: unknown };
+    if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
+    return c.json(lifecycle.regenerate(ctx, c.req.param('id'), target));
+  });
+
+  app.get('/api/queue', (c) => c.json(store.listQueue()));
+
+  app.get('/api/costs', (c) =>
+    c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),
+  );
 
   app.get('/api/jobs/:id', (c) => {
     const job = store.getJob(c.req.param('id'));
@@ -387,6 +525,7 @@ export function createApp(ctx: Context): Hono {
     if (job.status === 'queued' || job.status === 'running') {
       return c.json({ error: 'La ejecución sigue en curso.' }, 409);
     }
+    if (job.target !== null && job.item_id) return c.json(lifecycle.regenerate(ctx, job.item_id, job.target));
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 

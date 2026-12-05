@@ -1,18 +1,31 @@
-import type { Format, ItemView, JobStatus, Status } from '../server/domain.ts';
+import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
   Allowed,
+  Annotation,
+  AnnotationTarget,
   AppStatus,
   ConnectionInfo,
+  DiffLine,
+  FileVersion,
   Format,
   Hook,
-  Insights,
+  InsightsView,
   ItemEvent,
   ItemView,
   Job,
   JobEvent,
+  Learning,
+  LearningScope,
   JobStatus,
+  LogEntry,
+  LogLevel,
   MediaInsight,
+  MissingTemplate,
+  Performance,
+  PerformanceDimension,
+  PerformanceGroup,
+  RankedPiece,
   Planning,
   ServerSample,
   ServerSnapshot,
@@ -20,8 +33,23 @@ export type {
   Slot,
   Status,
   Taxonomy,
+  Usage,
+  VersionOrigin,
 } from '../server/domain.ts';
-export { FORMATS, fromZonedInput, isVideo, localClock, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
+export {
+  currentFigures,
+  FORMATS,
+  fromZonedInput,
+  interactionsOf,
+  isVideo,
+  localClock,
+  LOG_LEVELS,
+  logLine,
+  MAX_CAPTION,
+  PERFORMANCE_DIMENSIONS,
+  toZonedInput,
+  zonedToUtc,
+} from '../server/domain.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {
@@ -50,6 +78,16 @@ export const FORMAT_LABEL: Record<Format, string> = {
   reel: 'Reel',
   story: 'Story',
 };
+/** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
+export function usd(amount: number): string {
+  return `US$ ${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`;
+}
+
+/** Tokens en miles ("12,3 k") desde mil. */
+export function tokens(count: number): string {
+  return count < 1000 ? String(count) : `${(count / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} k`;
+}
+
 export const JOB_LABEL: Record<JobStatus, string> = {
   queued: 'En cola',
   running: 'En curso',
@@ -61,10 +99,27 @@ export const ACTION_LABEL: Record<string, string> = {
   plan: 'Planear semana',
   produce: 'Producir propuesta',
   revise: 'Aplicar ajustes',
+  report: 'Informe semanal',
 };
+/** Qué hace una ejecución; una regeneración dice qué parte rehace. */
+export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
+  return job.target != null ? `Regenerar ${annotationLabel(job.target).toLowerCase()}` : ACTION_LABEL[job.action];
+}
 export const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
 export class Unauthorized extends Error {}
+
+/** Un error de la API con lo que respondió el servidor, para ofrecer salida (como un duplicado que fusionar). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -74,7 +129,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');
-  if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
+  if (!response.ok) throw new ApiError(data.error ?? `Error ${response.status}`, response.status, data);
   return data;
 }
 

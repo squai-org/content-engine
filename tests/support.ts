@@ -6,9 +6,10 @@ import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed } from '../src/server/db.ts';
-import type { Insights, Item } from '../src/server/domain.ts';
+import { InputError, type Insights, type Item } from '../src/server/domain.ts';
 import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
@@ -21,8 +22,9 @@ export const transcript = 'Sabes qué es un agente Es un proceso con inteligenci
 export const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
 export const proposal = {
   copy: 'Tesis directa.\n\nLista de espera en el perfil.',
+  cta_word: 'LISTA',
   template: 'editorial.html',
-  slides: [slide, { ...slide, title: 'Qué delegar' }],
+  slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Qué hace Squai' }],
   script: '',
 };
 
@@ -36,13 +38,14 @@ export const insights: Insights = {
 };
 
 /**
- * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure` y `stats` se
+ * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure`, `warning` y `stats` se
  * cambian desde el test. Guarda lo publicado en `published`.
  */
 export function fakeInstagram() {
   const state = {
     connected: false,
     failure: null as string | null,
+    warning: undefined as string | undefined,
     stats: insights,
     published: [] as Publication[],
   };
@@ -56,7 +59,7 @@ export function fakeInstagram() {
       expiresAt: null,
     }),
     authorizeUrl: () => {
-      throw new Error('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
     },
     connect: async () => {
       state.connected = true;
@@ -67,7 +70,7 @@ export function fakeInstagram() {
     publish: async (publication) => {
       if (state.failure) throw new Error(state.failure);
       state.published.push(publication);
-      return { id: '1', permalink: 'https://instagram.com/p/x' };
+      return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
     },
     insights: async () => state.stats,
   };
@@ -75,6 +78,7 @@ export function fakeInstagram() {
 }
 
 export function setup(executor: Executor, env: Record<string, string> = {}) {
+  let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   const instagram = fakeInstagram();
@@ -83,6 +87,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
     DATA_DIR: dataDir,
+    COMMIT_SHA: 'testsha',
     PUBLIC_URL: 'https://ce.test',
     ...env,
   });
@@ -97,12 +102,18 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
   };
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
+  const output: string[] = [];
   const ctx = createContext({
     now,
     config: { ...config, seedDir: resolve('seed') },
     store,
-    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
-    executor,
+    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed'), { now, keep: config.versionsKept }),
+    executor: async (input) => {
+      const result = await executor(input);
+      // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
+      const word = (result as { cta_word?: string } | null)?.cta_word;
+      return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
+    },
     renderer: async (jobs) => {
       rendered.push(...jobs);
     },
@@ -115,9 +126,10 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     },
     instagram,
     monitor: createMonitor(config, store),
+    log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, rendered, published: instagram.published, compositions, instagram };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

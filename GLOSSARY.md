@@ -20,17 +20,30 @@ _Avoid_: flujo, workflow, máquina de estados
 Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
 _Avoid_: job, run, tarea
 
+**Costo de la ejecución**:
+Lo que costó correr una ejecución: dólares, tokens (entrada, salida, lectura y escritura de caché), turnos y duración que informa Claude Code al terminar. Si la ejecución tuvo varios intentos, los suma; una ejecución fallida también conserva su costo. La pieza acumula el de sus ejecuciones y la semana, el de las ejecuciones creadas desde el lunes.
+_Avoid_: gasto, consumo, precio
+
 **Automatización**:
 La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción; apagarla solo evita que se dispare sola, y el agente se sigue usando cuando la persona la pide a mano.
 _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
-_Avoid_: worker, jobs, cola de trabajos
+La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
+_Avoid_: worker, jobs, cola de trabajos, Actividad
+
+**Palabra de CTA**:
+La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. La propone el productor según las reglas de voz y se guarda en la pieza sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
+_Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
 
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
 _Avoid_: template (en prosa), diseño, tema
+
+**Formato sin plantilla**:
+Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+_Avoid_: formato bloqueado, plantilla faltante
 
 **Medios de la pieza**:
 Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
@@ -39,3 +52,59 @@ _Avoid_: assets, adjuntos, material (material es solo el video grabado)
 **Cuenta de Instagram**:
 La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
 _Avoid_: conexión (para la cuenta completa), perfil, Meta
+
+**Registro**:
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
+_Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
+
+**Gancho**:
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+_Avoid_: hook (en prosa), arquetipo
+
+**Situación**:
+El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
+_Avoid_: segmento, perfil, público
+
+**Rendimiento reciente**:
+Lo que rindieron las piezas publicadas en los últimos 28 días, cruzadas con las métricas de Instagram por permalink: las 5 mejores y las 5 peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica (menos de 10 piezas). El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+_Avoid_: métricas (para el cálculo completo), performance, KPIs
+
+**Ficha de servicio**:
+Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
+_Avoid_: ficha técnica, brochure, datos del producto
+
+**Cifra sin respaldo**:
+Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
+_Avoid_: dato inventado, cifra falsa
+
+**Anotación**:
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+_Avoid_: nota, comentario, feedback
+
+**Regeneración**:
+Una ejecución del revisor acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual y las láminas se renderizan de nuevo solo si cambió una. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
+_Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
+
+**Versión de un archivo**:
+El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje promovido, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+_Avoid_: backup, revisión, snapshot
+
+**Research semanal**:
+Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.
+_Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
+
+**Reglas aplicadas**:
+La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
+_Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
+
+**Manifiesto de contexto**:
+El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. En el lugar de `aprendizajes.md` van los aprendizajes aprobados que aplican a la pieza, no el archivo. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
+_Avoid_: lista de bases, contexto (a secas), config de agentes
+
+**Informe semanal**:
+Lo publicado y medido en los últimos 7 días, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del workspace, un archivo por día de generación. Trae el resumen (piezas, alcance, guardados + compartidos, conversiones) y las mejores y peores; Analítica muestra el último y deja abrir los anteriores. Sin cuenta de Instagram conectada se genera igual, con el aviso.
+_Avoid_: reporte, resumen semanal
+
+**Aprendizaje**:
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido: global, el formato de la pieza o su servicio. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Un aprobado llega solo a las piezas de su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
+_Avoid_: lección, regla aprendida, feedback

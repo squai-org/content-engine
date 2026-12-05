@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-  appendFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -9,21 +8,81 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import type { Format } from './domain.ts';
+import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
 
-export const KINDS = ['bases', 'templates', 'skills', 'agents'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
 
+/** Carpeta del histórico de research semanal: contenido traído de la web, fuera de las bases y de lo que leen productor y revisor. */
+export const RESEARCH_DIR = 'research';
+const RESEARCH_INDEX = 'indice.md';
+const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
+/** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana. */
+const LEGACY_RESEARCH = 'bases/research-semanal.md';
+
 const SPECS: Record<Kind, KindSpec> = {
   bases: { dir: 'bases', extensions: ['.md'] },
+  servicios: { dir: 'bases/servicios', extensions: ['.md'] },
+  research: { dir: RESEARCH_DIR, extensions: ['.md'] },
+  informes: { dir: 'informes', extensions: ['.md'] },
   templates: { dir: 'templates', extensions: ['.html', '.css'] },
   skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },
+  manifiesto: { dir: 'contexto', extensions: ['.md'] },
 };
 
+/** El archivo del manifiesto de contexto dentro de su carpeta. */
+export const MANIFEST = 'manifiesto.md';
+
+/** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
+export type Manifest = Record<string, Record<string, string[]>>;
+
+/**
+ * Lee el manifiesto de contexto: cada `## agente` abre su sección y cada `- clave: a, b` dice qué
+ * recibe ese agente con esa clave (un formato, `reel-grabado` o `todos`). Lo que termina en `.md`
+ * es una base; lo demás, una skill. El resto del texto es explicación y se ignora.
+ */
+export function parseManifest(text: string): Manifest {
+  const manifest: Manifest = {};
+  let section: Record<string, string[]> | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = /^##\s+(\S+)\s*$/.exec(line);
+    if (heading) {
+      section = manifest[heading[1].toLowerCase()] ??= {};
+      continue;
+    }
+    const entry = /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
+    if (!section || !entry) continue;
+    const names = entry[2].split(',').map((name) => name.trim().replace(/^`|`$/g, '')).filter(Boolean);
+    const key = entry[1].toLowerCase();
+    section[key] = [...(section[key] ?? []), ...names];
+  }
+  return manifest;
+}
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+/** Quita el frontmatter de un Markdown. */
+function body(markdown: string): string {
+  // Saltos de línea de Unix: el prompt sale igual en cualquier sistema y no rompe la caché.
+  return markdown.replace(FRONTMATTER, '').replace(/\r\n/g, '\n').trim();
+}
+
+/** Los valores de un campo del frontmatter separados por coma, como `tools: Read, Glob`. */
+function frontmatterList(markdown: string, field: string): string[] {
+  const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
+  const value = new RegExp(`^${field}:(.*)$`, 'm').exec(front)?.[1] ?? '';
+  return value.split(',').map((name) => name.trim()).filter(Boolean);
+}
+
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
+
+/** La base de antes de los aprendizajes; en el manifiesto marca dónde van los aprobados que aplican. */
+const LEARNINGS = 'aprendizajes.md';
+/** Bases que escribe un agente, no una persona: no respaldan cifras. El research vive en RESEARCH_DIR, fuera de las bases. */
+const AGENT_BASES = [LEARNINGS];
 
 export const ENGINES = ['nativo', 'hyperframes'] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -36,12 +95,73 @@ export type TemplateInfo = {
   footage: boolean;
 };
 
+/** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
+export function serviceSheetName(service: string): string | null {
+  const slug = service
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug ? `${slug}.md` : null;
+}
+
+export type Named = { name: string; text: string };
+
 export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
 }
 
 const SEED_HISTORY = '.seed-history.json';
 const SEED_MANIFEST = '.seed.json';
+/** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
+const VERSIONS_DIR = '.versiones';
+
+/** Cómo se fechan las versiones y cuántas se conservan por archivo. */
+export type Versioning = { now: () => Date; keep: number };
+export const DEFAULT_VERSIONS_KEPT = 20;
+const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VERSIONS_KEPT };
+
+type StoredVersion = FileVersion & { content: string };
+
+function historyPath(root: string, file: string): string {
+  return join(root, VERSIONS_DIR, `${file}.json`);
+}
+
+function readHistory(root: string, file: string): StoredVersion[] {
+  return readJson<StoredVersion[]>(historyPath(root, file), []);
+}
+
+function version(history: StoredVersion[], content: string, origin: VersionOrigin, versioning: Versioning): StoredVersion {
+  return {
+    id: (history.at(-1)?.id ?? 0) + 1,
+    at: versioning.now().toISOString(),
+    origin,
+    size: Buffer.byteLength(content),
+    content,
+  };
+}
+
+/**
+ * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
+ * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
+ * como `previa`, para poder volver atrás. Escribir lo mismo que la última versión no agrega otra.
+ */
+function writeVersioned(root: string, file: string, content: string, origin: VersionOrigin, versioning: Versioning): void {
+  const target = join(root, file);
+  const history = readHistory(root, file);
+  if (!history.length && existsSync(target)) {
+    const previous = readFileSync(target, 'utf8');
+    if (previous !== content) history.push(version(history, previous, 'previa', versioning));
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+  if (history.at(-1)?.content === content) return;
+  history.push(version(history, content, origin, versioning));
+  const path = historyPath(root, file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
+}
 
 function fingerprint(path: string): string {
   return createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16);
@@ -77,7 +197,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
   };
 }
 
-export function syncSeed(root: string, seedDir: string): string[] {
+export function syncSeed(root: string, seedDir: string, versioning = DEFAULT_VERSIONING): string[] {
   if (!existsSync(seedDir)) return [];
   mkdirSync(root, { recursive: true });
   const history = readJson<Record<string, string[]>>(join(seedDir, SEED_HISTORY), {});
@@ -91,8 +211,7 @@ export function syncSeed(root: string, seedDir: string): string[] {
     const target = join(root, file);
     const seedHash = fingerprint(source);
     const copy = () => {
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, readFileSync(source));
+      writeVersioned(root, file, readFileSync(source, 'utf8'), 'semilla', versioning);
       manifest[file] = seedHash;
       written.push(file);
     };
@@ -117,20 +236,33 @@ export function syncSeed(root: string, seedDir: string): string[] {
   return written;
 }
 
-export function createWorkspace(root: string, seedDir: string) {
-  syncSeed(root, seedDir);
+export function createWorkspace(root: string, seedDir: string, versioning = DEFAULT_VERSIONING) {
+  syncSeed(root, seedDir, versioning);
 
   function pathFor(kind: Kind, name: string): string {
     const spec = SPECS[kind];
-    if (!NAME.test(name)) throw new Error('Nombre inválido.');
+    if (!NAME.test(name)) throw new InputError('Nombre inválido.');
     if (spec.nested) {
-      if (name.includes('.')) throw new Error('Nombre inválido.');
+      if (name.includes('.')) throw new InputError('Nombre inválido.');
       return join(root, spec.dir, name, spec.nested);
     }
     if (!spec.extensions.some((extension) => name.endsWith(extension))) {
-      throw new Error(`Extensión permitida: ${spec.extensions.join(', ')}.`);
+      throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
     }
     return join(root, spec.dir, name);
+  }
+
+  /** Ruta relativa al workspace, con '/': la clave del historial del archivo. */
+  function fileFor(kind: Kind, name: string): string {
+    return relative(root, pathFor(kind, name)).split(sep).join('/');
+  }
+
+  function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+    writeVersioned(root, fileFor(kind, name), content, origin, versioning);
+  }
+
+  function findVersion(kind: Kind, name: string, id: number): StoredVersion | null {
+    return readHistory(root, fileFor(kind, name)).find((entry) => entry.id === id) ?? null;
   }
 
   function list(kind: Kind): string[] {
@@ -171,16 +303,86 @@ export function createWorkspace(root: string, seedDir: string) {
       );
   }
 
+  /** El índice del histórico: apunta al último research y lista todos, del más nuevo al más viejo. */
+  function writeResearchIndex(origin: VersionOrigin): void {
+    const weeks = list('research').filter((name) => RESEARCH_WEEK.test(name)).reverse();
+    const links = weeks.map((name) => `[${name.slice(0, -3)}](${name})`);
+    const body = links.map((link) => `- ${link}`).join('\n');
+    write(
+      'research',
+      RESEARCH_INDEX,
+      `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
+      origin,
+    );
+  }
+
+  /** Guarda el research de la semana que empieza `from` y actualiza el índice. */
+  function saveResearch(from: string, to: string, text: string): void {
+    write('research', `${from}.md`, `# Research semanal\n\nSemana del ${from} al ${to}.\n\n${text.trim()}\n`, 'planner');
+    writeResearchIndex('planner');
+  }
+
+  /** El research de la última semana guardada, o null si no hay. */
+  function latestResearch(): { week: string; content: string } | null {
+    const latest = list('research').filter((name) => RESEARCH_WEEK.test(name)).at(-1);
+    return latest ? { week: latest.slice(0, -3), content: read('research', latest) ?? '' } : null;
+  }
+
+  /** Mueve al histórico el research único que dejaba la versión anterior en las bases. */
+  function migrateResearch(): void {
+    const legacy = join(root, LEGACY_RESEARCH);
+    if (!existsSync(legacy)) return;
+    const content = readFileSync(legacy, 'utf8');
+    const week = /Semana del (\d{4}-\d{2}-\d{2}) al (\d{4}-\d{2}-\d{2})/.exec(content);
+    const from = week?.[1] ?? versioning.now().toISOString().slice(0, 10);
+    write('research', `${from}.md`, content, 'previa');
+    rmSync(legacy);
+    rmSync(historyPath(root, LEGACY_RESEARCH), { force: true });
+    writeResearchIndex('previa');
+  }
+
+  migrateResearch();
+
+  /**
+   * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+   * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+   */
+  function missingTemplates(): MissingTemplate[] {
+    return FORMATS.flatMap((format) =>
+      (format === 'reel' ? [false, true] : [false])
+        .filter((footage) => templatesFor(format, footage).length === 0)
+        .map((footage) => ({ format, footage })),
+    );
+  }
+
   return {
     root,
     list,
     read,
     templatesFor,
+    saveResearch,
+    latestResearch,
+    missingTemplates,
 
-    write(kind: Kind, name: string, content: string): void {
-      const path = pathFor(kind, name);
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, content);
+    write,
+
+    /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
+    versions(kind: Kind, name: string): FileVersion[] {
+      return readHistory(root, fileFor(kind, name))
+        .map(({ content: _, ...entry }) => entry)
+        .reverse();
+    },
+
+    version(kind: Kind, name: string, id: number): StoredVersion | null {
+      return findVersion(kind, name, id);
+    },
+
+    /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
+    restore(kind: Kind, name: string, id: number): boolean {
+      const found = findVersion(kind, name, id);
+      if (!found) return false;
+      write(kind, name, found.content, 'restauracion');
+      return true;
     },
 
     remove(kind: Kind, name: string): void {
@@ -198,14 +400,50 @@ export function createWorkspace(root: string, seedDir: string) {
       return match;
     },
 
-    tokens(): string {
-      return read('templates', 'tokens.css') ?? '';
+    /** La ficha del servicio, o null si el servicio no tiene. */
+    serviceSheet(service: string): string | null {
+      const name = serviceSheetName(service);
+      return name ? read('servicios', name) : null;
     },
 
-    appendLearning(text: string): void {
-      const path = join(root, 'bases', 'aprendizajes.md');
-      mkdirSync(dirname(path), { recursive: true });
-      appendFileSync(path, `\n- ${text.trim().replace(/\s+/g, ' ')}\n`);
+    /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
+    humanBases(): string[] {
+      return list('bases')
+        .filter((name) => !AGENT_BASES.includes(name))
+        .map((name) => read('bases', name) ?? '');
+    },
+
+    /**
+     * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
+     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite.
+     * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
+     */
+    agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
+      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? {};
+      const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
+      const load = (kind: Kind, name: string): Named[] => {
+        if (kind === 'bases' && name === LEARNINGS) {
+          const list = learnings.map((text) => `- ${text}`).join('\n');
+          return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
+        }
+        if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
+        const text = read(kind, name);
+        return text?.trim() ? [{ name, text: body(text) }] : [];
+      };
+      return {
+        bases: names.flatMap((name) => load('bases', name)),
+        skills: names.flatMap((name) => load('skills', name)),
+      };
+    },
+
+    /** Las herramientas del frontmatter del agente; vacío si no declara. */
+    agentTools(agent: string): string[] {
+      const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
+      return definition ? frontmatterList(definition, 'tools') : [];
+    },
+
+    tokens(): string {
+      return read('templates', 'tokens.css') ?? '';
     },
   };
 }

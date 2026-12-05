@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent } from '../src/server/agents.ts';
-import { agentEvents, claudeExecutor, claudeStream } from '../src/server/claude.ts';
+import type { Usage } from '../src/server/domain.ts';
+import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
+import { loadConfig } from '../src/server/config.ts';
+import { LimitReachedError } from '../src/server/domain.ts';
 
 const fixture = (name: string) => readFileSync(join('tests/fixtures/claude', `${name}.jsonl`), 'utf8');
 
@@ -49,6 +52,25 @@ test('stream de claude: JSON solo en el último texto del asistente', () => {
 
 test('stream de claude: is_error es un error con el texto de result', () => {
   assert.deepEqual(read(fixture('is-error')).answer, { error: 'Claude AI usage limit reached|1764900000' });
+});
+
+test('stream de claude: el tope de turnos es un tope alcanzado con mensaje claro, aunque haya JSON a medias', () => {
+  const stream = claudeStream();
+  stream.push(fixture('max-turns'));
+  const { answer, usage } = stream.end();
+  assert.deepEqual(answer, { error: 'El agente alcanzó su tope de turnos sin terminar (16 turnos).', limit: true });
+  assert.equal(usage?.cost_usd, 0.83);
+});
+
+test('stream de claude: el tope de presupuesto es un tope alcanzado con su costo', () => {
+  const stream = claudeStream();
+  stream.push(fixture('max-budget'));
+  const { answer, usage } = stream.end();
+  assert.deepEqual(answer, {
+    error: 'El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $3.0412).',
+    limit: true,
+  });
+  assert.equal(usage?.cost_usd, 3.0412);
 });
 
 test('stream de claude: sin JSON es un error', () => {
@@ -97,15 +119,32 @@ test('eventos del stream de claude', () => {
   assert.deepEqual(agentEvents({ type: 'system' }), []);
 });
 
+const SCHEMA = { type: 'object', required: ['copy'] };
+
+test('argumentos de claude: pasan el presupuesto y dejan modelo, turnos y esfuerzo al frontmatter', () => {
+  const args = claudeArgs({ agent: 'revisor', prompt: 'Hola', schema: SCHEMA, tools: ['Read'] }, 2.5);
+  assert.deepEqual(args.slice(0, 4), ['-p', 'Hola', '--agent', 'revisor']);
+  assert.equal(args[args.indexOf('--max-budget-usd') + 1], '2.5');
+  assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
+  for (const flag of ['--model', '--max-turns', '--effort', '--fallback-model']) assert.ok(!args.includes(flag), flag);
+});
+
+test('el presupuesto por ejecución se configura en el server', () => {
+  const env = { ADMIN_PASSWORD: 'x', SESSION_SECRET: 'y' };
+  assert.equal(loadConfig(env).agentMaxBudgetUsd, 3);
+  assert.equal(loadConfig({ ...env, AGENT_MAX_BUDGET_USD: '1.5' }).agentMaxBudgetUsd, 1.5);
+  for (const value of ['0', '-1', 'mucho']) {
+    assert.throws(() => loadConfig({ ...env, AGENT_MAX_BUDGET_USD: value }), /AGENT_MAX_BUDGET_USD/);
+  }
+});
+
 // Windows no lanza un script con shebang sin shell; CI corre en Linux.
 const posixOnly = { skip: process.platform === 'win32' && 'el claude falso es un script con shebang' };
-
-const SCHEMA = { type: 'object', required: ['copy'] };
 
 function fakeClaude(prompt: string, signal?: AbortSignal, onEvent?: (event: AgentEvent) => void) {
   const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
   chmodSync(bin, 0o755);
-  return claudeExecutor(bin)({ agent: 'planner', prompt, schema: SCHEMA, cwd: tmpdir(), signal, onEvent });
+  return claudeExecutor(bin, 3)({ agent: 'planner', prompt, schema: SCHEMA, tools: ['Read', 'WebSearch'], cwd: tmpdir(), signal, onEvent });
 }
 
 test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en trozos', posixOnly, async () => {
@@ -115,16 +154,64 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const [echo, ...rest] = events;
   const args = JSON.parse(echo.body) as string[];
   assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
-  assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
+  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'] }, 3));
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'WebSearch']);
   assert.deepEqual(
     rest.map((event) => event.kind),
     ['thinking', 'tool', 'tool_result', 'text'],
   );
-  await assert.rejects(fakeClaude('is-error'), /Claude AI usage limit reached/);
+  await assert.rejects(fakeClaude('is-error'), (error) => !(error instanceof LimitReachedError));
+  await assert.rejects(fakeClaude('max-turns'), LimitReachedError);
 });
 
 test('claudeExecutor: cancelar mata el proceso', posixOnly, async () => {
   const controller = new AbortController();
   const running = fakeClaude('hang', controller.signal, () => controller.abort());
   await assert.rejects(running, /Ejecución cancelada/);
+});
+
+test('stream de claude: el uso sale de la línea result', () => {
+  const stream = claudeStream();
+  stream.push(fixture('structured-output'));
+  assert.deepEqual(stream.end().usage, {
+    cost_usd: 0.12,
+    input_tokens: 1200,
+    output_tokens: 340,
+    cache_read_tokens: 8000,
+    cache_write_tokens: 2500,
+    turns: 3,
+    duration_ms: 41234,
+    session_id: '5f1c',
+  });
+});
+
+test('stream de claude: una ejecución con error conserva su costo y sin result no hay uso', () => {
+  const failed = claudeStream();
+  failed.push(fixture('is-error'));
+  const usage = failed.end().usage;
+  assert.equal(usage?.cost_usd, 0.04);
+  assert.equal(usage?.cache_write_tokens, 900);
+
+  const lines = fixture('structured-output').trimEnd().split('\n');
+  const cut = claudeStream();
+  cut.push(`${lines.slice(0, -1).join('\n')}\n`);
+  assert.equal(cut.end().usage, null);
+});
+
+test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly, async () => {
+  const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
+  chmodSync(bin, 0o755);
+  const used: Usage[] = [];
+  await assert.rejects(
+    claudeExecutor(bin, 3)({
+      agent: 'planner',
+      prompt: 'is-error',
+      schema: SCHEMA,
+      tools: [],
+      cwd: tmpdir(),
+      onUsage: (usage) => used.push(usage),
+    }),
+    /usage limit/,
+  );
+  assert.deepEqual(used.map((usage) => usage.cost_usd), [0.04]);
 });

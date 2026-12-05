@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import { login, proposal, setup } from './support.ts';
+
+const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
+
+async function harness(executor = async () => structuredClone(single) as object) {
+  const world = setup(executor);
+  const app = createApp(world.ctx);
+  const headers = { cookie: await login(app), 'content-type': 'application/json' };
+  const get = async <T>(path: string) => (await (await app.request(path, { headers })).json()) as T;
+  const send = (method: string, path: string, body?: unknown) =>
+    app.request(path, { method, headers, body: typeof body === 'string' ? body : body === undefined ? undefined : JSON.stringify(body) });
+  return { ...world, get, send };
+}
+
+test('la API informa los formatos sin plantilla utilizable, con el reel de video grabado aparte', async () => {
+  const { get, ctx } = await harness();
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, []);
+
+  ctx.workspace.remove('templates', 'story.html');
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [{ format: 'story', footage: false }]);
+
+  ctx.workspace.remove('templates', 'video-hyperframes.html');
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [
+    { format: 'reel', footage: true },
+    { format: 'story', footage: false },
+  ]);
+});
+
+type Detail = ItemView & { events: ItemEvent[] };
+
+test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y con el motivo en su historial', async () => {
+  const { get, send, ctx } = await harness();
+  const story = ctx.workspace.read('templates', 'story.html') as string;
+  ctx.workspace.remove('templates', 'story.html');
+
+  const created = await send('POST', '/api/items', { title: 'Sin plantilla', format: 'story' });
+  assert.equal(created.status, 201);
+  const item = (await created.json()) as ItemView;
+  assert.equal(item.status, 'idea');
+  assert.equal(item.missing_template, true);
+  assert.deepEqual(item.allowed.runs, []);
+  assert.deepEqual(ctx.store.listJobs(), []);
+  const { events } = await get<Detail>(`/api/items/${item.id}`);
+  assert.deepEqual(
+    events.filter((event) => event.kind === 'aviso').map((event) => event.detail),
+    ['Formato sin plantilla: no hay una plantilla para story.'],
+  );
+
+  // Cuando aparece la plantilla, se produce a mano.
+  assert.equal((await send('PUT', '/api/files/templates/story.html', { content: story })).status, 200);
+  const ready = await get<ItemView>(`/api/items/${item.id}`);
+  assert.equal(ready.missing_template, false);
+  assert.deepEqual(ready.allowed.runs, ['produce']);
+  assert.equal((await send('POST', `/api/items/${item.id}/run`, { action: 'produce' })).status, 200);
+  await ctx.queue.work();
+  assert.equal((ctx.store.getItem(item.id) as Item).status, 'revision');
+});
+
+test('el planner solo enumera los formatos con plantilla y sus ideas de un formato sin plantilla quedan como idea', async () => {
+  const prompts: string[] = [];
+  const idea = (format: string, day: number) => ({
+    title: `Idea ${format}`,
+    message: 'm',
+    pillar: 'Anti-humo',
+    format,
+    service: 'One',
+    funnel: 'TOFU',
+    cta: 'Lista de espera',
+    scheduled_at: `2026-11-${day}T12:00:00-05:00`,
+  });
+  const { ctx } = await harness(async (input?: { agent: string; prompt: string }) => {
+    if (input?.agent !== 'planner') return structuredClone(single);
+    prompts.push(input.prompt);
+    return { items: [idea('story', 17), idea('post', 18)], research: '' };
+  });
+  ctx.workspace.remove('templates', 'story.html');
+  lifecycle.requestRun(ctx, 'plan', null);
+  await ctx.queue.work();
+
+  assert.match(prompts[0], /\nFormatos: post, carrusel, reel\.\n/);
+  const [story, post] = ['Idea story', 'Idea post'].map((title) => ctx.store.listItems().find((item) => item.title === title) as Item);
+  assert.equal(story.status, 'idea');
+  assert.equal(post.status, 'produciendo');
+});
+
+test('un reel con video grabado sin plantilla de video grabado recibe el mismo tratamiento', async () => {
+  const { get, send, ctx } = await harness();
+  const video = ctx.workspace.read('templates', 'video-hyperframes.html') as string;
+  ctx.workspace.remove('templates', 'video-hyperframes.html');
+  const reel = ctx.store.createItem({ title: 'Reel', format: 'reel' });
+
+  const uploaded = await send('POST', `/api/items/${reel.id}/footage?name=a.mov`, 'video');
+  assert.equal(uploaded.status, 200);
+  const item = (await uploaded.json()) as ItemView;
+  assert.equal(item.status, 'idea');
+  assert.equal(item.missing_template, true);
+  assert.deepEqual(ctx.store.listJobs(), []);
+  const { events } = await get<Detail>(`/api/items/${reel.id}`);
+  assert.ok(events.some((event) => event.kind === 'aviso' && /reel con video grabado/.test(event.detail)));
+
+  await send('PUT', '/api/files/templates/video-hyperframes.html', { content: video });
+  assert.equal((await send('POST', `/api/items/${reel.id}/run`, { action: 'produce' })).status, 200);
+  assert.equal(ctx.store.listJobs().length, 1);
+});

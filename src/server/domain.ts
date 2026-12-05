@@ -13,8 +13,13 @@ export type Status = (typeof STATUSES)[number];
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
-export const ACTIONS = ['plan', 'produce', 'revise'] as const;
+/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+export type MissingTemplate = { format: Format; footage: boolean };
+
+export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
+export type PieceAction = Exclude<Action, 'plan' | 'report'>;
 
 export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
 export type Word = { text: string; start: number; end: number };
@@ -36,7 +41,15 @@ export type Edit = {
   moments: { start: number; seconds: number; kind: MomentKind; text: string }[];
 };
 export type Transcript = { duration: number; words: Word[] };
-export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan };
+/** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
+export type AppliedRule = { base: string; rule: string };
+export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan; rules?: AppliedRule[] };
+
+/** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
+export type Annotation = { target: AnnotationTarget; text: string };
+/** Lo que se puede regenerar solo, sin rehacer la propuesta: el copy o la lámina N, desde 1. */
+export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
   id: string;
@@ -47,13 +60,19 @@ export type Item = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
+  /** La palabra que el lector escribe para pedir más información; identifica la pieza al atribuir conversaciones. */
+  cta_word: string;
+  /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
+  conversions: number | null;
   network: string;
   scheduled_at: string | null;
   status: Status;
   copy: string;
   spec: Spec | null;
   assets: string[];
-  notes: string;
+  annotations: Annotation[];
   iteration: number;
   permalink: string | null;
   error: string | null;
@@ -65,14 +84,48 @@ export type Item = {
 
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
+/** El evento del historial con las cifras sin respaldo que quedaron en una versión de la pieza. */
+export const FIGURES_EVENT = 'cifras';
+
+/**
+ * Las cifras sin respaldo de la versión actual, o null si no tiene. `events` va del más nuevo al
+ * más viejo: el evento de cifras queda justo antes de la propuesta o los ajustes que cierran esa versión.
+ */
+export function currentFigures(events: ItemEvent[]): string | null {
+  const version = events.findIndex((event) => event.kind === 'propuesta' || event.kind === 'ajustes');
+  const previous = version < 0 ? undefined : events[version + 1];
+  return previous?.kind === FIGURES_EVENT ? previous.detail : null;
+}
+
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
-export type Job = {
+/** Lo que costó y consumió una ejecución de Claude Code, tal como lo informa su línea `result`. */
+export type Usage = {
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  turns: number;
+  duration_ms: number;
+  /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
+  session_id: string;
+};
+
+/**
+ * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
+ * volvería a gastar hasta el mismo tope.
+ */
+export class LimitReachedError extends Error {}
+
+export type Job = Usage & {
   id: string;
   action: Action;
   agent: string;
   item_id: string | null;
+  /** En una regeneración, la parte que el revisor rehace; null en cualquier otra ejecución. */
+  target: RegenerationTarget | null;
   status: JobStatus;
   attempts: number;
   run_after: string;
@@ -101,15 +154,26 @@ export type Hook = {
 /** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
 export type Allowed = {
   moves: Status[];
-  runs: Exclude<Action, 'plan'>[];
+  runs: PieceAction[];
   content: boolean;
   format: boolean;
   date: boolean;
   footage: boolean;
+  /** Se puede regenerar solo una lámina o el copy. */
+  regenerate: boolean;
+  conversions: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
-export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+export type ItemView = Item & {
+  allowed: Allowed;
+  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
+  missing_template: boolean;
+  events?: ItemEvent[];
+  jobs?: Job[];
+  /** Uso acumulado de las ejecuciones de la pieza. */
+  cost?: Usage;
+};
 
 export type MediaInsight = {
   id: string;
@@ -126,6 +190,133 @@ export type MediaInsight = {
   views: number | null;
 };
 
+/** Lo que una publicación movió: me gusta, comentarios, guardados y compartidos. */
+export function interactionsOf(media: MediaInsight): number {
+  return media.likes + media.comments + (media.saved ?? 0) + (media.shares ?? 0);
+}
+
+export const PERFORMANCE_DIMENSIONS = ['hook', 'situation', 'pillar', 'format', 'cta'] as const;
+export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
+/** Cuántos días hacia atrás mira el rendimiento reciente, desde la fecha de publicación en Instagram. */
+export const PERFORMANCE_DAYS = 28;
+/** Cuántas piezas van en las mejores y en las peores. */
+export const PERFORMANCE_RANKING = 5;
+/** Con menos piezas medidas que esto, el rendimiento reciente avisa que la muestra es chica. */
+export const PERFORMANCE_MIN_SAMPLE = 10;
+
+/** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
+export type PerformanceGroup = {
+  value: string;
+  pieces: number;
+  interactions: number;
+  /** Guardados más compartidos. */
+  saves_shares: number;
+  reach: number;
+  conversions: number;
+};
+/** Una pieza publicada con su tasa: (guardados + compartidos) / alcance. */
+export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta' | 'hook' | 'situation' | 'conversions'> & {
+  permalink: string;
+  saves_shares: number;
+  reach: number;
+  rate: number;
+};
+/**
+ * El rendimiento reciente: lo que lee el planner y muestra Analítica. Cuenta las piezas publicadas
+ * en los últimos `days` días que tienen métricas de Instagram.
+ */
+export type Performance = {
+  days: number;
+  pieces: number;
+  /** Las de mejor tasa, de la mejor hacia abajo. */
+  best: RankedPiece[];
+  /** Las de peor tasa sin repetir las mejores, de la peor hacia arriba. */
+  worst: RankedPiece[];
+  groups: Record<PerformanceDimension, PerformanceGroup[]>;
+  /** Conversiones cargadas y en cuántas piezas se cargaron (un 0 cuenta; sin cargar, no). */
+  conversions: { total: number; pieces: number };
+  /** El aviso de muestra chica; vacío si hay piezas suficientes. */
+  warning: string;
+};
+
+/** Guardados y compartidos sobre alcance; 0 sin alcance. */
+function rateOf(savesShares: number, reach: number): number {
+  return reach > 0 ? savesShares / reach : 0;
+}
+
+/**
+ * Cruza las piezas con las métricas de Instagram por permalink y calcula el rendimiento de las
+ * publicadas en los últimos `PERFORMANCE_DAYS` días: las mejores y peores por (guardados +
+ * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
+ * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
+ * cuenta en los agregados pero no entra al ranking.
+ */
+export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
+  const since = now.getTime() - days * 86400000;
+  const published = items.flatMap((item) => {
+    const metrics = media.find((entry) => item.permalink && entry.permalink === item.permalink);
+    return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
+  });
+  const ranked = published
+    .filter(({ metrics }) => metrics.reach)
+    .map(({ item, metrics }): RankedPiece => {
+      const savesShares = (metrics.saved ?? 0) + (metrics.shares ?? 0);
+      const reach = metrics.reach ?? 0;
+      return {
+        id: item.id,
+        title: item.title,
+        permalink: metrics.permalink,
+        format: item.format,
+        pillar: item.pillar,
+        cta: item.cta,
+        hook: item.hook,
+        situation: item.situation,
+        saves_shares: savesShares,
+        reach,
+        rate: rateOf(savesShares, reach),
+        conversions: item.conversions,
+      };
+    })
+    .sort((a, b) => b.rate - a.rate);
+  const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
+    const groups = new Map<string, PerformanceGroup>();
+    for (const { item, metrics } of published) {
+      const group = groups.get(item[dimension]) ?? {
+        value: item[dimension],
+        pieces: 0,
+        interactions: 0,
+        saves_shares: 0,
+        reach: 0,
+        conversions: 0,
+      };
+      group.pieces += 1;
+      group.interactions += interactionsOf(metrics);
+      group.saves_shares += (metrics.saved ?? 0) + (metrics.shares ?? 0);
+      group.reach += metrics.reach ?? 0;
+      group.conversions += item.conversions ?? 0;
+      groups.set(group.value, group);
+    }
+    return [...groups.values()].sort((a, b) => rateOf(b.saves_shares, b.reach) - rateOf(a.saves_shares, a.reach));
+  };
+  const registered = published.filter(({ item }) => item.conversions !== null);
+  const pieces = published.length;
+  return {
+    days,
+    pieces,
+    best: ranked.slice(0, PERFORMANCE_RANKING),
+    worst: ranked.slice(PERFORMANCE_RANKING).slice(-PERFORMANCE_RANKING).reverse(),
+    groups: Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance['groups'],
+    conversions: {
+      total: registered.reduce((sum, { item }) => sum + (item.conversions ?? 0), 0),
+      pieces: registered.length,
+    },
+    warning:
+      pieces < PERFORMANCE_MIN_SAMPLE
+        ? `Muestra chica: ${pieces} ${pieces === 1 ? 'pieza publicada' : 'piezas publicadas'} con métricas en los últimos ${days} días. Tómalo como indicio, no como regla.`
+        : '',
+  };
+}
+
 export type Insights = {
   fetchedAt: number;
   username: string;
@@ -135,7 +326,17 @@ export type Insights = {
   warning: string;
 };
 
-export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]; ctas: string[] };
+/** Lo que devuelve GET /api/insights: la analítica de Instagram y el rendimiento de las piezas. */
+export type InsightsView = Insights & { performance: Performance };
+
+export type Taxonomy = {
+  pillars: string[];
+  services: string[];
+  funnel: string[];
+  ctas: string[];
+  hooks: string[];
+  situations: string[];
+};
 export type Slot = { weekday: number; time: string };
 export type Planning = { pieces: number; slots: Slot[] };
 
@@ -147,6 +348,53 @@ export type AppStatus = {
   planning: Planning;
   paused: string;
 };
+
+/** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
+export class InputError extends Error {}
+
+export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Un registro: un evento del servidor, con la pieza, la ejecución o el request a los que toca. */
+export type LogEntry = {
+  id: number;
+  at: string;
+  level: LogLevel;
+  event: string;
+  message: string;
+  item_id: string | null;
+  job_id: string | null;
+  request_id: string | null;
+  details: Record<string, unknown> | null;
+};
+
+/** Los filtros de GET /api/logs. Las fechas son ISO; sin límite se devuelven los más recientes. */
+export type LogQuery = {
+  level?: LogLevel;
+  q?: string;
+  item?: string;
+  job?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+/** Un registro como una línea de texto plano, con sus referencias y detalles: lo que se pega para depurar. */
+export function logLine(entry: LogEntry): string {
+  const refs = (
+    [
+      ['pieza', entry.item_id],
+      ['ejecución', entry.job_id],
+      ['request', entry.request_id],
+    ] as const
+  )
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${value}`);
+  const details = entry.details ? JSON.stringify(entry.details) : '';
+  return [entry.at, entry.level.toUpperCase(), entry.event, entry.message, ...refs, details]
+    .filter(Boolean)
+    .join(' | ');
+}
 
 export type ServerSample = { at: number; cpu: number; memory: number };
 
@@ -172,11 +420,44 @@ export type ConnectionInfo = {
   expiresAt: number | null;
 };
 
+/**
+ * Estados de un aprendizaje: lo propone el revisor (pendiente) y una persona lo aprueba, lo
+ * descarta o lo fusiona con uno aprobado. Uno aprobado se inyecta hasta que se promueve a una base
+ * o skill, o se archiva.
+ */
+export const LEARNING_STATUSES = ['pendiente', 'aprobado', 'promovido', 'archivado', 'descartado', 'fusionado'] as const;
+export type LearningStatus = (typeof LEARNING_STATUSES)[number];
+/** A qué piezas aplica un aprendizaje: a todas, a las de un formato o a las de un servicio. */
+export const LEARNING_SCOPES = ['global', 'formato', 'servicio'] as const;
+export type LearningScope = { kind: (typeof LEARNING_SCOPES)[number]; value: string };
+export type Learning = {
+  id: number;
+  text: string;
+  scope: LearningScope;
+  status: LearningStatus;
+  /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
+  item_id: string | null;
+  item_title: string | null;
+  /** La base o skill a la que se promovió, como `bases/voz-y-tono.md`. */
+  promoted_to: string;
+  /** El aprendizaje aprobado con el que se fusionó. */
+  merged_into: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
+export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
+/** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
+export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
+export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
+
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
   slots: [
     { weekday: 1, time: '12:00' },
-    { weekday: 3, time: '12:00' },
+    { weekday: 2, time: '12:00' },
+    { weekday: 4, time: '12:00' },
     { weekday: 5, time: '12:00' },
   ],
 };
@@ -192,6 +473,21 @@ export const DEFAULT_TAXONOMY: Taxonomy = {
   services: ['One', 'Grow', 'Learn'],
   funnel: ['TOFU', 'MOFU', 'BOFU'],
   ctas: ['Lista de espera', 'Inscripción', 'Diagnóstico'],
+  hooks: [
+    'Situación vivida',
+    'Creencia corregida',
+    'Error común con su corrección',
+    'Antes/después de una instrucción',
+    'Pregunta con respuesta inmediata',
+    'Dato verificable de la ficha',
+  ],
+  situations: [
+    'Usa IA a ratos y sin criterio',
+    'Quiere empezar y no sabe por dónde',
+    'Dueño de pyme con datos dispersos',
+    'Directivo de colegio que decide cómo adoptar IA',
+    'Docente que debe enseñar con IA',
+  ],
 };
 
 export function isStatus(value: unknown): value is Status {
@@ -225,6 +521,13 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
     weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
     time: `${get('hour')}:${get('minute')}`,
   };
+}
+
+/** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
+export function weekStart(now: Date, timezone: string): Date {
+  const { date, weekday } = localClock(now, timezone);
+  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * 86_400_000);
+  return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
 /**
@@ -289,6 +592,8 @@ export type NewItem = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   scheduled_at: string | null;
   first_comment: string;
 };
@@ -297,11 +602,17 @@ export type NewItemResult =
   | { ok: true; item: NewItem }
   | { ok: false; field: 'title' | 'format' | 'scheduled_at'; error: string };
 
+/** El gancho y la situación solo valen si están en la taxonomía; cualquier otro valor se descarta. */
+export function inTaxonomy(list: string[], value: string): string {
+  return list.includes(value.trim()) ? value.trim() : '';
+}
+
 /**
  * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
- * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
+ * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida;
+ * el gancho y la situación se descartan si no están en la taxonomía.
  */
-export function normalizeNewItem(input: unknown): NewItemResult {
+export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemResult {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '');
   const title = text('title').trim();
@@ -325,6 +636,8 @@ export function normalizeNewItem(input: unknown): NewItemResult {
       service: text('service'),
       funnel: text('funnel'),
       cta: text('cta'),
+      hook: inTaxonomy(taxonomy.hooks, text('hook')),
+      situation: inTaxonomy(taxonomy.situations, text('situation')),
       scheduled_at,
       first_comment: text('first_comment'),
     },
@@ -348,8 +661,8 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
     .join(' ');
   if (EMOJI.test(visualText)) problems.push('La pieza visual no admite emojis.');
   EMOJI.lastIndex = 0;
-  if (format === 'carrusel' && (slides.length < 2 || slides.length > 10)) {
-    problems.push('Un carrusel necesita entre 2 y 10 láminas.');
+  if (format === 'carrusel' && (slides.length < 4 || slides.length > 8)) {
+    problems.push('Un carrusel necesita entre 4 y 8 láminas.');
   }
   if ((format === 'post' || format === 'story') && slides.length !== 1) {
     problems.push('Un post o story necesita exactamente una lámina.');
@@ -359,6 +672,39 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   }
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
   return problems;
+}
+
+/** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
+export const CTA_WORD_WINDOW = 10;
+
+/** La palabra de CTA como se guarda y se compara: sin tildes ni mayúsculas, en mayúsculas. */
+export function normalizeCtaWord(word: string): string {
+  return word
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .trim()
+    .toUpperCase();
+}
+
+/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
+/** Las reglas aplicadas que informó el agente, sin las entradas mal formadas. */
+export function appliedRules(value: unknown): AppliedRule[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const base = typeof entry?.base === 'string' ? entry.base.trim() : '';
+    const rule = typeof entry?.rule === 'string' ? entry.rule.trim() : '';
+    return base && rule ? [{ base, rule }] : [];
+  });
+}
+
+export function ctaWordViolations(word: string, recent: string[]): string[] {
+  const normalized = normalizeCtaWord(word);
+  if (!normalized) return ['Falta la palabra de CTA.'];
+  if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
+  if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
+    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
+  }
+  return [];
 }
 
 const WORDS_PER_SECOND = 3;
@@ -494,4 +840,115 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
 
 export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
+}
+
+/** Mayor tabla que arma la diferencia por líneas; por encima se muestra todo como reemplazado. */
+const MAX_DIFF_CELLS = 4_000_000;
+
+/** Diferencia línea a línea entre dos textos (subsecuencia común más larga). */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const same = (lines: string[]) => lines.map((text): DiffLine => ({ op: 'same', text }));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const middle: DiffLine[] = [];
+  if (midA.length * midB.length > MAX_DIFF_CELLS) {
+    middle.push(...midA.map((text): DiffLine => ({ op: 'remove', text })));
+    middle.push(...midB.map((text): DiffLine => ({ op: 'add', text })));
+  } else {
+    // lcs[i][j]: largo de la subsecuencia común de midA[i..] y midB[j..].
+    const lcs = Array.from({ length: midA.length + 1 }, () => new Array<number>(midB.length + 1).fill(0));
+    for (let i = midA.length - 1; i >= 0; i--) {
+      for (let j = midB.length - 1; j >= 0; j--) {
+        lcs[i][j] = midA[i] === midB[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        middle.push({ op: 'same', text: midA[i++] });
+        j++;
+      } else if (j < midB.length && (i === midA.length || lcs[i][j + 1] > lcs[i + 1][j])) {
+        middle.push({ op: 'add', text: midB[j++] });
+      } else {
+        middle.push({ op: 'remove', text: midA[i++] });
+      }
+    }
+  }
+  return [...same(a.slice(0, start)), ...middle, ...same(a.slice(endA))];
+}
+
+function isAnnotationTarget(value: unknown): value is AnnotationTarget {
+  return value === 'general' || value === 'copy' || value === 'guion' || (Number.isInteger(value) && (value as number) >= 1);
+}
+
+/**
+ * Las anotaciones que manda la persona, sin las vacías. Un texto suelto es una anotación
+ * general, como antes de que existieran los destinos. Null si alguna no tiene forma válida.
+ */
+export function normalizeAnnotations(input: unknown): Annotation[] | null {
+  if (typeof input === 'string') return input.trim() ? [{ target: 'general', text: input.trim() }] : [];
+  if (!Array.isArray(input)) return null;
+  const annotations: Annotation[] = [];
+  for (const entry of input) {
+    const { target, text } = (entry ?? {}) as Record<string, unknown>;
+    if (!isAnnotationTarget(target) || typeof text !== 'string') return null;
+    if (text.trim()) annotations.push({ target, text: text.trim() });
+  }
+  return annotations;
+}
+
+export function annotationLabel(target: AnnotationTarget): string {
+  if (typeof target === 'number') return `Lámina ${target}`;
+  return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+}
+
+/** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
+export function annotationList(annotations: Annotation[]): string {
+  return annotations.map(({ target, text }) => `- ${annotationLabel(target)}: ${text}`).join('\n');
+}
+
+/**
+ * Las láminas (desde 1) que cambiaron de una versión a otra sin que una anotación las pidiera.
+ * Una anotación general vale para toda la pieza: con ella ningún cambio sobra.
+ */
+export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotations: Annotation[]): number[] {
+  if (annotations.some((annotation) => annotation.target === 'general')) return [];
+  const asked = new Set(annotations.map((annotation) => annotation.target));
+  const text = (slide?: Slide) =>
+    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '']) : '';
+  const changed: number[] = [];
+  for (let index = 0; index < Math.max(before.length, after.length); index++) {
+    if (!asked.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
+  }
+  return changed;
+}
+
+export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
+  return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
+}
+
+/**
+ * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
+ * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
+ * palabra de CTA va con el copy, que la pide en su cierre; una pieza sin palabra toma la nueva.
+ */
+export function withRegenerated<T extends { copy: string; cta_word: string; slides: Slide[] }>(
+  current: T,
+  output: { copy: string; cta_word: string; slides: Slide[] },
+  target: RegenerationTarget,
+): T {
+  if (target === 'copy') return { ...current, copy: output.copy, cta_word: output.cta_word };
+  const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
+  return { ...current, slides, cta_word: current.cta_word || output.cta_word };
 }

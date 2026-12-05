@@ -778,6 +778,10 @@ a:focus-visible {
   color: color-mix(in srgb, var(--red) 80%, var(--text));
 }
 
+.banner.warning {
+  background: color-mix(in srgb, var(--yellow) 16%, transparent);
+}
+
 .banner.flush {
   margin: 10px 10px 0;
 }
@@ -859,6 +863,18 @@ a:focus-visible {
 
 .row :is(input, select):focus {
   color: var(--text);
+}
+
+.annotations .row {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.annotations textarea {
+  flex: 1;
+  resize: vertical;
+  background: none;
 }
 
 .script,
@@ -1297,6 +1313,17 @@ a:focus-visible {
 .file-item.active {
   font-weight: 600;
   color: var(--accent);
+}
+
+.item-runs .run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-runs .chat {
+  max-height: 420px;
+  padding: 12px 4px 16px;
 }
 
 .run-dot {
@@ -2200,4 +2227,142 @@ a:focus-visible {
   max-width: 100%;
   max-height: 70vh;
   border-radius: 16px;
+}
+
+.sheet-body.columns.history {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  min-height: 360px;
+}
+
+.history-list {
+  gap: 0;
+  padding: 6px 0;
+}
+
+.history-list .list-row.active {
+  background: var(--accent-soft);
+}
+
+.history-compare {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.diff {
+  margin: 0;
+  padding: 10px 0;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff > div {
+  padding: 0 12px;
+}
+
+.diff-add {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+}
+
+.diff-remove {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 980px;
+}
+
+.log-filters input:not([type]) {
+  flex: 1;
+  min-width: 140px;
+}
+
+.log-row summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.log-row + .log-row {
+  border-top: 1px solid var(--separator);
+}
+
+.log-row summary > * {
+  flex-shrink: 0;
+}
+
+.log-row .log-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-row.error .log-level {
+  color: var(--red);
+}
+
+.log-row.warn .log-level {
+  color: var(--orange);
+}
+
+.log-event {
+  font-family: ui-monospace, monospace;
+}
+
+.log-detail {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.rules ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.learning {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.learning + .learning {
+  border-top: 1px solid var(--separator);
+}
+
+.learning textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+}
+
+.learning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.learning-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
