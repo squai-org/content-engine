@@ -13,12 +13,14 @@ import {
   type Action,
   type AppStatus,
   InputError,
+  inTaxonomy,
   isFormat,
   isStatus,
   isTime,
   LOG_LEVELS,
   type LogQuery,
   normalizeNewItem,
+  performanceOf,
   weekStart,
 } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -187,7 +189,8 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    return c.json(await instagram.insights(c.req.query('refresh') === '1'));
+    const insights = await instagram.insights(c.req.query('refresh') === '1');
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
   });
 
   app.post('/api/templates/preview', async (c) => {
@@ -273,6 +276,8 @@ export function createApp(ctx: Context): Hono {
       services: clean(body.services),
       funnel: clean(body.funnel),
       ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
     };
     store.setSetting('taxonomy', taxonomy);
     return c.json(taxonomy);
@@ -292,7 +297,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json());
+    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
     return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
   });
@@ -315,6 +320,11 @@ export function createApp(ctx: Context): Hono {
     const patch: ItemPatch = {};
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
+    }
+    const taxonomy = store.getTaxonomy();
+    for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
+      const value = body[field];
+      if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
     if (body.scheduled_at === null) patch.scheduled_at = null;

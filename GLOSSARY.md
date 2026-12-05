@@ -47,3 +47,11 @@ _Avoid_: conexión (para la cuenta completa), perfil, Meta
 **Registro**:
 Un evento del servidor (arranque, error de una ruta) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
+
+**Gancho**:
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+_Avoid_: hook (en prosa), arquetipo
+
+**Situación**:
+El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
+_Avoid_: segmento, perfil, público

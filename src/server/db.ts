@@ -142,6 +142,8 @@ const ITEM_COLUMNS = [
   'service',
   'funnel',
   'cta',
+  'hook',
+  'situation',
   'scheduled_at',
   'copy',
   'spec',
@@ -183,6 +185,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
+  }
+  for (const column of ['hook', 'situation']) {
+    if (!itemColumns.some((existing) => existing.name === column)) {
+      db.exec(`ALTER TABLE items ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    }
   }
   const jobColumns = db.prepare('PRAGMA table_info(jobs)').all() as Row[];
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -233,8 +240,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const id = randomUUID();
       const at = now();
       db.prepare(
-        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         input.title,
@@ -244,6 +251,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.service ?? '',
         input.funnel ?? '',
         input.cta ?? '',
+        input.hook ?? '',
+        input.situation ?? '',
         input.scheduled_at ?? null,
         at,
         at,
@@ -593,7 +602,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     getTaxonomy(): Taxonomy {
-      return getSetting('taxonomy', DEFAULT_TAXONOMY);
+      return { ...DEFAULT_TAXONOMY, ...getSetting<Partial<Taxonomy>>('taxonomy', {}) };
     },
 
     getPlanning(): Planning {
