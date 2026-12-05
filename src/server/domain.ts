@@ -67,6 +67,19 @@ export type Item = {
 
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
+/** El evento del historial con las cifras sin respaldo que quedaron en una versión de la pieza. */
+export const FIGURES_EVENT = 'cifras';
+
+/**
+ * Las cifras sin respaldo de la versión actual, o null si no tiene. `events` va del más nuevo al
+ * más viejo: el evento de cifras queda justo antes de la propuesta o los ajustes que cierran esa versión.
+ */
+export function currentFigures(events: ItemEvent[]): string | null {
+  const version = events.findIndex((event) => event.kind === 'propuesta' || event.kind === 'ajustes');
+  const previous = version < 0 ? undefined : events[version + 1];
+  return previous?.kind === FIGURES_EVENT ? previous.detail : null;
+}
+
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 

@@ -171,3 +171,13 @@ test('comparar marca las piezas que solo están en una corrida', async () => {
   assert.match(text, /post-a \| solo en a/);
   assert.match(text, /carrusel-a \| solo en b/);
 });
+
+test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
+  const tick = { now: 0 };
+  const withFigure = { ...proposal, copy: 'Delegar bien ahorra un 37 % del tiempo.' };
+  const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, cta: 'Ahorra 8 horas' } }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [carrusel, grabado], workspace: workspace(), run, clock: () => tick.now });
+  assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);
+  assert.match(result.pieces[1].violations.join('\n'), /Cifras sin respaldo[^\n]*"8 horas"/);
+  assert.match(renderReport(result), /Incumple:\n- Cifras sin respaldo/);
+});

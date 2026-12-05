@@ -26,6 +26,12 @@ const SPECS: Record<Kind, KindSpec> = {
 
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
 
+/** La base que escribe el planner con lo que trae de la web cada semana. */
+export const WEEKLY_RESEARCH = 'research-semanal.md';
+const LEARNINGS = 'aprendizajes.md';
+/** Bases que escribe un agente, no una persona: no respaldan cifras. */
+const AGENT_BASES = [WEEKLY_RESEARCH, LEARNINGS];
+
 export const ENGINES = ['nativo', 'hyperframes'] as const;
 export type Engine = (typeof ENGINES)[number];
 export type TemplateInfo = {
@@ -216,12 +222,19 @@ export function createWorkspace(root: string, seedDir: string) {
       return name ? read('servicios', name) : null;
     },
 
+    /** El texto de las bases que mantiene una persona: sin fichas de servicio, research semanal ni aprendizajes. */
+    humanBases(): string[] {
+      return list('bases')
+        .filter((name) => !AGENT_BASES.includes(name))
+        .map((name) => read('bases', name) ?? '');
+    },
+
     tokens(): string {
       return read('templates', 'tokens.css') ?? '';
     },
 
     appendLearning(text: string): void {
-      const path = join(root, 'bases', 'aprendizajes.md');
+      const path = join(root, 'bases', LEARNINGS);
       mkdirSync(dirname(path), { recursive: true });
       appendFileSync(path, `\n- ${text.trim().replace(/\s+/g, ' ')}\n`);
     },

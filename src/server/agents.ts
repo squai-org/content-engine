@@ -3,6 +3,7 @@ import * as lifecycle from './lifecycle.ts';
 import {
   buildEdit,
   type EditPlan,
+  FIGURES_EVENT,
   FORMATS,
   type Format,
   type Item,
@@ -16,9 +17,10 @@ import {
   type Transcript,
   type Usage,
 } from './domain.ts';
+import { type Figure, unsupportedFigures } from './figures.ts';
 import { mediaFolder } from './media.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
-import type { TemplateInfo } from './workspace.ts';
+import { type TemplateInfo, WEEKLY_RESEARCH } from './workspace.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -448,6 +450,87 @@ function editProblems(output: EditProposal, transcript: Transcript): string[] {
 }
 
 /**
+ * Lo que respalda una cifra de la pieza: la ficha de su servicio y las bases que mantiene una
+ * persona. No cuentan las fichas de otros servicios, el research semanal ni la idea de la pieza.
+ */
+function figureSources(ctx: PromptContext, item: Item): string[] {
+  const sheet = item.service ? ctx.workspace.serviceSheet(item.service) : null;
+  return [sheet ?? '', ...ctx.workspace.humanBases()];
+}
+
+/** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
+function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
+  const slides = slidesOf(output)
+    .filter((slide) => !slide.source?.trim())
+    .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
+  return unsupportedFigures([output.copy ?? '', output.script ?? '', ...slides], figureSources(ctx, item));
+}
+
+/** Cifras sin respaldo de un plan de edición. Lo que dice la persona en el video grabado también las respalda. */
+function editFigures(ctx: PromptContext, item: Item, output: EditProposal, transcript: Transcript): Figure[] {
+  const plan = normalizePlan(output, transcript);
+  const texts = [
+    output.copy ?? '',
+    output.script ?? '',
+    plan.hook,
+    plan.cta,
+    ...plan.fixes.map((fix) => fix.text),
+    ...plan.moments.map((moment) => moment.text),
+  ];
+  const said = transcript.words.map((word) => word.text).join(' ');
+  return unsupportedFigures(texts, [...figureSources(ctx, item), said]);
+}
+
+const figuresProblem = (figures: Figure[]) =>
+  `Cifras sin respaldo en la ficha del servicio ni en las bases; quítalas o usa solo las de esas fuentes: ${figures
+    .map((figure) => `"${figure.text}"`)
+    .join(', ')}.`;
+
+/** Cómo se revisa una versión de la pieza: las reglas en código y las cifras sin respaldo. */
+type Review<T> = { rules: (output: T) => string[]; figures: (output: T) => Figure[] };
+
+function problemsOf<T>(review: Review<T>): (output: T) => string[] {
+  return (output) => {
+    const figures = review.figures(output);
+    return [...review.rules(output), ...(figures.length ? [figuresProblem(figures)] : [])];
+  };
+}
+
+function proposalReview(ctx: PromptContext, item: Item): Review<Proposal> {
+  return {
+    rules: (output) => proposalProblems(item.format, output),
+    figures: (output) => proposalFigures(ctx, item, output),
+  };
+}
+
+function editReview(ctx: PromptContext, item: Item, transcript: Transcript): Review<EditProposal> {
+  return {
+    rules: (output) => editProblems(output, transcript),
+    figures: (output) => editFigures(ctx, item, output, transcript),
+  };
+}
+
+/**
+ * Pide una versión de la pieza y la revisa, con reintento. Si la última respuesta incumple reglas,
+ * la ejecución falla. Si solo le quedan cifras sin respaldo, la versión sigue a revisión y las
+ * cifras quedan en el historial de la pieza para que decida la persona.
+ */
+async function askVersion<T>(
+  run: Run,
+  item: Item,
+  question: { prompt: string; schema: object; failure: string; review: Review<T> },
+): Promise<T> {
+  const { prompt, schema, failure, review } = question;
+  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review) });
+  const output = answers[answers.length - 1];
+  const broken = review.rules(output);
+  if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
+  const figures = review.figures(output);
+  if (figures.length) run.ctx.store.addEvent(item.id, FIGURES_EVENT, figures.map((figure) => figure.text).join(', '));
+  return output;
+}
+
+/**
  * Lo que se le pide al productor para producir una pieza, y cómo se revisa lo que responde. Con
  * `transcript` la pieza es un reel con video grabado y se le pide el plan de edición. Lo comparte
  * la ejecución real y el set de regresión (regression.ts), para que midan lo mismo.
@@ -458,16 +541,18 @@ export function productionRequest(
   transcript?: Transcript,
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   if (transcript) {
+    const check = problemsOf(editReview(ctx, item, transcript));
     return {
       prompt: withContract(editPrompt(ctx, item, transcript), EDIT_SCHEMA),
       schema: EDIT_SCHEMA,
-      check: (output) => editProblems(output as EditProposal, transcript),
+      check: (output) => check(output as EditProposal),
     };
   }
+  const check = problemsOf(proposalReview(ctx, item));
   return {
     prompt: withContract(producePrompt(ctx, item), PROPOSAL_SCHEMA),
     schema: PROPOSAL_SCHEMA,
-    check: (output) => proposalProblems(item.format, output as Proposal),
+    check: (output) => check(output as Proposal),
   };
 }
 
@@ -477,14 +562,12 @@ async function propose<T extends Proposal>(
   prompt: string,
   schema: object,
 ): Promise<T> {
-  const { answers, problems } = await askChecked<T>(run, {
+  const output = await askVersion<T>(run, item, {
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    check: (output) => proposalProblems(item.format, output),
+    review: proposalReview(run.ctx, item),
   });
-  if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
-  const output = answers[answers.length - 1];
   return { ...output, slides: slidesOf(output) };
 }
 
@@ -509,14 +592,12 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising ? editRevisePrompt(ctx, item, transcript) : editPrompt(ctx, item, transcript);
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
-  const { answers, problems } = await askChecked<EditProposal>(run, {
+  const output = await askVersion<EditProposal>(run, item, {
     prompt,
     schema,
     failure: 'La edición incumple reglas',
-    check: (output) => editProblems(output, transcript),
+    review: editReview(ctx, item, transcript),
   });
-  if (problems.length) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
-  const output = answers[answers.length - 1];
   const plan = normalizePlan(output, transcript);
 
   const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
@@ -630,7 +711,7 @@ async function plan(run: Run): Promise<void> {
   if (output.research?.trim()) {
     ctx.workspace.write(
       'bases',
-      'research-semanal.md',
+      WEEKLY_RESEARCH,
       `# Research semanal\n\nSemana del ${from} al ${to}. Lo escribe el planner y se reemplaza cada semana.\n\n${output.research.trim()}\n`,
     );
   }
