@@ -12,6 +12,7 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
+  diffLines,
   InputError,
   inTaxonomy,
   isFormat,
@@ -398,8 +399,39 @@ export function createApp(ctx: Context): Hono {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
     const body = (await c.req.json()) as { content?: string };
-    workspace.write(kind, c.req.param('name'), body.content ?? '');
+    workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
+  });
+
+  app.get('/api/files/:kind/:name/versions', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return c.json(workspace.versions(kind, c.req.param('name')));
+  });
+
+  app.get('/api/files/:kind/:name/versions/:id', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const found = workspace.version(kind, c.req.param('name'), Number(c.req.param('id')));
+    return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
+  });
+
+  app.get('/api/files/:kind/:name/diff', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const name = c.req.param('name');
+    const from = workspace.version(kind, name, Number(c.req.query('from')));
+    const to = workspace.version(kind, name, Number(c.req.query('to')));
+    if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
+    return c.json(diffLines(from.content, to.content));
+  });
+
+  app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
+      ? c.json({ ok: true })
+      : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.delete('/api/files/:kind/:name', (c) => {
