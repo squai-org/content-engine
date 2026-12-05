@@ -3,7 +3,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
-import type { ServerSample as Sample, ServerSnapshot } from './domain.ts';
+import { DAY_MS, type ServerSample as Sample, type ServerSnapshot } from './domain.ts';
 import { mediaFolder } from './media.ts';
 
 type Egress = { month: string; bytes: number; last: number };
@@ -152,7 +152,7 @@ export function createMonitor(config: Config, store: Store) {
         disk,
         egress: { month, bytes: egressBytes },
         uptime: os.uptime(),
-        jobsToday: store.countJobsSince(new Date(Date.now() - 86400000).toISOString()),
+        jobsToday: store.countJobsSince(new Date(Date.now() - DAY_MS).toISOString()),
         warnings,
         history: history(),
       };

@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+/** Los campos del frontmatter de un agente de la semilla, como texto. */
+function frontmatter(agent: string): Record<string, string> {
+  const text = readFileSync(`seed/.claude/agents/${agent}.md`, 'utf8');
+  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
+  return Object.fromEntries(
+    block.split(/\r?\n/).map((line) => {
+      const at = line.indexOf(':');
+      return [line.slice(0, at).trim(), line.slice(at + 1).trim()];
+    }),
+  );
+}
+
+for (const agent of ['planner', 'productor', 'revisor']) {
+  test(`el ${agent} de la semilla declara tope de turnos, esfuerzo y modelo por ID`, () => {
+    const fields = frontmatter(agent);
+    assert.match(fields.maxTurns ?? '', /^[1-9]\d*$/);
+    assert.ok(['low', 'medium', 'high', 'xhigh', 'max'].includes(fields.effort), `effort: ${fields.effort}`);
+    // Un ID completo (claude-sonnet-5-5), no un alias (sonnet, opus, haiku) que cambia de modelo sin aviso.
+    assert.match(fields.model ?? '', /^claude-[a-z]+-\d+(-\d+)*$/);
+  });
+}

@@ -20,6 +20,7 @@ function harness(run: QueueDeps['run']) {
         return run(job, signal);
       },
       finished: (job) => outcomes.push(`finished ${job.id}`),
+      retried: () => {},
       failed: (job, error) => outcomes.push(`failed ${job.id} ${error}`),
       cancelled: (job) => outcomes.push(`cancelled ${job.id}`),
     });

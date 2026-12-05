@@ -1,5 +1,5 @@
 import { type DragEvent, useMemo, useState } from 'react';
-import { api, FORMAT_LABEL, type ItemView, localClock, STATUS_LABEL, zonedToUtc } from '../api.ts';
+import { api, DAY_MS, FORMAT_LABEL, type ItemView, localClock, STATUS_LABEL, zonedToUtc } from '../api.ts';
 import { Icon, Segmented, Thumb } from '../ui.tsx';
 
 type Mode = 'mes' | 'semana';
@@ -56,7 +56,7 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
     const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
     const start = startOfWeek(first);
     const last = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 0);
-    const weeks = Math.ceil((Math.round((last.getTime() - start.getTime()) / 86400000) + 1) / 7);
+    const weeks = Math.ceil((Math.round((last.getTime() - start.getTime()) / DAY_MS) + 1) / 7);
     return Array.from({ length: weeks * 7 }, (_, index) => addDays(start, index));
   }, [mode, cursor]);
 

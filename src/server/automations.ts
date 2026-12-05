@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Action, type Hook, isTime, localClock, type Status } from './domain.ts';
+import { type Action, type Hook, InputError, isPieceAction, type Job, isTime, localClock, type PieceAction, type Status } from './domain.ts';
 
 /**
  * Automatizaciones: qué agente corre cada acción y cuándo una acción se dispara sola (al entrar
@@ -23,6 +23,17 @@ export const DEFAULT_AUTOMATIONS: Omit<Hook, 'last_fired'>[] = [
     time: '18:00',
     action: 'plan',
     agent: 'planner',
+    enabled: true,
+  },
+  {
+    id: 'informe-semanal',
+    name: 'Informe semanal',
+    trigger: 'weekly',
+    status: null,
+    weekday: 1,
+    time: '08:00',
+    action: 'report',
+    agent: '',
     enabled: true,
   },
   {
@@ -62,25 +73,32 @@ export function agentFor(store: Store, action: Action): string | null {
   return store.listHooks().find((hook) => hook.action === action)?.agent ?? null;
 }
 
-/** Las acciones sobre la pieza que se disparan solas cuando entra a `status`. */
-export function onStatus(store: Store, status: Status): Exclude<Action, 'plan'>[] {
-  const actions: Exclude<Action, 'plan'>[] = [];
-  for (const hook of store.listHooks()) {
-    if (!hook.enabled || hook.trigger !== 'status' || hook.status !== status) continue;
-    if (hook.action !== 'plan') actions.push(hook.action);
-  }
-  return actions;
+/** Las automatizaciones que se disparan solas sobre la pieza cuando entra a `status`. */
+export function onStatus(store: Store, status: Status): (Hook & { action: PieceAction })[] {
+  return store
+    .listHooks()
+    .filter((hook): hook is Hook & { action: PieceAction } =>
+      hook.enabled && hook.trigger === 'status' && hook.status === status && isPieceAction(hook.action),
+    );
 }
 
-function enqueue(store: Store, hook: Hook): void {
-  store.enqueue(hook.action, hook.agent, null);
+function enqueue(store: Store, hook: Hook): Job | null {
+  return store.enqueue(hook.action, hook.agent, null);
+}
+
+/** Deja el registro de que `hook` se disparó, con su pieza si es de una pieza y la ejecución que encoló. */
+export function logFired(ctx: Pick<Context, 'log'>, hook: Hook, refs: { item_id?: string; job_id?: string }): void {
+  ctx.log.info('automatizacion.disparada', `Se disparó la automatización "${hook.name}"`, {
+    ...refs,
+    details: { automation: hook.id },
+  });
 }
 
 /**
  * Dispara las automatizaciones semanales prendidas cuyo día y hora ya llegaron en el reloj local.
  * Cada una se dispara una vez por día aunque el reloj pase varias veces. Devuelve las que disparó.
  */
-export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config'>): Hook[] {
+export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config' | 'log'>): Hook[] {
   const clock = localClock(ctx.now(), ctx.config.timezone);
   const fired: Hook[] = [];
   for (const hook of ctx.store.listHooks()) {
@@ -88,7 +106,8 @@ export function tickWeekly(ctx: Pick<Context, 'store' | 'now' | 'config'>): Hook
     if (hook.weekday !== clock.weekday || clock.time < hook.time) continue;
     if (hook.last_fired === clock.date) continue;
     ctx.store.updateHook(hook.id, { last_fired: clock.date });
-    enqueue(ctx.store, hook);
+    const job = enqueue(ctx.store, hook);
+    logFired(ctx, hook, job ? { job_id: job.id } : {});
     fired.push(hook);
   }
   return fired;
@@ -112,28 +131,29 @@ export type AutomationEdit = Partial<Pick<Hook, 'enabled' | 'agent' | 'weekday' 
  * semanales, día y hora. Lanza un Error con el motivo si algo no vale.
  */
 export function parseEdit(hook: Hook, body: unknown, agents: string[]): AutomationEdit {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Cambio inválido.');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new InputError('Cambio inválido.');
   const patch: AutomationEdit = {};
   for (const [key, value] of Object.entries(body)) {
     if (key === 'enabled') {
-      if (typeof value !== 'boolean') throw new Error('enabled debe ser verdadero o falso.');
+      if (typeof value !== 'boolean') throw new InputError('enabled debe ser verdadero o falso.');
       patch.enabled = value;
     } else if (key === 'agent') {
-      if (typeof value !== 'string' || !agents.includes(value)) throw new Error(`No existe el agente ${value}.`);
+      if (hook.action === 'report') throw new InputError('El informe semanal no usa agente.');
+      if (typeof value !== 'string' || !agents.includes(value)) throw new InputError(`No existe el agente ${value}.`);
       patch.agent = value;
     } else if (key === 'weekday' || key === 'time') {
-      if (hook.trigger !== 'weekly') throw new Error('Solo una automatización semanal tiene día y hora.');
+      if (hook.trigger !== 'weekly') throw new InputError('Solo una automatización semanal tiene día y hora.');
       if (key === 'weekday') {
         if (!Number.isInteger(value) || (value as number) < 0 || (value as number) > 6) {
-          throw new Error('El día va de 0 (domingo) a 6.');
+          throw new InputError('El día va de 0 (domingo) a 6.');
         }
         patch.weekday = value as number;
       } else {
-        if (!isTime(value)) throw new Error('La hora va como HH:MM.');
+        if (!isTime(value)) throw new InputError('La hora va como HH:MM.');
         patch.time = value;
       }
     } else {
-      throw new Error(`${key} no se puede cambiar.`);
+      throw new InputError(`${key} no se puede cambiar.`);
     }
   }
   return patch;

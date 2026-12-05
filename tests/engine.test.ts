@@ -11,6 +11,7 @@ import {
   buildEdit,
   localClock,
   normalizePlan,
+  performanceOf,
   proposalViolations,
   sceneSeconds,
 } from '../src/server/domain.ts';
@@ -29,6 +30,32 @@ test('reglas de la propuesta', () => {
   assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }]).length, 1);
   assert.equal(proposalViolations('carrusel', 'Copy', [slide]).length, 1);
   assert.equal(proposalViolations('post', '', [slide]).length, 1);
+});
+
+test('un carrusel lleva entre 4 y 8 láminas', () => {
+  const slides = (count: number) => Array.from({ length: count }, () => slide);
+  const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+});
+
+test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
+  const inputs: { prompt: string; schema: object }[] = [];
+  const { ctx } = setup(async ({ prompt, schema }) => {
+    inputs.push({ prompt, schema });
+    return { ...proposal, slides: proposal.slides.map(({ kicker, ...rest }) => rest) };
+  });
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  await ctx.queue.work();
+  // El contrato del final repite el JSON Schema, donde kicker sigue como propiedad opcional.
+  assert.doesNotMatch(inputs[0].prompt.split('Responde únicamente con un objeto JSON')[0], /kicker/);
+  const schema = inputs[0].schema as { properties: { slides: { items: { required: string[] } } } };
+  assert.ok(!schema.properties.slides.items.required.includes('kicker'));
+  const stored = ctx.store.getItem(item.id);
+  assert.equal(stored?.status, 'revision');
+  assert.ok(stored?.spec?.slides.every((one) => one.kicker === ''));
 });
 
 test('html de lámina escapa contenido', () => {
@@ -71,8 +98,8 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(await ctx.queue.work(), true);
   let item = ctx.store.getItem(id);
   assert.equal(item?.status, 'revision');
-  assert.equal(item?.assets.length, 2);
-  assert.equal(rendered.length, 2);
+  assert.equal(item?.assets.length, proposal.slides.length);
+  assert.equal(rendered.length, proposal.slides.length);
   assert.equal(rendered[0].width, 1080);
   assert.match(rendered[0].html, /La IA no piensa por ti/);
 
@@ -93,11 +120,12 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(item?.status, 'revision');
   assert.equal(item?.copy, 'Copy ajustado.');
   assert.equal(item?.iteration, 2);
-  assert.equal(item?.notes, '');
+  assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
-  assert.match(
-    readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'),
-    /Evitar la palabra revolución/,
+  // El aprendizaje queda pendiente de aprobación, ligado a la pieza.
+  assert.deepEqual(
+    ctx.store.listLearnings('pendiente').map((learning) => [learning.text, learning.item_id]),
+    [['Evitar la palabra revolución.', id]],
   );
 
   const unscheduled = await app.request(`/api/items/${id}`, {
@@ -149,7 +177,9 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
-  assert.ok(inputs[0].prompt.startsWith('Crea la propuesta de esta pieza de Instagram.'));
+  // Las bases del manifiesto abren el prompt, para aprovechar la caché.
+  assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
+  assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza de Instagram.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
@@ -198,8 +228,8 @@ test('planner crea ideas y encola producción', async () => {
   assert.equal(items[0].scheduled_at, '2026-11-17T17:00:00.000Z');
   assert.equal(items[1].format, 'carrusel');
   assert.equal(ctx.store.listJobs().filter((job) => job.action === 'produce').length, 2);
-  const research = readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8');
   const week = nextWeek(ctx.now(), ctx.config.timezone);
+  const research = readFileSync(join(ctx.workspace.root, `research/${week.from}.md`), 'utf8');
   assert.ok(research.startsWith(`# Research semanal\n\nSemana del ${week.from} al ${week.to}.`));
   assert.match(research, /Cierre de año/);
 });
@@ -250,7 +280,10 @@ test('api: estado, conexión y analítica de instagram', async () => {
 
   instagram.connected = true;
   assert.equal(await status(), true);
-  assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), instagram.stats);
+  assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
+    ...instagram.stats,
+    performance: performanceOf([], [], ctx.now()),
+  });
   const connections = (await (await app.request('/api/connections', { headers })).json()) as {
     instagram: { connected: boolean };
   };
@@ -351,11 +384,27 @@ test('el planner reintenta cuando no propone ideas', async () => {
   assert.equal(ctx.store.listItems().length, 1);
   assert.equal(ctx.store.listJobs().find((entry) => entry.id === job?.id)?.status, 'done');
   assert.match(
-    readFileSync(join(ctx.workspace.root, 'bases/research-semanal.md'), 'utf8'),
+    ctx.workspace.latestResearch()?.content ?? '',
     /Research semanal: Instagram/,
   );
   const kinds = ctx.store.listJobEvents(job?.id as string).map((event) => event.kind);
   assert.deepEqual(kinds, ['prompt', 'step', 'prompt', 'step']);
+});
+
+test('la planificación de semilla pide 4 piezas en 4 franjas, una por día', async () => {
+  const prompts: string[] = [];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return { items: [planned], research: '' };
+  });
+  const { pieces, slots } = ctx.store.getPlanning();
+  assert.equal(pieces, 4);
+  assert.equal(slots.length, pieces);
+  assert.equal(new Set(slots.map((slot) => slot.weekday)).size, pieces);
+  ctx.store.enqueue('plan', 'planner', null);
+  await ctx.queue.work();
+  assert.match(prompts[0], /Cantidad: 4 piezas/);
+  assert.match(prompts[0], /Horarios preferidos de publicación: lunes 12:00, martes 12:00, jueves 12:00, viernes 12:00\./);
 });
 
 test('cancelar una ejecución en curso y en cola', async () => {
@@ -389,6 +438,33 @@ test('cancelar una ejecución en curso y en cola', async () => {
   assert.equal(await ctx.queue.work(), false);
 });
 
+test('el detalle de la pieza trae sus ejecuciones en orden y solo las suyas', async () => {
+  const { ctx } = setup(async () => structuredClone(proposal));
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const item = await reach(ctx, 'revision');
+  const other = await reach(ctx, 'revision', { title: 'otra', format: 'carrusel' });
+  await app.request(`/api/items/${item.id}/run`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ action: 'produce' }),
+  });
+
+  const detail = await app.request(`/api/items/${item.id}`, { headers });
+  const body = (await detail.json()) as { jobs: { id: string; item_id: string; action: string; status: string }[] };
+  assert.deepEqual(
+    body.jobs.map((job) => [job.action, job.status]),
+    [
+      ['produce', 'done'],
+      ['produce', 'queued'],
+    ],
+  );
+  assert.ok(body.jobs.every((job) => job.item_id === item.id));
+  const otherJobs = ctx.store.listJobs().filter((job) => job.item_id === other.id);
+  assert.equal(otherJobs.length, 1);
+  assert.ok(!body.jobs.some((job) => job.id === otherJobs[0].id));
+});
+
 test('regenerar una propuesta y reejecutar una ejecución', async () => {
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
   const app = createApp(ctx);
@@ -415,7 +491,7 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  assert.equal(rendered.length, 4);
+  assert.equal(rendered.length, 2 * proposal.slides.length);
   assert.equal(existsSync(stale), false);
 
   const [last] = ctx.store.listJobs();
@@ -714,6 +790,8 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     prompts.push(prompt);
     return {
       copy: 'Un agente decide solo.',
+      rules: [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }],
+      cta_word: 'LISTA',
       template: 'video-hyperframes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
@@ -743,7 +821,8 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(produced?.footage, `${item.id}/material.mp4`);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material-original.mov')), false);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[0], /skills copy-instagram y edicion-video/);
+  assert.match(prompts[0], /<skill nombre="edicion-video">/);
+  assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
   assert.match(prompts[0], /para video grabado: video-hyperframes\.html\./);
@@ -756,6 +835,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.match(job.data.edit?.words.map((word) => word.text).join(' ') ?? '', /el agente decide$/);
   assert.equal(produced?.spec?.template, 'video-hyperframes.html');
   assert.equal(produced?.spec?.edit?.cta, 'Inscríbete');
+  assert.deepEqual(produced?.spec?.rules, [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }]);
   const steps = ctx.store
     .listJobEvents(ctx.store.latestJob(item.id)?.id as string)
     .filter((event) => event.kind === 'step')
@@ -780,7 +860,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(compositions[1].data.edit?.hook, 'Agentes, [[sin humo]]');
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material.json')), true);
-  assert.match(readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'), /El hook no pregunta/);
+  assert.equal(ctx.store.listLearnings('pendiente')[0].text, 'El hook no pregunta.');
 
   const sample = await app.request('/api/templates/preview', {
     method: 'POST',
@@ -850,7 +930,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
     body: JSON.stringify({ title: 'Ocupa el lunes', scheduled_at: '2026-11-16T17:00:00.000Z' }),
   });
   const { id } = (await created.json()) as { id: string };
-  assert.equal(await next(), '2026-11-18T17:00:00.000Z');
+  assert.equal(await next(), '2026-11-17T17:00:00.000Z');
   assert.equal(await next(`?except=${id}`), '2026-11-16T17:00:00.000Z');
 
   const taxonomy = await app.request('/api/taxonomy', {
@@ -858,9 +938,112 @@ test('api: siguiente horario libre y taxonomía', async () => {
     headers,
     body: JSON.stringify({ pillars: [' Anti-humo ', '', 3], services: 'One', funnel: ['TOFU'] }),
   });
-  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [] };
+  const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [], hooks: [], situations: [] };
   assert.deepEqual(await taxonomy.json(), expected);
   const status = (await (await app.request('/api/status', { headers })).json()) as AppStatus;
   assert.deepEqual(status.taxonomy, expected);
   assert.equal(status.timezone, 'America/Bogota');
+});
+
+test('api: la taxonomía trae ganchos y situaciones de semilla y se editan', async () => {
+  const { ctx } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as AppStatus).taxonomy;
+  const seeded = await status();
+  assert.deepEqual(seeded.hooks, [
+    'Situación vivida',
+    'Creencia corregida',
+    'Error común con su corrección',
+    'Antes/después de una instrucción',
+    'Pregunta con respuesta inmediata',
+    'Dato verificable de la ficha',
+  ]);
+  assert.ok(seeded.situations.length > 0);
+  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe de la semilla.
+  ctx.store.setSetting('taxonomy', { pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] });
+  assert.deepEqual((await status()).hooks, seeded.hooks);
+  const saved = await app.request('/api/taxonomy', {
+    method: 'PUT',
+    headers,
+    body: JSON.stringify({ hooks: [' Mito roto ', ''], situations: ['Dueño de pyme'] }),
+  });
+  assert.deepEqual(await saved.json(), {
+    pillars: [],
+    services: [],
+    funnel: [],
+    ctas: [],
+    hooks: ['Mito roto'],
+    situations: ['Dueño de pyme'],
+  });
+  assert.deepEqual((await status()).hooks, ['Mito roto']);
+});
+
+test('gancho y situación: el planner y la creación manual aceptan y descartan los mismos valores', async () => {
+  const idea = { message: 'm', format: 'post', scheduled_at: '2026-11-17T12:00:00-05:00' };
+  const ideas = [
+    { ...idea, title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
+    { ...idea, title: 'Inventada', hook: 'Clickbait', situation: 'Cualquiera' },
+    { ...idea, title: 'Sin etiquetas' },
+  ];
+  const expected = [
+    { title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
+    { title: 'Inventada', hook: '', situation: '' },
+    { title: 'Sin etiquetas', hook: '', situation: '' },
+  ];
+  const seen = (items: { title: string; hook: string; situation: string }[]) =>
+    items.map(({ title, hook, situation }) => ({ title, hook, situation }));
+
+  const inputs: { prompt: string; schema: object }[] = [];
+  const planned = setup(async ({ agent, prompt, schema }) => {
+    if (agent !== 'planner') return proposal;
+    inputs.push({ prompt, schema });
+    return { items: ideas, research: '' };
+  });
+  planned.ctx.store.enqueue('plan', 'planner', null);
+  await planned.ctx.queue.work();
+  assert.deepEqual(seen(planned.ctx.store.listItems()), expected);
+  assert.match(inputs[0].prompt, /Ganchos: Situación vivida, Creencia corregida,/);
+  assert.match(inputs[0].prompt, /Situaciones: Usa IA a ratos y sin criterio,/);
+  const properties = JSON.stringify(inputs[0].schema);
+  assert.match(properties, /"hook":\{"type":"string"\}/);
+  assert.match(properties, /"situation":\{"type":"string"\}/);
+
+  const manual = setup(async () => proposal);
+  const app = createApp(manual.ctx);
+  const headers = { cookie: await login(app) };
+  for (const entry of ideas) {
+    const created = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify(entry) });
+    assert.equal(created.status, 201);
+  }
+  assert.deepEqual(seen(manual.ctx.store.listItems()), expected);
+});
+
+test('api: la pieza guarda y edita su gancho y su situación dentro de la taxonomía', async () => {
+  const { ctx } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const created = await app.request('/api/items', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'Pieza', format: 'carrusel', hook: 'Situación vivida' }),
+  });
+  const { id, hook, situation } = (await created.json()) as { id: string; hook: string; situation: string };
+  assert.deepEqual([hook, situation], ['Situación vivida', '']);
+  await ctx.queue.work();
+  const patch = async (body: object) =>
+    (await (await app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) })).json()) as {
+      hook: string;
+      situation: string;
+    };
+  assert.deepEqual(await patch({ hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' }), {
+    ...(await patch({})),
+    hook: 'Creencia corregida',
+    situation: 'Docente que debe enseñar con IA',
+  });
+  // Un valor fuera de la taxonomía no pisa el actual; vacío lo quita.
+  const kept = await patch({ hook: 'Clickbait', situation: 'Cualquiera' });
+  assert.deepEqual([kept.hook, kept.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
+  const cleared = await patch({ hook: '' });
+  assert.deepEqual([cleared.hook, cleared.situation], ['', 'Docente que debe enseñar con IA']);
 });

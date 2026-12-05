@@ -1,22 +1,37 @@
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
-import type { Action, Allowed, Item, ItemView, Job, Spec, Status } from './domain.ts';
+import {
+  type Action,
+  DAY_MS,
+  type Allowed,
+  annotationLabel,
+  annotationList,
+  type Item,
+  type ItemView,
+  type Job,
+  type MissingTemplate,
+  isPieceAction,
+  type PieceAction,
+  type RegenerationTarget,
+  type Spec,
+  type Status,
+} from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
 
-const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
+const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
   revise: ['revision', 'ajustes'],
 };
 
-const RUNNING_STATUS: Record<Exclude<Action, 'plan'>, Status> = {
+const RUNNING_STATUS: Record<PieceAction, Status> = {
   produce: 'produciendo',
   revise: 'ajustes',
 };
 
 /** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
-const STALE_MS = 24 * 60 * 60 * 1000;
+const STALE_MS = DAY_MS;
 
 export class LifecycleError extends Error {
   readonly code: 400 | 404 | 409;
@@ -38,15 +53,37 @@ function enter(ctx: Context, item: Item, status: Status, error: string | null = 
 }
 
 function fireAutomations(ctx: Context, item: Item): void {
-  for (const action of automations.onStatus(ctx.store, item.status)) {
+  for (const hook of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
-    if (!current || !RUNNABLE_FROM[action].includes(current.status)) continue;
-    try {
-      queueRun(ctx, action, current);
-    } catch (error) {
-      ctx.store.addEvent(item.id, 'aviso', message(error));
-    }
+    if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
+    // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
+    const pending = ctx.store.latestJob(current.id);
+    if (pending?.action === hook.action && (pending.status === 'queued' || pending.status === 'running')) continue;
+    const job = tryQueueRun(ctx, hook.action, current);
+    if (job) automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
   }
+}
+
+/** Encola la acción de una automatización o de una subida; si no puede, lo deja como aviso en el historial. */
+function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null {
+  try {
+    return queueRun(ctx, action, item);
+  } catch (error) {
+    ctx.store.addEvent(item.id, 'aviso', message(error));
+    return null;
+  }
+}
+
+/** La plantilla que necesita producir la pieza: la de su formato, y en el reel, la de video grabado si lo tiene. */
+function templateNeed(item: Item): MissingTemplate {
+  return { format: item.format, footage: item.format === 'reel' && !!item.footage };
+}
+
+/** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
+function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
+  const { format, footage } = templateNeed(item);
+  if (ctx.workspace.templatesFor(format, footage).length) return null;
+  return `Formato sin plantilla: no hay una plantilla para ${format}${footage ? ' con video grabado' : ''}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -55,12 +92,20 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
-function queueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
+function queueRun(
+  ctx: Context,
+  action: PieceAction,
+  item: Item,
+  target: RegenerationTarget | null = null,
+): Job | null {
   const agent = agentFor(ctx, action);
-  if (action === 'revise' && !item.notes.trim()) {
+  // Una regeneración no necesita anotación: sin ella, el revisor propone otra versión de esa parte.
+  if (action === 'revise' && target === null && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
-  const job = ctx.store.enqueue(action, agent, item.id);
+  const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
+  if (noTemplate) throw new LifecycleError(noTemplate, 400);
+  const job = ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, RUNNING_STATUS[action]);
   return job;
 }
@@ -99,11 +144,15 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
   const can = allowed(item);
+  const slides = item.spec?.slides.length ?? 0;
+  const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > slides);
+  if (missing) throw new LifecycleError(`La pieza no tiene lámina ${missing.target}.`, 400);
   for (const key of changed(item, patch)) {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
     }
-    if (!(key === 'scheduled_at' ? can.date : key === 'format' ? can.format : can.content)) {
+    const editable = { scheduled_at: can.date, format: can.format, conversions: can.conversions }[key as string] ?? can.content;
+    if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
   }
@@ -115,7 +164,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (!can.moves.includes(moved)) {
       throw new LifecycleError('La pieza todavía no tiene una versión.', 409);
     }
-    if (moved === 'ajustes' && !(patch.notes ?? item.notes).trim()) {
+    if (moved === 'ajustes' && !(patch.annotations ?? item.annotations).length) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
     }
     const scheduled = 'scheduled_at' in patch ? patch.scheduled_at : item.scheduled_at;
@@ -142,16 +191,47 @@ export function allowed(item: Item): Allowed {
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
     footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+    regenerate: canRegenerate(item),
+    conversions: item.status === 'publicada',
   };
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(item: Item): ItemView {
-  return { ...item, allowed: allowed(item) };
+export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
+  const noTemplate = missingTemplate(ctx, item) !== null;
+  const can = allowed(item);
+  return {
+    ...item,
+    allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
+    missing_template: noTemplate,
+  };
+}
+
+/** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que regenerar por separado. */
+function canRegenerate(item: Item): boolean {
+  return item.status === 'revision' && item.iteration > 0 && !(item.format === 'reel' && item.footage);
+}
+
+/**
+ * Encola al revisor para regenerar solo `target`, con la anotación que tenga ese destino, si tiene.
+ * El resto de la propuesta se conserva tal cual.
+ */
+export function regenerate(ctx: Context, id: string, target: RegenerationTarget): Job {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!canRegenerate(item)) throw new LifecycleError('Solo se regenera una parte de una pieza en revisión.', 409);
+  if (typeof target === 'number' && target > (item.spec?.slides.length ?? 0)) {
+    throw new LifecycleError(`La pieza no tiene lámina ${target}.`, 400);
+  }
+  const job = queueRun(ctx, 'revise', item, target);
+  if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
+  return job;
 }
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
+  // El informe lo arma el servidor, sin agente.
+  if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {
@@ -168,26 +248,40 @@ function jobItem(ctx: Context, job: Job): Item | null {
 
 export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
+  } else if (job.target !== null) {
+    // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.
+    const used = item.annotations.filter((annotation) => annotation.target === job.target);
+    ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
+    ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
-    ctx.store.addEvent(item.id, 'ajustes', item.notes);
-    ctx.store.updateItem(item.id, { notes: '' });
+    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations));
+    ctx.store.updateItem(item.id, { annotations: [] });
   }
   enter(ctx, item, 'revision');
 }
 
 export function runCancelled(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   // Volver atrás no dispara automatizaciones: si no, entrar a idea encolaría otra producción y desharía la cancelación.
   const back: Status = job.action === 'produce' && item.iteration === 0 ? 'idea' : 'revision';
   ctx.store.setStatus(item.id, back, null);
   ctx.store.addEvent(item.id, 'cancelada', 'Ejecución del agente cancelada');
 }
 
+export function runRetried(ctx: Context, job: Job, error: string): void {
+  ctx.log.warn('cola.reintento', `Intento ${job.attempts} de ${job.action} falló: ${error}`, jobRefs(job));
+}
+
+function jobRefs(job: Job) {
+  return { job_id: job.id, ...(job.item_id ? { item_id: job.item_id } : {}) };
+}
+
 export function runFailed(ctx: Context, job: Job, error: string): void {
+  ctx.log.error('cola.fallo', `La ejecución de ${job.action} falló: ${error}`, jobRefs(job));
   const item = jobItem(ctx, job);
   if (!item) return;
   ctx.store.addEvent(item.id, 'error', error);
@@ -197,11 +291,15 @@ export function runFailed(ctx: Context, job: Job, error: string): void {
 function published(ctx: Context, item: Item, result: Published): void {
   ctx.store.updateItem(item.id, { permalink: result.permalink });
   ctx.store.addEvent(item.id, 'publicada', result.permalink ?? result.id);
-  if (result.warning) ctx.store.addEvent(item.id, 'aviso', result.warning);
+  if (result.warning) {
+    ctx.store.addEvent(item.id, 'aviso', result.warning);
+    ctx.log.error('instagram.aviso', `Se publicó "${item.title}" con un problema: ${result.warning}`, { item_id: item.id });
+  }
   enter(ctx, item, 'publicada');
 }
 
 function publishFailed(ctx: Context, item: Item, error: string): void {
+  ctx.log.error('instagram.publicar', `No se publicó "${item.title}": ${error}`, { item_id: item.id });
   ctx.store.addEvent(item.id, 'error', error);
   enter(ctx, item, 'error', error);
 }
@@ -272,6 +370,7 @@ export function attach(ctx: Context, id: string, asset: string, append: boolean)
 
 export type Version = {
   copy: string;
+  cta_word: string;
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
   render?: (files: Files) => Promise<string[]>;
@@ -294,7 +393,7 @@ export async function recordVersion(
   let updated: Item;
   try {
     signal?.throwIfAborted();
-    updated = ctx.store.updateItem(item.id, { copy: version.copy, spec: version.spec, assets, iteration });
+    updated = ctx.store.updateItem(item.id, { copy: version.copy, cta_word: version.cta_word, spec: version.spec, assets, iteration });
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
     if (version.render) media.prune(item.id, item.assets);
@@ -333,6 +432,6 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   ctx.store.updateItem(id, { footage });
   ctx.store.addEvent(id, 'material', 'Video grabado subido');
   const current = ctx.store.getItem(id);
-  if (current && RUNNABLE_FROM.produce.includes(current.status)) queueRun(ctx, 'produce', current);
+  if (current && RUNNABLE_FROM.produce.includes(current.status)) tryQueueRun(ctx, 'produce', current);
   return ctx.store.getItem(id) as Item;
 }

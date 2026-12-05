@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type Insights, type MediaInsight } from '../api.ts';
+import {
+  api,
+  conversionsSummary,
+  type InsightsView,
+  interactionsOf as interactions,
+  type MediaInsight,
+  PERFORMANCE_DIMENSIONS,
+  type PerformanceDimension,
+  type RankedPiece,
+} from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { connected: boolean };
@@ -8,8 +17,47 @@ const number = new Intl.NumberFormat('es');
 const HOUR_BLOCKS = ['Madrugada', 'Mañana', 'Tarde', 'Noche'];
 const DAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
 
-function interactions(media: MediaInsight): number {
-  return media.likes + media.comments + (media.saved ?? 0) + (media.shares ?? 0);
+const DIMENSION_TITLES: Record<PerformanceDimension, { title: string; blank: string }> = {
+  hook: { title: 'Gancho', blank: 'Sin gancho' },
+  situation: { title: 'Situación', blank: 'Sin situación' },
+  pillar: { title: 'Pilar', blank: 'Sin pilar' },
+  format: { title: 'Formato', blank: 'Sin formato' },
+  cta: { title: 'CTA', blank: 'Sin CTA' },
+};
+
+const percent = new Intl.NumberFormat('es', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const rateOf = (savesShares: number, reach: number) => (reach > 0 ? savesShares / reach : 0);
+
+function RankedList({ title, pieces }: { title: string; pieces: RankedPiece[] }) {
+  return (
+    <div className="taxonomy-card">
+      <div className="taxonomy-head">
+        <b>{title}</b>
+      </div>
+      {pieces.map((piece) => (
+        <a key={piece.id} className="list-main" href={piece.permalink} target="_blank" rel="noreferrer">
+          <b>
+            {percent.format(piece.rate)} · {piece.title}
+          </b>
+          <span className="muted">
+            {[
+              piece.format,
+              piece.hook,
+              piece.situation,
+              piece.pillar,
+              piece.cta,
+              `${piece.saves_shares} guardados y compartidos`,
+              `alcance ${number.format(piece.reach)}`,
+              piece.conversions !== null && `${piece.conversions} conversiones`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </a>
+      ))}
+      {!pieces.length && <p className="empty">Ninguna pieza para mostrar.</p>}
+    </div>
+  );
 }
 
 function bestMoment(media: MediaInsight[]): string {
@@ -24,8 +72,45 @@ function bestMoment(media: MediaInsight[]): string {
   return best ? best[0] : 'Sin datos';
 }
 
+/** Los informes semanales del workspace: el último abierto y los anteriores a un clic. */
+function Reports() {
+  const [names, setNames] = useState<string[]>([]);
+  const [open, setOpen] = useState('');
+  const [content, setContent] = useState('');
+
+  useEffect(() => {
+    api<string[]>('/files/informes').then((files) => {
+      const newest = files.filter((name) => name.endsWith('.md')).sort().reverse();
+      setNames(newest);
+      setOpen(newest[0] ?? '');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    api<{ content: string }>(`/files/informes/${open}`).then((file) => setContent(file.content));
+  }, [open]);
+
+  return (
+    <div className="list-section">
+      <h2>Informes semanales</h2>
+      {!names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
+      {names.length > 1 && (
+        <select value={open} aria-label="Informe" onChange={(event) => setOpen(event.target.value)}>
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name.replace(/\.md$/, '')}
+            </option>
+          ))}
+        </select>
+      )}
+      {open && <pre className="prose">{content}</pre>}
+    </div>
+  );
+}
+
 export function Analytics({ connected }: Props) {
-  const [data, setData] = useState<Insights | null>(null);
+  const [data, setData] = useState<InsightsView | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -33,7 +118,7 @@ export function Analytics({ connected }: Props) {
     setLoading(true);
     setError('');
     try {
-      setData(await api<Insights>(`/insights${refresh ? '?refresh=1' : ''}`));
+      setData(await api<InsightsView>(`/insights${refresh ? '?refresh=1' : ''}`));
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -67,6 +152,7 @@ export function Analytics({ connected }: Props) {
         </button>
       </header>
       <div className="scroll">
+        <Reports />
         {!connected && <p className="empty">Conecta Instagram en Conexiones para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
@@ -93,6 +179,47 @@ export function Analytics({ connected }: Props) {
                 <Icon name="clock" size={18} />
                 <b>{bestMoment(media)}</b>
                 <span>Mejor momento hasta ahora</span>
+              </div>
+            </div>
+            <div className="list-section">
+              <h2>Rendimiento reciente</h2>
+              <p className="muted">
+                Lo mismo que lee el planner: piezas publicadas en los últimos {data.performance.days} días
+                ({data.performance.pieces}), ordenadas por (guardados + compartidos) / alcance.{' '}
+                {conversionsSummary(data.performance)}
+              </p>
+              {data.performance.warning && <p className="banner">{data.performance.warning}</p>}
+              <div className="taxonomy">
+                <RankedList title="Mejores" pieces={data.performance.best} />
+                <RankedList title="Peores" pieces={data.performance.worst} />
+                {PERFORMANCE_DIMENSIONS.map((dimension) => {
+                  const groups = data.performance.groups[dimension];
+                  const best = Math.max(0, ...groups.map((group) => rateOf(group.saves_shares, group.reach))) || 1;
+                  return (
+                    <div key={dimension} className="taxonomy-card">
+                      <div className="taxonomy-head">
+                        <b>{DIMENSION_TITLES[dimension].title}</b>
+                      </div>
+                      {groups.map((group) => {
+                        const rate = rateOf(group.saves_shares, group.reach);
+                        return (
+                          <div key={group.value} className="list-main">
+                            <b>{group.value || DIMENSION_TITLES[dimension].blank}</b>
+                            <span className="muted">
+                              {percent.format(rate)} · {group.pieces} {group.pieces === 1 ? 'pieza' : 'piezas'} · alcance{' '}
+                              {number.format(group.reach)}
+                              {group.conversions > 0 && ` · ${group.conversions} conversiones`}
+                            </span>
+                            <span className="meter">
+                              <i style={{ width: `${(rate / best) * 100}%` }} />
+                            </span>
+                          </div>
+                        );
+                      })}
+                      {!groups.length && <p className="empty">Aún no hay piezas publicadas con métricas.</p>}
+                    </div>
+                  );
+                })}
               </div>
             </div>
             <div className="list-section">

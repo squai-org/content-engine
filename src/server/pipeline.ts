@@ -1,7 +1,8 @@
 import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
-import { localClock, type Slot, zonedToUtc } from './domain.ts';
+import { DAY_MS, localClock, type Slot, zonedToUtc } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -15,7 +16,7 @@ export function nextSlot(
 ): string | null {
   const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
   for (let offset = 0; offset < 28; offset += 1) {
-    const clock = localClock(new Date(now.getTime() + offset * 86400000), timezone);
+    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
     const times = slots
       .filter((slot) => slot.weekday === clock.weekday)
       .map((slot) => slot.time)
@@ -33,6 +34,10 @@ export function nextSlot(
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {
   let ticking = false;
   ctx.store.pruneJobs();
+  ctx.log.prune();
+  ctx.log.info('servidor.arranque', `Servidor iniciado en el commit ${ctx.config.commit}`, {
+    details: { commit: ctx.config.commit },
+  });
   lifecycle.recover(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
@@ -54,8 +59,10 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       ticking = false;
     }
   }, 30000);
+  const retention = setInterval(() => ctx.log.prune(), DAY_MS);
   return () => {
     clearInterval(worker);
     clearInterval(scheduler);
+    clearInterval(retention);
   };
 }

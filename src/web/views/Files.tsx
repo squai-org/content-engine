@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
+import { History } from './History.tsx';
 
-type Props = { kind: string; title: string; extension: string };
+/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. */
+type Props = { kind: string; title: string; extension: string; initial?: string };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -113,6 +115,7 @@ export function useFiles(kind: string) {
     loadList,
     close,
     open: (name: string) => guard(() => open(name)),
+    reload: () => guard(async () => (current ? open(current) : undefined)),
     save: () =>
       guard(async () => {
         await api(`/files/${kind}/${current}`, 'PUT', { content });
@@ -138,11 +141,12 @@ export function useFiles(kind: string) {
   };
 }
 
-export function Files({ kind, title, extension }: Props) {
+export function Files({ kind, title, extension, initial }: Props) {
   const files = useFiles(kind);
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
+  const [history, setHistory] = useState(false);
   const { loadList, open, close } = files;
 
   useEffect(() => {
@@ -150,7 +154,8 @@ export function Files({ kind, title, extension }: Props) {
     setMode('vista');
     setEditing(null);
     loadList().then((list) => {
-      if (list[0]) open(list[0]);
+      const first = initial && list.includes(initial) ? initial : list[0];
+      if (first) open(first);
     });
   }, [kind]);
 
@@ -231,6 +236,12 @@ export function Files({ kind, title, extension }: Props) {
               setMode(next);
             }}
           />
+        )}
+        {files.current && (
+          <button type="button" onClick={() => setHistory(true)}>
+            <Icon name="clock" size={14} />
+            Historial
+          </button>
         )}
         {files.current && (
           <button type="button" className="destructive" onClick={files.remove}>
@@ -329,6 +340,15 @@ export function Files({ kind, title, extension }: Props) {
           </div>
         )}
       </div>
+      {history && files.current && (
+        <History
+          kind={kind}
+          name={files.current}
+          dirty={files.dirty}
+          onClose={() => setHistory(false)}
+          onRestored={files.reload}
+        />
+      )}
     </section>
   );
 }
