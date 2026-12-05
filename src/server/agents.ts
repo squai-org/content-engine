@@ -194,6 +194,25 @@ function itemBrief(item: Item): string {
   );
 }
 
+const READ_BASES = 'Lee todo bases/ antes de escribir, salvo bases/servicios/: la ficha de servicio que aplica va en este mensaje.';
+
+const SHEET_RULES =
+  'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
+
+function todayBrief(ctx: Context): string {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.config.timezone }).format(ctx.now());
+  return `Hoy es ${today}.`;
+}
+
+/** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
+function sheetBrief(ctx: Context, services: string[]): string {
+  const sheets = services.map((service) => {
+    const sheet = service ? ctx.workspace.serviceSheet(service) : null;
+    return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
+  });
+  return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
+}
+
 const FORMAT_RULES = [
   'Reglas del formato:',
   '- Cada lámina lleva kicker, title, body, note y source. Deja en cadena vacía lo que no uses.',
@@ -213,8 +232,9 @@ function templatesBrief(ctx: Context, item: Item, footage = false): string {
 function producePrompt(ctx: Context, item: Item): string {
   return [
     'Crea la propuesta de esta pieza de Instagram.',
-    'Lee todo bases/ antes de escribir. Aplica las skills copy-instagram y diseno-pieza.',
+    `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
     'Devuelve solo el JSON pedido.',
@@ -224,8 +244,9 @@ function producePrompt(ctx: Context, item: Item): string {
 function revisePrompt(ctx: Context, item: Item): string {
   return [
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram.',
-    'Lee todo bases/ antes de escribir. Aplica la skill revision-ajustes.',
+    `${READ_BASES} Aplica la skill revision-ajustes.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${item.notes}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
@@ -256,8 +277,9 @@ function transcriptBrief(transcript: Transcript): string {
 function editPrompt(ctx: Context, item: Item, transcript: Transcript): string {
   return [
     'Planifica la edición de este reel de Instagram a partir del video grabado.',
-    'Lee todo bases/ antes de escribir. Aplica las skills copy-instagram y edicion-video.',
+    `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
@@ -268,8 +290,9 @@ function editPrompt(ctx: Context, item: Item, transcript: Transcript): string {
 function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): string {
   return [
     'Aplica las anotaciones del revisor humano a la edición de este reel grabado.',
-    'Lee todo bases/ antes de escribir. Aplica la skill revision-ajustes.',
+    `${READ_BASES} Aplica la skill revision-ajustes.`,
     `Pieza:\n${itemBrief(item)}`,
+    sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
     `Anotaciones:\n${item.notes}`,
@@ -308,6 +331,7 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     'Lee todo bases/ antes de planificar. Aplica la skill estrategia-parrilla.',
     `Pilares: ${taxonomy.pillars.join(', ')}.`,
     `Servicios: ${taxonomy.services.join(', ')}.`,
+    sheetBrief(ctx, taxonomy.services),
     `Etapas del embudo: ${taxonomy.funnel.join(', ')}.`,
     `Llamadas a la acción: ${taxonomy.ctas.join(', ')}.`,
     `Formatos: ${FORMATS.join(', ')}.`,
