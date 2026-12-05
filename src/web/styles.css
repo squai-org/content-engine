@@ -861,6 +861,18 @@ a:focus-visible {
   color: var(--text);
 }
 
+.annotations .row {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.annotations textarea {
+  flex: 1;
+  resize: vertical;
+  background: none;
+}
+
 .script,
 .prose pre,
 .msg pre {
@@ -1297,6 +1309,17 @@ a:focus-visible {
 .file-item.active {
   font-weight: 600;
   color: var(--accent);
+}
+
+.item-runs .run-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-runs .chat {
+  max-height: 420px;
+  padding: 12px 4px 16px;
 }
 
 .run-dot {
@@ -2245,4 +2268,62 @@ a:focus-visible {
 
 .diff-remove {
   background: color-mix(in srgb, var(--red) 14%, transparent);
+}
+
+.log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 980px;
+}
+
+.log-filters input:not([type]) {
+  flex: 1;
+  min-width: 140px;
+}
+
+.log-row summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 14px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.log-row + .log-row {
+  border-top: 1px solid var(--separator);
+}
+
+.log-row summary > * {
+  flex-shrink: 0;
+}
+
+.log-row .log-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-row.error .log-level {
+  color: var(--red);
+}
+
+.log-row.warn .log-level {
+  color: var(--orange);
+}
+
+.log-event {
+  font-family: ui-monospace, monospace;
+}
+
+.log-detail {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

@@ -3,6 +3,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { extname, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { HTTPException } from 'hono/http-exception';
+import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
@@ -11,10 +13,17 @@ import {
   type Action,
   type AppStatus,
   diffLines,
+  InputError,
+  inTaxonomy,
   isFormat,
   isStatus,
   isTime,
+  LOG_LEVELS,
+  type LogQuery,
+  normalizeAnnotations,
   normalizeNewItem,
+  performanceOf,
+  weekStart,
 } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
@@ -48,7 +57,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -87,9 +95,19 @@ export function createApp(ctx: Context): Hono {
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
-  app.onError((error, c) =>
-    c.json({ error: error.message }, error instanceof lifecycle.LifecycleError ? error.code : 400),
-  );
+  app.use(requestId());
+
+  app.onError((error, c) => {
+    if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
+    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
+    const route = `${c.req.method} ${c.req.path}`;
+    ctx.log.error('http.error', `${route}: ${error.message}`, {
+      request_id: c.get('requestId'),
+      details: { route, stack: error.stack },
+    });
+    return c.json({ error: error.message }, 500);
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy() }));
 
@@ -154,9 +172,26 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
 
+  app.get('/api/logs', (c) => {
+    const { level, q, item, job, from, to, limit } = c.req.query();
+    const query: LogQuery = { q, item, job, limit: limit ? Number(limit) : undefined };
+    if (level) {
+      if (!(LOG_LEVELS as readonly string[]).includes(level)) throw new InputError('Nivel inválido.');
+      query.level = level as LogQuery['level'];
+    }
+    for (const [key, value] of [['from', from], ['to', to]] as const) {
+      if (!value) continue;
+      const date = new Date(value);
+      if (Number.isNaN(date.getTime())) throw new InputError('Fecha inválida.');
+      query[key] = date.toISOString();
+    }
+    return c.json(ctx.store.listLogs(query));
+  });
+
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    return c.json(await instagram.insights(c.req.query('refresh') === '1'));
+    const insights = await instagram.insights(c.req.query('refresh') === '1');
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
   });
 
   app.post('/api/templates/preview', async (c) => {
@@ -242,6 +277,8 @@ export function createApp(ctx: Context): Hono {
       services: clean(body.services),
       funnel: clean(body.funnel),
       ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
     };
     store.setSetting('taxonomy', taxonomy);
     return c.json(taxonomy);
@@ -261,7 +298,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json());
+    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
     return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
   });
@@ -269,7 +306,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ ...lifecycle.view(item), events: store.listEvents(item.id), job: store.latestJob(item.id) });
+    return c.json({
+      ...lifecycle.view(item),
+      events: store.listEvents(item.id),
+      jobs: store.listItemJobs(item.id),
+      cost: store.itemUsage(item.id),
+    });
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -280,7 +322,19 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
+    const taxonomy = store.getTaxonomy();
+    for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
+      const value = body[field];
+      if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
+    }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);
@@ -406,7 +460,11 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
-  app.get('/api/jobs', (c) => c.json(store.listJobs()));
+  app.get('/api/queue', (c) => c.json(store.listQueue()));
+
+  app.get('/api/costs', (c) =>
+    c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),
+  );
 
   app.get('/api/jobs/:id', (c) => {
     const job = store.getJob(c.req.param('id'));

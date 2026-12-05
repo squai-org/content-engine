@@ -10,6 +10,7 @@ import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
 import { mediaTools, videoComposer } from './engines.ts';
 import { mediaFolder } from './media.ts';
+import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
@@ -34,6 +35,7 @@ const ctx = createContext({
   media: mediaTools(config),
   instagram: graphInstagram({ config, store, now }),
   monitor: createMonitor(config, store),
+  log: createLogger(store),
 });
 
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));

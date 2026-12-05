@@ -2,6 +2,7 @@ import type { Executor } from './agents.ts';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Instagram } from './instagram.ts';
+import type { Logger } from './logger.ts';
 import type { Monitor } from './monitor.ts';
 import type { Queue } from './queue.ts';
 import type { Composer, MediaTools, Renderer } from './render.ts';
@@ -20,4 +21,5 @@ export type Context = {
   media: MediaTools;
   instagram: Instagram;
   monitor: Monitor;
+  log: Logger;
 };

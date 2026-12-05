@@ -2,19 +2,26 @@ import type { Format, ItemView, JobStatus, Status } from '../server/domain.ts';
 
 export type {
   Allowed,
+  Annotation,
+  AnnotationTarget,
   AppStatus,
   ConnectionInfo,
   DiffLine,
   FileVersion,
   Format,
   Hook,
-  Insights,
+  InsightsView,
   ItemEvent,
   ItemView,
   Job,
   JobEvent,
   JobStatus,
+  LogEntry,
+  LogLevel,
   MediaInsight,
+  Performance,
+  PerformanceDimension,
+  PerformanceGroup,
   Planning,
   ServerSample,
   ServerSnapshot,
@@ -22,9 +29,22 @@ export type {
   Slot,
   Status,
   Taxonomy,
+  Usage,
   VersionOrigin,
 } from '../server/domain.ts';
-export { FORMATS, fromZonedInput, isVideo, localClock, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
+export {
+  FORMATS,
+  fromZonedInput,
+  interactionsOf,
+  isVideo,
+  localClock,
+  LOG_LEVELS,
+  logLine,
+  MAX_CAPTION,
+  PERFORMANCE_DIMENSIONS,
+  toZonedInput,
+  zonedToUtc,
+} from '../server/domain.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {
@@ -53,6 +73,16 @@ export const FORMAT_LABEL: Record<Format, string> = {
   reel: 'Reel',
   story: 'Story',
 };
+/** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
+export function usd(amount: number): string {
+  return `US$ ${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`;
+}
+
+/** Tokens en miles ("12,3 k") desde mil. */
+export function tokens(count: number): string {
+  return count < 1000 ? String(count) : `${(count / 1000).toLocaleString('es', { maximumFractionDigits: 1 })} k`;
+}
+
 export const JOB_LABEL: Record<JobStatus, string> = {
   queued: 'En cola',
   running: 'En curso',

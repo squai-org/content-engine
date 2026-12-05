@@ -6,9 +6,10 @@ import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed } from '../src/server/db.ts';
-import type { Insights, Item } from '../src/server/domain.ts';
+import { InputError, type Insights, type Item } from '../src/server/domain.ts';
 import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
@@ -56,7 +57,7 @@ export function fakeInstagram() {
       expiresAt: null,
     }),
     authorizeUrl: () => {
-      throw new Error('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
     },
     connect: async () => {
       state.connected = true;
@@ -83,6 +84,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
     DATA_DIR: dataDir,
+    COMMIT_SHA: 'testsha',
     PUBLIC_URL: 'https://ce.test',
     ...env,
   });
@@ -97,6 +99,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
   };
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
+  const output: string[] = [];
   const ctx = createContext({
     now,
     config: { ...config, seedDir: resolve('seed') },
@@ -115,9 +118,10 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     },
     instagram,
     monitor: createMonitor(config, store),
+    log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, rendered, published: instagram.published, compositions, instagram };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

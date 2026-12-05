@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
   type Action,
+  type Annotation,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
   type Hook,
@@ -9,11 +10,15 @@ import {
   type ItemEvent,
   type Job,
   type JobEvent,
+  type LogEntry,
+  type LogLevel,
+  type LogQuery,
   type NewItem,
   type Planning,
   type Spec,
   type Status,
   type Taxonomy,
+  type Usage,
 } from './domain.ts';
 
 
@@ -40,6 +45,7 @@ CREATE TABLE IF NOT EXISTS items (
   spec TEXT,
   assets TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
+  annotations TEXT NOT NULL DEFAULT '[]',
   iteration INTEGER NOT NULL DEFAULT 0,
   permalink TEXT,
   error TEXT,
@@ -89,10 +95,46 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  level TEXT NOT NULL,
+  event TEXT NOT NULL,
+  message TEXT NOT NULL,
+  item_id TEXT,
+  job_id TEXT,
+  request_id TEXT,
+  details TEXT
+);
+CREATE INDEX IF NOT EXISTS logs_at ON logs (at);
 `;
 
 const MAX_EVENT_BODY = 20000;
+
+/** Columnas de uso de `jobs`, que se suman intento a intento. `session_id` guarda la del último. */
+const USAGE_SUMS = [
+  'cost_usd',
+  'input_tokens',
+  'output_tokens',
+  'cache_read_tokens',
+  'cache_write_tokens',
+  'turns',
+  'duration_ms',
+] as const;
+const ZERO_USAGE: Usage = {
+  cost_usd: 0,
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  turns: 0,
+  duration_ms: 0,
+  session_id: '',
+};
 const KEEP_JOBS = 300;
+const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const LOG_LIMIT = 200;
+const LOG_LIMIT_MAX = 1000;
 
 const ITEM_COLUMNS = [
   'title',
@@ -102,11 +144,13 @@ const ITEM_COLUMNS = [
   'service',
   'funnel',
   'cta',
+  'hook',
+  'situation',
   'scheduled_at',
   'copy',
   'spec',
   'assets',
-  'notes',
+  'annotations',
   'iteration',
   'permalink',
   'first_comment',
@@ -120,6 +164,14 @@ function toItem(row: Row): Item {
     ...(row as unknown as Item),
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
+    annotations: JSON.parse(row.annotations as string) as Annotation[],
+  };
+}
+
+function toLog(row: Row): LogEntry {
+  return {
+    ...(row as unknown as LogEntry),
+    details: row.details ? (JSON.parse(row.details as string) as Record<string, unknown>) : null,
   };
 }
 
@@ -136,6 +188,26 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   if (!itemColumns.some((column) => column.name === 'footage')) {
     db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
+  }
+  if (!itemColumns.some((column) => column.name === 'annotations')) {
+    // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
+    db.exec(`ALTER TABLE items ADD COLUMN annotations TEXT NOT NULL DEFAULT '[]'`);
+    const legacy = db.prepare(`SELECT id, notes FROM items WHERE trim(notes) != ''`).all() as Row[];
+    const migrate = db.prepare(`UPDATE items SET annotations = ?, notes = '' WHERE id = ?`);
+    for (const row of legacy) {
+      migrate.run(JSON.stringify([{ target: 'general', text: String(row.notes).trim() }]), row.id as string);
+    }
+  }
+  for (const column of ['hook', 'situation']) {
+    if (!itemColumns.some((existing) => existing.name === column)) {
+      db.exec(`ALTER TABLE items ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
+    }
+  }
+  const jobColumns = db.prepare('PRAGMA table_info(jobs)').all() as Row[];
+  for (const column of [...USAGE_SUMS, 'session_id']) {
+    if (jobColumns.some((existing) => existing.name === column)) continue;
+    const type = column === 'session_id' ? `TEXT NOT NULL DEFAULT ''` : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
+    db.exec(`ALTER TABLE jobs ADD COLUMN ${column} ${type}`);
   }
   const now = () => clock().toISOString();
 
@@ -164,6 +236,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     ).run(key, JSON.stringify(value));
   }
 
+  function sumUsage(where: string, params: string[]): Usage {
+    const sums = USAGE_SUMS.map((column) => `COALESCE(SUM(${column}), 0) AS ${column}`).join(', ');
+    const row = db.prepare(`SELECT ${sums} FROM jobs ${where}`).get(...params) as Row;
+    return { ...ZERO_USAGE, ...(row as unknown as Usage), session_id: '' };
+  }
+
   return {
     getItem,
     addEvent,
@@ -174,8 +252,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const id = randomUUID();
       const at = now();
       db.prepare(
-        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         input.title,
@@ -185,6 +263,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.service ?? '',
         input.funnel ?? '',
         input.cta ?? '',
+        input.hook ?? '',
+        input.situation ?? '',
         input.scheduled_at ?? null,
         at,
         at,
@@ -237,7 +317,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
         else params.push(value as string | number | null);
       }
       sets.push('updated_at = ?');
@@ -351,11 +431,49 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(limit) as unknown as Job[];
     },
 
+    /** La Cola: lo que espera o corre, y todo lo del planner, que no pertenece a ninguna pieza. */
+    listQueue(): Job[] {
+      return db
+        .prepare(
+          `SELECT jobs.*, items.title AS item_title FROM jobs LEFT JOIN items ON items.id = jobs.item_id
+           WHERE jobs.status IN ('queued', 'running') OR jobs.action = 'plan'
+           ORDER BY jobs.created_at DESC, jobs.rowid DESC`,
+        )
+        .all() as unknown as Job[];
+    },
+
     latestJob(itemId: string): Job | null {
       const row = db
         .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
         .get(itemId) as Row | undefined;
       return row ? (row as unknown as Job) : null;
+    },
+
+    /** Suma el uso de un intento al de la ejecución. */
+    addJobUsage(id: string, usage: Usage): void {
+      const sums = USAGE_SUMS.map((column) => `${column} = ${column} + ?`).join(', ');
+      db.prepare(`UPDATE jobs SET ${sums}, session_id = ? WHERE id = ?`).run(
+        ...USAGE_SUMS.map((column) => usage[column]),
+        usage.session_id,
+        id,
+      );
+    },
+
+    /** Uso acumulado de las ejecuciones de una pieza. */
+    itemUsage(itemId: string): Usage {
+      return sumUsage(`WHERE item_id = ?`, [itemId]);
+    },
+
+    /** Uso acumulado de las ejecuciones creadas desde `sinceIso`. */
+    usageSince(sinceIso: string): Usage {
+      return sumUsage(`WHERE created_at >= ?`, [sinceIso]);
+    },
+
+    /** Las ejecuciones de la pieza, de la más antigua a la más reciente. */
+    listItemJobs(itemId: string): Job[] {
+      return db
+        .prepare('SELECT * FROM jobs WHERE item_id = ? ORDER BY created_at, rowid')
+        .all(itemId) as unknown as Job[];
     },
 
     countJobsSince(sinceIso: string): number {
@@ -448,8 +566,66 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare(`UPDATE hooks SET ${sets.join(', ')} WHERE id = ?`).run(...params);
     },
 
+    /** Guarda un registro y lo devuelve. */
+    addLog(
+      level: LogLevel,
+      event: string,
+      message: string,
+      refs: { item_id?: string; job_id?: string; request_id?: string; details?: Record<string, unknown> } = {},
+    ): LogEntry {
+      const result = db
+        .prepare(
+          'INSERT INTO logs (at, level, event, message, item_id, job_id, request_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          now(),
+          level,
+          event,
+          message,
+          refs.item_id ?? null,
+          refs.job_id ?? null,
+          refs.request_id ?? null,
+          refs.details ? JSON.stringify(refs.details) : null,
+        );
+      return toLog(db.prepare('SELECT * FROM logs WHERE id = ?').get(result.lastInsertRowid) as Row);
+    },
+
+    /** Los registros que cumplen los filtros, del más reciente al más antiguo. */
+    listLogs(query: LogQuery = {}): LogEntry[] {
+      const where: string[] = [];
+      const params: (string | number)[] = [];
+      const equals = (column: string, value: string | undefined) => {
+        if (!value) return;
+        where.push(`${column} = ?`);
+        params.push(value);
+      };
+      equals('level', query.level);
+      equals('item_id', query.item);
+      equals('job_id', query.job);
+      if (query.from) {
+        where.push('at >= ?');
+        params.push(query.from);
+      }
+      if (query.to) {
+        where.push('at < ?');
+        params.push(query.to);
+      }
+      if (query.q) {
+        where.push(`instr(lower(event || char(10) || message || char(10) || coalesce(details, '')), lower(?)) > 0`);
+        params.push(query.q);
+      }
+      const limit = Math.min(LOG_LIMIT_MAX, Math.max(1, Math.floor(query.limit ?? LOG_LIMIT) || LOG_LIMIT));
+      const sql = `SELECT * FROM logs ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY at DESC, id DESC LIMIT ?`;
+      return (db.prepare(sql).all(...params, limit) as Row[]).map(toLog);
+    },
+
+    /** Borra los registros de más de 30 días. */
+    pruneLogs(): void {
+      db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
+    },
+
     getTaxonomy(): Taxonomy {
-      return getSetting('taxonomy', DEFAULT_TAXONOMY);
+      return { ...DEFAULT_TAXONOMY, ...getSetting<Partial<Taxonomy>>('taxonomy', {}) };
     },
 
     getPlanning(): Planning {
