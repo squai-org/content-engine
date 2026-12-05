@@ -6,7 +6,7 @@ Reglas para los reels. El productor escribe las escenas y elige un template de r
 
 | Red | Tamaño | Duración | Archivo |
 | --- | --- | --- | --- |
-| Instagram Reels | 1080×1920, 9:16 | 15 a 40 segundos | MP4, H.264, 30 fps, AAC |
+| Instagram Reels | 1080×1920, 9:16 | 15 a 40 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
 
 ## Templates
 
@@ -36,7 +36,6 @@ Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la c
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
 - `title`: máximo 9 palabras. Una sola frase resaltada con `[[ ]]`.
 - `body`: máximo 16 palabras. Opcional.
-- `kicker`: etiqueta de 1 a 3 palabras. Opcional.
 - `note`: comentario breve a mano. Opcional, máximo en dos escenas.
 - Sin emojis.
 

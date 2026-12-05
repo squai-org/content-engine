@@ -71,7 +71,7 @@ const SLIDES_SCHEMA = {
       note: { type: 'string' },
       source: { type: 'string' },
     },
-    required: ['kicker', 'title', 'body', 'note', 'source'],
+    required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
   },
 };
