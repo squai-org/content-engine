@@ -78,7 +78,7 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
   );
   for (const { prompt } of prompts) {
     assert.ok(prompt.includes(GROW));
-    assert.ok(prompt.includes('Grupos de hasta 15 personas.'));
+    assert.ok(prompt.includes('Grupos de hasta 15 personas'));
     assert.ok(!prompt.includes(ONE));
     assert.ok(!prompt.includes(LEARN));
     assert.match(prompt, TODAY);
