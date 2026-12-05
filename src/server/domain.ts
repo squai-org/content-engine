@@ -326,6 +326,32 @@ export type ConnectionInfo = {
   expiresAt: number | null;
 };
 
+/**
+ * Estados de un aprendizaje: lo propone el revisor (pendiente) y una persona lo aprueba, lo
+ * descarta o lo fusiona con uno aprobado. Uno aprobado se inyecta hasta que se promueve a una base
+ * o skill, o se archiva.
+ */
+export const LEARNING_STATUSES = ['pendiente', 'aprobado', 'promovido', 'archivado', 'descartado', 'fusionado'] as const;
+export type LearningStatus = (typeof LEARNING_STATUSES)[number];
+/** A qué piezas aplica un aprendizaje: a todas, a las de un formato o a las de un servicio. */
+export const LEARNING_SCOPES = ['global', 'formato', 'servicio'] as const;
+export type LearningScope = { kind: (typeof LEARNING_SCOPES)[number]; value: string };
+export type Learning = {
+  id: number;
+  text: string;
+  scope: LearningScope;
+  status: LearningStatus;
+  /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
+  item_id: string | null;
+  item_title: string | null;
+  /** La base o skill a la que se promovió, como `bases/voz-y-tono.md`. */
+  promoted_to: string;
+  /** El aprendizaje aprobado con el que se fusionó. */
+  merged_into: number | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
 export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'restauracion' | 'previa';
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */

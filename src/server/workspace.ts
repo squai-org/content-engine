@@ -78,6 +78,7 @@ function frontmatterList(markdown: string, field: string): string[] {
 
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
 
+/** La base de antes de los aprendizajes; en el manifiesto marca dónde van los aprobados que aplican. */
 const LEARNINGS = 'aprendizajes.md';
 /** Bases que escribe un agente, no una persona: no respaldan cifras. El research vive en RESEARCH_DIR, fuera de las bases. */
 const AGENT_BASES = [LEARNINGS];
@@ -414,11 +415,16 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
     /**
      * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
      * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite.
+     * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
      */
-    agentContext(agent: string, key = ''): { bases: Named[]; skills: Named[] } {
+    agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
       const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? {};
       const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
       const load = (kind: Kind, name: string): Named[] => {
+        if (kind === 'bases' && name === LEARNINGS) {
+          const list = learnings.map((text) => `- ${text}`).join('\n');
+          return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
+        }
         if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
         const text = read(kind, name);
         return text?.trim() ? [{ name, text: body(text) }] : [];
@@ -437,11 +443,6 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
 
     tokens(): string {
       return read('templates', 'tokens.css') ?? '';
-    },
-
-    appendLearning(text: string): void {
-      const current = read('bases', LEARNINGS) ?? '';
-      write('bases', LEARNINGS, `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
     },
   };
 }

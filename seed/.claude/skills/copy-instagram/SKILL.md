@@ -5,7 +5,7 @@ description: Redacción del copy de una pieza de Instagram según voz y tono de 
 
 # Copy para Instagram
 
-1. Sigue `bases/voz-y-tono.md` y `bases/aprendizajes.md`.
+1. Sigue `bases/voz-y-tono.md` y los aprendizajes aprobados que llegan en el mensaje (`aprendizajes.md`).
 2. Primera línea: una tesis o una situación que el lector ya vivió. Sin saludo ni pregunta retórica.
 3. Desarrollo: un argumento, en párrafos cortos.
 4. Cierre: la única llamada a la acción de la pieza, dicha de forma directa.

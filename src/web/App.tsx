@@ -6,6 +6,7 @@ import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
 import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
+import { Learnings } from './views/Learnings.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
@@ -16,6 +17,7 @@ import { Templates } from './views/Templates.tsx';
 type View =
   | 'calendario'
   | 'revision'
+  | 'aprendizajes'
   | 'analitica'
   | 'bases'
   | 'servicios'
@@ -38,6 +40,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: 'calendario', label: 'Calendario', icon: 'calendar', tone: 'red' },
       { id: 'revision', label: 'Revisión', icon: 'check', tone: 'blue' },
+      { id: 'aprendizajes', label: 'Aprendizajes', icon: 'sparkle', tone: 'yellow' },
       { id: 'analitica', label: 'Analítica', icon: 'chart', tone: 'pink' },
     ],
   },
@@ -244,6 +247,7 @@ export function App() {
           />
         )}
         {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
+        {view === 'aprendizajes' && <Learnings taxonomy={status.taxonomy} onOpen={open} />}
         {view === 'analitica' && <Analytics connected={status.instagram} />}
         {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" initial={file} />}
         {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} />}

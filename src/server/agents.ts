@@ -27,6 +27,7 @@ import {
   withRegenerated,
 } from './domain.ts';
 import { type Figure, unsupportedFigures } from './figures.ts';
+import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
@@ -102,10 +103,16 @@ const PROPOSAL_SCHEMA = {
   additionalProperties: false,
 };
 
+/** El aprendizaje que propone el revisor y el alcance que sugiere: lo aprueba una persona. */
+const LEARNING_PROPERTIES = {
+  learning: { type: 'string' },
+  learning_scope: { type: 'string', enum: ['global', 'formato', 'servicio'] },
+};
+
 const REVISION_SCHEMA = {
   type: 'object',
-  properties: { ...PROPOSAL_PROPERTIES, learning: { type: 'string' } },
-  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning'],
+  properties: { ...PROPOSAL_PROPERTIES, ...LEARNING_PROPERTIES },
+  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
   additionalProperties: false,
 };
 
@@ -158,8 +165,8 @@ const EDIT_SCHEMA = {
 };
 const EDIT_REVISION_SCHEMA = {
   type: 'object',
-  properties: { ...EDIT_PROPERTIES, learning: { type: 'string' } },
-  required: [...EDIT_REQUIRED, 'learning'],
+  properties: { ...EDIT_PROPERTIES, ...LEARNING_PROPERTIES },
+  required: [...EDIT_REQUIRED, 'learning', 'learning_scope'],
   additionalProperties: false,
 };
 
@@ -205,8 +212,9 @@ const PLAN_SCHEMA = {
 };
 
 type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string };
-type Revision = Proposal & { learning: string };
-type EditProposal = EditPlan & { copy: string; rules?: unknown; cta_word: string; template: string; script: string; learning?: string };
+type ProposedLearning = { learning?: string; learning_scope?: string };
+type Revision = Proposal & ProposedLearning;
+type EditProposal = EditPlan & ProposedLearning & { copy: string; rules?: unknown; cta_word: string; template: string; script: string };
 type Plan = { items: Record<string, string>[]; research: string };
 
 function itemBrief(item: Item): string {
@@ -233,14 +241,22 @@ const SHEET_RULES =
   'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
-export type PromptContext = Pick<Context, 'workspace'> & { config: Pick<Context['config'], 'timezone'>; now: Context['now'] };
+export type PromptContext = Pick<Context, 'workspace'> & {
+  config: Pick<Context['config'], 'timezone'>;
+  now: Context['now'];
+  /** De donde salen los aprendizajes aprobados; el set de regresión no tiene. */
+  store?: Pick<Context['store'], 'listLearnings'>;
+};
 
 /**
- * Las bases y skills que el manifiesto de contexto le da al agente para esa clave (formato o
- * `reel-grabado`). Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
+ * Las bases y skills que el manifiesto de contexto le da al agente para la pieza (por su formato o
+ * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza, solo lo de `todos` y
+ * los aprendizajes globales. Van al principio del prompt y en el orden del manifiesto, para
+ * aprovechar la caché.
  */
-function contextBrief(ctx: PromptContext, agent: string, key = ''): string {
-  const { bases, skills } = ctx.workspace.agentContext(agent, key);
+function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null): string {
+  const approved = ctx.store ? learnings.forItem(ctx.store, item) : [];
+  const { bases, skills } = ctx.workspace.agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
     'Contexto de la marca. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
@@ -296,7 +312,7 @@ function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = f
 
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
-    contextBrief(ctx, agent, contextKey(item)),
+    contextBrief(ctx, agent, item),
     'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
@@ -309,12 +325,12 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
 
 const ONLY_ANNOTATED = [
   'Cambia solo los destinos anotados: el copy, las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
-  'En learning resume en una frase la regla general que se aprende, o deja vacío si no hay.',
+  'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
 function revisePrompt(ctx: Context, agent: string, item: Item): string {
   return [
-    contextBrief(ctx, agent, contextKey(item)),
+    contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
@@ -332,7 +348,7 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
   const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
   const annotations = item.annotations.filter((annotation) => annotation.target === target);
   return [
-    contextBrief(ctx, agent, contextKey(item)),
+    contextBrief(ctx, agent, item),
     `Regenera solo ${part} de esta pieza de Instagram: escribe una versión nueva y mejor. Aplica tus skills y las de este mensaje.`,
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
@@ -353,7 +369,7 @@ function transcriptBrief(transcript: Transcript): string {
 
 function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[]): string {
   return [
-    contextBrief(ctx, agent, 'reel-grabado'),
+    contextBrief(ctx, agent, item),
     'Planifica la edición de este reel de Instagram a partir del video grabado. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
@@ -367,7 +383,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
 
 function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript): string {
   return [
-    contextBrief(ctx, agent, 'reel-grabado'),
+    contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a la edición de este reel grabado. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
@@ -716,7 +732,7 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   return { video, transcript };
 }
 
-async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; learning: string }> {
+async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; output: EditProposal }> {
   const { ctx } = run;
   const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising
@@ -744,7 +760,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     },
     run.signal,
   );
-  return { updated, learning: output.learning?.trim() ?? '' };
+  return { updated, output };
 }
 
 function withHtml(ctx: Context, info: TemplateInfo): Template {
@@ -829,9 +845,9 @@ async function revise(run: Run): Promise<void> {
   const item = requireItem(ctx, job);
   if (item.status !== 'ajustes') return;
   if (job.target !== null) return regenerate(run, item, job.target);
-  let learning: string;
+  let proposed: ProposedLearning;
   if (item.format === 'reel' && item.footage) {
-    ({ learning } = await editFootage(run, item, true));
+    proposed = (await editFootage(run, item, true)).output;
   } else {
     const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item), REVISION_SCHEMA);
     await applyProposal(run, item, revision);
@@ -839,10 +855,11 @@ async function revise(run: Run): Promise<void> {
     if (unrequested.length) {
       ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
     }
-    learning = revision.learning?.trim() ?? '';
+    proposed = revision;
   }
-  if (learning) ctx.workspace.appendLearning(learning);
-  log(run, 'step', 'Ajustes aplicados', learning);
+  // El aprendizaje queda pendiente de aprobación: no cambia ninguna base.
+  const learning = learnings.propose(ctx, item, proposed.learning ?? '', proposed.learning_scope);
+  log(run, 'step', 'Ajustes aplicados', learning ? `Aprendizaje pendiente: ${learning.text}` : '');
 }
 
 async function plan(run: Run): Promise<void> {

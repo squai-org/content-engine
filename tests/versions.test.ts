@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -80,7 +80,7 @@ test('un archivo sin historial guarda su contenido previo antes del primer cambi
   assert.equal(previous.data.content, 'previo\n');
 });
 
-test('los aprendizajes y la semilla también dejan versión', () => {
+test('la semilla también deja versión', () => {
   const base = mkdtempSync(join(tmpdir(), 'versiones-'));
   const seed = join(base, 'seed');
   const root = join(base, 'workspace');
@@ -100,10 +100,6 @@ test('los aprendizajes y la semilla también dejan versión', () => {
       { at: '2026-12-01T00:00:00.000Z', origin: 'semilla' },
     ],
   );
-
-  workspace.appendLearning('Evitar la palabra revolución.');
-  assert.equal(workspace.versions('bases', 'aprendizajes.md')[0].origin, 'aprendizaje');
-  assert.match(readFileSync(join(root, 'bases/aprendizajes.md'), 'utf8'), /- Evitar la palabra revolución\.\n$/);
 });
 
 test('la retención borra las versiones más viejas al pasar el límite', async () => {

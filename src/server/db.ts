@@ -10,6 +10,9 @@ import {
   type ItemEvent,
   type Job,
   type JobEvent,
+  type Learning,
+  type LearningScope,
+  type LearningStatus,
   type LogEntry,
   type LogLevel,
   type LogQuery,
@@ -109,7 +112,22 @@ CREATE TABLE IF NOT EXISTS logs (
   details TEXT
 );
 CREATE INDEX IF NOT EXISTS logs_at ON logs (at);
+CREATE TABLE IF NOT EXISTS learnings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  text TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT 'global',
+  scope_value TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL,
+  item_id TEXT,
+  promoted_to TEXT NOT NULL DEFAULT '',
+  merged_into INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `;
+
+/** Marca de que los aprendizajes de la base de antes ya se importaron. */
+const LEGACY_LEARNINGS_IMPORTED = 'aprendizajes.importados';
 
 const MAX_EVENT_BODY = 20000;
 
@@ -179,6 +197,14 @@ function toLog(row: Row): LogEntry {
   };
 }
 
+function toLearning(row: Row): Learning {
+  const { scope, scope_value, ...rest } = row;
+  return { ...(rest as unknown as Learning), scope: { kind: scope, value: scope_value } as LearningScope };
+}
+
+/** Lo que se puede cambiar de un aprendizaje. */
+export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'promoted_to' | 'merged_into'>>;
+
 function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
 }
@@ -246,6 +272,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     db.prepare(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ).run(key, JSON.stringify(value));
+  }
+
+  function getLearning(id: number): Learning | null {
+    const row = db
+      .prepare('SELECT learnings.*, items.title AS item_title FROM learnings LEFT JOIN items ON items.id = learnings.item_id WHERE learnings.id = ?')
+      .get(id) as Row | undefined;
+    return row ? toLearning(row) : null;
   }
 
   function sumUsage(where: string, params: string[]): Usage {
@@ -645,6 +678,63 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Borra los registros de más de 30 días. */
     pruneLogs(): void {
       db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
+    },
+
+    addLearning(input: { text: string; scope: LearningScope; status: LearningStatus; item_id: string | null }): Learning {
+      const at = now();
+      const { lastInsertRowid } = db
+        .prepare(
+          'INSERT INTO learnings (text, scope, scope_value, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(input.text, input.scope.kind, input.scope.value, input.status, input.item_id, at, at);
+      return getLearning(Number(lastInsertRowid)) as Learning;
+    },
+
+    getLearning,
+
+    /** Los aprendizajes, del más nuevo al más viejo, con el título de la pieza que los originó. */
+    listLearnings(status?: LearningStatus): Learning[] {
+      const rows = db
+        .prepare(
+          `SELECT learnings.*, items.title AS item_title FROM learnings LEFT JOIN items ON items.id = learnings.item_id
+           ${status ? 'WHERE learnings.status = ?' : ''} ORDER BY learnings.id DESC`,
+        )
+        .all(...(status ? [status] : [])) as Row[];
+      return rows.map(toLearning);
+    },
+
+    updateLearning(id: number, patch: LearningPatch): Learning {
+      const { scope, ...rest } = patch;
+      const fields: Record<string, unknown> = { ...rest, ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}) };
+      const columns = Object.keys(fields);
+      db.prepare(`UPDATE learnings SET ${columns.map((column) => `${column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(
+        ...(columns.map((column) => fields[column]) as (string | number | null)[]),
+        now(),
+        id,
+      );
+      return getLearning(id) as Learning;
+    },
+
+    /**
+     * Importa como aprobados globales los aprendizajes de la base de antes, una sola vez: la marca
+     * se guarda en la misma transacción. Devuelve cuántos importó.
+     */
+    importLegacyLearnings(texts: string[]): number {
+      if (getSetting(LEGACY_LEARNINGS_IMPORTED, false)) return 0;
+      const at = now();
+      const insert = db.prepare(
+        `INSERT INTO learnings (text, scope, status, created_at, updated_at) VALUES (?, 'global', 'aprobado', ?, ?)`,
+      );
+      db.exec('BEGIN');
+      try {
+        for (const text of texts) insert.run(text, at, at);
+        setSetting(LEGACY_LEARNINGS_IMPORTED, true);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return texts.length;
     },
 
     getTaxonomy(): Taxonomy {

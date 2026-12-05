@@ -16,7 +16,7 @@ const BASES = [
 ];
 const marker = (base: string) => `Contenido de ${base}.`;
 
-/** App con cada base marcada con su nombre y un executor falso que guarda lo que recibe. */
+/** App con cada base (y un aprendizaje aprobado) marcada con su nombre y un executor falso que guarda lo que recibe. */
 async function harness() {
   const inputs: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
@@ -33,6 +33,9 @@ async function harness() {
   const put = (kind: string, name: string, content: string) =>
     app.request(`/api/files/${kind}/${name}`, { method: 'PUT', headers, body: JSON.stringify({ content }) });
   for (const base of BASES) await put('bases', base, `# ${base}\n\n${marker(base)}\n`);
+  // aprendizajes.md no se lee del archivo: en su lugar van los aprendizajes aprobados.
+  await put('bases', 'aprendizajes.md', '# Aprendizajes\n\n- Regla vieja sin aprobar.\n');
+  ctx.store.addLearning({ text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });
   const produce = async (format: string) => {
     const created = await app.request('/api/items', {
       method: 'POST',
