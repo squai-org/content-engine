@@ -159,4 +159,24 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
     'Read',
     'Skill',
   ]);
+  const settings = inputs.find((input) => input.agent === 'productor');
+  assert.equal(settings?.model, 'claude-sonnet-5-5');
+  assert.equal(settings?.maxTurns, 30);
+  assert.equal(settings?.effort, 'high');
+});
+
+test('guardar un agente con herramientas que escriben o ejecutan se rechaza', async () => {
+  const { app, headers, ctx } = await harness();
+  const productor = ctx.workspace.read('agents', 'productor.md') ?? '';
+  const save = (content: string) =>
+    app.request('/api/files/agents/productor.md', { method: 'PUT', headers, body: JSON.stringify({ content }) });
+  const unsafe = await save(productor.replace(/^tools:.*$/m, 'tools: Read, Bash, Write'));
+  assert.equal(unsafe.status, 400);
+  assert.match(((await unsafe.json()) as { error: string }).error, /Herramientas no permitidas: Bash, Write/);
+  const flag = await save(productor.replace(/^model:.*$/m, 'model: --dangerously-skip-permissions'));
+  assert.equal(flag.status, 400);
+  const turns = await save(productor.replace(/^maxTurns:.*$/m, 'maxTurns: muchos'));
+  assert.equal(turns.status, 400);
+  const response = await app.request('/api/files/agents/productor.md', { headers });
+  assert.equal(((await response.json()) as { content: string }).content, productor);
 });

@@ -352,6 +352,16 @@ export type AppStatus = {
 /** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
 export class InputError extends Error {}
 
+/**
+ * Las únicas herramientas que puede usar un agente: leer, buscar y la web. El contenido de la web
+ * no es confiable, así que nunca escribir archivos ni ejecutar comandos (ver SEGURIDAD.md).
+ */
+export const SAFE_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** Lo que el frontmatter de un agente fija para su ejecución; lo inválido se omite. */
+export type AgentSettings = { tools: string[]; model?: string; maxTurns?: number; effort?: string };
+
 export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 

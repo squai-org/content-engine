@@ -1,6 +1,7 @@
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
+  type AgentSettings,
   annotationLabel,
   annotationList,
   appliedRules,
@@ -49,12 +50,10 @@ export type AgentEvent = {
  * `prompt` llega completo, con el contrato del JSON Schema ya escrito, así que el falso ve lo
  * mismo que el agente. `schema` viaja aparte para quien quiera validar contra él.
  */
-export type ExecutorInput = {
+export type ExecutorInput = AgentSettings & {
   agent: string;
   prompt: string;
   schema: object;
-  /** Las herramientas del frontmatter del agente: las únicas que puede usar. */
-  tools: string[];
   cwd: string;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -582,7 +581,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     agent: run.job.agent,
     prompt: withContract(prompt, schema),
     schema,
-    tools: run.ctx.workspace.agentTools(run.job.agent),
+    ...run.ctx.workspace.agentSettings(run.job.agent),
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),

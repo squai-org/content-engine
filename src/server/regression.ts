@@ -118,7 +118,7 @@ export async function runRegression(options: {
         agent: AGENT,
         prompt: request.prompt,
         schema: request.schema,
-        tools: workspace.agentTools(AGENT),
+        ...workspace.agentSettings(AGENT),
         cwd: workspace.root,
         onUsage: (usage) => {
           costUsd = usage.cost_usd;

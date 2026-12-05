@@ -8,7 +8,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
+import {
+  type AgentSettings,
+  EFFORTS,
+  FORMATS,
+  type FileVersion,
+  type Format,
+  InputError,
+  type MissingTemplate,
+  SAFE_TOOLS,
+  type VersionOrigin,
+} from './domain.ts';
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -77,6 +87,34 @@ function frontmatterList(markdown: string, field: string): string[] {
   return value.split(',').map((name) => name.trim()).filter(Boolean);
 }
 
+/** Un modelo por alias o ID (`claude-sonnet-5-5`, `opus`, `claude-opus-5-5[1m]`): nunca algo que parezca un flag. */
+const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
+
+/**
+ * Lo que el frontmatter de un agente fija para su ejecución, y los problemas de lo que declara:
+ * herramientas fuera de SAFE_TOOLS, un modelo, tope de turnos o esfuerzo inválidos. Lo inválido
+ * no llega a los settings.
+ */
+export function agentSettings(markdown: string): { settings: AgentSettings; problems: string[] } {
+  const field = (name: string) => frontmatterList(markdown, name).join(',');
+  const declared = frontmatterList(markdown, 'tools');
+  const unsafe = declared.filter((tool) => !SAFE_TOOLS.includes(tool));
+  const settings: AgentSettings = { tools: declared.filter((tool) => SAFE_TOOLS.includes(tool)) };
+  const problems = unsafe.length
+    ? [`Herramientas no permitidas: ${unsafe.join(', ')}. Solo se permiten ${SAFE_TOOLS.join(', ')}.`]
+    : [];
+  const model = field('model');
+  if (MODEL.test(model)) settings.model = model;
+  else if (model) problems.push(`Modelo inválido: ${model}.`);
+  const maxTurns = field('maxTurns');
+  if (/^[1-9]\d*$/.test(maxTurns)) settings.maxTurns = Number(maxTurns);
+  else if (maxTurns) problems.push(`maxTurns debe ser un entero positivo: ${maxTurns}.`);
+  const effort = field('effort');
+  if (EFFORTS.includes(effort)) settings.effort = effort;
+  else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);
+  return { settings, problems };
+}
+
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
 
 /** La base de antes de los aprendizajes; en el manifiesto marca dónde van los aprobados que aplican. */
@@ -115,7 +153,7 @@ export function isKind(value: string): value is Kind {
 const SEED_HISTORY = '.seed-history.json';
 const SEED_MANIFEST = '.seed.json';
 /** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
-const VERSIONS_DIR = '.versiones';
+export const VERSIONS_DIR = '.versiones';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
@@ -258,6 +296,10 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
   }
 
   function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+    if (kind === 'agents') {
+      const { problems } = agentSettings(content);
+      if (problems.length) throw new InputError(problems.join(' '));
+    }
     writeVersioned(root, fileFor(kind, name), content, origin, versioning);
   }
 
@@ -436,10 +478,10 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       };
     },
 
-    /** Las herramientas del frontmatter del agente; vacío si no declara. */
-    agentTools(agent: string): string[] {
+    /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
+    agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
-      return definition ? frontmatterList(definition, 'tools') : [];
+      return definition ? agentSettings(definition).settings : { tools: [] };
     },
 
     tokens(): string {
