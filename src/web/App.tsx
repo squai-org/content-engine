@@ -19,6 +19,7 @@ type View =
   | 'analitica'
   | 'bases'
   | 'servicios'
+  | 'research'
   | 'templates'
   | 'skills'
   | 'agents'
@@ -44,6 +45,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: 'bases', label: 'Documentos', icon: 'doc', tone: 'orange' },
       { id: 'servicios', label: 'Fichas de servicio', icon: 'doc', tone: 'green' },
+      { id: 'research', label: 'Research semanal', icon: 'doc', tone: 'blue' },
       { id: 'templates', label: 'Templates', icon: 'layout', tone: 'purple' },
       { id: 'skills', label: 'Skills', icon: 'sparkle', tone: 'yellow' },
       { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
@@ -235,6 +237,7 @@ export function App() {
         {view === 'analitica' && <Analytics connected={status.instagram} />}
         {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" />}
         {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" />}
+        {view === 'research' && <Files kind="research" title="Research semanal" extension=".md" />}
         {view === 'templates' && (
           <Templates
             services={status.taxonomy.services}

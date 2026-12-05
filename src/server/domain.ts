@@ -13,6 +13,9 @@ export type Status = (typeof STATUSES)[number];
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
+/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+export type MissingTemplate = { format: Format; footage: boolean };
+
 export const ACTIONS = ['plan', 'produce', 'revise'] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -41,6 +44,8 @@ export type Spec = { template: string; slides: Slide[]; script: string; edit?: E
 /** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
 export type Annotation = { target: AnnotationTarget; text: string };
+/** Lo que se puede regenerar solo, sin rehacer la propuesta: el copy o la lámina N, desde 1. */
+export type RegenerationTarget = 'copy' | number;
 
 export type Item = {
   id: string;
@@ -75,6 +80,19 @@ export type Item = {
 
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
+/** El evento del historial con las cifras sin respaldo que quedaron en una versión de la pieza. */
+export const FIGURES_EVENT = 'cifras';
+
+/**
+ * Las cifras sin respaldo de la versión actual, o null si no tiene. `events` va del más nuevo al
+ * más viejo: el evento de cifras queda justo antes de la propuesta o los ajustes que cierran esa versión.
+ */
+export function currentFigures(events: ItemEvent[]): string | null {
+  const version = events.findIndex((event) => event.kind === 'propuesta' || event.kind === 'ajustes');
+  const previous = version < 0 ? undefined : events[version + 1];
+  return previous?.kind === FIGURES_EVENT ? previous.detail : null;
+}
+
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
@@ -102,6 +120,8 @@ export type Job = Usage & {
   action: Action;
   agent: string;
   item_id: string | null;
+  /** En una regeneración, la parte que el revisor rehace; null en cualquier otra ejecución. */
+  target: RegenerationTarget | null;
   status: JobStatus;
   attempts: number;
   run_after: string;
@@ -135,12 +155,16 @@ export type Allowed = {
   format: boolean;
   date: boolean;
   footage: boolean;
+  /** Se puede regenerar solo una lámina o el copy. */
+  regenerate: boolean;
   conversions: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
 export type ItemView = Item & {
   allowed: Allowed;
+  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
+  missing_template: boolean;
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
@@ -402,7 +426,8 @@ export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
   slots: [
     { weekday: 1, time: '12:00' },
-    { weekday: 3, time: '12:00' },
+    { weekday: 2, time: '12:00' },
+    { weekday: 4, time: '12:00' },
     { weekday: 5, time: '12:00' },
   ],
 };
@@ -867,4 +892,23 @@ export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotat
     if (!asked.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
   }
   return changed;
+}
+
+export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
+  return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
+}
+
+/**
+ * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
+ * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
+ * palabra de CTA va con el copy, que la pide en su cierre; una pieza sin palabra toma la nueva.
+ */
+export function withRegenerated<T extends { copy: string; cta_word: string; slides: Slide[] }>(
+  current: T,
+  output: { copy: string; cta_word: string; slides: Slide[] },
+  target: RegenerationTarget,
+): T {
+  if (target === 'copy') return { ...current, copy: output.copy, cta_word: output.cta_word };
+  const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
+  return { ...current, slides, cta_word: current.cta_word || output.cta_word };
 }

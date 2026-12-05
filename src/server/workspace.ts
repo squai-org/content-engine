@@ -8,22 +8,34 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { type FileVersion, type Format, InputError, type VersionOrigin } from './domain.ts';
+import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
 
-export const KINDS = ['bases', 'servicios', 'templates', 'skills', 'agents'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'templates', 'skills', 'agents'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
 
+/** Carpeta del histórico de research semanal: contenido traído de la web, fuera de las bases y de lo que leen productor y revisor. */
+export const RESEARCH_DIR = 'research';
+const RESEARCH_INDEX = 'indice.md';
+const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
+/** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana. */
+const LEGACY_RESEARCH = 'bases/research-semanal.md';
+
 const SPECS: Record<Kind, KindSpec> = {
   bases: { dir: 'bases', extensions: ['.md'] },
   servicios: { dir: 'bases/servicios', extensions: ['.md'] },
+  research: { dir: RESEARCH_DIR, extensions: ['.md'] },
   templates: { dir: 'templates', extensions: ['.html', '.css'] },
   skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },
 };
 
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
+
+const LEARNINGS = 'aprendizajes.md';
+/** Bases que escribe un agente, no una persona: no respaldan cifras. El research vive en RESEARCH_DIR, fuera de las bases. */
+const AGENT_BASES = [LEARNINGS];
 
 export const ENGINES = ['nativo', 'hyperframes'] as const;
 export type Engine = (typeof ENGINES)[number];
@@ -242,11 +254,66 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       );
   }
 
+  /** El índice del histórico: apunta al último research y lista todos, del más nuevo al más viejo. */
+  function writeResearchIndex(origin: VersionOrigin): void {
+    const weeks = list('research').filter((name) => RESEARCH_WEEK.test(name)).reverse();
+    const links = weeks.map((name) => `[${name.slice(0, -3)}](${name})`);
+    const body = links.map((link) => `- ${link}`).join('\n');
+    write(
+      'research',
+      RESEARCH_INDEX,
+      `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
+      origin,
+    );
+  }
+
+  /** Guarda el research de la semana que empieza `from` y actualiza el índice. */
+  function saveResearch(from: string, to: string, text: string): void {
+    write('research', `${from}.md`, `# Research semanal\n\nSemana del ${from} al ${to}.\n\n${text.trim()}\n`, 'planner');
+    writeResearchIndex('planner');
+  }
+
+  /** El research de la última semana guardada, o null si no hay. */
+  function latestResearch(): { week: string; content: string } | null {
+    const latest = list('research').filter((name) => RESEARCH_WEEK.test(name)).at(-1);
+    return latest ? { week: latest.slice(0, -3), content: read('research', latest) ?? '' } : null;
+  }
+
+  /** Mueve al histórico el research único que dejaba la versión anterior en las bases. */
+  function migrateResearch(): void {
+    const legacy = join(root, LEGACY_RESEARCH);
+    if (!existsSync(legacy)) return;
+    const content = readFileSync(legacy, 'utf8');
+    const week = /Semana del (\d{4}-\d{2}-\d{2}) al (\d{4}-\d{2}-\d{2})/.exec(content);
+    const from = week?.[1] ?? versioning.now().toISOString().slice(0, 10);
+    write('research', `${from}.md`, content, 'previa');
+    rmSync(legacy);
+    rmSync(historyPath(root, LEGACY_RESEARCH), { force: true });
+    writeResearchIndex('previa');
+  }
+
+  migrateResearch();
+
+  /**
+   * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+   * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+   */
+  function missingTemplates(): MissingTemplate[] {
+    return FORMATS.flatMap((format) =>
+      (format === 'reel' ? [false, true] : [false])
+        .filter((footage) => templatesFor(format, footage).length === 0)
+        .map((footage) => ({ format, footage })),
+    );
+  }
+
   return {
     root,
     list,
     read,
     templatesFor,
+    saveResearch,
+    latestResearch,
+    missingTemplates,
 
     write,
 
@@ -290,13 +357,20 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       return name ? read('servicios', name) : null;
     },
 
+    /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
+    humanBases(): string[] {
+      return list('bases')
+        .filter((name) => !AGENT_BASES.includes(name))
+        .map((name) => read('bases', name) ?? '');
+    },
+
     tokens(): string {
       return read('templates', 'tokens.css') ?? '';
     },
 
     appendLearning(text: string): void {
-      const current = read('bases', 'aprendizajes.md') ?? '';
-      write('bases', 'aprendizajes.md', `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
+      const current = read('bases', LEARNINGS) ?? '';
+      write('bases', LEARNINGS, `${current}\n- ${text.trim().replace(/\s+/g, ' ')}\n`, 'aprendizaje');
     },
   };
 }
