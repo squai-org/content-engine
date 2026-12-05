@@ -107,7 +107,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     now,
     config: { ...config, seedDir: resolve('seed') },
     store,
-    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed')),
+    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed'), { now, keep: config.versionsKept }),
     executor: async (input) => {
       const result = await executor(input);
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.

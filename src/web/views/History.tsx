@@ -1,0 +1,136 @@
+import { useEffect, useState } from 'react';
+import { api, type DiffLine, type FileVersion, type VersionOrigin } from '../api.ts';
+import { Icon, Modal } from '../ui.tsx';
+
+type Props = { kind: string; name: string; dirty: boolean; onClose: () => void; onRestored: () => void };
+
+const ORIGIN_LABEL: Record<VersionOrigin, string> = {
+  archivos: 'Editado en Archivos',
+  semilla: 'Actualización de la semilla',
+  aprendizaje: 'Aprendizaje del revisor',
+  planner: 'Research del planner',
+  restauracion: 'Restauración',
+  previa: 'Contenido previo al historial',
+};
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Historial de un archivo: sus versiones, la diferencia entre dos y el botón de restaurar. */
+export function History({ kind, name, dirty, onClose, onRestored }: Props) {
+  const [versions, setVersions] = useState<FileVersion[]>([]);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [base, setBase] = useState<number | null>(null);
+  const [diff, setDiff] = useState<DiffLine[]>([]);
+  const [error, setError] = useState('');
+  const path = `/files/${kind}/${name}`;
+
+  useEffect(() => {
+    api<FileVersion[]>(`${path}/versions`)
+      .then((list) => {
+        setVersions(list);
+        // Por defecto: la versión anterior comparada con la actual.
+        setSelected(list[1]?.id ?? list[0]?.id ?? null);
+        setBase(list[0]?.id ?? null);
+      })
+      .catch((failure: Error) => setError(failure.message));
+  }, [path]);
+
+  useEffect(() => {
+    if (selected === null || base === null) return setDiff([]);
+    api<DiffLine[]>(`${path}/diff?from=${selected}&to=${base}`)
+      .then(setDiff)
+      .catch((failure: Error) => setError(failure.message));
+  }, [path, selected, base]);
+
+  async function restore() {
+    if (selected === null) return;
+    const message = dirty
+      ? 'Hay cambios sin guardar que se perderán. ¿Restaurar esta versión?'
+      : '¿Restaurar esta versión? La actual queda en el historial.';
+    if (!window.confirm(message)) return;
+    try {
+      await api(`${path}/versions/${selected}/restore`, 'POST');
+      onRestored();
+      onClose();
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  }
+
+  const current = versions[0]?.id;
+  const changed = diff.some((line) => line.op !== 'same');
+
+  return (
+    <Modal onClose={onClose} wide>
+      <header className="sheet-head">
+        <b>Historial de {name}</b>
+        <div className="spacer" />
+        {error && <span className="error-text">{error}</span>}
+        <button type="button" className="round" aria-label="Cerrar" onClick={onClose}>
+          <Icon name="close" size={14} />
+        </button>
+      </header>
+      {versions.length === 0 ? (
+        <p className="empty">Este archivo todavía no tiene versiones guardadas.</p>
+      ) : (
+        <div className="sheet-body columns history">
+          <div className="sheet-media history-list">
+            {versions.map((version) => (
+              <button
+                key={version.id}
+                type="button"
+                className={`list-row${version.id === selected ? ' active' : ''}`}
+                onClick={() => setSelected(version.id)}
+              >
+                <span className="list-main">
+                  <b>
+                    {when(version.at)}
+                    {version.id === current ? ' · actual' : ''}
+                  </b>
+                  <span className="muted">
+                    {ORIGIN_LABEL[version.origin] ?? version.origin} · {version.size.toLocaleString('es')} bytes
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="sheet-form">
+            <label className="history-compare">
+              Comparar con
+              <select value={base ?? ''} onChange={(event) => setBase(Number(event.target.value))}>
+                {versions.map((version) => (
+                  <option key={version.id} value={version.id}>
+                    {when(version.at)}
+                    {version.id === current ? ' (actual)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {changed ? (
+              <pre className="diff">
+                {diff.map((line, index) => (
+                  <div key={index} className={`diff-${line.op}`}>
+                    {line.op === 'add' ? '+ ' : line.op === 'remove' ? '- ' : '  '}
+                    {line.text}
+                  </div>
+                ))}
+              </pre>
+            ) : (
+              <p className="muted note">Las dos versiones son iguales.</p>
+            )}
+          </div>
+        </div>
+      )}
+      <footer className="sheet-foot">
+        <span className="muted note">− solo en la versión elegida · + solo en la comparada</span>
+        <div className="spacer" />
+        <button type="button" className="primary" disabled={selected === null || selected === current} onClick={restore}>
+          <Icon name="refresh" size={14} />
+          Restaurar esta versión
+        </button>
+      </footer>
+    </Modal>
+  );
+}

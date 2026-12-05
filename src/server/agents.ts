@@ -708,6 +708,7 @@ async function plan(run: Run): Promise<void> {
       'bases',
       'research-semanal.md',
       `# Research semanal\n\nSemana del ${from} al ${to}. Lo escribe el planner y se reemplaza cada semana.\n\n${output.research.trim()}\n`,
+      'planner',
     );
   }
   const ideas = Array.isArray(output.items) ? output.items : [];
