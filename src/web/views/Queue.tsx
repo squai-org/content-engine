@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ACTION_LABEL, api, isBusy, type Job, JOB_LABEL, type Usage, usd } from '../api.ts';
+import { api, isBusy, type Job, JOB_LABEL, jobLabel, type Usage, usd } from '../api.ts';
 import { Icon, useAutoScroll } from '../ui.tsx';
 import { Conversation, clock, useConversation } from './Conversation.tsx';
 
@@ -75,9 +75,9 @@ export function Queue({ onOpenRun, onChanged }: Props) {
             >
               <span className={`run-dot j-${entry.status}`} />
               <span className="list-main">
-                <b>{entry.item_title ?? ACTION_LABEL[entry.action]}</b>
+                <b>{entry.item_title ?? jobLabel(entry)}</b>
                 <span className="muted">
-                  {entry.item_title ? `${ACTION_LABEL[entry.action]} · ` : ''}
+                  {entry.item_title ? `${jobLabel(entry)} · ` : ''}
                   {entry.agent} · {clock(entry.created_at)}
                   {entry.cost_usd > 0 ? ` · ${usd(entry.cost_usd)}` : ''}
                 </span>

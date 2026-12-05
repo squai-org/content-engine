@@ -20,6 +20,7 @@ import {
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
@@ -470,6 +471,12 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
+  app.post('/api/items/:id/regenerate', async (c) => {
+    const { target } = (await c.req.json()) as { target?: unknown };
+    if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
+    return c.json(lifecycle.regenerate(ctx, c.req.param('id'), target));
+  });
+
   app.get('/api/queue', (c) => c.json(store.listQueue()));
 
   app.get('/api/costs', (c) =>
@@ -495,6 +502,7 @@ export function createApp(ctx: Context): Hono {
     if (job.status === 'queued' || job.status === 'running') {
       return c.json({ error: 'La ejecución sigue en curso.' }, 409);
     }
+    if (job.target !== null && job.item_id) return c.json(lifecycle.regenerate(ctx, job.item_id, job.target));
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 
