@@ -36,6 +36,8 @@ type Props = {
   onChanged: () => void;
   onCreated: (id: string) => void;
   onShowLogs: (scope: LogsScope) => void;
+  /** Abre una base o ficha de servicio en Archivos. */
+  onShowFile: (kind: 'bases' | 'servicios', name: string) => void;
 };
 
 type Fields = {
@@ -74,6 +76,12 @@ function annotationsOf(notes: Notes): Annotation[] {
     .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
 }
 
+/** La base de una regla aplicada como archivo de Archivos; null si la ruta no es de una base ni de una ficha de servicio. */
+function baseLink(path: string): { kind: 'bases' | 'servicios'; name: string } | null {
+  const match = /^bases\/(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  return match ? { kind: match[1] ? 'servicios' : 'bases', name: match[2] } : null;
+}
+
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
@@ -106,6 +114,7 @@ export function ItemModal({
   onChanged,
   onCreated,
   onShowLogs,
+  onShowFile,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
@@ -470,6 +479,29 @@ export function ItemModal({
             <p className="muted">
               Palabra de CTA: <b>{item.cta_word}</b>
             </p>
+          )}
+
+          {!!item?.spec?.rules?.length && (
+            <section className="field rules" aria-label="Reglas aplicadas">
+              <span>Reglas aplicadas</span>
+              <ul>
+                {item.spec.rules.map(({ base, rule }) => {
+                  const link = baseLink(base);
+                  return (
+                    <li key={`${base}:${rule}`}>
+                      {link ? (
+                        <button type="button" className="plain" onClick={() => onShowFile(link.kind, link.name)}>
+                          {base}
+                        </button>
+                      ) : (
+                        <b>{base}</b>
+                      )}{' '}
+                      <span className="muted">{rule}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
 
           {can?.conversions && (

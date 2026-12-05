@@ -72,3 +72,7 @@ _Avoid_: nota, comentario, feedback
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 _Avoid_: backup, revisión, snapshot
+
+**Reglas aplicadas**:
+La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
+_Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)

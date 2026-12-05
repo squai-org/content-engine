@@ -2,6 +2,7 @@ import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   annotationList,
+  appliedRules,
   buildEdit,
   CTA_WORD_WINDOW,
   ctaWordViolations,
@@ -68,8 +69,19 @@ const SLIDES_SCHEMA = {
   },
 };
 
+const RULES_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: { base: { type: 'string' }, rule: { type: 'string' } },
+    required: ['base', 'rule'],
+    additionalProperties: false,
+  },
+};
+
 const PROPOSAL_PROPERTIES = {
   copy: { type: 'string' },
+  rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
   slides: SLIDES_SCHEMA,
@@ -79,20 +91,21 @@ const PROPOSAL_PROPERTIES = {
 const PROPOSAL_SCHEMA = {
   type: 'object',
   properties: PROPOSAL_PROPERTIES,
-  required: ['copy', 'cta_word', 'template', 'slides', 'script'],
+  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script'],
   additionalProperties: false,
 };
 
 const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, learning: { type: 'string' } },
-  required: ['copy', 'cta_word', 'template', 'slides', 'script', 'learning'],
+  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning'],
   additionalProperties: false,
 };
 
 const INDEX = { type: 'integer', minimum: 0 };
 const EDIT_PROPERTIES = {
   copy: { type: 'string' },
+  rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
   script: { type: 'string' },
@@ -129,7 +142,7 @@ const EDIT_PROPERTIES = {
     },
   },
 };
-const EDIT_REQUIRED = ['copy', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
+const EDIT_REQUIRED = ['copy', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
 const EDIT_SCHEMA = {
   type: 'object',
   properties: EDIT_PROPERTIES,
@@ -184,9 +197,9 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-type Proposal = { copy: string; cta_word: string; template: string; slides: Slide[]; script: string };
+type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string };
 type Revision = Proposal & { learning: string };
-type EditProposal = EditPlan & { copy: string; cta_word: string; template: string; script: string; learning?: string };
+type EditProposal = EditPlan & { copy: string; rules?: unknown; cta_word: string; template: string; script: string; learning?: string };
 type Plan = { items: Record<string, string>[]; research: string };
 
 function itemBrief(item: Item): string {
@@ -245,6 +258,9 @@ function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
   return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
 }
 
+const RULES_BRIEF =
+  'Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio). Cada una lleva base, la ruta del archivo como bases/voz-y-tono.md o bases/servicios/<servicio>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.';
+
 function ctaBrief(item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
@@ -272,6 +288,7 @@ function producePrompt(ctx: PromptContext, item: Item, recent: string[]): string
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
     ctaBrief(item, recent),
+    RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -292,6 +309,7 @@ function revisePrompt(ctx: Context, item: Item): string {
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
     ctaBrief(item, recentCtaWords(ctx, item)),
+    RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
@@ -325,6 +343,7 @@ function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript, rece
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
     ctaBrief(item, recent),
+    RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -341,6 +360,7 @@ function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): str
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
     ctaBrief(item, recentCtaWords(ctx, item)),
+    RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
@@ -588,7 +608,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     {
       copy: output.copy,
       cta_word: normalizeCtaWord(output.cta_word),
-      spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan },
+      spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan, rules: appliedRules(output.rules) },
       render: rendered(run, template, { service: item.service, footage }),
     },
     run.signal,
@@ -624,7 +644,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal): Promise<
     {
       copy: proposal.copy,
       cta_word: normalizeCtaWord(proposal.cta_word),
-      spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '' },
+      spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
       render: template
         ? rendered(run, template, { service: item.service, slides: proposal.slides })
         : undefined,

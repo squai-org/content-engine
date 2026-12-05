@@ -104,6 +104,7 @@ export function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [run, setRun] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
+  const [file, setFile] = useState<string | undefined>(undefined);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [watching, setWatching] = useState<string | null>(null);
 
@@ -181,6 +182,12 @@ export function App() {
     setView('servidor');
   };
 
+  const showFile = (kind: 'bases' | 'servicios', name: string) => {
+    close();
+    setFile(name);
+    setView(kind);
+  };
+
   return (
     <div className="shell">
       <nav className="sidebar glass">
@@ -200,6 +207,7 @@ export function App() {
                 className={`nav-item${view === entry.id ? ' active' : ''}`}
                 onClick={() => {
                   setLogs(undefined);
+                  setFile(undefined);
                   setView(entry.id);
                 }}
               >
@@ -233,8 +241,8 @@ export function App() {
         )}
         {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
         {view === 'analitica' && <Analytics connected={status.instagram} />}
-        {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" />}
-        {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" />}
+        {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" initial={file} />}
+        {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} />}
         {view === 'templates' && (
           <Templates
             services={status.taxonomy.services}
@@ -275,6 +283,7 @@ export function App() {
           onClose={close}
           onChanged={refresh}
           onShowLogs={showLogs}
+          onShowFile={showFile}
           onCreated={(id) => {
             setDraft(null);
             setSelected(id);
