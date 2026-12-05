@@ -20,6 +20,10 @@ _Avoid_: flujo, workflow, máquina de estados
 Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
 _Avoid_: job, run, tarea
 
+**Costo de la ejecución**:
+Lo que costó correr una ejecución: dólares, tokens (entrada, salida, lectura y escritura de caché), turnos y duración que informa Claude Code al terminar. Si la ejecución tuvo varios intentos, los suma; una ejecución fallida también conserva su costo. La pieza acumula el de sus ejecuciones y la semana, el de las ejecuciones creadas desde el lunes.
+_Avoid_: gasto, consumo, precio
+
 **Automatización**:
 La regla que encola una ejecución sola: cuando una pieza entra a un estado o cada semana a un día y hora. También dice qué agente corre esa acción; apagarla solo evita que se dispare sola, y el agente se sigue usando cuando la persona la pide a mano.
 _Avoid_: hook (en prosa), trigger, disparador, regla automática
@@ -39,3 +43,19 @@ _Avoid_: assets, adjuntos, material (material es solo el video grabado)
 **Cuenta de Instagram**:
 La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
 _Avoid_: conexión (para la cuenta completa), perfil, Meta
+
+**Registro**:
+Un evento del servidor (arranque, error de una ruta) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor y se borra a los 30 días.
+_Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
+
+**Gancho**:
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+_Avoid_: hook (en prosa), arquetipo
+
+**Situación**:
+El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
+_Avoid_: segmento, perfil, público
+
+**Anotación**:
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+_Avoid_: nota, comentario, feedback

@@ -15,6 +15,7 @@ import {
   type Slide,
   type Transcript,
   unrequestedSlideChanges,
+  type Usage,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
@@ -37,6 +38,8 @@ export type ExecutorInput = {
   cwd: string;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
+  onUsage?: (usage: Usage) => void;
 };
 export type Executor = (input: ExecutorInput) => Promise<unknown>;
 
@@ -150,6 +153,8 @@ const PLAN_SCHEMA = {
           service: { type: 'string' },
           funnel: { type: 'string' },
           cta: { type: 'string' },
+          hook: { type: 'string' },
+          situation: { type: 'string' },
           scheduled_at: { type: 'string' },
         },
         required: [
@@ -160,6 +165,8 @@ const PLAN_SCHEMA = {
           'service',
           'funnel',
           'cta',
+          'hook',
+          'situation',
           'scheduled_at',
         ],
         additionalProperties: false,
@@ -186,6 +193,8 @@ function itemBrief(item: Item): string {
       servicio: item.service,
       etapa: item.funnel,
       cta: item.cta,
+      gancho: item.hook,
+      situacion: item.situation,
       fecha: item.scheduled_at,
     },
     null,
@@ -314,6 +323,9 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     `Servicios: ${taxonomy.services.join(', ')}.`,
     `Etapas del embudo: ${taxonomy.funnel.join(', ')}.`,
     `Llamadas a la acción: ${taxonomy.ctas.join(', ')}.`,
+    `Ganchos: ${taxonomy.hooks.join(', ')}.`,
+    `Situaciones: ${taxonomy.situations.join(', ')}.`,
+    'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${FORMATS.join(', ')}.`,
     `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
@@ -359,6 +371,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
+    onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
   }) as Promise<T>;
 }
 
@@ -577,7 +590,7 @@ async function plan(run: Run): Promise<void> {
   const rejected: string[] = [];
   run.signal?.throwIfAborted();
   for (const idea of ideas) {
-    const input = normalizeNewItem(idea);
+    const input = normalizeNewItem(idea, ctx.store.getTaxonomy());
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
     if (input.ok && input.item.scheduled_at) {
       created.push(lifecycle.create(ctx, input.item));

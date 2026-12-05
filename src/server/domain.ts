@@ -51,6 +51,8 @@ export type Item = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   network: string;
   scheduled_at: string | null;
   status: Status;
@@ -72,7 +74,20 @@ export type ItemEvent = { id: number; item_id: string; at: string; kind: string;
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
-export type Job = {
+/** Lo que costó y consumió una ejecución de Claude Code, tal como lo informa su línea `result`. */
+export type Usage = {
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  turns: number;
+  duration_ms: number;
+  /** Id de la sesión de Claude Code; en una ejecución con varios intentos, el del último. */
+  session_id: string;
+};
+
+export type Job = Usage & {
   id: string;
   action: Action;
   agent: string;
@@ -113,7 +128,13 @@ export type Allowed = {
 };
 
 /** Una pieza tal como la entrega la API. */
-export type ItemView = Item & { allowed: Allowed; events?: ItemEvent[]; job?: Job | null };
+export type ItemView = Item & {
+  allowed: Allowed;
+  events?: ItemEvent[];
+  jobs?: Job[];
+  /** Uso acumulado de las ejecuciones de la pieza. */
+  cost?: Usage;
+};
 
 export type MediaInsight = {
   id: string;
@@ -130,6 +151,41 @@ export type MediaInsight = {
   views: number | null;
 };
 
+/** Lo que una publicación movió: me gusta, comentarios, guardados y compartidos. */
+export function interactionsOf(media: MediaInsight): number {
+  return media.likes + media.comments + (media.saved ?? 0) + (media.shares ?? 0);
+}
+
+export const PERFORMANCE_DIMENSIONS = ['hook', 'situation', 'pillar', 'format', 'cta'] as const;
+export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
+/** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
+export type PerformanceGroup = { value: string; pieces: number; interactions: number; reach: number };
+export type Performance = Record<PerformanceDimension, PerformanceGroup[]>;
+
+/**
+ * Cruza las piezas con las métricas de Instagram por permalink y agrupa el rendimiento por
+ * gancho, situación, pilar, formato y CTA. Cada grupo va del mejor al peor promedio de interacciones.
+ */
+export function performanceOf(items: Item[], media: MediaInsight[]): Performance {
+  const published = items.flatMap((item) => {
+    const metrics = media.find((entry) => item.permalink && entry.permalink === item.permalink);
+    return metrics ? [{ item, metrics }] : [];
+  });
+  const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
+    const groups = new Map<string, PerformanceGroup>();
+    for (const { item, metrics } of published) {
+      const group = groups.get(item[dimension]) ?? { value: item[dimension], pieces: 0, interactions: 0, reach: 0 };
+      group.pieces += 1;
+      group.interactions += interactionsOf(metrics);
+      group.reach += metrics.reach ?? 0;
+      groups.set(group.value, group);
+    }
+    const average = (group: PerformanceGroup) => group.interactions / group.pieces;
+    return [...groups.values()].sort((a, b) => average(b) - average(a));
+  };
+  return Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance;
+}
+
 export type Insights = {
   fetchedAt: number;
   username: string;
@@ -139,7 +195,17 @@ export type Insights = {
   warning: string;
 };
 
-export type Taxonomy = { pillars: string[]; services: string[]; funnel: string[]; ctas: string[] };
+/** Lo que devuelve GET /api/insights: la analítica de Instagram y el rendimiento de las piezas. */
+export type InsightsView = Insights & { performance: Performance };
+
+export type Taxonomy = {
+  pillars: string[];
+  services: string[];
+  funnel: string[];
+  ctas: string[];
+  hooks: string[];
+  situations: string[];
+};
 export type Slot = { weekday: number; time: string };
 export type Planning = { pieces: number; slots: Slot[] };
 
@@ -151,6 +217,53 @@ export type AppStatus = {
   planning: Planning;
   paused: string;
 };
+
+/** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
+export class InputError extends Error {}
+
+export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
+export type LogLevel = (typeof LOG_LEVELS)[number];
+
+/** Un registro: un evento del servidor, con la pieza, la ejecución o el request a los que toca. */
+export type LogEntry = {
+  id: number;
+  at: string;
+  level: LogLevel;
+  event: string;
+  message: string;
+  item_id: string | null;
+  job_id: string | null;
+  request_id: string | null;
+  details: Record<string, unknown> | null;
+};
+
+/** Los filtros de GET /api/logs. Las fechas son ISO; sin límite se devuelven los más recientes. */
+export type LogQuery = {
+  level?: LogLevel;
+  q?: string;
+  item?: string;
+  job?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+};
+
+/** Un registro como una línea de texto plano, con sus referencias y detalles: lo que se pega para depurar. */
+export function logLine(entry: LogEntry): string {
+  const refs = (
+    [
+      ['pieza', entry.item_id],
+      ['ejecución', entry.job_id],
+      ['request', entry.request_id],
+    ] as const
+  )
+    .filter(([, value]) => value)
+    .map(([name, value]) => `${name}=${value}`);
+  const details = entry.details ? JSON.stringify(entry.details) : '';
+  return [entry.at, entry.level.toUpperCase(), entry.event, entry.message, ...refs, details]
+    .filter(Boolean)
+    .join(' | ');
+}
 
 export type ServerSample = { at: number; cpu: number; memory: number };
 
@@ -196,6 +309,21 @@ export const DEFAULT_TAXONOMY: Taxonomy = {
   services: ['One', 'Grow', 'Learn'],
   funnel: ['TOFU', 'MOFU', 'BOFU'],
   ctas: ['Lista de espera', 'Inscripción', 'Diagnóstico'],
+  hooks: [
+    'Situación vivida',
+    'Creencia corregida',
+    'Error común con su corrección',
+    'Antes/después de una instrucción',
+    'Pregunta con respuesta inmediata',
+    'Dato verificable de la ficha',
+  ],
+  situations: [
+    'Usa IA a ratos y sin criterio',
+    'Quiere empezar y no sabe por dónde',
+    'Dueño de pyme con datos dispersos',
+    'Directivo de colegio que decide cómo adoptar IA',
+    'Docente que debe enseñar con IA',
+  ],
 };
 
 export function isStatus(value: unknown): value is Status {
@@ -229,6 +357,13 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
     weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
     time: `${get('hour')}:${get('minute')}`,
   };
+}
+
+/** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
+export function weekStart(now: Date, timezone: string): Date {
+  const { date, weekday } = localClock(now, timezone);
+  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * 86_400_000);
+  return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
 /**
@@ -293,6 +428,8 @@ export type NewItem = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   scheduled_at: string | null;
   first_comment: string;
 };
@@ -301,11 +438,17 @@ export type NewItemResult =
   | { ok: true; item: NewItem }
   | { ok: false; field: 'title' | 'format' | 'scheduled_at'; error: string };
 
+/** El gancho y la situación solo valen si están en la taxonomía; cualquier otro valor se descarta. */
+export function inTaxonomy(list: string[], value: string): string {
+  return list.includes(value.trim()) ? value.trim() : '';
+}
+
 /**
  * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
- * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
+ * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida;
+ * el gancho y la situación se descartan si no están en la taxonomía.
  */
-export function normalizeNewItem(input: unknown): NewItemResult {
+export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemResult {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '');
   const title = text('title').trim();
@@ -329,6 +472,8 @@ export function normalizeNewItem(input: unknown): NewItemResult {
       service: text('service'),
       funnel: text('funnel'),
       cta: text('cta'),
+      hook: inTaxonomy(taxonomy.hooks, text('hook')),
+      situation: inTaxonomy(taxonomy.situations, text('situation')),
       scheduled_at,
       first_comment: text('first_comment'),
     },
