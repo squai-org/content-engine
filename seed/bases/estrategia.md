@@ -53,3 +53,11 @@ Cada pieza abre con uno de estos 6 ganchos y lo guarda en su etiqueta de gancho.
 6. **Dato verificable de la ficha.** Un dato oficial y vigente del servicio, sin adornos.
    - "20 horas en vivo, en 8 sesiones, con máximo 30 personas."
    - "Martes y jueves de 6:30 a 9:00 p. m., hora de Colombia."
+
+## Llamadas a la acción
+
+Cada pieza pide una sola palabra clave por mensaje directo. Nunca manda al enlace del perfil o la biografía.
+
+## Urgencia de One
+
+La única urgencia con fecha es el descuento de One que publica su ficha (`bases/servicios/one.md`), mientras siga vigente. Fechas, duración y precio de One salen solo de esa ficha; el precio se usa solo si la pieza lo necesita.

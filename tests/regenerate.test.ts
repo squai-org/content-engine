@@ -5,14 +5,17 @@ import { createApp } from '../src/server/app.ts';
 import { type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
 import { login, proposal, setup, slide } from './support.ts';
 
-const threeSlides = { ...proposal, slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cierre' }] };
+const fourSlides = {
+  ...proposal,
+  slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Cierre' }],
+};
 
 /** Una respuesta del revisor que reescribe todo: copy y cada lámina. */
 function rewriteAll() {
   return {
-    ...threeSlides,
+    ...fourSlides,
     copy: 'Copy reescrito.',
-    slides: threeSlides.slides.map((entry, index): Slide => ({ ...entry, title: `Nuevo ${index + 1}` })),
+    slides: fourSlides.slides.map((entry, index): Slide => ({ ...entry, title: `Nuevo ${index + 1}` })),
   };
 }
 
@@ -41,7 +44,7 @@ function producedThen(next: (prompt: string) => unknown): Executor {
   let calls = 0;
   return async ({ prompt }) => {
     calls += 1;
-    return calls === 1 ? structuredClone(threeSlides) : next(prompt);
+    return calls === 1 ? structuredClone(fourSlides) : next(prompt);
   };
 }
 
@@ -122,7 +125,7 @@ test('el revisor recibe la anotación del destino; las demás quedan para los aj
 test('solo se regenera el copy o una lámina que existe, con la pieza en revisión', async () => {
   const { ctx, regenerate, patch, read } = await inReview(producedThen(rewriteAll));
   assert.equal((await regenerate({ target: 'guion' })).status, 400);
-  assert.equal((await regenerate({ target: 4 })).status, 400);
+  assert.equal((await regenerate({ target: 5 })).status, 400);
   assert.equal((await regenerate({ target: 0 })).status, 400);
   assert.equal((await read()).allowed.regenerate, true);
 

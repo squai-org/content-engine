@@ -25,6 +25,7 @@ export type {
   Performance,
   PerformanceDimension,
   PerformanceGroup,
+  RankedPiece,
   Planning,
   ServerSample,
   ServerSnapshot,
@@ -98,6 +99,7 @@ export const ACTION_LABEL: Record<string, string> = {
   plan: 'Planear semana',
   produce: 'Producir propuesta',
   revise: 'Aplicar ajustes',
+  report: 'Informe semanal',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte rehace. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {

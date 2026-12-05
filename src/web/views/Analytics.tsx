@@ -6,6 +6,7 @@ import {
   type MediaInsight,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
+  type RankedPiece,
 } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
@@ -23,6 +24,41 @@ const DIMENSION_TITLES: Record<PerformanceDimension, { title: string; blank: str
   cta: { title: 'CTA', blank: 'Sin CTA' },
 };
 
+const percent = new Intl.NumberFormat('es', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const rateOf = (savesShares: number, reach: number) => (reach > 0 ? savesShares / reach : 0);
+
+function RankedList({ title, pieces }: { title: string; pieces: RankedPiece[] }) {
+  return (
+    <div className="taxonomy-card">
+      <div className="taxonomy-head">
+        <b>{title}</b>
+      </div>
+      {pieces.map((piece) => (
+        <a key={piece.id} className="list-main" href={piece.permalink} target="_blank" rel="noreferrer">
+          <b>
+            {percent.format(piece.rate)} · {piece.title}
+          </b>
+          <span className="muted">
+            {[
+              piece.format,
+              piece.hook,
+              piece.situation,
+              piece.pillar,
+              piece.cta,
+              `${piece.saves_shares} guardados y compartidos`,
+              `alcance ${number.format(piece.reach)}`,
+              piece.conversions !== null && `${piece.conversions} conversiones`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        </a>
+      ))}
+      {!pieces.length && <p className="empty">Ninguna pieza para mostrar.</p>}
+    </div>
+  );
+}
+
 function bestMoment(media: MediaInsight[]): string {
   const totals = new Map<string, { sum: number; count: number }>();
   for (const entry of media) {
@@ -33,6 +69,43 @@ function bestMoment(media: MediaInsight[]): string {
   }
   const [best] = [...totals.entries()].sort((a, b) => b[1].sum / b[1].count - a[1].sum / a[1].count);
   return best ? best[0] : 'Sin datos';
+}
+
+/** Los informes semanales del workspace: el último abierto y los anteriores a un clic. */
+function Reports() {
+  const [names, setNames] = useState<string[]>([]);
+  const [open, setOpen] = useState('');
+  const [content, setContent] = useState('');
+
+  useEffect(() => {
+    api<string[]>('/files/informes').then((files) => {
+      const newest = files.filter((name) => name.endsWith('.md')).sort().reverse();
+      setNames(newest);
+      setOpen(newest[0] ?? '');
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    api<{ content: string }>(`/files/informes/${open}`).then((file) => setContent(file.content));
+  }, [open]);
+
+  return (
+    <div className="list-section">
+      <h2>Informes semanales</h2>
+      {!names.length && <p className="empty">Aún no hay informes. El primero sale con la automatización Informe semanal.</p>}
+      {names.length > 1 && (
+        <select value={open} aria-label="Informe" onChange={(event) => setOpen(event.target.value)}>
+          {names.map((name) => (
+            <option key={name} value={name}>
+              {name.replace(/\.md$/, '')}
+            </option>
+          ))}
+        </select>
+      )}
+      {open && <pre className="prose">{content}</pre>}
+    </div>
+  );
 }
 
 export function Analytics({ connected }: Props) {
@@ -78,6 +151,7 @@ export function Analytics({ connected }: Props) {
         </button>
       </header>
       <div className="scroll">
+        <Reports />
         {!connected && <p className="empty">Conecta Instagram en Conexiones para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
@@ -107,27 +181,38 @@ export function Analytics({ connected }: Props) {
               </div>
             </div>
             <div className="list-section">
-              <h2>Rendimiento de las piezas publicadas</h2>
+              <h2>Rendimiento reciente</h2>
+              <p className="muted">
+                Lo mismo que lee el planner: piezas publicadas en los últimos {data.performance.days} días
+                ({data.performance.pieces}), ordenadas por (guardados + compartidos) / alcance.{' '}
+                {data.performance.conversions.pieces
+                  ? `Conversiones registradas: ${data.performance.conversions.total} en ${data.performance.conversions.pieces} ${data.performance.conversions.pieces === 1 ? 'pieza' : 'piezas'}.`
+                  : 'Conversiones registradas: ninguna todavía.'}
+              </p>
+              {data.performance.warning && <p className="banner">{data.performance.warning}</p>}
               <div className="taxonomy">
+                <RankedList title="Mejores" pieces={data.performance.best} />
+                <RankedList title="Peores" pieces={data.performance.worst} />
                 {PERFORMANCE_DIMENSIONS.map((dimension) => {
-                  const groups = data.performance[dimension];
-                  const best = Math.max(1, ...groups.map((group) => group.interactions / group.pieces));
+                  const groups = data.performance.groups[dimension];
+                  const best = Math.max(0, ...groups.map((group) => rateOf(group.saves_shares, group.reach))) || 1;
                   return (
                     <div key={dimension} className="taxonomy-card">
                       <div className="taxonomy-head">
                         <b>{DIMENSION_TITLES[dimension].title}</b>
                       </div>
                       {groups.map((group) => {
-                        const average = group.interactions / group.pieces;
+                        const rate = rateOf(group.saves_shares, group.reach);
                         return (
                           <div key={group.value} className="list-main">
                             <b>{group.value || DIMENSION_TITLES[dimension].blank}</b>
                             <span className="muted">
-                              {group.pieces} {group.pieces === 1 ? 'pieza' : 'piezas'} · {number.format(Math.round(average))}{' '}
-                              interacciones por pieza · alcance {number.format(group.reach)}
+                              {percent.format(rate)} · {group.pieces} {group.pieces === 1 ? 'pieza' : 'piezas'} · alcance{' '}
+                              {number.format(group.reach)}
+                              {group.conversions > 0 && ` · ${group.conversions} conversiones`}
                             </span>
                             <span className="meter">
-                              <i style={{ width: `${(average / best) * 100}%` }} />
+                              <i style={{ width: `${(rate / best) * 100}%` }} />
                             </span>
                           </div>
                         );

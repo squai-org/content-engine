@@ -191,7 +191,10 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
   const revised = ctx.store.getItem(pieza.id) as Item;
   assert.equal(revised.status, 'revision');
   assert.equal(revised.iteration, 2);
-  assert.deepEqual(revised.assets, [`${pieza.id}/v2-1.jpg`, `${pieza.id}/v2-2.jpg`]);
+  assert.deepEqual(
+    revised.assets,
+    proposal.slides.map((_, index) => `${pieza.id}/v2-${index + 1}.jpg`),
+  );
   const media = mediaFolder(ctx.config);
   assert.ok(pieza.assets.every((asset) => !media.has(asset)));
 });
@@ -199,7 +202,7 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
 test('si guardar la versión falla, la pieza conserva sus medios anteriores', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
-  assert.equal(pieza.assets.length, 2);
+  assert.equal(pieza.assets.length, proposal.slides.length);
   writeAssets(ctx, pieza);
   // Lo que dejaría el render de la versión 2 (el renderer falso no escribe archivos).
   const media = mediaFolder(ctx.config);
@@ -377,7 +380,7 @@ test('una ejecución cancelada no guarda contenido', async () => {
   cancel = () => void ctx.queue.cancel(job.id);
   await ctx.queue.work();
   const after = ctx.store.getItem(pieza.id) as Item;
-  assert.equal(rendered.length, 2);
+  assert.equal(rendered.length, proposal.slides.length);
   assert.equal(after.status, 'idea');
   assert.equal(after.copy, '');
   assert.deepEqual(after.assets, []);

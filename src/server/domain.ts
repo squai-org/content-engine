@@ -16,8 +16,10 @@ export type Format = (typeof FORMATS)[number];
 /** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
 export type MissingTemplate = { format: Format; footage: boolean };
 
-export const ACTIONS = ['plan', 'produce', 'revise'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
+export type PieceAction = Exclude<Action, 'plan' | 'report'>;
 
 export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
 export type Word = { text: string; start: number; end: number };
@@ -152,7 +154,7 @@ export type Hook = {
 /** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
 export type Allowed = {
   moves: Status[];
-  runs: Exclude<Action, 'plan'>[];
+  runs: PieceAction[];
   content: boolean;
   format: boolean;
   date: boolean;
@@ -195,32 +197,124 @@ export function interactionsOf(media: MediaInsight): number {
 
 export const PERFORMANCE_DIMENSIONS = ['hook', 'situation', 'pillar', 'format', 'cta'] as const;
 export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
+/** Cuántos días hacia atrás mira el rendimiento reciente, desde la fecha de publicación en Instagram. */
+export const PERFORMANCE_DAYS = 28;
+/** Cuántas piezas van en las mejores y en las peores. */
+export const PERFORMANCE_RANKING = 5;
+/** Con menos piezas medidas que esto, el rendimiento reciente avisa que la muestra es chica. */
+export const PERFORMANCE_MIN_SAMPLE = 10;
+
 /** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
-export type PerformanceGroup = { value: string; pieces: number; interactions: number; reach: number };
-export type Performance = Record<PerformanceDimension, PerformanceGroup[]>;
+export type PerformanceGroup = {
+  value: string;
+  pieces: number;
+  interactions: number;
+  /** Guardados más compartidos. */
+  saves_shares: number;
+  reach: number;
+  conversions: number;
+};
+/** Una pieza publicada con su tasa: (guardados + compartidos) / alcance. */
+export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta' | 'hook' | 'situation' | 'conversions'> & {
+  permalink: string;
+  saves_shares: number;
+  reach: number;
+  rate: number;
+};
+/**
+ * El rendimiento reciente: lo que lee el planner y muestra Analítica. Cuenta las piezas publicadas
+ * en los últimos `days` días que tienen métricas de Instagram.
+ */
+export type Performance = {
+  days: number;
+  pieces: number;
+  /** Las de mejor tasa, de la mejor hacia abajo. */
+  best: RankedPiece[];
+  /** Las de peor tasa sin repetir las mejores, de la peor hacia arriba. */
+  worst: RankedPiece[];
+  groups: Record<PerformanceDimension, PerformanceGroup[]>;
+  /** Conversiones cargadas y en cuántas piezas se cargaron (un 0 cuenta; sin cargar, no). */
+  conversions: { total: number; pieces: number };
+  /** El aviso de muestra chica; vacío si hay piezas suficientes. */
+  warning: string;
+};
+
+/** Guardados y compartidos sobre alcance; 0 sin alcance. */
+function rateOf(savesShares: number, reach: number): number {
+  return reach > 0 ? savesShares / reach : 0;
+}
 
 /**
- * Cruza las piezas con las métricas de Instagram por permalink y agrupa el rendimiento por
- * gancho, situación, pilar, formato y CTA. Cada grupo va del mejor al peor promedio de interacciones.
+ * Cruza las piezas con las métricas de Instagram por permalink y calcula el rendimiento de las
+ * publicadas en los últimos `PERFORMANCE_DAYS` días: las mejores y peores por (guardados +
+ * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
+ * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
+ * cuenta en los agregados pero no entra al ranking.
  */
-export function performanceOf(items: Item[], media: MediaInsight[]): Performance {
+export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
+  const since = now.getTime() - days * 86400000;
   const published = items.flatMap((item) => {
     const metrics = media.find((entry) => item.permalink && entry.permalink === item.permalink);
-    return metrics ? [{ item, metrics }] : [];
+    return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
   });
+  const ranked = published
+    .filter(({ metrics }) => metrics.reach)
+    .map(({ item, metrics }): RankedPiece => {
+      const savesShares = (metrics.saved ?? 0) + (metrics.shares ?? 0);
+      const reach = metrics.reach ?? 0;
+      return {
+        id: item.id,
+        title: item.title,
+        permalink: metrics.permalink,
+        format: item.format,
+        pillar: item.pillar,
+        cta: item.cta,
+        hook: item.hook,
+        situation: item.situation,
+        saves_shares: savesShares,
+        reach,
+        rate: rateOf(savesShares, reach),
+        conversions: item.conversions,
+      };
+    })
+    .sort((a, b) => b.rate - a.rate);
   const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
     const groups = new Map<string, PerformanceGroup>();
     for (const { item, metrics } of published) {
-      const group = groups.get(item[dimension]) ?? { value: item[dimension], pieces: 0, interactions: 0, reach: 0 };
+      const group = groups.get(item[dimension]) ?? {
+        value: item[dimension],
+        pieces: 0,
+        interactions: 0,
+        saves_shares: 0,
+        reach: 0,
+        conversions: 0,
+      };
       group.pieces += 1;
       group.interactions += interactionsOf(metrics);
+      group.saves_shares += (metrics.saved ?? 0) + (metrics.shares ?? 0);
       group.reach += metrics.reach ?? 0;
+      group.conversions += item.conversions ?? 0;
       groups.set(group.value, group);
     }
-    const average = (group: PerformanceGroup) => group.interactions / group.pieces;
-    return [...groups.values()].sort((a, b) => average(b) - average(a));
+    return [...groups.values()].sort((a, b) => rateOf(b.saves_shares, b.reach) - rateOf(a.saves_shares, a.reach));
   };
-  return Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance;
+  const registered = published.filter(({ item }) => item.conversions !== null);
+  const pieces = published.length;
+  return {
+    days,
+    pieces,
+    best: ranked.slice(0, PERFORMANCE_RANKING),
+    worst: ranked.slice(PERFORMANCE_RANKING).slice(-PERFORMANCE_RANKING).reverse(),
+    groups: Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance['groups'],
+    conversions: {
+      total: registered.reduce((sum, { item }) => sum + (item.conversions ?? 0), 0),
+      pieces: registered.length,
+    },
+    warning:
+      pieces < PERFORMANCE_MIN_SAMPLE
+        ? `Muestra chica: ${pieces} ${pieces === 1 ? 'pieza publicada' : 'piezas publicadas'} con métricas en los últimos ${days} días. Tómalo como indicio, no como regla.`
+        : '',
+  };
 }
 
 export type Insights = {
@@ -353,7 +447,7 @@ export type Learning = {
 };
 
 /** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
-export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'restauracion' | 'previa';
+export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
@@ -567,8 +661,8 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
     .join(' ');
   if (EMOJI.test(visualText)) problems.push('La pieza visual no admite emojis.');
   EMOJI.lastIndex = 0;
-  if (format === 'carrusel' && (slides.length < 2 || slides.length > 10)) {
-    problems.push('Un carrusel necesita entre 2 y 10 láminas.');
+  if (format === 'carrusel' && (slides.length < 4 || slides.length > 8)) {
+    problems.push('Un carrusel necesita entre 4 y 8 láminas.');
   }
   if ((format === 'post' || format === 'story') && slides.length !== 1) {
     problems.push('Un post o story necesita exactamente una lámina.');

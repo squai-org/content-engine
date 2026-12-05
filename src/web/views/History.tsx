@@ -9,6 +9,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   semilla: 'Actualización de la semilla',
   aprendizaje: 'Aprendizaje del revisor',
   planner: 'Research del planner',
+  informe: 'Informe semanal',
   restauracion: 'Restauración',
   previa: 'Contenido previo al historial',
 };

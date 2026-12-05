@@ -194,7 +194,7 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await instagram.insights(c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
   });
 
   app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
@@ -488,7 +488,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };
     const action = body.action;
-    if (!action || !ACTIONS.includes(action) || action === 'plan') {
+    if (!action || !ACTIONS.includes(action) || action === 'plan' || action === 'report') {
       return c.json({ error: 'Acción inválida.' }, 400);
     }
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));

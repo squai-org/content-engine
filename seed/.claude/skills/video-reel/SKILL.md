@@ -15,6 +15,6 @@ Si la pieza trae un video grabado y su transcripción, no uses esta skill: aplic
 6. Resalta una sola frase por título con `[[ ]]`: la que debe quedar si solo se lee eso.
 7. Última escena: la única llamada a la acción de la pieza.
 8. En `template` escribe el nombre de un template de formato reel.
-9. Suma las palabras: el video completo debe durar entre 15 y 40 segundos, a unas 3 palabras por segundo.
+9. Suma las palabras: el reel animado debe durar entre 15 y 40 segundos, a unas 3 palabras por segundo. El rango de 15 a 90 segundos es solo para video grabado (skill edicion-video).
 
 El `copy` del reel sigue la skill copy-instagram.

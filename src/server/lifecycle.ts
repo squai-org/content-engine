@@ -10,6 +10,7 @@ import {
   type ItemView,
   type Job,
   type MissingTemplate,
+  type PieceAction,
   type RegenerationTarget,
   type Spec,
   type Status,
@@ -17,12 +18,12 @@ import {
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
 
-const RUNNABLE_FROM: Record<Exclude<Action, 'plan'>, Status[]> = {
+const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
   revise: ['revision', 'ajustes'],
 };
 
-const RUNNING_STATUS: Record<Exclude<Action, 'plan'>, Status> = {
+const RUNNING_STATUS: Record<PieceAction, Status> = {
   produce: 'produciendo',
   revise: 'ajustes',
 };
@@ -62,7 +63,7 @@ function fireAutomations(ctx: Context, item: Item): void {
 }
 
 /** Encola la acción de una automatización o de una subida; si no puede, lo deja como aviso en el historial. */
-function tryQueueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
+function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null {
   try {
     return queueRun(ctx, action, item);
   } catch (error) {
@@ -91,7 +92,7 @@ function agentFor(ctx: Context, action: Action): string {
 
 function queueRun(
   ctx: Context,
-  action: Exclude<Action, 'plan'>,
+  action: PieceAction,
   item: Item,
   target: RegenerationTarget | null = null,
 ): Job | null {
@@ -227,6 +228,8 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
 
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
+  // El informe lo arma el servidor, sin agente.
+  if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {
@@ -243,7 +246,7 @@ function jobItem(ctx: Context, job: Job): Item | null {
 
 export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || job.action === 'plan' || job.action === 'report' || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
   } else if (job.target !== null) {
@@ -260,7 +263,7 @@ export function runFinished(ctx: Context, job: Job): void {
 
 export function runCancelled(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
-  if (!item || job.action === 'plan' || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || job.action === 'plan' || job.action === 'report' || item.status !== RUNNING_STATUS[job.action]) return;
   // Volver atrás no dispara automatizaciones: si no, entrar a idea encolaría otra producción y desharía la cancelación.
   const back: Status = job.action === 'produce' && item.iteration === 0 ? 'idea' : 'revision';
   ctx.store.setStatus(item.id, back, null);

@@ -130,17 +130,19 @@ export function Automation({ status, onSaved }: Props) {
                     </button>
                   </>
                 )}
-                <select
-                  value={hook.agent}
-                  aria-label="Agente"
-                  onChange={(event) => patch(hook.id, { agent: event.target.value })}
-                >
-                  {agents.map((agent) => (
-                    <option key={agent} value={agent}>
-                      {agent}
-                    </option>
-                  ))}
-                </select>
+                {hook.action !== 'report' && (
+                  <select
+                    value={hook.agent}
+                    aria-label="Agente"
+                    onChange={(event) => patch(hook.id, { agent: event.target.value })}
+                  >
+                    {agents.map((agent) => (
+                      <option key={agent} value={agent}>
+                        {agent}
+                      </option>
+                    ))}
+                  </select>
+                )}
                 <label className="switch">
                   <input
                     type="checkbox"
