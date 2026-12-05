@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
+import { currentFigures, type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
 import { login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
@@ -192,4 +192,48 @@ test('regenerar sin anotación no deja avisos ni encola otros ajustes', async ()
   assert.equal(item.jobs?.filter((job) => job.status === 'queued').length, 1);
   await ctx.queue.work();
   assert.equal((await read()).status, 'revision');
+});
+
+test('regenerar conserva las reglas aplicadas de la versión anterior y suma las nuevas', async () => {
+  const voz = { base: 'bases/voz-y-tono.md', rule: 'Una sola llamada a la acción.' };
+  const icp = { base: 'bases/icp.md', rule: 'Le habla a quien usa IA a ratos.' };
+  const { ctx, regenerate, read } = await inReview(async ({ agent }) =>
+    agent === 'productor' ? { ...structuredClone(fourSlides), rules: [voz] } : { ...rewriteAll(), rules: agent === 'revisor' ? [voz, icp] : [] },
+  );
+  assert.deepEqual((await read()).spec?.rules, [voz]);
+  await regenerate({ target: 'copy' });
+  await ctx.queue.work();
+  assert.deepEqual((await read()).spec?.rules, [voz, icp]);
+});
+
+test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo el de la versión', async () => {
+  const withFigure = {
+    ...fourSlides,
+    slides: [fourSlides.slides[0], { ...fourSlides.slides[1], body: '3 veces más rápido.' }, ...fourSlides.slides.slice(2)],
+  };
+  const revisor: string[] = [];
+  let copy = 'Copy sin cifras.';
+  const { ctx, regenerate, read } = await inReview(async ({ agent, prompt }) => {
+    if (agent === 'productor') return structuredClone(withFigure);
+    revisor.push(prompt);
+    return { ...structuredClone(withFigure), copy };
+  });
+  const figures = (item: ItemView) => currentFigures(item.events ?? []);
+  assert.equal(figures(await read()), '3 veces');
+
+  // La lámina 2, que no se toca, no provoca reintento; el aviso de la versión nueva la sigue nombrando.
+  await regenerate({ target: 'copy' });
+  await ctx.queue.work();
+  assert.equal(revisor.length, 1);
+  assert.equal((await read()).copy, 'Copy sin cifras.');
+  assert.equal(figures(await read()), '3 veces');
+  assert.equal((await read()).events?.filter((event) => event.kind === 'cifras').length, 2);
+
+  // Una cifra sin respaldo en el copy regenerado sí pide reintento.
+  copy = 'Ahorra un 20 % del tiempo.';
+  revisor.length = 0;
+  await regenerate({ target: 'copy' });
+  await ctx.queue.work();
+  assert.equal(revisor.length, 2);
+  assert.match(revisor[1], /Cifras sin respaldo[^"]*"20 %"\./);
 });

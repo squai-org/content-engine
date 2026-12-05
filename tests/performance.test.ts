@@ -80,6 +80,8 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
     id: items[3].id,
     title: 'd',
     permalink: 'https://instagram.com/p/d',
+    saved: 30,
+    shares: 10,
     format: 'carrusel',
     pillar: '',
     cta: '',

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { createStore } from '../src/server/db.ts';
+import { addColumn, createStore } from '../src/server/db.ts';
 import { type ItemView, unrequestedSlideChanges } from '../src/server/domain.ts';
 import { login, proposal, setup, slide } from './support.ts';
 
@@ -144,4 +144,26 @@ test('las anotaciones libres guardadas antes pasan a ser generales', () => {
   assert.deepEqual(store.getItem('b')?.annotations, []);
   store.updateItem('a', { annotations: [] });
   assert.deepEqual(createStore(path).getItem('a')?.annotations, []);
+});
+
+test('una migración cortada a mitad del relleno no deja la columna sin sus datos', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE items (id TEXT PRIMARY KEY, notes TEXT NOT NULL DEFAULT '')`);
+  db.exec(`INSERT INTO items (id, notes) VALUES ('a', 'Quita revolución.')`);
+  const columns = () => (db.prepare('PRAGMA table_info(items)').all() as { name: string }[]).map((column) => column.name);
+  assert.throws(
+    () =>
+      addColumn(db, 'items', 'annotations', "TEXT NOT NULL DEFAULT '[]'", () => {
+        throw new Error('corte');
+      }),
+    /corte/,
+  );
+  assert.deepEqual(columns(), ['id', 'notes']);
+  // El siguiente arranque vuelve a migrar, ahora con el relleno completo.
+  addColumn(db, 'items', 'annotations', "TEXT NOT NULL DEFAULT '[]'", () => {
+    db.exec(`UPDATE items SET annotations = '["x"]', notes = ''`);
+  });
+  assert.deepEqual({ ...db.prepare('SELECT annotations, notes FROM items').get() }, { annotations: '["x"]', notes: '' });
+  // Con la columna ya creada no hace nada.
+  addColumn(db, 'items', 'annotations', 'TEXT', () => assert.fail('no debe rellenar de nuevo'));
 });

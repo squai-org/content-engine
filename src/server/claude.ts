@@ -4,7 +4,8 @@
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
-import { LimitReachedError, type Usage } from './domain.ts';
+import { type AgentSettings, LimitReachedError, SAFE_TOOLS, type Usage } from './domain.ts';
+import { RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -159,20 +160,23 @@ export function claudeStream(): ClaudeStream {
 }
 
 /**
- * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
- * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
- * que Claude Code valide la respuesta y la devuelva en `structured_output`.
+ * Lo que ningún agente lee por su cuenta: el research semanal es contenido traído de la web, no
+ * confiable, y su historial guarda lo mismo. El planner lo recibe en el prompt, marcado así.
+ * Rutas relativas al cwd, que es el workspace; la regla de `Read` también vale para Glob y Grep.
  */
+export const UNTRUSTED_READS = [`Read(./${RESEARCH_DIR}/**)`, `Read(./${VERSIONS_DIR}/${RESEARCH_DIR}/**)`];
+
 /**
- * Los argumentos de `claude -p`. Modelo, turnos y esfuerzo no van aquí: los fija el frontmatter
- * del agente (`model`, `maxTurns`, `effort`) y un flag los pisaría. El presupuesto sí, porque es
- * del server y vale igual para todos los agentes. Las herramientas permitidas son exactamente
- * las del frontmatter del agente; sin herramientas declaradas no se permite ninguna que pida permiso.
+ * Los argumentos de `claude -p`. Modelo, tope de turnos y esfuerzo salen del frontmatter del agente
+ * y van como flags explícitos: con `--agent`, la sesión principal no garantiza tomarlos del
+ * frontmatter. El presupuesto es del server y vale igual para todos los agentes. Las herramientas
+ * son las del frontmatter que están en SAFE_TOOLS, y `--tools` deja disponibles solo esas.
  */
 export function claudeArgs(
-  { agent, prompt, schema, tools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'tools'>,
+  { agent, prompt, schema, tools, model, maxTurns, effort }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema'> & AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
+  const allowed = tools.filter((tool) => SAFE_TOOLS.includes(tool));
   return [
     '-p',
     prompt,
@@ -185,10 +189,22 @@ export function claudeArgs(
     JSON.stringify(schema),
     '--max-budget-usd',
     String(maxBudgetUsd),
-    ...(tools.length ? ['--allowedTools', ...tools] : []),
+    ...(model ? ['--model', model] : []),
+    ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
+    ...(effort ? ['--effort', effort] : []),
+    '--tools',
+    allowed.join(','),
+    '--disallowedTools',
+    ...UNTRUSTED_READS,
+    ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
 }
 
+/**
+ * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
+ * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
+ * que Claude Code valide la respuesta y la devuelva en `structured_output`.
+ */
 export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
   return (input) =>
     new Promise((resolve, reject) => {

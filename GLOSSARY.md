@@ -17,7 +17,7 @@ Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
-Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana.
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
 **Costo de la ejecución**:
@@ -74,7 +74,7 @@ Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué 
 _Avoid_: ficha técnica, brochure, datos del producto
 
 **Cifra sin respaldo**:
-Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
+Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
@@ -102,7 +102,7 @@ El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que
 _Avoid_: lista de bases, contexto (a secas), config de agentes
 
 **Informe semanal**:
-Lo publicado y medido en los últimos 7 días, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del workspace, un archivo por día de generación. Trae el resumen (piezas, alcance, guardados + compartidos, conversiones) y las mejores y peores; Analítica muestra el último y deja abrir los anteriores. Sin cuenta de Instagram conectada se genera igual, con el aviso.
+Lo publicado y medido en los últimos 7 días, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del workspace, un archivo por día de generación. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último y deja abrir los anteriores. Sin cuenta de Instagram conectada se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
 
 **Aprendizaje**:

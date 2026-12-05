@@ -167,6 +167,8 @@ npm run regresion -- correr prueba --solo post-learn-docentes,reel-detras-de-squ
 
 Cada corrida deja `regression/runs/<etiqueta>.md` (para la revisión humana rápida: incumplimientos, costo, duración y la respuesta completa) y `<etiqueta>.json` (lo que lee `comparar`). Úsalo también tras cambiar el modelo de un agente. Las fixtures marcadas `reconstruida` se armaron a mano a partir de piezas reales; reemplázalas por `produccion` al exportar piezas reales (mismo formato JSON, `transcript` opcional para reels con video grabado).
 
+Cada fixture mide al productor, salvo las que dicen `"agent": "revisor"`: esas traen la propuesta actual (`proposal`) y las anotaciones (`annotations`) y miden al revisor con sus topes y su esfuerzo (solo piezas con láminas, sin video grabado). Si existe `$DATA_DIR/content.db`, los prompts llevan los aprendizajes aprobados que aplican a cada pieza, como en producción; sin esa base van sin aprendizajes. Abrir la base aplica sus migraciones: usa una copia local, no la de producción.
+
 ## Pruebas
 
 ```bash

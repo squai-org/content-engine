@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { DEFAULT_VERSIONS_KEPT } from './workspace.ts';
 
 export type Config = {
   port: number;
@@ -51,6 +50,9 @@ export function agentMaxBudgetUsd(env: NodeJS.ProcessEnv): number {
   }
   return value;
 }
+
+/** Cuántas versiones de cada archivo del workspace se conservan si no se configura VERSIONES_POR_ARCHIVO. */
+export const DEFAULT_VERSIONS_KEPT = 20;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? 8787);

@@ -9,4 +9,8 @@
 
 ## Regla que debe mantenerse
 
-Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir archivos ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `TOOLS` en `src/server/agents.ts`.
+Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir archivos ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
+
+El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`.
+
+Ningún agente lee por su cuenta el research semanal (`research/` ni su historial en `.versiones/research/`): `claudeArgs` lo bloquea con `--disallowedTools` (`UNTRUSTED_READS`). El planner lo recibe en el prompt, marcado como no confiable.

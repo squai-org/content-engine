@@ -40,17 +40,20 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
 }
 
 test('un ajuste con aprendizaje deja un pendiente ligado a la pieza y no modifica ninguna base', async () => {
-  const { ctx, adjust, pending } = await harness();
-  const bases = ctx.workspace.list('bases').map((name) => [name, ctx.workspace.read('bases', name)]);
+  const { call, adjust, pending } = await harness();
+  const readBases = async () => {
+    const names = (await (await call('/files/bases')).json()) as string[];
+    return Promise.all(
+      names.map(async (name) => [name, ((await (await call(`/files/bases/${name}`)).json()) as { content: string }).content]),
+    );
+  };
+  const bases = await readBases();
   const id = await adjust();
   const [entry] = await pending();
   assert.equal(entry.text, 'Evitar la palabra revolución.');
   assert.equal(entry.item_id, id);
   assert.deepEqual(entry.scope, { kind: 'formato', value: 'carrusel' });
-  assert.deepEqual(
-    ctx.workspace.list('bases').map((name) => [name, ctx.workspace.read('bases', name)]),
-    bases,
-  );
+  assert.deepEqual(await readBases(), bases);
 });
 
 test('aprobado con alcance "formato carrusel" llega solo a las piezas carrusel', async () => {
@@ -165,8 +168,10 @@ test('promover lo agrega a la base, lo marca promovido y deja de inyectarse', as
   const body = (await promoted.json()) as Learning;
   assert.equal(body.status, 'promovido');
   assert.equal(body.promoted_to, 'bases/voz-y-tono.md');
-  assert.match(ctx.workspace.read('bases', 'voz-y-tono.md') ?? '', /- Hablar de tú, nunca de usted\.\n$/);
-  assert.equal(ctx.workspace.versions('bases', 'voz-y-tono.md')[0].origin, 'aprendizaje');
+  const base = (await (await call('/files/bases/voz-y-tono.md')).json()) as { content: string };
+  assert.match(base.content, /- Hablar de tú, nunca de usted\.\n$/);
+  const versions = (await (await call('/files/bases/voz-y-tono.md/versions')).json()) as { origin: string }[];
+  assert.equal(versions[0].origin, 'aprendizaje');
 
   inputs.length = 0;
   await produce();

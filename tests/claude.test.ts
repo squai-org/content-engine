@@ -121,12 +121,33 @@ test('eventos del stream de claude', () => {
 
 const SCHEMA = { type: 'object', required: ['copy'] };
 
-test('argumentos de claude: pasan el presupuesto y dejan modelo, turnos y esfuerzo al frontmatter', () => {
-  const args = claudeArgs({ agent: 'revisor', prompt: 'Hola', schema: SCHEMA, tools: ['Read'] }, 2.5);
+test('argumentos de claude: presupuesto del server; modelo, turnos y esfuerzo del frontmatter como flags', () => {
+  const args = claudeArgs(
+    { agent: 'revisor', prompt: 'Hola', schema: SCHEMA, tools: ['Read'], model: 'claude-sonnet-5-5', maxTurns: 20, effort: 'high' },
+    2.5,
+  );
+  const flag = (name: string) => args[args.indexOf(name) + 1];
   assert.deepEqual(args.slice(0, 4), ['-p', 'Hola', '--agent', 'revisor']);
-  assert.equal(args[args.indexOf('--max-budget-usd') + 1], '2.5');
-  assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
-  for (const flag of ['--model', '--max-turns', '--effort', '--fallback-model']) assert.ok(!args.includes(flag), flag);
+  assert.equal(flag('--max-budget-usd'), '2.5');
+  assert.equal(flag('--json-schema'), JSON.stringify(SCHEMA));
+  assert.equal(flag('--model'), 'claude-sonnet-5-5');
+  assert.equal(flag('--max-turns'), '20');
+  assert.equal(flag('--effort'), 'high');
+  const bare = claudeArgs({ agent: 'revisor', prompt: 'Hola', schema: SCHEMA, tools: ['Read'] }, 2.5);
+  for (const name of ['--model', '--max-turns', '--effort', '--fallback-model']) assert.ok(!bare.includes(name), name);
+});
+
+test('argumentos de claude: solo herramientas seguras y nunca leer el research', () => {
+  const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Bash', 'Write', 'Grep'] }, 3);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep');
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'Grep']);
+  const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'));
+  assert.deepEqual(denied, ['Read(./research/**)', 'Read(./.versiones/research/**)']);
+  for (const tool of ['Bash', 'Write', 'Edit']) assert.ok(!args.includes(tool), tool);
+  // Sin herramientas declaradas no queda ninguna disponible.
+  const none = claudeArgs({ agent: 'revisor', prompt: 'p', schema: SCHEMA, tools: [] }, 3);
+  assert.equal(none[none.indexOf('--tools') + 1], '');
+  assert.ok(!none.includes('--allowedTools'));
 });
 
 test('el presupuesto por ejecución se configura en el server', () => {

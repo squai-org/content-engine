@@ -1,5 +1,6 @@
 // Cifras con unidad o peso comercial: las que no pueden aparecer en una pieza sin respaldo. Se
 // usan para verificar lo que escribe el productor y, más adelante, los aprendizajes.
+import { withoutAccents } from './domain.ts';
 
 /** Una cifra encontrada en un texto: cómo estaba escrita, su valor y la categoría de su unidad. */
 export type Figure = { text: string; value: number; unit: string };
@@ -49,7 +50,7 @@ const UNITS: Record<string, string> = {
   profesores: 'docentes',
 };
 
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const plain = (text: string) => withoutAccents(text).toLowerCase();
 
 function unitOf(raw: string): string {
   const key = plain(raw);
@@ -100,6 +101,25 @@ export function extractFigures(text: string): Figure[] {
     reached = end;
   }
   return figures;
+}
+
+/**
+ * Lo que de una ficha de servicio respalda cifras: sin la sección "Lo que nunca se afirma", que
+ * nombra justo lo que no se dice, y sin los datos cuya vigencia ("vigente hasta AAAA-MM-DD")
+ * terminó antes de `today` (AAAA-MM-DD).
+ */
+export function sheetBacking(sheet: string, today: string): string {
+  let forbidden = false;
+  return sheet
+    .split(/\r?\n/)
+    .filter((line) => {
+      const heading = /^#{1,6}\s+(.*)$/.exec(line);
+      if (heading) forbidden = plain(heading[1]).includes('nunca se afirma');
+      if (forbidden) return false;
+      const until = /vigente hasta (?:el )?(\d{4}-\d{2}-\d{2})/i.exec(line)?.[1];
+      return !until || until >= today;
+    })
+    .join('\n');
 }
 
 const keyOf = (figure: Figure) => `${figure.value} ${figure.unit}`;

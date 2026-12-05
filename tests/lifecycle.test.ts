@@ -403,7 +403,7 @@ test('un intento fallido del agente se reintenta y la pieza llega a revisión', 
 });
 
 test('ningún camino de la API publica una pieza que no está aprobada', async () => {
-  const { ctx, clock, instagram } = setup(async () => structuredClone(proposal));
+  const { ctx, clock, instagram } = setup(async () => ({ ...structuredClone(proposal), learning: 'Abre con una tesis.', learning_scope: 'global' }));
   instagram.connected = true;
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
@@ -421,11 +421,38 @@ test('ningún camino de la API publica una pieza que no está aprobada', async (
   // Y una que sí pasó por revisión, a la espera de que la persona decida.
   pending.push((await reach(ctx, 'revision')).id);
 
+  const post = (path: string, body: object = {}) =>
+    app.request(`/api/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
   for (const id of pending) {
     for (const status of STATUSES.filter((to) => to !== 'aprobada')) await patch(id, { status });
-    await app.request(`/api/items/${id}/run`, { method: 'POST', headers, body: JSON.stringify({ action: 'produce' }) });
+    await post(`items/${id}/run`, { action: 'produce' });
+    await post(`items/${id}/run`, { action: 'revise' });
+    for (const target of ['copy', 1]) await post(`items/${id}/regenerate`, { target });
   }
   while (await ctx.queue.work());
+
+  // Volver a correr cada ejecución, terminada o fallida, tampoco publica.
+  for (const id of pending) {
+    const { jobs } = (await (await app.request(`/api/items/${id}`, { headers })).json()) as { jobs: { id: string }[] };
+    for (const job of jobs) await post(`jobs/${job.id}/rerun`);
+  }
+  while (await ctx.queue.work());
+
+  // Ni decidir sobre los aprendizajes que propuso el revisor.
+  const ajustes = (await reach(ctx, 'revision')).id;
+  await patch(ajustes, { annotations: [{ target: 'copy', text: 'Más directo.' }] });
+  await patch(ajustes, { status: 'ajustes' });
+  while (await ctx.queue.work());
+  pending.push(ajustes);
+  for (const learning of ctx.store.listLearnings()) {
+    await app.request(`/api/aprendizajes/${learning.id}`, { method: 'PATCH', headers, body: JSON.stringify({ text: 'Regla editada.' }) });
+    await post(`aprendizajes/${learning.id}/aprobar`, { scope: 'global' });
+    await post(`aprendizajes/${learning.id}/promover`, { kind: 'bases', name: 'voz-y-tono.md' });
+    await post(`aprendizajes/${learning.id}/archivar`);
+    await post(`aprendizajes/${learning.id}/descartar`);
+  }
+  assert.ok(ctx.store.listLearnings().length > 0, 'el revisor propuso un aprendizaje');
+
   await lifecycle.publishDue(ctx);
   assert.equal(instagram.published.length, 0);
 

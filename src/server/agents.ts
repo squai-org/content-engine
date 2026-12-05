@@ -1,10 +1,14 @@
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
+  type AgentSettings,
+  type AppliedRule,
+  DAY_MS,
   annotationLabel,
   annotationList,
   appliedRules,
   buildEdit,
+  conversionsSummary,
   CTA_WORD_WINDOW,
   ctaWordViolations,
   type EditPlan,
@@ -14,6 +18,7 @@ import {
   type Insights,
   type Item,
   type Job,
+  localClock,
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeNewItem,
@@ -21,10 +26,11 @@ import {
   type Performance,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
+  percent,
   performanceOf,
   planViolations,
   proposalViolations,
-  type RankedPiece,
+  rankedLine,
   type RegenerationTarget,
   type Slide,
   type Transcript,
@@ -32,7 +38,7 @@ import {
   type Usage,
   withRegenerated,
 } from './domain.ts';
-import { type Figure, unsupportedFigures } from './figures.ts';
+import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
@@ -49,12 +55,10 @@ export type AgentEvent = {
  * `prompt` llega completo, con el contrato del JSON Schema ya escrito, así que el falso ve lo
  * mismo que el agente. `schema` viaja aparte para quien quiera validar contra él.
  */
-export type ExecutorInput = {
+export type ExecutorInput = AgentSettings & {
   agent: string;
   prompt: string;
   schema: object;
-  /** Las herramientas del frontmatter del agente: las únicas que puede usar. */
-  tools: string[];
   cwd: string;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -335,7 +339,7 @@ const ONLY_ANNOTATED = [
   'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
-function revisePrompt(ctx: Context, agent: string, item: Item): string {
+function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
@@ -344,7 +348,7 @@ function revisePrompt(ctx: Context, agent: string, item: Item): string {
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
@@ -413,7 +417,7 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
   const untilMonday = ((8 - index) % 7) || 7;
   const day = (offset: number) =>
     new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(
-      new Date(now.getTime() + offset * 86400000),
+      new Date(now.getTime() + offset * DAY_MS),
     );
   return { from: day(untilMonday), to: day(untilMonday + 6) };
 }
@@ -426,21 +430,6 @@ const DIMENSION_LABELS: Record<PerformanceDimension, string> = {
   cta: 'CTA',
 };
 
-function percent(rate: number): string {
-  return `${(rate * 100).toFixed(1).replace('.', ',')} %`;
-}
-
-function rankedLine(piece: RankedPiece): string {
-  const details = [
-    piece.hook && `gancho: ${piece.hook}`,
-    piece.situation && `situación: ${piece.situation}`,
-    piece.pillar && `pilar: ${piece.pillar}`,
-    piece.cta && `CTA: ${piece.cta}`,
-    piece.conversions !== null && `conversiones: ${piece.conversions}`,
-  ].filter(Boolean);
-  return `- ${[percent(piece.rate), piece.format, piece.title, ...details].join(' · ')}`;
-}
-
 /** El bloque "Rendimiento reciente" del planner, con el mismo cálculo que muestra Analítica. */
 function performanceText(performance: Performance): string {
   const groups = PERFORMANCE_DIMENSIONS.map((dimension) => {
@@ -450,16 +439,13 @@ function performanceText(performance: Performance): string {
     );
     return `${DIMENSION_LABELS[dimension]}: ${values.join('; ')}`;
   });
-  const { total, pieces } = performance.conversions;
   return [
     `Rendimiento reciente (últimos ${performance.days} días, ${performance.pieces} piezas publicadas con métricas; tasa = (guardados + compartidos) / alcance):`,
     performance.warning,
-    `Mejores:\n${performance.best.map(rankedLine).join('\n') || 'ninguna con alcance'}`,
-    performance.worst.length ? `Peores:\n${performance.worst.map(rankedLine).join('\n')}` : '',
+    `Mejores:\n${performance.best.map((piece) => rankedLine(piece)).join('\n') || 'ninguna con alcance'}`,
+    performance.worst.length ? `Peores:\n${performance.worst.map((piece) => rankedLine(piece)).join('\n')}` : '',
     `Tasa y piezas por valor:\n${groups.join('\n')}`,
-    pieces
-      ? `Conversiones registradas: ${total} en ${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}.`
-      : 'Conversiones registradas: ninguna todavía.',
+    conversionsSummary(performance),
     'Repite los ángulos de las mejores y cambia los de las peores. Con muestra chica, no descartes nada solo por estos números.',
   ]
     .filter(Boolean)
@@ -582,7 +568,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     agent: run.job.agent,
     prompt: withContract(prompt, schema),
     schema,
-    tools: run.ctx.workspace.agentTools(run.job.agent),
+    ...run.ctx.workspace.agentSettings(run.job.agent),
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
@@ -646,12 +632,14 @@ function editProblems(output: EditProposal, transcript: Transcript, recent: stri
 }
 
 /**
- * Lo que respalda una cifra de la pieza: la ficha de su servicio y las bases que mantiene una
- * persona. No cuentan las fichas de otros servicios, el research semanal ni la idea de la pieza.
+ * Lo que respalda una cifra de la pieza: la ficha de su servicio (sin lo que nunca se afirma ni los
+ * datos vencidos) y las bases que mantiene una persona. No cuentan las fichas de otros servicios,
+ * el research semanal ni la idea de la pieza.
  */
 function figureSources(ctx: PromptContext, item: Item): string[] {
   const sheet = item.service ? ctx.workspace.serviceSheet(item.service) : null;
-  return [sheet ?? '', ...ctx.workspace.humanBases()];
+  const today = localClock(ctx.now(), ctx.config.timezone).date;
+  return [sheet ? sheetBacking(sheet, today) : '', ...ctx.workspace.humanBases()];
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
@@ -682,8 +670,12 @@ const figuresProblem = (figures: Figure[]) =>
     .map((figure) => `"${figure.text}"`)
     .join(', ')}.`;
 
-/** Cómo se revisa una versión de la pieza: las reglas en código y las cifras sin respaldo. */
-type Review<T> = { rules: (output: T) => string[]; figures: (output: T) => Figure[] };
+/**
+ * Cómo se revisa una versión de la pieza: las reglas en código y las cifras sin respaldo que piden
+ * reintento. `version` son las cifras sin respaldo de toda la versión, para el aviso del historial;
+ * por defecto, las mismas de `figures`.
+ */
+type Review<T> = { rules: (output: T) => string[]; figures: (output: T) => Figure[]; version?: (output: T) => Figure[] };
 
 function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   return (output) => {
@@ -692,15 +684,21 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
+/**
+ * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
+ * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento.
+ */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   recentCtaWords: string[],
   scope: (output: T) => T = (output) => output,
+  part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   return {
     rules: (output) => proposalProblems(item.format, scope(output), recentCtaWords),
-    figures: (output) => proposalFigures(ctx, item, scope(output)),
+    figures: (output) => proposalFigures(ctx, item, part(scope(output))),
+    version: (output) => proposalFigures(ctx, item, scope(output)),
   };
 }
 
@@ -731,7 +729,7 @@ async function askVersion<T>(
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
-  const figures = review.figures(output);
+  const figures = (review.version ?? review.figures)(output);
   if (figures.length) run.ctx.store.addEvent(item.id, FIGURES_EVENT, figures.map((figure) => figure.text).join(', '));
   return output;
 }
@@ -765,21 +763,42 @@ export function productionRequest(
 }
 
 /**
+ * Lo que se le pide al revisor para aplicar las anotaciones de una pieza con láminas, y cómo se
+ * revisa lo que responde. Lo comparte la ejecución real y el set de regresión.
+ */
+export function revisionRequest(
+  ctx: PromptContext,
+  agent: string,
+  item: Item,
+  recentCtaWords: string[] = [],
+): { prompt: string; schema: object; check: (output: unknown) => string[] } {
+  const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
+  return {
+    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), REVISION_SCHEMA),
+    schema: REVISION_SCHEMA,
+    check: (output) => check(output as Revision),
+  };
+}
+
+/**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
- * de revisarla (en una regeneración, a la parte pedida): se revisa y se devuelve lo que se guarda.
+ * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
+ * devuelve lo que se guarda. `part` es lo nuevo de esa propuesta, cuyas cifras piden reintento.
  */
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
   prompt: string,
   schema: object,
-  scope: (output: T) => T = (output) => output,
+  scope?: (output: T) => T,
+  part?: (proposal: T) => T,
 ): Promise<T> {
+  scope ??= (output) => output;
   const answer = await askVersion<T>(run, item, {
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope),
+    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
   });
   const output = scope(answer);
   return { ...output, slides: slidesOf(output) };
@@ -895,19 +914,41 @@ async function produce(run: Run): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
-/** Rehace solo `target` con el revisor; el resto de la propuesta queda tal cual. */
+/** Solo la parte regenerada de una propuesta: el copy o la lámina pedida. */
+function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
+  return target === 'copy'
+    ? { ...proposal, slides: [], script: '' }
+    : { ...proposal, copy: '', script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+}
+
+/** Las reglas aplicadas de la versión anterior y las nuevas que informa el agente, sin repetir. */
+function mergedRules(previous: unknown, added: unknown): AppliedRule[] {
+  const rules = [...appliedRules(previous), ...appliedRules(added)];
+  return rules.filter((rule, index) => rules.findIndex((other) => other.base === rule.base && other.rule === rule.rule) === index);
+}
+
+/** Regenera solo `target` con el revisor; el resto de la propuesta y sus reglas aplicadas quedan tal cual. */
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
   const current: Proposal = {
     copy: item.copy,
+    rules: item.spec?.rules ?? [],
     cta_word: item.cta_word,
     template: item.spec?.template ?? '',
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
   };
-  const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, (output) =>
-    withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
+  const proposal = await propose<Proposal>(
+    run,
+    item,
+    regeneratePrompt(run.ctx, run.job.agent, item, target),
+    PROPOSAL_SCHEMA,
+    (output) => ({
+      ...withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
+      rules: mergedRules(current.rules, output.rules),
+    }),
+    (proposal) => regeneratedPart(proposal, target),
   );
-  // El render se rehace solo si cambió una lámina.
+  // Las láminas se renderizan de nuevo solo si cambió una.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
   await applyProposal(run, item, proposal, changed);
   log(run, 'step', 'Regenerada', annotationLabel(target));
@@ -922,7 +963,7 @@ async function revise(run: Run): Promise<void> {
   if (item.format === 'reel' && item.footage) {
     proposed = (await editFootage(run, item, true)).output;
   } else {
-    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item), REVISION_SCHEMA);
+    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), REVISION_SCHEMA);
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {

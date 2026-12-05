@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   type Action,
   type Annotation,
+  DAY_MS,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
   type Hook,
@@ -152,7 +153,7 @@ const ZERO_USAGE: Usage = {
   session_id: '',
 };
 const KEEP_JOBS = 300;
-const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const LOG_RETENTION_MS = 30 * DAY_MS;
 const LOG_LIMIT = 200;
 const LOG_LIMIT_MAX = 1000;
 
@@ -209,44 +210,47 @@ function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
 }
 
+/**
+ * Agrega la columna a la tabla si le falta. El ALTER y el relleno de datos (backfill) van en una
+ * sola transacción: si el proceso se corta a la mitad, la columna no queda creada sin sus datos y
+ * el siguiente arranque vuelve a migrar.
+ */
+export function addColumn(db: DatabaseSync, table: string, name: string, ddl: string, backfill?: () => void): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
+  if (columns.some((column) => column.name === name)) return;
+  db.exec('BEGIN');
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`.trim());
+    backfill?.();
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
-  const itemColumns = db.prepare('PRAGMA table_info(items)').all() as Row[];
-  if (!itemColumns.some((column) => column.name === 'first_comment')) {
-    db.exec(`ALTER TABLE items ADD COLUMN first_comment TEXT NOT NULL DEFAULT ''`);
-  }
-  if (!itemColumns.some((column) => column.name === 'footage')) {
-    db.exec(`ALTER TABLE items ADD COLUMN footage TEXT NOT NULL DEFAULT ''`);
-  }
-  if (!itemColumns.some((column) => column.name === 'cta_word')) {
-    db.exec(`ALTER TABLE items ADD COLUMN cta_word TEXT NOT NULL DEFAULT ''`);
-  }
-  if (!itemColumns.some((column) => column.name === 'conversions')) {
-    db.exec('ALTER TABLE items ADD COLUMN conversions INTEGER');
-  }
-  if (!itemColumns.some((column) => column.name === 'annotations')) {
-    // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
-    db.exec(`ALTER TABLE items ADD COLUMN annotations TEXT NOT NULL DEFAULT '[]'`);
-    const legacy = db.prepare(`SELECT id, notes FROM items WHERE trim(notes) != ''`).all() as Row[];
-    const migrate = db.prepare(`UPDATE items SET annotations = ?, notes = '' WHERE id = ?`);
+  addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'conversions', 'INTEGER');
+  // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
+  addColumn(db, 'items', 'annotations', "TEXT NOT NULL DEFAULT '[]'", () => {
+    const legacy = db.prepare("SELECT id, notes FROM items WHERE trim(notes) != ''").all() as Row[];
+    const migrate = db.prepare("UPDATE items SET annotations = ?, notes = '' WHERE id = ?");
     for (const row of legacy) {
       migrate.run(JSON.stringify([{ target: 'general', text: String(row.notes).trim() }]), row.id as string);
     }
-  }
-  for (const column of ['hook', 'situation']) {
-    if (!itemColumns.some((existing) => existing.name === column)) {
-      db.exec(`ALTER TABLE items ADD COLUMN ${column} TEXT NOT NULL DEFAULT ''`);
-    }
-  }
-  const jobColumns = db.prepare('PRAGMA table_info(jobs)').all() as Row[];
+  });
+  for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
   for (const column of [...USAGE_SUMS, 'session_id']) {
-    if (jobColumns.some((existing) => existing.name === column)) continue;
-    const type = column === 'session_id' ? `TEXT NOT NULL DEFAULT ''` : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
-    db.exec(`ALTER TABLE jobs ADD COLUMN ${column} ${type}`);
+    const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
+    addColumn(db, 'jobs', column, type);
   }
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
-  if (!jobColumns.some((existing) => existing.name === 'target')) db.exec('ALTER TABLE jobs ADD COLUMN target');
+  addColumn(db, 'jobs', 'target', '');
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {

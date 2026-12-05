@@ -20,6 +20,7 @@ import {
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  isPieceAction,
   isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
@@ -31,7 +32,7 @@ import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
-import { isKind } from './workspace.ts';
+import { isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
 const STATE_COOKIE = 'ce_oauth';
@@ -407,9 +408,15 @@ export function createApp(ctx: Context): Hono {
     return c.json({ name: c.req.param('name'), content });
   });
 
+  /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */
+  const writable = (kind: Kind) => {
+    if (kind === 'informes') throw new InputError('Los informes son de solo lectura.');
+  };
+
   app.put('/api/files/:kind/:name', async (c) => {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    writable(kind);
     const body = (await c.req.json()) as { content?: string };
     workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
@@ -441,6 +448,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    writable(kind);
     return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
       ? c.json({ ok: true })
       : c.json({ error: 'No existe esa versión.' }, 404);
@@ -449,6 +457,11 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/files/:kind/:name', (c) => {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    writable(kind);
+    // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
+    if (kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
+      throw new InputError('El manifiesto de contexto no se borra: edítalo.');
+    }
     workspace.remove(kind, c.req.param('name'));
     return c.json({ ok: true });
   });
@@ -488,7 +501,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };
     const action = body.action;
-    if (!action || !ACTIONS.includes(action) || action === 'plan' || action === 'report') {
+    if (!action || !ACTIONS.includes(action) || !isPieceAction(action)) {
       return c.json({ error: 'Acción inválida.' }, 400);
     }
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));

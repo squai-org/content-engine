@@ -262,7 +262,7 @@ export function App() {
         {view === 'skills' && <Files kind="skills" title="Skills" extension="" />}
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
         {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
-        {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} />}
+        {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
         {view === 'conexiones' && <Connections notice={notice} onChanged={boot} />}
         {view === 'servidor' && <Server logs={logs} />}
