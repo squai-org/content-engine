@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { DEFAULT_VERSIONS_KEPT } from './workspace.ts';
 
 export type Config = {
   port: number;
@@ -17,6 +18,8 @@ export type Config = {
   headlessShellPath: string | undefined;
   transcribeModel: string;
   transcribeLanguage: string;
+  /** Cuántas versiones se conservan de cada base, skill, plantilla o agente. */
+  versionsKept: number;
   igUserId: string;
   igAccessToken: string;
   igGraphUrl: string;
@@ -44,6 +47,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!adminPassword || !sessionSecret) {
     throw new Error('ADMIN_PASSWORD y SESSION_SECRET son obligatorios.');
   }
+  const versionsKept = Number(env.VERSIONES_POR_ARCHIVO ?? DEFAULT_VERSIONS_KEPT);
+  if (!Number.isInteger(versionsKept) || versionsKept < 1) {
+    throw new Error(`VERSIONES_POR_ARCHIVO debe ser un entero mayor que 0: ${env.VERSIONES_POR_ARCHIVO}`);
+  }
   const timezone = env.TIMEZONE ?? 'America/Bogota';
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
@@ -66,6 +73,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     headlessShellPath: env.HEADLESS_SHELL_PATH || undefined,
     transcribeModel: env.TRANSCRIBE_MODEL || 'small',
     transcribeLanguage: env.TRANSCRIBE_LANGUAGE || 'es',
+    versionsKept,
     igUserId: env.IG_USER_ID ?? '',
     igAccessToken: env.IG_ACCESS_TOKEN ?? '',
     igGraphUrl: (env.IG_GRAPH_URL ?? `https://graph.facebook.com/${graphVersion}`).replace(/\/$/, ''),

@@ -22,6 +22,7 @@ import {
 import type { Draft } from '../App.tsx';
 import { Icon, Modal } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
+import type { LogsScope } from './Logs.tsx';
 
 type Props = {
   itemId: string | null;
@@ -34,6 +35,7 @@ type Props = {
   onClose: () => void;
   onChanged: () => void;
   onCreated: (id: string) => void;
+  onShowLogs: (scope: LogsScope) => void;
 };
 
 type Fields = {
@@ -101,6 +103,7 @@ export function ItemModal({
   onClose,
   onChanged,
   onCreated,
+  onShowLogs,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
@@ -237,6 +240,12 @@ export function ItemModal({
         {produced && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
+        {item && (
+          <button type="button" className="plain" onClick={() => onShowLogs({ item: item.id })}>
+            <Icon name="doc" size={14} />
+            Ver registros
+          </button>
+        )}
         <button type="button" className="round" onClick={onClose} aria-label="Cerrar">
           <Icon name="close" size={14} />
         </button>
@@ -494,7 +503,7 @@ export function ItemModal({
             </a>
           )}
 
-          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} />}
+          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
           {item?.events && item.events.length > 0 && (
             <details className="field">

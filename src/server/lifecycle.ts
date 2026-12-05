@@ -38,19 +38,21 @@ function enter(ctx: Context, item: Item, status: Status, error: string | null = 
 }
 
 function fireAutomations(ctx: Context, item: Item): void {
-  for (const action of automations.onStatus(ctx.store, item.status)) {
+  for (const hook of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
-    if (!current || !RUNNABLE_FROM[action].includes(current.status)) continue;
-    tryQueueRun(ctx, action, current);
+    if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
+    const job = tryQueueRun(ctx, hook.action, current);
+    if (job) automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
   }
 }
 
 /** Encola la acción de una automatización o de una subida; si no puede, lo deja como aviso en el historial. */
-function tryQueueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): void {
+function tryQueueRun(ctx: Context, action: Exclude<Action, 'plan'>, item: Item): Job | null {
   try {
-    queueRun(ctx, action, item);
+    return queueRun(ctx, action, item);
   } catch (error) {
     ctx.store.addEvent(item.id, 'aviso', message(error));
+    return null;
   }
 }
 
@@ -215,7 +217,16 @@ export function runCancelled(ctx: Context, job: Job): void {
   ctx.store.addEvent(item.id, 'cancelada', 'Ejecución del agente cancelada');
 }
 
+export function runRetried(ctx: Context, job: Job, error: string): void {
+  ctx.log.warn('cola.reintento', `Intento ${job.attempts} de ${job.action} falló: ${error}`, jobRefs(job));
+}
+
+function jobRefs(job: Job) {
+  return { job_id: job.id, ...(job.item_id ? { item_id: job.item_id } : {}) };
+}
+
 export function runFailed(ctx: Context, job: Job, error: string): void {
+  ctx.log.error('cola.fallo', `La ejecución de ${job.action} falló: ${error}`, jobRefs(job));
   const item = jobItem(ctx, job);
   if (!item) return;
   ctx.store.addEvent(item.id, 'error', error);
@@ -225,11 +236,15 @@ export function runFailed(ctx: Context, job: Job, error: string): void {
 function published(ctx: Context, item: Item, result: Published): void {
   ctx.store.updateItem(item.id, { permalink: result.permalink });
   ctx.store.addEvent(item.id, 'publicada', result.permalink ?? result.id);
-  if (result.warning) ctx.store.addEvent(item.id, 'aviso', result.warning);
+  if (result.warning) {
+    ctx.store.addEvent(item.id, 'aviso', result.warning);
+    ctx.log.error('instagram.aviso', `Se publicó "${item.title}" con un problema: ${result.warning}`, { item_id: item.id });
+  }
   enter(ctx, item, 'publicada');
 }
 
 function publishFailed(ctx: Context, item: Item, error: string): void {
+  ctx.log.error('instagram.publicar', `No se publicó "${item.title}": ${error}`, { item_id: item.id });
   ctx.store.addEvent(item.id, 'error', error);
   enter(ctx, item, 'error', error);
 }

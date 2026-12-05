@@ -6,6 +6,8 @@ export type {
   AnnotationTarget,
   AppStatus,
   ConnectionInfo,
+  DiffLine,
+  FileVersion,
   Format,
   Hook,
   InsightsView,
@@ -29,6 +31,7 @@ export type {
   Status,
   Taxonomy,
   Usage,
+  VersionOrigin,
 } from '../server/domain.ts';
 export {
   FORMATS,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, FORMAT_LABEL, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
+import { History } from './History.tsx';
 
 type Props = {
   services: string[];
@@ -94,6 +95,7 @@ export function Templates({ services, sampling, onSample }: Props) {
   const [service, setService] = useState(services[0] ?? '');
   const stage = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState(520);
+  const [history, setHistory] = useState(false);
   const { loadList } = files;
   const [missing, setMissing] = useState<MissingTemplate[]>([]);
 
@@ -230,6 +232,10 @@ export function Templates({ services, sampling, onSample }: Props) {
             Exportar muestra
           </button>
         )}
+        <button type="button" onClick={() => setHistory(true)}>
+          <Icon name="clock" size={14} />
+          Historial
+        </button>
         <button type="button" className="destructive" onClick={files.remove}>
           <Icon name="trash" size={14} />
           Eliminar
@@ -287,6 +293,15 @@ export function Templates({ services, sampling, onSample }: Props) {
           </div>
         )}
       </div>
+      {history && files.current && (
+        <History
+          kind="templates"
+          name={files.current}
+          dirty={files.dirty}
+          onClose={() => setHistory(false)}
+          onRestored={files.reload}
+        />
+      )}
     </section>
   );
 }
