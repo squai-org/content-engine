@@ -1,10 +1,10 @@
-// Set de regresión de prompts: corre el productor sobre piezas históricas y reporta qué reglas
+// Set de regresión de prompts: corre el productor o el revisor sobre piezas históricas y reporta qué reglas
 // del código incumple cada respuesta, cuánto costó y cuánto tardó. La corrida real la lanza a mano
 // `npm run regresion` (scripts/regresion.ts); aquí solo hay lógica, que se prueba con un executor falso.
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { type Executor, productionRequest } from './agents.ts';
-import { DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Transcript } from './domain.ts';
+import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
+import { type Annotation, DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Slide, type Transcript } from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
 /**
@@ -15,6 +15,8 @@ import type { Workspace } from './workspace.ts';
 export type Fixture = {
   id: string;
   origen: 'reconstruida' | 'produccion';
+  /** Qué agente se mide: el productor (por defecto) o el revisor, que necesita `proposal` y `annotations`. */
+  agent?: RegressionAgent;
   title: string;
   message: string;
   pillar: string;
@@ -23,10 +25,17 @@ export type Fixture = {
   funnel: string;
   cta: string;
   transcript?: string;
+  /** La propuesta actual de la pieza, sobre la que el revisor aplica las anotaciones. */
+  proposal?: { copy: string; cta_word?: string; template: string; slides: Slide[]; script?: string };
+  annotations?: Annotation[];
 };
+
+export const REGRESSION_AGENTS = ['productor', 'revisor'] as const;
+export type RegressionAgent = (typeof REGRESSION_AGENTS)[number];
 
 export type PieceResult = {
   id: string;
+  agent: RegressionAgent;
   format: Format;
   footage: boolean;
   /** Reglas en código que incumple la respuesta. */
@@ -50,8 +59,6 @@ export function loadFixtures(dir = FIXTURES_DIR): Fixture[] {
 }
 
 const SECONDS_PER_WORD = 0.5;
-/** El set de regresión mide al productor, con su manifiesto y sus herramientas. */
-const AGENT = 'productor';
 
 /** La transcripción de un video grabado: una palabra cada medio segundo, desde el segundo 1. */
 function transcriptOf(text: string): Transcript {
@@ -65,17 +72,22 @@ function transcriptOf(text: string): Transcript {
 function itemOf(fixture: Fixture): Item {
   const input = normalizeNewItem(fixture, DEFAULT_TAXONOMY);
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
+  const revising = fixture.agent === 'revisor';
+  if (revising && (!fixture.proposal || !fixture.annotations?.length || fixture.transcript)) {
+    throw new Error(`Fixture ${fixture.id}: el revisor necesita proposal y annotations, y no admite video grabado.`);
+  }
+  const proposal = revising ? fixture.proposal : undefined;
   const at = '2026-01-01T00:00:00.000Z';
   return {
     ...input.item,
     id: fixture.id,
     network: 'instagram',
-    status: 'produciendo',
-    copy: '',
-    spec: null,
+    status: revising ? 'ajustes' : 'produciendo',
+    copy: proposal?.copy ?? '',
+    spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
-    annotations: [],
-    cta_word: '',
+    annotations: revising ? (fixture.annotations ?? []) : [],
+    cta_word: proposal?.cta_word ?? '',
     conversions: null,
     iteration: 0,
     permalink: null,
@@ -87,38 +99,40 @@ function itemOf(fixture: Fixture): Item {
 }
 
 /**
- * Corre el productor sobre cada fixture, una por vez, con el mismo prompt y las mismas reglas que
- * la ejecución real. Una pieza cuyo executor falla queda con su error y no corta la corrida.
- * `clock` es el reloj en milisegundos con que se mide la duración.
+ * Corre el agente de cada fixture (el productor o el revisor), una por vez, con el mismo prompt y
+ * las mismas reglas que la ejecución real. Con `store`, los prompts llevan los aprendizajes
+ * aprobados que aplican a cada pieza; sin él, ninguno. Una pieza cuyo executor falla queda con su
+ * error y no corta la corrida. `clock` es el reloj en milisegundos con que se mide la duración.
  */
 export async function runRegression(options: {
   label: string;
   fixtures: Fixture[];
   workspace: Workspace;
   run: Executor;
+  store?: PromptContext['store'];
   clock?: () => number;
   timezone?: string;
   now?: () => Date;
 }): Promise<RegressionRun> {
-  const { label, fixtures, workspace, run, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
+  const { label, fixtures, workspace, run, store, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
+  const ctx: PromptContext = { workspace, config: { timezone }, now, store };
   const pieces: PieceResult[] = [];
   for (const fixture of fixtures) {
     const item = itemOf(fixture);
-    const request = productionRequest(
-      { workspace, config: { timezone }, now },
-      AGENT,
-      item,
-      fixture.transcript ? transcriptOf(fixture.transcript) : undefined,
-    );
-    const piece = { id: fixture.id, format: fixture.format, footage: Boolean(fixture.transcript) };
+    const agent = fixture.agent ?? 'productor';
+    const request =
+      agent === 'revisor'
+        ? revisionRequest(ctx, agent, item)
+        : productionRequest(ctx, agent, item, fixture.transcript ? transcriptOf(fixture.transcript) : undefined);
+    const piece = { id: fixture.id, agent, format: fixture.format, footage: Boolean(fixture.transcript) };
     const started = clock();
     let costUsd: number | null = null;
     try {
       const output = await run({
-        agent: AGENT,
+        agent,
         prompt: request.prompt,
         schema: request.schema,
-        ...workspace.agentSettings(AGENT),
+        ...workspace.agentSettings(agent),
         cwd: workspace.root,
         onUsage: (usage) => {
           costUsd = usage.cost_usd;
@@ -137,7 +151,7 @@ const usd = (value: number) => `$${value.toFixed(4)}`;
 const dollars = (value: number | null) => (value === null ? 'n/d' : usd(value));
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const sum = (values: (number | null)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
-const kind = (piece: PieceResult) => `${piece.format}${piece.footage ? ' con video grabado' : ''}`;
+const kind = (piece: PieceResult) => `${piece.agent} · ${piece.format}${piece.footage ? ' con video grabado' : ''}`;
 
 /** El archivo que lee la persona: por pieza, sus incumplimientos, costo, duración y la respuesta completa. */
 export function renderReport(run: RegressionRun): string {

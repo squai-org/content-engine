@@ -1,0 +1,29 @@
+{
+  "id": "revisor-carrusel-one-ajustes",
+  "origen": "reconstruida",
+  "agent": "revisor",
+  "title": "Qué delegar a un agente",
+  "message": "Tres tareas que sí conviene delegar a un agente y una que no.",
+  "pillar": "IA en el trabajo",
+  "format": "carrusel",
+  "service": "One",
+  "funnel": "TOFU",
+  "cta": "Lista de espera",
+  "proposal": {
+    "copy": "Delegar no es soltar. Es decidir qué tarea le das a un agente y cuál te quedas.\n\nEscribe AGENTE por mensaje directo y te mandamos la lista.",
+    "cta_word": "AGENTE",
+    "template": "carrusel-squai.html",
+    "slides": [
+      { "kicker": "IA en el trabajo", "title": "Qué [[delegar]] a un agente", "body": "Tres tareas sí, una no.", "note": "", "source": "" },
+      { "kicker": "Sí", "title": "Resumir lo [[repetitivo]]", "body": "Actas, correos largos, notas de reunión.", "note": "", "source": "" },
+      { "kicker": "Sí", "title": "Ordenar [[datos]] sueltos", "body": "Pasar notas a una tabla con columnas claras.", "note": "", "source": "" },
+      { "kicker": "No", "title": "Decidir por [[ti]]", "body": "El criterio final sigue siendo tuyo.", "note": "", "source": "" },
+      { "kicker": "Squai One", "title": "Aprende a [[delegar]]", "body": "Escribe AGENTE por mensaje directo.", "note": "", "source": "" }
+    ],
+    "script": ""
+  },
+  "annotations": [
+    { "target": "copy", "text": "El cierre suena a venta. Hazlo más directo y sin 'te mandamos'." },
+    { "target": 3, "text": "Pon un ejemplo concreto de datos sueltos." }
+  ]
+}

@@ -2,10 +2,11 @@
 //   npm run regresion -- correr [etiqueta] [--solo id,id]
 //   npm run regresion -- comparar <antes> <despues>
 // Los archivos quedan en regression/runs. Ver README, sección "Set de regresión".
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { agentMaxBudgetUsd } from '../src/server/config.ts';
+import { createStore } from '../src/server/db.ts';
 import {
   compareRuns,
   loadFixtures,
@@ -39,13 +40,19 @@ if (command === 'correr') {
     console.error('Ninguna pieza coincide con --solo.');
     process.exit(1);
   }
-  const workspace = createWorkspace(join(resolve(process.env.DATA_DIR ?? 'data'), 'workspace'), resolve('seed'));
+  const dataDir = resolve(process.env.DATA_DIR ?? 'data');
+  const workspace = createWorkspace(join(dataDir, 'workspace'), resolve('seed'));
+  // Con la base de datos local, los prompts llevan los aprendizajes aprobados, como en producción.
+  const database = join(dataDir, 'content.db');
+  const store = existsSync(database) ? createStore(database) : undefined;
+  console.log(store ? `Aprendizajes aprobados de ${database}` : 'Sin base de datos: los prompts van sin aprendizajes aprobados.');
   const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude', agentMaxBudgetUsd(process.env));
   console.log(`Corriendo ${fixtures.length} piezas con el workspace ${workspace.root}`);
   const run = await runRegression({
     label,
     fixtures,
     workspace,
+    store,
     run: async (input) => {
       console.log(`- ${input.prompt.split('\n')[0]}`);
       return claude(input);

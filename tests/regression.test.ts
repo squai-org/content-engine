@@ -60,7 +60,7 @@ function fakeRun(answers: Record<string, unknown>, tick: { now: number }, costUs
 
 test('las piezas de regresión cubren carrusel, post, reel y reel con video grabado', () => {
   const fixtures = loadFixtures();
-  assert.ok(fixtures.length >= 8 && fixtures.length <= 10, `hay ${fixtures.length} fixtures`);
+  assert.ok(fixtures.length >= 8 && fixtures.length <= 12, `hay ${fixtures.length} fixtures`);
   assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
   for (const fixture of fixtures) {
     assert.equal(normalizeNewItem(fixture, DEFAULT_TAXONOMY).ok, true, fixture.id);
@@ -68,6 +68,7 @@ test('las piezas de regresión cubren carrusel, post, reel y reel con video grab
   }
   const kinds = new Set(fixtures.map((fixture) => `${fixture.format}${fixture.transcript ? '+video' : ''}`));
   for (const kind of ['carrusel', 'post', 'reel', 'reel+video']) assert.ok(kinds.has(kind), kind);
+  assert.ok(fixtures.some((fixture) => fixture.agent === 'revisor'), 'una fixture del revisor');
   assert.ok(fixtures.filter((fixture) => fixture.transcript).every((fixture) => fixture.format === 'reel'));
 });
 
@@ -129,12 +130,12 @@ test('el archivo de salida trae la respuesta de cada pieza para la revisión hum
   const result = await runRegression({ label: 'antes', fixtures: [carrusel, post], workspace: workspace(), run, clock: () => tick.now });
   const text = renderReport(result);
   assert.match(text, /^# Regresión antes/);
-  assert.match(text, /## carrusel-a · carrusel/);
+  assert.match(text, /## carrusel-a · productor · carrusel/);
   assert.match(text, /Cumple las reglas/);
   assert.match(text, /Tesis directa\./);
   assert.match(text, /\$0\.0500/);
   assert.match(text, /2\.0 s/);
-  assert.match(text, /## post-a · post[\s\S]*Error: falló/);
+  assert.match(text, /## post-a · productor · post[\s\S]*Error: falló/);
 });
 
 test('comparar dos corridas muestra por pieza la diferencia en incumplimientos y costo', async () => {
@@ -181,4 +182,37 @@ test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
   assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);
   assert.match(result.pieces[1].violations.join('\n'), /Cifras sin respaldo[^\n]*"8 horas"/);
   assert.match(renderReport(result), /Incumple:\n- Cifras sin respaldo/);
+});
+
+test('una fixture del revisor corre al revisor con la propuesta y las anotaciones', async () => {
+  const tick = { now: 0 };
+  const revisor: Fixture = {
+    ...carrusel,
+    id: 'revisor-a',
+    agent: 'revisor',
+    proposal: { copy: 'Copy actual.', cta_word: 'LISTA', template: 'editorial.html', slides: proposal.slides },
+    annotations: [{ target: 'copy', text: 'Más directo.' }],
+  };
+  const { run, seen } = fakeRun({ [carrusel.title]: { ...proposal, copy: 'Copy nuevo.', learning: '', learning_scope: 'global' } }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [revisor, carrusel], workspace: workspace(), run, clock: () => tick.now });
+  assert.deepEqual(seen.map((input) => input.agent), ['revisor', 'productor']);
+  assert.match(seen[0].prompt, /Aplica las anotaciones del revisor humano/);
+  assert.match(seen[0].prompt, /Propuesta actual:[\s\S]*Copy actual\./);
+  assert.match(seen[0].prompt, /Anotaciones:\n- Copy: Más directo\./);
+  assert.equal(seen[0].effort, 'high');
+  assert.deepEqual(result.pieces.map((piece) => [piece.agent, piece.violations]), [['revisor', []], ['productor', []]]);
+  assert.match(renderReport(result), /## revisor-a · revisor · carrusel/);
+  await assert.rejects(
+    runRegression({ label: 'x', fixtures: [{ ...revisor, annotations: [] }], workspace: workspace(), run }),
+    /el revisor necesita proposal y annotations/,
+  );
+});
+
+test('con un store, los prompts del set de regresión llevan los aprendizajes aprobados', async () => {
+  const tick = { now: 0 };
+  const { run, seen } = fakeRun({}, tick);
+  const approved = { id: 1, text: 'Nunca abras con una pregunta retórica.', status: 'aprobado', scope: { kind: 'global', value: '' } };
+  const store = { listLearnings: () => [approved] } as unknown as Parameters<typeof runRegression>[0]['store'];
+  await runRegression({ label: 'x', fixtures: [post], workspace: workspace(), run, store, clock: () => tick.now });
+  assert.match(seen[0].prompt, /Nunca abras con una pregunta retórica\./);
 });

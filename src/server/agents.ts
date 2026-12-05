@@ -339,7 +339,7 @@ const ONLY_ANNOTATED = [
   'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
-function revisePrompt(ctx: Context, agent: string, item: Item): string {
+function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
@@ -348,7 +348,7 @@ function revisePrompt(ctx: Context, agent: string, item: Item): string {
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
@@ -763,6 +763,24 @@ export function productionRequest(
 }
 
 /**
+ * Lo que se le pide al revisor para aplicar las anotaciones de una pieza con láminas, y cómo se
+ * revisa lo que responde. Lo comparte la ejecución real y el set de regresión.
+ */
+export function revisionRequest(
+  ctx: PromptContext,
+  agent: string,
+  item: Item,
+  recentCtaWords: string[] = [],
+): { prompt: string; schema: object; check: (output: unknown) => string[] } {
+  const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
+  return {
+    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), REVISION_SCHEMA),
+    schema: REVISION_SCHEMA,
+    check: (output) => check(output as Revision),
+  };
+}
+
+/**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
  * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
  * devuelve lo que se guarda. `part` es lo nuevo de esa propuesta, cuyas cifras piden reintento.
@@ -945,7 +963,7 @@ async function revise(run: Run): Promise<void> {
   if (item.format === 'reel' && item.footage) {
     proposed = (await editFootage(run, item, true)).output;
   } else {
-    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item), REVISION_SCHEMA);
+    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), REVISION_SCHEMA);
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {
