@@ -91,6 +91,12 @@ export type Usage = {
   session_id: string;
 };
 
+/**
+ * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
+ * volvería a gastar hasta el mismo tope.
+ */
+export class LimitReachedError extends Error {}
+
 export type Job = Usage & {
   id: string;
   action: Action;
