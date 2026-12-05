@@ -1,6 +1,7 @@
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
+  annotationList,
   buildEdit,
   type EditPlan,
   FORMATS,
@@ -13,6 +14,7 @@ import {
   proposalViolations,
   type Slide,
   type Transcript,
+  unrequestedSlideChanges,
 } from './domain.ts';
 import { mediaFolder } from './media.ts';
 import { render, type RenderOptions, type Template } from './rendering.ts';
@@ -218,16 +220,21 @@ function producePrompt(ctx: Context, item: Item): string {
   ].join('\n\n');
 }
 
+const ONLY_ANNOTATED = [
+  'Cambia solo los destinos anotados: el copy, las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
+  'En learning resume en una frase la regla general que se aprende, o deja vacío si no hay.',
+].join(' ');
+
 function revisePrompt(ctx: Context, item: Item): string {
   return [
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram.',
     'Lee todo bases/ antes de escribir. Aplica la skill revision-ajustes.',
     `Pieza:\n${itemBrief(item)}`,
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
-    `Anotaciones:\n${item.notes}`,
+    `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
     FORMAT_RULES,
-    'Cambia solo lo que piden las anotaciones. En learning resume en una frase la regla general que se aprende, o deja vacío si no hay.',
+    ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -269,10 +276,10 @@ function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): str
     `Pieza:\n${itemBrief(item)}`,
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
-    `Anotaciones:\n${item.notes}`,
+    `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
     EDIT_RULES,
-    'Cambia solo lo que piden las anotaciones. En learning resume en una frase la regla general que se aprende, o deja vacío si no hay.',
+    ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].join('\n\n');
 }
@@ -519,6 +526,10 @@ async function revise(run: Run): Promise<void> {
   } else {
     const revision = await propose<Revision>(run, item, revisePrompt(ctx, item), REVISION_SCHEMA);
     await applyProposal(run, item, revision);
+    const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
+    if (unrequested.length) {
+      ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
+    }
     learning = revision.learning?.trim() ?? '';
   }
   if (learning) ctx.workspace.appendLearning(learning);

@@ -6,7 +6,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
-import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeNewItem } from './domain.ts';
+import { ACTIONS, type Action, type AppStatus, isFormat, isStatus, isTime, normalizeAnnotations, normalizeNewItem } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -39,7 +39,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -272,6 +271,13 @@ export function createApp(ctx: Context): Hono {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);

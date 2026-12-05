@@ -44,7 +44,7 @@ test('una persona solo mueve la pieza por transiciones permitidas', async () => 
 test('pedir ajustes encola la ejecución del revisor una sola vez', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
-  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Quita revolución.' });
+  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Quita revolución.' }] });
   assert.equal(moved.status, 'ajustes');
   const revisions = ctx.store.listJobs().filter((job) => job.action === 'revise');
   assert.equal(revisions.length, 1);
@@ -185,7 +185,7 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
   const pieza = await reach(ctx, 'revision');
   assert.equal(pieza.iteration, 1);
   writeAssets(ctx, pieza);
-  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   const revised = ctx.store.getItem(pieza.id) as Item;
   assert.equal(revised.status, 'revision');
@@ -209,7 +209,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
     if ('iteration' in patch) throw new Error('disco lleno');
     return save(id, patch);
   };
-  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   const after = ctx.store.getItem(pieza.id) as Item;
   assert.equal(after.iteration, 1);
@@ -248,7 +248,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   ctx.compose = async () => {
     cancelling = ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
   };
-  lifecycle.edit(ctx, reel.id, { status: 'ajustes', notes: 'Más corto.' });
+  lifecycle.edit(ctx, reel.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
   await cancelling;
   const after = ctx.store.getItem(reel.id) as Item;
@@ -309,7 +309,7 @@ test('pedir ajustes encola al revisor aunque la automatización esté apagada', 
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
   for (const hook of ctx.store.listHooks()) ctx.store.updateHook(hook.id, { enabled: false });
-  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', notes: 'Quita revolución.' });
+  const moved = lifecycle.edit(ctx, pieza.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Quita revolución.' }] });
   assert.equal(moved.status, 'ajustes');
   const revisions = ctx.store.listJobs().filter((job) => job.action === 'revise' && job.status === 'queued');
   assert.equal(revisions.length, 1);

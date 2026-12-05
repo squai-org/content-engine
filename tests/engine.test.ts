@@ -93,7 +93,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(item?.status, 'revision');
   assert.equal(item?.copy, 'Copy ajustado.');
   assert.equal(item?.iteration, 2);
-  assert.equal(item?.notes, '');
+  assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
   assert.match(
     readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'),
