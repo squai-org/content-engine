@@ -42,6 +42,8 @@ type Fields = {
   service: string;
   funnel: string;
   cta: string;
+  hook: string;
+  situation: string;
   scheduled_at: string;
   copy: string;
   notes: string;
@@ -60,6 +62,8 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
+    hook: item?.hook ?? '',
+    situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     copy: item?.copy ?? '',
     notes: item?.notes ?? '',
@@ -343,6 +347,8 @@ export function ItemModal({
                 ['service', 'Servicio', 'services'],
                 ['funnel', 'Etapa', 'funnel'],
                 ['cta', 'CTA', 'ctas'],
+                ['hook', 'Gancho', 'hooks'],
+                ['situation', 'Situación', 'situations'],
               ] as const
             ).map(([key, label, list]) => (
               <label key={key} className="row">
@@ -361,6 +367,8 @@ export function ItemModal({
           {options('services', taxonomy.services)}
           {options('funnel', taxonomy.funnel)}
           {options('ctas', taxonomy.ctas)}
+          {options('hooks', taxonomy.hooks)}
+          {options('situations', taxonomy.situations)}
 
           {item && can?.footage && (
             <div className="footage">

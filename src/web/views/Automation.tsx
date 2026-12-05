@@ -18,6 +18,8 @@ const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string
   { key: 'services', label: 'Servicios', hint: 'Lo que se ofrece', tone: 'teal' },
   { key: 'funnel', label: 'Etapas', hint: 'Momentos del embudo', tone: 'orange' },
   { key: 'ctas', label: 'Llamadas a la acción', hint: 'Qué se le pide al lector', tone: 'pink' },
+  { key: 'hooks', label: 'Ganchos', hint: 'Cómo abre la pieza', tone: 'blue' },
+  { key: 'situations', label: 'Situaciones', hint: 'En qué momento está el lector', tone: 'green' },
 ];
 
 export function Automation({ status, onSaved }: Props) {

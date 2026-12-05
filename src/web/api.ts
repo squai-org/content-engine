@@ -6,7 +6,7 @@ export type {
   ConnectionInfo,
   Format,
   Hook,
-  Insights,
+  InsightsView,
   ItemEvent,
   ItemView,
   Job,
@@ -15,6 +15,9 @@ export type {
   LogEntry,
   LogLevel,
   MediaInsight,
+  Performance,
+  PerformanceDimension,
+  PerformanceGroup,
   Planning,
   ServerSample,
   ServerSnapshot,
@@ -24,7 +27,19 @@ export type {
   Taxonomy,
   Usage,
 } from '../server/domain.ts';
-export { FORMATS, fromZonedInput, isVideo, localClock, LOG_LEVELS, logLine, MAX_CAPTION, toZonedInput, zonedToUtc } from '../server/domain.ts';
+export {
+  FORMATS,
+  fromZonedInput,
+  interactionsOf,
+  isVideo,
+  localClock,
+  LOG_LEVELS,
+  logLine,
+  MAX_CAPTION,
+  PERFORMANCE_DIMENSIONS,
+  toZonedInput,
+  zonedToUtc,
+} from '../server/domain.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {
