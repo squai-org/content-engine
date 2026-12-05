@@ -3,7 +3,8 @@
 // en tests/fixtures/claude; `claudeExecutor` solo lanza el proceso, le pasa stdout y vigila
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
-import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
+import type { AgentEvent, Executor } from './agents.ts';
+import type { Usage } from './domain.ts';
 
 const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -25,6 +26,15 @@ type StreamLine = {
   result?: string;
   structured_output?: unknown;
   total_cost_usd?: number;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
+  num_turns?: number;
+  duration_ms?: number;
+  session_id?: string;
 };
 
 /** Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. */
@@ -33,8 +43,8 @@ export type Answer = { output: unknown } | { error: string } | null;
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
   push(chunk: string): AgentEvent[];
-  /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y su costo en USD (`null` sin línea `result`). */
-  end(): { events: AgentEvent[]; answer: Answer; costUsd: number | null };
+  /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
+  end(): { events: AgentEvent[]; answer: Answer; usage: Usage | null };
 };
 
 function blockText(content: unknown): string {
@@ -90,6 +100,20 @@ function answerOf(result: StreamLine | null, lastText: string): Answer {
   }
 }
 
+function usageOf(result: StreamLine | null): Usage | null {
+  if (!result) return null;
+  return {
+    cost_usd: result.total_cost_usd ?? 0,
+    input_tokens: result.usage?.input_tokens ?? 0,
+    output_tokens: result.usage?.output_tokens ?? 0,
+    cache_read_tokens: result.usage?.cache_read_input_tokens ?? 0,
+    cache_write_tokens: result.usage?.cache_creation_input_tokens ?? 0,
+    turns: result.num_turns ?? 0,
+    duration_ms: result.duration_ms ?? 0,
+    session_id: result.session_id ?? '',
+  };
+}
+
 export function claudeStream(): ClaudeStream {
   let pending = '';
   let lastText = '';
@@ -119,13 +143,10 @@ export function claudeStream(): ClaudeStream {
     end() {
       const events = read(pending);
       pending = '';
-      return { events, answer: answerOf(result, lastText), costUsd: result?.total_cost_usd ?? null };
+      return { events, answer: answerOf(result, lastText), usage: usageOf(result) };
     },
   };
 }
-
-/** Lo que devuelve una corrida de Claude Code: la respuesta y lo que costó. */
-export type ClaudeRun = { output: unknown; costUsd: number | null };
 
 /**
  * Executor de producción. El prompt llega completo desde arriba del seam (incluido el contrato
@@ -133,13 +154,7 @@ export type ClaudeRun = { output: unknown; costUsd: number | null };
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
 export function claudeExecutor(bin: string): Executor {
-  const run = claudeRun(bin);
-  return async (input) => (await run(input)).output;
-}
-
-/** Lo mismo que `claudeExecutor`, pero devuelve también el costo; lo usa el set de regresión. */
-export function claudeRun(bin: string): (input: ExecutorInput) => Promise<ClaudeRun> {
-  return ({ agent, prompt, schema, cwd, signal, onEvent }) =>
+  return ({ agent, prompt, schema, cwd, signal, onEvent, onUsage }) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error('Ejecución cancelada.'));
@@ -182,13 +197,14 @@ export function claudeRun(bin: string): (input: ExecutorInput) => Promise<Claude
       child.on('close', (code) => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', stop);
-        const { events, answer, costUsd } = stream.end();
+        const { events, answer, usage } = stream.end();
         emit(events);
+        if (usage) onUsage?.(usage);
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
         if ('error' in answer) return reject(new Error(answer.error));
-        resolve({ output: answer.output, costUsd });
+        resolve(answer.output);
       });
     });
 }

@@ -3,8 +3,7 @@
 // `npm run regresion` (scripts/regresion.ts); aquí solo hay lógica, que se prueba con un executor falso.
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { type ExecutorInput, productionRequest } from './agents.ts';
-import type { ClaudeRun } from './claude.ts';
+import { type Executor, productionRequest } from './agents.ts';
 import { type Format, type Item, normalizeNewItem, type Transcript } from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
@@ -25,9 +24,6 @@ export type Fixture = {
   cta: string;
   transcript?: string;
 };
-
-/** Ejecuta al agente y devuelve su respuesta con el costo: `claudeRun` en la corrida real. */
-export type Measured = (input: ExecutorInput) => Promise<ClaudeRun>;
 
 export type PieceResult = {
   id: string;
@@ -95,7 +91,7 @@ export async function runRegression(options: {
   label: string;
   fixtures: Fixture[];
   workspace: Workspace;
-  run: Measured;
+  run: Executor;
   clock?: () => number;
 }): Promise<RegressionRun> {
   const { label, fixtures, workspace, run, clock = Date.now } = options;
@@ -109,17 +105,21 @@ export async function runRegression(options: {
     );
     const piece = { id: fixture.id, format: fixture.format, footage: Boolean(fixture.transcript) };
     const started = clock();
+    let costUsd: number | null = null;
     try {
-      const { output, costUsd } = await run({
+      const output = await run({
         agent: 'productor',
         prompt: request.prompt,
         schema: request.schema,
         cwd: workspace.root,
+        onUsage: (usage) => {
+          costUsd = usage.cost_usd;
+        },
       });
       pieces.push({ ...piece, violations: request.check(output), costUsd, durationMs: clock() - started, output, error: null });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      pieces.push({ ...piece, violations: [], costUsd: null, durationMs: clock() - started, output: null, error: message });
+      pieces.push({ ...piece, violations: [], costUsd, durationMs: clock() - started, output: null, error: message });
     }
   }
   return { label, pieces };

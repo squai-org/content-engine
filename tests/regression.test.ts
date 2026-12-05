@@ -3,13 +3,12 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import type { ExecutorInput } from '../src/server/agents.ts';
+import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { normalizeNewItem } from '../src/server/domain.ts';
 import {
   compareRuns,
   type Fixture,
   loadFixtures,
-  type Measured,
   renderReport,
   runRegression,
 } from '../src/server/regression.ts';
@@ -46,13 +45,14 @@ const goodPlan = {
 /** Executor medido falso: responde según la pieza y avanza el reloj por la "duración" de cada corrida. */
 function fakeRun(answers: Record<string, unknown>, tick: { now: number }, costUsd: number | null = 0.05) {
   const seen: ExecutorInput[] = [];
-  const run: Measured = async (input) => {
+  const run: Executor = async (input) => {
     seen.push(input);
     const title = Object.keys(answers).find((key) => input.prompt.includes(key));
     tick.now += 2000;
     const answer = title ? answers[title] : undefined;
+    if (costUsd !== null) input.onUsage?.({ cost_usd: costUsd, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 2000, session_id: 's' });
     if (answer instanceof Error) throw answer;
-    return { output: answer, costUsd };
+    return answer;
   };
   return { run, seen };
 }

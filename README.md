@@ -7,7 +7,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 1. El planner crea las ideas de la semana.
 2. El productor escribe el copy y genera las láminas, o las escenas del reel que el servidor anima y exporta en video.
 3. Una persona revisa, anota ajustes y aprueba.
-4. El sistema publica en la fecha programada.
+4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
 Cada ejecución de un agente se ve en Actividad como una conversación, y se puede cancelar o reejecutar.
 
@@ -149,7 +149,22 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 | `src/web` | Interfaz |
 | `deploy` | Instalador, despliegue, respaldo y servicios |
 | `seed` | Agentes, skills, bases y templates iniciales |
+| `regression` | Piezas históricas (`fixtures`) del set de regresión y sus corridas (`runs`, fuera de git) |
 | `data` | Base de datos, piezas y copia editable de `seed` |
+
+## Set de regresión
+
+Prueba un cambio de prompt, de bases, de manifiesto o de topes **antes** de llevarlo a producción. Corre el executor real (`claude`) sobre las piezas de `regression/fixtures`, con el workspace local (`$DATA_DIR/workspace`, por defecto `data/workspace`, que se sincroniza con `seed`), y por cada pieza reporta las reglas en código que incumple la respuesta, el costo y la duración. Llama a Claude Code de verdad y gasta: es manual y no corre en CI (con `CI` definida se niega).
+
+```bash
+npm run regresion -- correr antes            # corrida "antes" (etiqueta libre)
+# ...cambia prompts, bases o manifiesto...
+npm run regresion -- correr despues
+npm run regresion -- comparar antes despues  # por pieza: incumplimientos y costo, antes → después
+npm run regresion -- correr prueba --solo post-learn-docentes,reel-detras-de-squai
+```
+
+Cada corrida deja `regression/runs/<etiqueta>.md` (para la revisión humana rápida: incumplimientos, costo, duración y la respuesta completa) y `<etiqueta>.json` (lo que lee `comparar`). Úsalo también tras cambiar el modelo de un agente. Las fixtures marcadas `reconstruida` se armaron a mano a partir de piezas reales; reemplázalas por `produccion` al exportar piezas reales (mismo formato JSON, `transcript` opcional para reels con video grabado).
 
 ## Pruebas
 

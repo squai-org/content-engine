@@ -4,7 +4,7 @@
 // Los archivos quedan en regression/runs. Ver README, sección "Set de regresión".
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { claudeRun } from '../src/server/claude.ts';
+import { claudeExecutor } from '../src/server/claude.ts';
 import {
   compareRuns,
   loadFixtures,
@@ -39,7 +39,7 @@ if (command === 'correr') {
     process.exit(1);
   }
   const workspace = createWorkspace(join(resolve(process.env.DATA_DIR ?? 'data'), 'workspace'), resolve('seed'));
-  const claude = claudeRun(process.env.CLAUDE_BIN ?? 'claude');
+  const claude = claudeExecutor(process.env.CLAUDE_BIN ?? 'claude');
   console.log(`Corriendo ${fixtures.length} piezas con el workspace ${workspace.root}`);
   const run = await runRegression({
     label,

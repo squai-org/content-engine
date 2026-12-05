@@ -1,6 +1,6 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
-import { type ConnectionInfo, type Format, type Insights, isVideo, type MediaInsight } from './domain.ts';
+import { type ConnectionInfo, type Format, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
 
 export type Publication = {
   format: Format;
@@ -218,7 +218,7 @@ export function graphInstagram(deps: Deps): Instagram {
     },
 
     authorizeUrl(state) {
-      if (!appConfigured()) throw new Error('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      if (!appConfigured()) throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
       const query = new URLSearchParams({
         client_id: config.igAppId,
         config_id: config.igConfigId,

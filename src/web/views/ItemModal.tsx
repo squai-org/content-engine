@@ -15,9 +15,11 @@ import {
   toZonedInput,
   upload,
   uploadFootage,
+  usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
 import { Icon, Modal } from '../ui.tsx';
+import { ItemRuns } from './ItemRuns.tsx';
 
 type Props = {
   itemId: string | null;
@@ -174,7 +176,8 @@ export function ItemModal({
   const status = item?.status;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
-  const activeJob = item?.job && isBusy(item.job.status) ? item.job : null;
+  const lastJob = item?.jobs?.at(-1) ?? null;
+  const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && item.iteration > 0;
   const options = (id: string, values: string[]) => (
     <datalist id={id}>
@@ -193,9 +196,10 @@ export function ItemModal({
           <span className="pill">Nueva idea</span>
         )}
         {produced && <span className="muted">Versión {item.iteration}</span>}
+        {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
-        {item?.job && (
-          <button type="button" className="plain" onClick={() => onShowJob(item.job?.id as string)}>
+        {lastJob && (
+          <button type="button" className="plain" onClick={() => onShowJob(lastJob.id)}>
             <Icon name="activity" size={14} />
             Ver ejecución
           </button>
@@ -439,6 +443,8 @@ export function ItemModal({
               Ver en Instagram
             </a>
           )}
+
+          {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} onAct={run} />}
 
           {item?.events && item.events.length > 0 && (
             <details className="field">
