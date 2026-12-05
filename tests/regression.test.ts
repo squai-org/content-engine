@@ -92,9 +92,9 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
 test('el reporte lista las reglas del código que incumple la propuesta', async () => {
   const tick = { now: 0 };
   const bad = { ...proposal, copy: '', slides: [] };
-  const { run } = fakeRun({ 'Qué delegar a un agente': bad, 'Qué es un agente': { ...proposal, slides: proposal.slides, script: '' } }, tick);
+  const { run } = fakeRun({ 'Qué delegar a un agente': bad, 'Qué es un agente': { ...proposal, slides: proposal.slides.slice(0, 2), script: '' } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, reel], workspace: workspace(), run, clock: () => tick.now });
-  assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita entre 2 y 10 láminas.']);
+  assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita entre 4 y 8 láminas.']);
   assert.deepEqual(result.pieces[1].violations, ['Un reel necesita entre 3 y 9 escenas en slides.', 'El reel necesita guion.']);
 });
 

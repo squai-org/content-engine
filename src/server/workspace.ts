@@ -10,7 +10,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { FORMATS, type FileVersion, type Format, InputError, type MissingTemplate, type VersionOrigin } from './domain.ts';
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
@@ -30,7 +30,52 @@ const SPECS: Record<Kind, KindSpec> = {
   templates: { dir: 'templates', extensions: ['.html', '.css'] },
   skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },
+  manifiesto: { dir: 'contexto', extensions: ['.md'] },
 };
+
+/** El archivo del manifiesto de contexto dentro de su carpeta. */
+export const MANIFEST = 'manifiesto.md';
+
+/** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
+export type Manifest = Record<string, Record<string, string[]>>;
+
+/**
+ * Lee el manifiesto de contexto: cada `## agente` abre su sección y cada `- clave: a, b` dice qué
+ * recibe ese agente con esa clave (un formato, `reel-grabado` o `todos`). Lo que termina en `.md`
+ * es una base; lo demás, una skill. El resto del texto es explicación y se ignora.
+ */
+export function parseManifest(text: string): Manifest {
+  const manifest: Manifest = {};
+  let section: Record<string, string[]> | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = /^##\s+(\S+)\s*$/.exec(line);
+    if (heading) {
+      section = manifest[heading[1].toLowerCase()] ??= {};
+      continue;
+    }
+    const entry = /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
+    if (!section || !entry) continue;
+    const names = entry[2].split(',').map((name) => name.trim().replace(/^`|`$/g, '')).filter(Boolean);
+    const key = entry[1].toLowerCase();
+    section[key] = [...(section[key] ?? []), ...names];
+  }
+  return manifest;
+}
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+
+/** Quita el frontmatter de un Markdown. */
+function body(markdown: string): string {
+  // Saltos de línea de Unix: el prompt sale igual en cualquier sistema y no rompe la caché.
+  return markdown.replace(FRONTMATTER, '').replace(/\r\n/g, '\n').trim();
+}
+
+/** Los valores de un campo del frontmatter separados por coma, como `tools: Read, Glob`. */
+function frontmatterList(markdown: string, field: string): string[] {
+  const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
+  const value = new RegExp(`^${field}:(.*)$`, 'm').exec(front)?.[1] ?? '';
+  return value.split(',').map((name) => name.trim()).filter(Boolean);
+}
 
 const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
 
@@ -59,6 +104,8 @@ export function serviceSheetName(service: string): string | null {
     .replace(/^-+|-+$/g, '');
   return slug ? `${slug}.md` : null;
 }
+
+export type Named = { name: string; text: string };
 
 export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
@@ -363,6 +410,30 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       return list('bases')
         .filter((name) => !AGENT_BASES.includes(name))
         .map((name) => read('bases', name) ?? '');
+    },
+
+    /**
+     * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
+     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite.
+     */
+    agentContext(agent: string, key = ''): { bases: Named[]; skills: Named[] } {
+      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? {};
+      const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
+      const load = (kind: Kind, name: string): Named[] => {
+        if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
+        const text = read(kind, name);
+        return text?.trim() ? [{ name, text: body(text) }] : [];
+      };
+      return {
+        bases: names.flatMap((name) => load('bases', name)),
+        skills: names.flatMap((name) => load('skills', name)),
+      };
+    },
+
+    /** Las herramientas del frontmatter del agente; vacío si no declara. */
+    agentTools(agent: string): string[] {
+      const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
+      return definition ? frontmatterList(definition, 'tools') : [];
     },
 
     tokens(): string {

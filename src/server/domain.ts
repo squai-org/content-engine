@@ -635,8 +635,8 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
     .join(' ');
   if (EMOJI.test(visualText)) problems.push('La pieza visual no admite emojis.');
   EMOJI.lastIndex = 0;
-  if (format === 'carrusel' && (slides.length < 2 || slides.length > 10)) {
-    problems.push('Un carrusel necesita entre 2 y 10 láminas.');
+  if (format === 'carrusel' && (slides.length < 4 || slides.length > 8)) {
+    problems.push('Un carrusel necesita entre 4 y 8 láminas.');
   }
   if ((format === 'post' || format === 'story') && slides.length !== 1) {
     problems.push('Un post o story necesita exactamente una lámina.');

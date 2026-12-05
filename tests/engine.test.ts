@@ -32,6 +32,32 @@ test('reglas de la propuesta', () => {
   assert.equal(proposalViolations('post', '', [slide]).length, 1);
 });
 
+test('un carrusel lleva entre 4 y 8 láminas', () => {
+  const slides = (count: number) => Array.from({ length: count }, () => slide);
+  const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+});
+
+test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
+  const inputs: { prompt: string; schema: object }[] = [];
+  const { ctx } = setup(async ({ prompt, schema }) => {
+    inputs.push({ prompt, schema });
+    return { ...proposal, slides: proposal.slides.map(({ kicker, ...rest }) => rest) };
+  });
+  const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
+  await ctx.queue.work();
+  // El contrato del final repite el JSON Schema, donde kicker sigue como propiedad opcional.
+  assert.doesNotMatch(inputs[0].prompt.split('Responde únicamente con un objeto JSON')[0], /kicker/);
+  const schema = inputs[0].schema as { properties: { slides: { items: { required: string[] } } } };
+  assert.ok(!schema.properties.slides.items.required.includes('kicker'));
+  const stored = ctx.store.getItem(item.id);
+  assert.equal(stored?.status, 'revision');
+  assert.ok(stored?.spec?.slides.every((one) => one.kicker === ''));
+});
+
 test('html de lámina escapa contenido', () => {
   const html = buildSlideHtml('<b class="{{position}}">{{title}}</b>{{index}}/{{total}}', '', {
     ...slide,
@@ -72,8 +98,8 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(await ctx.queue.work(), true);
   let item = ctx.store.getItem(id);
   assert.equal(item?.status, 'revision');
-  assert.equal(item?.assets.length, 2);
-  assert.equal(rendered.length, 2);
+  assert.equal(item?.assets.length, proposal.slides.length);
+  assert.equal(rendered.length, proposal.slides.length);
   assert.equal(rendered[0].width, 1080);
   assert.match(rendered[0].html, /La IA no piensa por ti/);
 
@@ -150,7 +176,9 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
-  assert.ok(inputs[0].prompt.startsWith('Crea la propuesta de esta pieza de Instagram.'));
+  // Las bases del manifiesto abren el prompt, para aprovechar la caché.
+  assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
+  assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza de Instagram.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
@@ -462,7 +490,7 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  assert.equal(rendered.length, 4);
+  assert.equal(rendered.length, 2 * proposal.slides.length);
   assert.equal(existsSync(stale), false);
 
   const [last] = ctx.store.listJobs();
@@ -792,7 +820,8 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(produced?.footage, `${item.id}/material.mp4`);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material-original.mov')), false);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[0], /skills copy-instagram y edicion-video/);
+  assert.match(prompts[0], /<skill nombre="edicion-video">/);
+  assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
   assert.match(prompts[0], /para video grabado: video-hyperframes\.html\./);

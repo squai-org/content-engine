@@ -97,6 +97,10 @@ _Avoid_: research (a secas, es también la base `research.md`), investigación, 
 La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
 _Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
 
+**Manifiesto de contexto**:
+El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
+_Avoid_: lista de bases, contexto (a secas), config de agentes
+
 **Informe semanal**:
 Lo publicado y medido en los últimos 7 días, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del workspace, un archivo por día de generación. Trae el resumen (piezas, alcance, guardados + compartidos, conversiones) y las mejores y peores; Analítica muestra el último y deja abrir los anteriores. Sin cuenta de Instagram conectada se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal

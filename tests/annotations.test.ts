@@ -10,7 +10,10 @@ import { createStore } from '../src/server/db.ts';
 import { type ItemView, unrequestedSlideChanges } from '../src/server/domain.ts';
 import { login, proposal, setup, slide } from './support.ts';
 
-const threeSlides = { ...proposal, slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cierre' }] };
+const fourSlides = {
+  ...proposal,
+  slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Cierre' }],
+};
 
 async function inReview(executor: Executor) {
   const { ctx } = setup(executor);
@@ -30,7 +33,7 @@ async function inReview(executor: Executor) {
 }
 
 test('la API guarda las anotaciones por destino con la pieza', async () => {
-  const { patch, read } = await inReview(async () => structuredClone(threeSlides));
+  const { patch, read } = await inReview(async () => structuredClone(fourSlides));
   const annotations = [
     { target: 'copy', text: 'Más corto.' },
     { target: 2, text: 'Otro título.' },
@@ -40,7 +43,7 @@ test('la API guarda las anotaciones por destino con la pieza', async () => {
   assert.deepEqual((await read()).annotations, annotations);
 
   assert.equal((await patch({ annotations: [{ target: 'portada', text: 'x' }] })).status, 400);
-  assert.equal((await patch({ annotations: [{ target: 4, text: 'x' }] })).status, 400);
+  assert.equal((await patch({ annotations: [{ target: 5, text: 'x' }] })).status, 400);
   assert.deepEqual((await read()).annotations, annotations);
 });
 
@@ -48,7 +51,7 @@ test('el revisor recibe la lista de anotaciones y la orden de cambiar solo esos 
   const prompts: string[] = [];
   const { ctx, patch, read } = await inReview(async ({ prompt }) => {
     prompts.push(prompt);
-    return structuredClone(threeSlides);
+    return structuredClone(fourSlides);
   });
   await patch({
     status: 'ajustes',
@@ -70,7 +73,7 @@ test('una anotación libre de antes sigue funcionando como general', async () =>
   const prompts: string[] = [];
   const { ctx, patch, read } = await inReview(async ({ prompt }) => {
     prompts.push(prompt);
-    return structuredClone(threeSlides);
+    return structuredClone(fourSlides);
   });
   await patch({ notes: 'Quita revolución.' });
   assert.deepEqual((await read()).annotations, [{ target: 'general', text: 'Quita revolución.' }]);
@@ -83,11 +86,11 @@ test('si el revisor cambia una lámina no anotada queda un aviso en el historial
   let calls = 0;
   const { ctx, patch, read } = await inReview(async () => {
     calls += 1;
-    if (calls === 1) return structuredClone(threeSlides);
-    const slides = structuredClone(threeSlides.slides);
+    if (calls === 1) return structuredClone(fourSlides);
+    const slides = structuredClone(fourSlides.slides);
     slides[1].title = 'Título nuevo';
     slides[2].body = 'Cuerpo cambiado sin pedirlo.';
-    return { ...threeSlides, slides, learning: '' };
+    return { ...fourSlides, slides, learning: '' };
   });
   await patch({ status: 'ajustes', annotations: [{ target: 2, text: 'Otro título.' }] });
   await ctx.queue.work();
@@ -102,9 +105,9 @@ test('sin cambios fuera de lo anotado no hay aviso', async () => {
   let calls = 0;
   const { ctx, patch, read } = await inReview(async () => {
     calls += 1;
-    const slides = structuredClone(threeSlides.slides);
+    const slides = structuredClone(fourSlides.slides);
     if (calls > 1) slides[1].title = 'Título nuevo';
-    return { ...threeSlides, slides, copy: calls > 1 ? 'Copy nuevo.' : threeSlides.copy };
+    return { ...fourSlides, slides, copy: calls > 1 ? 'Copy nuevo.' : fourSlides.copy };
   });
   await patch({ status: 'ajustes', annotations: [{ target: 2, text: 'Otro título.' }] });
   await ctx.queue.work();

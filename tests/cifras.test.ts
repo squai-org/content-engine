@@ -47,7 +47,7 @@ test('una cifra sin respaldo provoca un segundo prompt que la lista', async () =
 
 test('si la cifra persiste, la pieza llega a revisión con el evento de cifras sin respaldo', async () => {
   const { prompts, produce } = await scenario([
-    { copy: 'Ahorra un 20 % del tiempo.', slides: [proposal.slides[0], { ...proposal.slides[1], body: '3 veces más rápido' }] },
+    { copy: 'Ahorra un 20 % del tiempo.', slides: [proposal.slides[0], { ...proposal.slides[1], body: '3 veces más rápido' }, ...proposal.slides.slice(2)] },
   ]);
   const item = await produce();
   assert.equal(prompts.length, 2);
@@ -59,7 +59,7 @@ test('pasan sin reintento una cifra de la ficha, una de las bases y una de una l
   const { app, headers, prompts, produce } = await scenario([
     {
       copy: 'Grupos de hasta 15 personas, 2 veces por semana.',
-      slides: [proposal.slides[0], { ...proposal.slides[1], body: 'Sube un 40 % la adopción.', source: 'Informe McKinsey 2025' }],
+      slides: [proposal.slides[0], { ...proposal.slides[1], body: 'Sube un 40 % la adopción.', source: 'Informe McKinsey 2025' }, ...proposal.slides.slice(2)],
     },
   ]);
   const saved = await app.request('/api/files/bases/datos.md', {
