@@ -11,6 +11,7 @@ import {
   buildEdit,
   localClock,
   normalizePlan,
+  performanceOf,
   proposalViolations,
   sceneSeconds,
 } from '../src/server/domain.ts';
@@ -250,10 +251,9 @@ test('api: estado, conexión y analítica de instagram', async () => {
 
   instagram.connected = true;
   assert.equal(await status(), true);
-  const empty = { hook: [], situation: [], pillar: [], format: [], cta: [] };
   assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
     ...instagram.stats,
-    performance: empty,
+    performance: performanceOf([], [], ctx.now()),
   });
   const connections = (await (await app.request('/api/connections', { headers })).json()) as {
     instagram: { connected: boolean };
