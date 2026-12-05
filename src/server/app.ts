@@ -465,7 +465,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items/:id/run', async (c) => {
     const body = (await c.req.json()) as { action?: Action };
     const action = body.action;
-    if (!action || !ACTIONS.includes(action) || action === 'plan') {
+    if (!action || !ACTIONS.includes(action) || action === 'plan' || action === 'report') {
       return c.json({ error: 'Acción inválida.' }, 400);
     }
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));

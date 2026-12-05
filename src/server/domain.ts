@@ -16,8 +16,10 @@ export type Format = (typeof FORMATS)[number];
 /** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
 export type MissingTemplate = { format: Format; footage: boolean };
 
-export const ACTIONS = ['plan', 'produce', 'revise'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
+export type PieceAction = Exclude<Action, 'plan' | 'report'>;
 
 export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
 export type Word = { text: string; start: number; end: number };
@@ -152,7 +154,7 @@ export type Hook = {
 /** Lo que el ciclo de vida permite hacer con una pieza en su estado actual. */
 export type Allowed = {
   moves: Status[];
-  runs: Exclude<Action, 'plan'>[];
+  runs: PieceAction[];
   content: boolean;
   format: boolean;
   date: boolean;
@@ -249,8 +251,8 @@ function rateOf(savesShares: number, reach: number): number {
  * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
  * cuenta en los agregados pero no entra al ranking.
  */
-export function performanceOf(items: Item[], media: MediaInsight[], now: Date): Performance {
-  const since = now.getTime() - PERFORMANCE_DAYS * 86400000;
+export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
+  const since = now.getTime() - days * 86400000;
   const published = items.flatMap((item) => {
     const metrics = media.find((entry) => item.permalink && entry.permalink === item.permalink);
     return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
@@ -299,7 +301,7 @@ export function performanceOf(items: Item[], media: MediaInsight[], now: Date): 
   const registered = published.filter(({ item }) => item.conversions !== null);
   const pieces = published.length;
   return {
-    days: PERFORMANCE_DAYS,
+    days,
     pieces,
     best: ranked.slice(0, PERFORMANCE_RANKING),
     worst: ranked.slice(PERFORMANCE_RANKING).slice(-PERFORMANCE_RANKING).reverse(),
@@ -310,7 +312,7 @@ export function performanceOf(items: Item[], media: MediaInsight[], now: Date): 
     },
     warning:
       pieces < PERFORMANCE_MIN_SAMPLE
-        ? `Muestra chica: ${pieces} ${pieces === 1 ? 'pieza publicada' : 'piezas publicadas'} con métricas en los últimos ${PERFORMANCE_DAYS} días. Tómalo como indicio, no como regla.`
+        ? `Muestra chica: ${pieces} ${pieces === 1 ? 'pieza publicada' : 'piezas publicadas'} con métricas en los últimos ${days} días. Tómalo como indicio, no como regla.`
         : '',
   };
 }
@@ -419,7 +421,7 @@ export type ConnectionInfo = {
 };
 
 /** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
-export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'restauracion' | 'previa';
+export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };

@@ -1,6 +1,6 @@
 import type { Context } from './context.ts';
 import type { Store } from './db.ts';
-import { type Action, type Hook, InputError, type Job, isTime, localClock, type Status } from './domain.ts';
+import { type Action, type Hook, InputError, type Job, isTime, localClock, type PieceAction, type Status } from './domain.ts';
 
 /**
  * Automatizaciones: qué agente corre cada acción y cuándo una acción se dispara sola (al entrar
@@ -23,6 +23,17 @@ export const DEFAULT_AUTOMATIONS: Omit<Hook, 'last_fired'>[] = [
     time: '18:00',
     action: 'plan',
     agent: 'planner',
+    enabled: true,
+  },
+  {
+    id: 'informe-semanal',
+    name: 'Informe semanal',
+    trigger: 'weekly',
+    status: null,
+    weekday: 1,
+    time: '08:00',
+    action: 'report',
+    agent: '',
     enabled: true,
   },
   {
@@ -63,11 +74,11 @@ export function agentFor(store: Store, action: Action): string | null {
 }
 
 /** Las automatizaciones que se disparan solas sobre la pieza cuando entra a `status`. */
-export function onStatus(store: Store, status: Status): (Hook & { action: Exclude<Action, 'plan'> })[] {
+export function onStatus(store: Store, status: Status): (Hook & { action: PieceAction })[] {
   return store
     .listHooks()
-    .filter((hook): hook is Hook & { action: Exclude<Action, 'plan'> } =>
-      hook.enabled && hook.trigger === 'status' && hook.status === status && hook.action !== 'plan',
+    .filter((hook): hook is Hook & { action: PieceAction } =>
+      hook.enabled && hook.trigger === 'status' && hook.status === status && hook.action !== 'plan' && hook.action !== 'report',
     );
 }
 
@@ -127,6 +138,7 @@ export function parseEdit(hook: Hook, body: unknown, agents: string[]): Automati
       if (typeof value !== 'boolean') throw new InputError('enabled debe ser verdadero o falso.');
       patch.enabled = value;
     } else if (key === 'agent') {
+      if (hook.action === 'report') throw new InputError('El informe semanal no usa agente.');
       if (typeof value !== 'string' || !agents.includes(value)) throw new InputError(`No existe el agente ${value}.`);
       patch.agent = value;
     } else if (key === 'weekday' || key === 'time') {
