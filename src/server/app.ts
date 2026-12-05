@@ -254,6 +254,7 @@ export function createApp(ctx: Context): Hono {
     try {
       await instagram.connect(code);
     } catch (error) {
+      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
     return c.redirect('/?conexion=ok');

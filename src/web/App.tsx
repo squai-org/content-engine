@@ -9,6 +9,7 @@ import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { Review } from './views/Review.tsx';
+import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
 import { Templates } from './views/Templates.tsx';
 
@@ -100,6 +101,7 @@ export function App() {
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [job, setJob] = useState<string | null>(null);
+  const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [watching, setWatching] = useState<string | null>(null);
 
@@ -171,6 +173,11 @@ export function App() {
     setJob(id);
     setView('actividad');
   };
+  const showLogs = (scope: LogsScope) => {
+    close();
+    setLogs(scope);
+    setView('servidor');
+  };
 
   return (
     <div className="shell">
@@ -189,7 +196,10 @@ export function App() {
                 key={entry.id}
                 type="button"
                 className={`nav-item${view === entry.id ? ' active' : ''}`}
-                onClick={() => setView(entry.id)}
+                onClick={() => {
+                  setLogs(undefined);
+                  setView(entry.id);
+                }}
               >
                 <span className="nav-icon" style={{ '--tone': `var(--${entry.tone})` } as React.CSSProperties}>
                   <Icon name={entry.icon} size={14} />
@@ -236,7 +246,7 @@ export function App() {
         )}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
         {view === 'conexiones' && <Connections notice={notice} onChanged={boot} />}
-        {view === 'servidor' && <Server />}
+        {view === 'servidor' && <Server logs={logs} />}
       </main>
       <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />
       {watching && (
@@ -263,6 +273,7 @@ export function App() {
           onClose={close}
           onChanged={refresh}
           onShowJob={showJob}
+          onShowLogs={showLogs}
           onCreated={(id) => {
             setDraft(null);
             setSelected(id);

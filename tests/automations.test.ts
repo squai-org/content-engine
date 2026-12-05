@@ -26,7 +26,7 @@ test('la automatización semanal se dispara una vez al llegar su hora', () => {
 test('al entrar a un estado encola la acción con el agente de su automatización', () => {
   const { ctx } = setup(async () => proposal);
   automations.edit(ctx, 'producir-propuesta', { agent: 'revisor' });
-  assert.deepEqual(automations.onStatus(ctx.store, 'idea'), ['produce']);
+  assert.deepEqual(automations.onStatus(ctx.store, 'idea').map((hook) => hook.action), ['produce']);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const [job] = ctx.store.listJobs();
   assert.equal(job.action, 'produce');
@@ -39,7 +39,7 @@ test('apagada no se dispara sola, pero sigue eligiendo el agente y se dispara a 
   for (const hook of ctx.store.listHooks()) automations.edit(ctx, hook.id, { enabled: false });
   clock.set(SUNDAY_AT);
   assert.deepEqual(automations.tickWeekly(ctx), []);
-  assert.deepEqual(automations.onStatus(ctx.store, 'idea'), []);
+  assert.deepEqual(automations.onStatus(ctx.store, 'idea').map((hook) => hook.action), []);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'idea');
   assert.equal(ctx.store.listJobs().length, 0);
