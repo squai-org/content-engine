@@ -32,6 +32,7 @@ const grabado: Fixture = {
 
 const goodPlan = {
   copy: 'Tesis directa.',
+  cta_word: 'AGENTE',
   template: 'video-hyperframes.html',
   script: 'Hoy les cuento qué es un agente',
   trim: { start: 0, end: 5 },
