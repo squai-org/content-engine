@@ -1,4 +1,4 @@
-import type { Format, ItemView, JobStatus, Status } from '../server/domain.ts';
+import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
   Allowed,
@@ -19,6 +19,7 @@ export type {
   LogEntry,
   LogLevel,
   MediaInsight,
+  MissingTemplate,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
@@ -95,6 +96,10 @@ export const ACTION_LABEL: Record<string, string> = {
   produce: 'Producir propuesta',
   revise: 'Aplicar ajustes',
 };
+/** Qué hace una ejecución; una regeneración dice qué parte rehace. */
+export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
+  return job.target != null ? `Regenerar ${annotationLabel(job.target).toLowerCase()}` : ACTION_LABEL[job.action];
+}
 export const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 
 export class Unauthorized extends Error {}

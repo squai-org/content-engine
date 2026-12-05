@@ -13,6 +13,8 @@ export type Config = {
   seedDir: string;
   webDir: string;
   claudeBin: string;
+  /** Tope de gasto en dólares de cada llamada a Claude Code; al superarlo la ejecución falla. */
+  agentMaxBudgetUsd: number;
   chromiumPath: string | undefined;
   ffmpegPath: string;
   headlessShellPath: string | undefined;
@@ -37,6 +39,15 @@ function gitHead(): string {
   } catch {
     return 'desconocido';
   }
+}
+
+/** AGENT_MAX_BUDGET_USD, 3 dólares por defecto. Lo lee también el set de regresión. */
+export function agentMaxBudgetUsd(env: NodeJS.ProcessEnv): number {
+  const value = Number(env.AGENT_MAX_BUDGET_USD ?? 3);
+  if (!(value > 0)) {
+    throw new Error(`AGENT_MAX_BUDGET_USD debe ser un número de dólares mayor que cero: ${env.AGENT_MAX_BUDGET_USD}`);
+  }
+  return value;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -68,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     seedDir: resolve('seed'),
     webDir: resolve('dist/web'),
     claudeBin: env.CLAUDE_BIN ?? 'claude',
+    agentMaxBudgetUsd: agentMaxBudgetUsd(env),
     chromiumPath: env.CHROMIUM_PATH || undefined,
     ffmpegPath: env.FFMPEG_PATH || 'ffmpeg',
     headlessShellPath: env.HEADLESS_SHELL_PATH || undefined,
