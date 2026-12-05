@@ -26,6 +26,7 @@ import {
   performanceOf,
   weekStart,
 } from './domain.ts';
+import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -101,6 +102,7 @@ export function createApp(ctx: Context): Hono {
   app.onError((error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
     if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
+    if (error instanceof learnings.LearningError) return c.json({ error: error.message, ...error.details }, error.code);
     if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
     const route = `${c.req.method} ${c.req.path}`;
     ctx.log.error('http.error', `${route}: ${error.message}`, {
@@ -450,6 +452,27 @@ export function createApp(ctx: Context): Hono {
     workspace.remove(kind, c.req.param('name'));
     return c.json({ ok: true });
   });
+
+  app.get('/api/aprendizajes', (c) =>
+    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
+  );
+
+  app.patch('/api/aprendizajes/:id', async (c) => {
+    const body = (await c.req.json()) as { text?: unknown };
+    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  });
+
+  app.post('/api/aprendizajes/:id/aprobar', async (c) =>
+    c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),
+  );
+
+  app.post('/api/aprendizajes/:id/descartar', (c) => c.json(learnings.discard(ctx, Number(c.req.param('id')))));
+
+  app.post('/api/aprendizajes/:id/archivar', (c) => c.json(learnings.archive(ctx, Number(c.req.param('id')))));
+
+  app.post('/api/aprendizajes/:id/promover', async (c) =>
+    c.json(learnings.promote(ctx, Number(c.req.param('id')), (await c.req.json()) as { kind?: unknown; name?: unknown })),
+  );
 
   app.get('/api/hooks', (c) => c.json(store.listHooks()));
 

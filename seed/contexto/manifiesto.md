@@ -5,6 +5,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - Cada sección `## agente` lleva el nombre del agente.
 - Cada línea `- clave: a, b` dice qué recibe ese agente con esa clave. `todos` aplica a cualquier formato; las demás claves son formatos (`post`, `carrusel`, `reel`, `story`) o `reel-grabado`, un reel hecho desde un video grabado.
 - Lo que termina en `.md` es una base de `bases/`; lo demás es una skill.
+- `aprendizajes.md` no se lee del archivo: en su lugar van los aprendizajes aprobados que aplican a la pieza (globales, de su formato o de su servicio). Se aprueban en la vista Aprendizajes.
 - Las fichas de servicio no van aquí: el servidor da a cada agente la que le toca.
 - Las skills del frontmatter de cada agente se precargan siempre: aquí van solo las del formato.
 

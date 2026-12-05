@@ -22,6 +22,8 @@ export type Config = {
   transcribeLanguage: string;
   /** Cuántas versiones se conservan de cada base, skill, plantilla o agente. */
   versionsKept: number;
+  /** Tope de aprendizajes aprobados a la vez: al llegar, hay que promover o archivar uno para aprobar otro. */
+  learningsLimit: number;
   igUserId: string;
   igAccessToken: string;
   igGraphUrl: string;
@@ -62,6 +64,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!Number.isInteger(versionsKept) || versionsKept < 1) {
     throw new Error(`VERSIONES_POR_ARCHIVO debe ser un entero mayor que 0: ${env.VERSIONES_POR_ARCHIVO}`);
   }
+  const learningsLimit = Number(env.APRENDIZAJES_ACTIVOS ?? 30);
+  if (!Number.isInteger(learningsLimit) || learningsLimit < 1) {
+    throw new Error(`APRENDIZAJES_ACTIVOS debe ser un entero mayor que 0: ${env.APRENDIZAJES_ACTIVOS}`);
+  }
   const timezone = env.TIMEZONE ?? 'America/Bogota';
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
@@ -86,6 +92,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transcribeModel: env.TRANSCRIBE_MODEL || 'small',
     transcribeLanguage: env.TRANSCRIBE_LANGUAGE || 'es',
     versionsKept,
+    learningsLimit,
     igUserId: env.IG_USER_ID ?? '',
     igAccessToken: env.IG_ACCESS_TOKEN ?? '',
     igGraphUrl: (env.IG_GRAPH_URL ?? `https://graph.facebook.com/${graphVersion}`).replace(/\/$/, ''),

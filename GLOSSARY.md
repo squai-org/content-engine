@@ -86,7 +86,7 @@ Una ejecución del revisor acotada a una lámina o al copy de una pieza en revis
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje promovido, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 _Avoid_: backup, revisión, snapshot
 
 **Research semanal**:
@@ -98,9 +98,13 @@ La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el p
 _Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
 
 **Manifiesto de contexto**:
-El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
+El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. En el lugar de `aprendizajes.md` van los aprendizajes aprobados que aplican a la pieza, no el archivo. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
 _Avoid_: lista de bases, contexto (a secas), config de agentes
 
 **Informe semanal**:
 Lo publicado y medido en los últimos 7 días, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del workspace, un archivo por día de generación. Trae el resumen (piezas, alcance, guardados + compartidos, conversiones) y las mejores y peores; Analítica muestra el último y deja abrir los anteriores. Sin cuenta de Instagram conectada se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
+
+**Aprendizaje**:
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido: global, el formato de la pieza o su servicio. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Un aprobado llega solo a las piezas de su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
+_Avoid_: lección, regla aprendida, feedback

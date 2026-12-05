@@ -15,6 +15,8 @@ export type {
   ItemView,
   Job,
   JobEvent,
+  Learning,
+  LearningScope,
   JobStatus,
   LogEntry,
   LogLevel,
@@ -107,6 +109,18 @@ export const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', '
 
 export class Unauthorized extends Error {}
 
+/** Un error de la API con lo que respondió el servidor, para ofrecer salida (como un duplicado que fusionar). */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly data: Record<string, unknown>;
+
+  constructor(message: string, status: number, data: Record<string, unknown>) {
+    super(message);
+    this.status = status;
+    this.data = data;
+  }
+}
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
     method,
@@ -115,7 +129,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');
-  if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
+  if (!response.ok) throw new ApiError(data.error ?? `Error ${response.status}`, response.status, data);
   return data;
 }
 

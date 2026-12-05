@@ -122,9 +122,10 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(item?.iteration, 2);
   assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
-  assert.match(
-    readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'),
-    /Evitar la palabra revolución/,
+  // El aprendizaje queda pendiente de aprobación, ligado a la pieza.
+  assert.deepEqual(
+    ctx.store.listLearnings('pendiente').map((learning) => [learning.text, learning.item_id]),
+    [['Evitar la palabra revolución.', id]],
   );
 
   const unscheduled = await app.request(`/api/items/${id}`, {
@@ -859,7 +860,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(compositions[1].data.edit?.hook, 'Agentes, [[sin humo]]');
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material.json')), true);
-  assert.match(readFileSync(join(ctx.workspace.root, 'bases/aprendizajes.md'), 'utf8'), /El hook no pregunta/);
+  assert.equal(ctx.store.listLearnings('pendiente')[0].text, 'El hook no pregunta.');
 
   const sample = await app.request('/api/templates/preview', {
     method: 'POST',

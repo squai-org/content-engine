@@ -2336,3 +2336,33 @@ a:focus-visible {
   margin: 4px 0 0;
   padding-left: 18px;
 }
+
+.learning {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.learning + .learning {
+  border-top: 1px solid var(--separator);
+}
+
+.learning textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+}
+
+.learning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.learning-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
