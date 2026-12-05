@@ -65,6 +65,10 @@ _Avoid_: hook (en prosa), arquetipo
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
 _Avoid_: segmento, perfil, público
 
+**Rendimiento reciente**:
+Lo que rindieron las piezas publicadas en los últimos 28 días, cruzadas con las métricas de Instagram por permalink: las 5 mejores y las 5 peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica (menos de 10 piezas). El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+_Avoid_: métricas (para el cálculo completo), performance, KPIs
+
 **Ficha de servicio**:
 Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
 _Avoid_: ficha técnica, brochure, datos del producto

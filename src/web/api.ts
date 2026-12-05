@@ -23,6 +23,7 @@ export type {
   Performance,
   PerformanceDimension,
   PerformanceGroup,
+  RankedPiece,
   Planning,
   ServerSample,
   ServerSnapshot,

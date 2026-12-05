@@ -11,14 +11,20 @@ import {
   FIGURES_EVENT,
   FORMATS,
   type Format,
+  type Insights,
   type Item,
   type Job,
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeNewItem,
   normalizePlan,
+  type Performance,
+  PERFORMANCE_DIMENSIONS,
+  type PerformanceDimension,
+  performanceOf,
   planViolations,
   proposalViolations,
+  type RankedPiece,
   type RegenerationTarget,
   type Slide,
   type Transcript,
@@ -395,6 +401,71 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
   return { from: day(untilMonday), to: day(untilMonday + 6) };
 }
 
+const DIMENSION_LABELS: Record<PerformanceDimension, string> = {
+  hook: 'Gancho',
+  situation: 'Situación',
+  pillar: 'Pilar',
+  format: 'Formato',
+  cta: 'CTA',
+};
+
+function percent(rate: number): string {
+  return `${(rate * 100).toFixed(1).replace('.', ',')} %`;
+}
+
+function rankedLine(piece: RankedPiece): string {
+  const details = [
+    piece.hook && `gancho: ${piece.hook}`,
+    piece.situation && `situación: ${piece.situation}`,
+    piece.pillar && `pilar: ${piece.pillar}`,
+    piece.cta && `CTA: ${piece.cta}`,
+    piece.conversions !== null && `conversiones: ${piece.conversions}`,
+  ].filter(Boolean);
+  return `- ${[percent(piece.rate), piece.format, piece.title, ...details].join(' · ')}`;
+}
+
+/** El bloque "Rendimiento reciente" del planner, con el mismo cálculo que muestra Analítica. */
+function performanceText(performance: Performance): string {
+  const groups = PERFORMANCE_DIMENSIONS.map((dimension) => {
+    const values = performance.groups[dimension].map(
+      (group) =>
+        `${group.value || 'sin definir'} ${percent(group.reach ? group.saves_shares / group.reach : 0)} (${group.pieces})`,
+    );
+    return `${DIMENSION_LABELS[dimension]}: ${values.join('; ')}`;
+  });
+  const { total, pieces } = performance.conversions;
+  return [
+    `Rendimiento reciente (últimos ${performance.days} días, ${performance.pieces} piezas publicadas con métricas; tasa = (guardados + compartidos) / alcance):`,
+    performance.warning,
+    `Mejores:\n${performance.best.map(rankedLine).join('\n') || 'ninguna con alcance'}`,
+    performance.worst.length ? `Peores:\n${performance.worst.map(rankedLine).join('\n')}` : '',
+    `Tasa y piezas por valor:\n${groups.join('\n')}`,
+    pieces
+      ? `Conversiones registradas: ${total} en ${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}.`
+      : 'Conversiones registradas: ninguna todavía.',
+    'Repite los ángulos de las mejores y cambia los de las peores. Con muestra chica, no descartes nada solo por estos números.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/** El rendimiento reciente para el planner; si no hay datos lo dice, y la planificación sigue. */
+async function performanceBrief(ctx: Context): Promise<string> {
+  const none = (why: string) =>
+    `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases y la taxonomía.`;
+  if (!ctx.instagram.ready()) return none('la cuenta de Instagram no está conectada');
+  let insights: Insights;
+  try {
+    insights = await ctx.instagram.insights();
+  } catch (error) {
+    ctx.log.warn('planner.rendimiento', `No se leyó la analítica para el planner: ${message(error)}`);
+    return none(`no se pudo leer la analítica (${message(error)})`);
+  }
+  const performance = performanceOf(ctx.store.listItems(), insights.media, ctx.now());
+  if (!performance.pieces) return none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`);
+  return performanceText(performance);
+}
+
 /** El research de la semana anterior, marcado como contenido de la web: solo el planner lo recibe. */
 function previousResearch(ctx: Context): string {
   const latest = ctx.workspace.latestResearch();
@@ -411,7 +482,7 @@ function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
   return FORMATS.filter((format) => !missing.some((need) => need.format === format));
 }
 
-function planPrompt(ctx: Context, agent: string, from: string, to: string): string {
+function planPrompt(ctx: Context, agent: string, from: string, to: string, performance: string): string {
   const taxonomy = ctx.store.getTaxonomy();
   const planning = ctx.store.getPlanning();
   const slots = planning.slots
@@ -438,6 +509,7 @@ function planPrompt(ctx: Context, agent: string, from: string, to: string): stri
     `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
+    performance,
     `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(40).join('\n') || 'ninguno'}`,
     'En research escribe, en Markdown, lo que investigaste para esta semana: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.',
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
@@ -848,7 +920,7 @@ async function revise(run: Run): Promise<void> {
 async function plan(run: Run): Promise<void> {
   const { ctx } = run;
   const { from, to } = nextWeek(ctx.now(), ctx.config.timezone);
-  const prompt = planPrompt(ctx, run.job.agent, from, to);
+  const prompt = planPrompt(ctx, run.job.agent, from, to, await performanceBrief(ctx));
   const { answers } = await askChecked<Plan>(run, {
     prompt,
     schema: PLAN_SCHEMA,
