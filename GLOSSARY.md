@@ -30,7 +30,8 @@ _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
 El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
-_Avoid_: worker, jobs, cola de trabajos
+La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
+_Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
@@ -45,7 +46,7 @@ La cuenta donde se publican las piezas y de donde sale la analítica. Está list
 _Avoid_: conexión (para la cuenta completa), perfil, Meta
 
 **Registro**:
-Un evento del servidor (arranque, error de una ruta) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor y se borra a los 30 días.
+Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
@@ -63,3 +64,11 @@ _Avoid_: ficha técnica, brochure, datos del producto
 **Cifra sin respaldo**:
 Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
 _Avoid_: dato inventado, cifra falsa
+
+**Anotación**:
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+_Avoid_: nota, comentario, feedback
+
+**Versión de un archivo**:
+El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+_Avoid_: backup, revisión, snapshot

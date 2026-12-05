@@ -12,6 +12,7 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
+  diffLines,
   InputError,
   inTaxonomy,
   isFormat,
@@ -19,6 +20,7 @@ import {
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
   weekStart,
@@ -55,7 +57,6 @@ const TEXT_FIELDS = [
   'funnel',
   'cta',
   'copy',
-  'notes',
   'first_comment',
 ] as const;
 const MAX_PIECES = 21;
@@ -257,6 +258,7 @@ export function createApp(ctx: Context): Hono {
     try {
       await instagram.connect(code);
     } catch (error) {
+      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
     return c.redirect('/?conexion=ok');
@@ -327,6 +329,13 @@ export function createApp(ctx: Context): Hono {
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
+    // notes es la anotación libre de antes: llega como una anotación general.
+    const annotations = 'annotations' in body ? body.annotations : body.notes;
+    if (annotations !== undefined) {
+      const normalized = normalizeAnnotations(annotations);
+      if (!normalized) return c.json({ error: 'Anotaciones inválidas.' }, 400);
+      patch.annotations = normalized;
+    }
     if (body.scheduled_at === null) patch.scheduled_at = null;
     if (typeof body.scheduled_at === 'string') {
       const date = new Date(body.scheduled_at);
@@ -390,8 +399,39 @@ export function createApp(ctx: Context): Hono {
     const kind = c.req.param('kind');
     if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
     const body = (await c.req.json()) as { content?: string };
-    workspace.write(kind, c.req.param('name'), body.content ?? '');
+    workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
+  });
+
+  app.get('/api/files/:kind/:name/versions', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return c.json(workspace.versions(kind, c.req.param('name')));
+  });
+
+  app.get('/api/files/:kind/:name/versions/:id', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const found = workspace.version(kind, c.req.param('name'), Number(c.req.param('id')));
+    return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
+  });
+
+  app.get('/api/files/:kind/:name/diff', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const name = c.req.param('name');
+    const from = workspace.version(kind, name, Number(c.req.query('from')));
+    const to = workspace.version(kind, name, Number(c.req.query('to')));
+    if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
+    return c.json(diffLines(from.content, to.content));
+  });
+
+  app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
+    const kind = c.req.param('kind');
+    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
+      ? c.json({ ok: true })
+      : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.delete('/api/files/:kind/:name', (c) => {
@@ -421,7 +461,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
-  app.get('/api/jobs', (c) => c.json(store.listJobs()));
+  app.get('/api/queue', (c) => c.json(store.listQueue()));
 
   app.get('/api/costs', (c) =>
     c.json({ week: store.usageSince(weekStart(ctx.now(), config.timezone).toISOString()) }),

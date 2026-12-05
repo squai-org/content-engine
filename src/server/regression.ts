@@ -72,7 +72,7 @@ function itemOf(fixture: Fixture): Item {
     copy: '',
     spec: null,
     assets: [],
-    notes: '',
+    annotations: [],
     iteration: 0,
     permalink: null,
     error: null,

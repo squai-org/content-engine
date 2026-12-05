@@ -38,6 +38,10 @@ export type Edit = {
 export type Transcript = { duration: number; words: Word[] };
 export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan };
 
+/** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
+export type Annotation = { target: AnnotationTarget; text: string };
+
 export type Item = {
   id: string;
   title: string;
@@ -55,7 +59,7 @@ export type Item = {
   copy: string;
   spec: Spec | null;
   assets: string[];
-  notes: string;
+  annotations: Annotation[];
   iteration: number;
   permalink: string | null;
   error: string | null;
@@ -297,6 +301,12 @@ export type ConnectionInfo = {
   username: string | null;
   expiresAt: number | null;
 };
+
+/** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
+export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'restauracion' | 'previa';
+/** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
+export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
+export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
@@ -652,4 +662,96 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
 
 export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
+}
+
+/** Mayor tabla que arma la diferencia por líneas; por encima se muestra todo como reemplazado. */
+const MAX_DIFF_CELLS = 4_000_000;
+
+/** Diferencia línea a línea entre dos textos (subsecuencia común más larga). */
+export function diffLines(before: string, after: string): DiffLine[] {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const same = (lines: string[]) => lines.map((text): DiffLine => ({ op: 'same', text }));
+  const midA = a.slice(start, endA);
+  const midB = b.slice(start, endB);
+  const middle: DiffLine[] = [];
+  if (midA.length * midB.length > MAX_DIFF_CELLS) {
+    middle.push(...midA.map((text): DiffLine => ({ op: 'remove', text })));
+    middle.push(...midB.map((text): DiffLine => ({ op: 'add', text })));
+  } else {
+    // lcs[i][j]: largo de la subsecuencia común de midA[i..] y midB[j..].
+    const lcs = Array.from({ length: midA.length + 1 }, () => new Array<number>(midB.length + 1).fill(0));
+    for (let i = midA.length - 1; i >= 0; i--) {
+      for (let j = midB.length - 1; j >= 0; j--) {
+        lcs[i][j] = midA[i] === midB[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < midA.length || j < midB.length) {
+      if (i < midA.length && j < midB.length && midA[i] === midB[j]) {
+        middle.push({ op: 'same', text: midA[i++] });
+        j++;
+      } else if (j < midB.length && (i === midA.length || lcs[i][j + 1] > lcs[i + 1][j])) {
+        middle.push({ op: 'add', text: midB[j++] });
+      } else {
+        middle.push({ op: 'remove', text: midA[i++] });
+      }
+    }
+  }
+  return [...same(a.slice(0, start)), ...middle, ...same(a.slice(endA))];
+}
+
+function isAnnotationTarget(value: unknown): value is AnnotationTarget {
+  return value === 'general' || value === 'copy' || value === 'guion' || (Number.isInteger(value) && (value as number) >= 1);
+}
+
+/**
+ * Las anotaciones que manda la persona, sin las vacías. Un texto suelto es una anotación
+ * general, como antes de que existieran los destinos. Null si alguna no tiene forma válida.
+ */
+export function normalizeAnnotations(input: unknown): Annotation[] | null {
+  if (typeof input === 'string') return input.trim() ? [{ target: 'general', text: input.trim() }] : [];
+  if (!Array.isArray(input)) return null;
+  const annotations: Annotation[] = [];
+  for (const entry of input) {
+    const { target, text } = (entry ?? {}) as Record<string, unknown>;
+    if (!isAnnotationTarget(target) || typeof text !== 'string') return null;
+    if (text.trim()) annotations.push({ target, text: text.trim() });
+  }
+  return annotations;
+}
+
+export function annotationLabel(target: AnnotationTarget): string {
+  if (typeof target === 'number') return `Lámina ${target}`;
+  return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+}
+
+/** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
+export function annotationList(annotations: Annotation[]): string {
+  return annotations.map(({ target, text }) => `- ${annotationLabel(target)}: ${text}`).join('\n');
+}
+
+/**
+ * Las láminas (desde 1) que cambiaron de una versión a otra sin que una anotación las pidiera.
+ * Una anotación general vale para toda la pieza: con ella ningún cambio sobra.
+ */
+export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotations: Annotation[]): number[] {
+  if (annotations.some((annotation) => annotation.target === 'general')) return [];
+  const asked = new Set(annotations.map((annotation) => annotation.target));
+  const text = (slide?: Slide) =>
+    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '']) : '';
+  const changed: number[] = [];
+  for (let index = 0; index < Math.max(before.length, after.length); index++) {
+    if (!asked.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
+  }
+  return changed;
 }

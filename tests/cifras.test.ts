@@ -85,8 +85,8 @@ test('una cifra escrita solo en la idea de la pieza se rechaza', async () => {
 
 test('una cifra que solo aparece en el research semanal o en otra ficha se rechaza', async () => {
   const { ctx, prompts, produce } = await scenario([{ copy: 'El 50 % lo usa mal. Cupo de 25 personas.' }, {}]);
-  ctx.workspace.write('bases', 'research-semanal.md', '# Research semanal\n\nEl 50 % de las empresas usa mal la IA.');
-  ctx.workspace.write('servicios', 'one.md', '# One\n\nCupo de 25 personas.');
+  ctx.workspace.write('bases', 'research-semanal.md', '# Research semanal\n\nEl 50 % de las empresas usa mal la IA.', 'planner');
+  ctx.workspace.write('servicios', 'one.md', '# One\n\nCupo de 25 personas.', 'archivos');
   await produce();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1].prompt, /"50 %", "25 personas"/);

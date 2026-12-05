@@ -865,6 +865,18 @@ a:focus-visible {
   color: var(--text);
 }
 
+.annotations .row {
+  align-items: flex-start;
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.annotations textarea {
+  flex: 1;
+  resize: vertical;
+  background: none;
+}
+
 .script,
 .prose pre,
 .msg pre {
@@ -2215,6 +2227,51 @@ a:focus-visible {
   max-width: 100%;
   max-height: 70vh;
   border-radius: 16px;
+}
+
+.sheet-body.columns.history {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  min-height: 360px;
+}
+
+.history-list {
+  gap: 0;
+  padding: 6px 0;
+}
+
+.history-list .list-row.active {
+  background: var(--accent-soft);
+}
+
+.history-compare {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.diff {
+  margin: 0;
+  padding: 10px 0;
+  border-radius: 12px;
+  background: var(--fill);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff > div {
+  padding: 0 12px;
+}
+
+.diff-add {
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+}
+
+.diff-remove {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
 }
 
 .log-filters {
