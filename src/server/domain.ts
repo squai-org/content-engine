@@ -310,7 +310,8 @@ export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
   slots: [
     { weekday: 1, time: '12:00' },
-    { weekday: 3, time: '12:00' },
+    { weekday: 2, time: '12:00' },
+    { weekday: 4, time: '12:00' },
     { weekday: 5, time: '12:00' },
   ],
 };

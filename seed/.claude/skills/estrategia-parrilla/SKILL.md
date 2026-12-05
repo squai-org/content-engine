@@ -8,8 +8,12 @@ description: Método para convertir la estrategia de contenido en la parrilla de
 1. Lee `bases/estrategia.md`, `bases/icp.md`, `bases/research.md` y `bases/research-semanal.md` si existe.
 2. Ubica la semana en la ruta de la estrategia: qué etapa del embudo pesa más y qué llamada a la acción está vigente.
 3. Revisa fechas de la semana: del negocio, del lector y de la conversación del sector. Usa una fecha solo si activa una decisión o preocupación real del lector.
-4. Reparte las piezas según el ritmo semanal de la estrategia. Varía pilares y formatos. No repitas ángulos de títulos recientes.
-5. Cada idea lleva un título concreto, el mensaje a transmitir en una o dos frases, un pilar, un formato, un servicio, una etapa y una sola llamada a la acción.
+4. Reparte las piezas según el ritmo semanal de la estrategia. Varía pilares y formatos. No repitas ángulos de títulos recientes. Sigue las decisiones de Instagram de la estrategia:
+   - Un reel con video grabado por semana: formato `reel`, y el mensaje dice que es grabado y qué se graba. Si la estrategia o el research avisan que esa semana no hay video, esa pieza va como `post`.
+   - Un reel animado solo con texto se planifica únicamente si lleva voz en off; si no, elige otro formato.
+   - Grow y Learn: una pieza cada 2 a 3 semanas, alternando los dos servicios, con la llamada a la acción Diagnóstico. Mira los títulos recientes y lo ya programado para saber a cuál le toca y si ya toca.
+   - Story no se planifica mientras no haya una plantilla para story. Cuando la haya, solo para recordar el cierre de inscripciones de One o responder una objeción, cerca de las fechas de la ficha.
+5. Cada idea lleva un título concreto, el mensaje a transmitir en una o dos frases, un pilar, un formato, un servicio, una etapa, una sola llamada a la acción, un gancho de los arquetipos de la estrategia y una situación del lector. Varía los ganchos en la semana.
 6. Asigna día y hora dentro del rango pedido, en los horarios preferidos si los hay. Evita dos piezas el mismo día.
 7. Resume en `research` lo que investigaste: fechas, noticias y el porqué de cada ángulo, con la URL de cada hecho externo. El servidor lo guarda en `bases/research-semanal.md`.
 
