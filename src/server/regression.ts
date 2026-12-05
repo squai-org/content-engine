@@ -50,6 +50,8 @@ export function loadFixtures(dir = FIXTURES_DIR): Fixture[] {
 }
 
 const SECONDS_PER_WORD = 0.5;
+/** El set de regresión mide al productor, con su manifiesto y sus herramientas. */
+const AGENT = 'productor';
 
 /** La transcripción de un video grabado: una palabra cada medio segundo, desde el segundo 1. */
 function transcriptOf(text: string): Transcript {
@@ -104,6 +106,7 @@ export async function runRegression(options: {
     const item = itemOf(fixture);
     const request = productionRequest(
       { workspace, config: { timezone }, now },
+      AGENT,
       item,
       fixture.transcript ? transcriptOf(fixture.transcript) : undefined,
     );
@@ -112,9 +115,10 @@ export async function runRegression(options: {
     let costUsd: number | null = null;
     try {
       const output = await run({
-        agent: 'productor',
+        agent: AGENT,
         prompt: request.prompt,
         schema: request.schema,
+        tools: workspace.agentTools(AGENT),
         cwd: workspace.root,
         onUsage: (usage) => {
           costUsd = usage.cost_usd;

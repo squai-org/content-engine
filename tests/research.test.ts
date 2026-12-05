@@ -65,7 +65,7 @@ test('el research queda en un archivo por semana, fuera de las bases, y el índi
 
   const others = prompts.filter((entry) => entry.agent !== 'planner');
   assert.ok(others.length > 0);
-  for (const { prompt } of others) assert.doesNotMatch(prompt, /Noticia web|research/i);
+  for (const { prompt } of others) assert.doesNotMatch(prompt, /Noticia web|Research semanal|research-semanal/i);
 });
 
 test('al arrancar, el research semanal existente se mueve al histórico', () => {

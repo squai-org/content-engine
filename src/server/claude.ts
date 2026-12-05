@@ -6,7 +6,6 @@ import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { LimitReachedError, type Usage } from './domain.ts';
 
-const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
 
@@ -167,10 +166,11 @@ export function claudeStream(): ClaudeStream {
 /**
  * Los argumentos de `claude -p`. Modelo, turnos y esfuerzo no van aquí: los fija el frontmatter
  * del agente (`model`, `maxTurns`, `effort`) y un flag los pisaría. El presupuesto sí, porque es
- * del server y vale igual para todos los agentes.
+ * del server y vale igual para todos los agentes. Las herramientas permitidas son exactamente
+ * las del frontmatter del agente; sin herramientas declaradas no se permite ninguna que pida permiso.
  */
 export function claudeArgs(
-  { agent, prompt, schema }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema'>,
+  { agent, prompt, schema, tools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'tools'>,
   maxBudgetUsd: number,
 ): string[] {
   return [
@@ -185,8 +185,7 @@ export function claudeArgs(
     JSON.stringify(schema),
     '--max-budget-usd',
     String(maxBudgetUsd),
-    '--allowedTools',
-    ...TOOLS,
+    ...(tools.length ? ['--allowedTools', ...tools] : []),
   ];
 }
 

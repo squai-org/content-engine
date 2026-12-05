@@ -122,7 +122,7 @@ test('eventos del stream de claude', () => {
 const SCHEMA = { type: 'object', required: ['copy'] };
 
 test('argumentos de claude: pasan el presupuesto y dejan modelo, turnos y esfuerzo al frontmatter', () => {
-  const args = claudeArgs({ agent: 'revisor', prompt: 'Hola', schema: SCHEMA }, 2.5);
+  const args = claudeArgs({ agent: 'revisor', prompt: 'Hola', schema: SCHEMA, tools: ['Read'] }, 2.5);
   assert.deepEqual(args.slice(0, 4), ['-p', 'Hola', '--agent', 'revisor']);
   assert.equal(args[args.indexOf('--max-budget-usd') + 1], '2.5');
   assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
@@ -144,7 +144,7 @@ const posixOnly = { skip: process.platform === 'win32' && 'el claude falso es un
 function fakeClaude(prompt: string, signal?: AbortSignal, onEvent?: (event: AgentEvent) => void) {
   const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
   chmodSync(bin, 0o755);
-  return claudeExecutor(bin, 3)({ agent: 'planner', prompt, schema: SCHEMA, cwd: tmpdir(), signal, onEvent });
+  return claudeExecutor(bin, 3)({ agent: 'planner', prompt, schema: SCHEMA, tools: ['Read', 'WebSearch'], cwd: tmpdir(), signal, onEvent });
 }
 
 test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en trozos', posixOnly, async () => {
@@ -154,7 +154,8 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const [echo, ...rest] = events;
   const args = JSON.parse(echo.body) as string[];
   assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
-  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA }, 3));
+  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'] }, 3));
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'WebSearch']);
   assert.deepEqual(
     rest.map((event) => event.kind),
     ['thinking', 'tool', 'tool_result', 'text'],
@@ -206,6 +207,7 @@ test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly
       agent: 'planner',
       prompt: 'is-error',
       schema: SCHEMA,
+      tools: [],
       cwd: tmpdir(),
       onUsage: (usage) => used.push(usage),
     }),

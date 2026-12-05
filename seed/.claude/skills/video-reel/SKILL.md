@@ -7,7 +7,7 @@ description: Guion y escenas de un reel de Instagram que el servidor anima y exp
 
 Si la pieza trae un video grabado y su transcripción, no uses esta skill: aplica edicion-video.
 
-1. Lee `bases/sistema-de-video.md`. Sus límites de formato, zonas seguras y texto son obligatorios.
+1. Sigue `bases/sistema-de-video.md`. Sus límites de formato, zonas seguras y texto son obligatorios.
 2. Escribe primero el guion completo en `script`: gancho, desarrollo y cierre con la llamada a la acción. Marca cada escena con su número.
 3. Divide el guion en escenas dentro de `slides`, entre 3 y 9. Cada escena es lo que se lee en pantalla, no lo que se narra.
 4. Escena 1: el gancho en menos de 8 palabras. Sin saludo ni presentación.

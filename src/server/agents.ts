@@ -45,6 +45,8 @@ export type ExecutorInput = {
   agent: string;
   prompt: string;
   schema: object;
+  /** Las herramientas del frontmatter del agente: las únicas que puede usar. */
+  tools: string[];
   cwd: string;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -227,13 +229,30 @@ function itemBrief(item: Item): string {
   );
 }
 
-const READ_BASES = 'Lee todo bases/ antes de escribir, salvo bases/servicios/: la ficha de servicio que aplica va en este mensaje.';
-
 const SHEET_RULES =
   'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
 export type PromptContext = Pick<Context, 'workspace'> & { config: Pick<Context['config'], 'timezone'>; now: Context['now'] };
+
+/**
+ * Las bases y skills que el manifiesto de contexto le da al agente para esa clave (formato o
+ * `reel-grabado`). Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
+ */
+function contextBrief(ctx: PromptContext, agent: string, key = ''): string {
+  const { bases, skills } = ctx.workspace.agentContext(agent, key);
+  if (!bases.length && !skills.length) return '';
+  return [
+    'Contexto de la marca. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
+    ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
+    ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
+  ].join('\n\n');
+}
+
+/** La clave del manifiesto para la pieza: su formato, o `reel-grabado` si es un reel con video grabado. */
+function contextKey(item: Item): string {
+  return item.format === 'reel' && item.footage ? 'reel-grabado' : item.format;
+}
 
 function todayBrief(ctx: PromptContext): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.config.timezone }).format(ctx.now());
@@ -248,15 +267,6 @@ function sheetBrief(ctx: PromptContext, services: string[]): string {
   });
   return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
 }
-
-const FORMAT_RULES = [
-  'Reglas del formato:',
-  '- Cada lámina lleva kicker, title, body, note y source. Deja en cadena vacía lo que no uses.',
-  '- En title puedes resaltar una sola frase con dobles corchetes: [[frase clave]].',
-  '- note es una anotación breve y humana. source es la fuente verificable de un dato; sin dato, vacío.',
-  '- Si el formato es reel: aplica la skill video-reel y lee bases/sistema-de-video.md. Escribe el guion completo en script y divide el video en 3 a 9 escenas dentro de slides, con el texto que aparece en pantalla en cada una. El servidor anima y exporta el video.',
-  '- Si el formato no es reel, deja script vacío.',
-].join('\n');
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
 function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
@@ -284,18 +294,17 @@ function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = f
   return names.length ? names.join(', ') : 'ninguno';
 }
 
-function producePrompt(ctx: PromptContext, item: Item, recent: string[]): string {
+function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
-    'Crea la propuesta de esta pieza de Instagram.',
-    `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
+    contextBrief(ctx, agent, contextKey(item)),
+    'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
-    FORMAT_RULES,
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 const ONLY_ANNOTATED = [
@@ -303,91 +312,74 @@ const ONLY_ANNOTATED = [
   'En learning resume en una frase la regla general que se aprende, o deja vacío si no hay.',
 ].join(' ');
 
-function revisePrompt(ctx: Context, item: Item): string {
+function revisePrompt(ctx: Context, agent: string, item: Item): string {
   return [
-    'Aplica las anotaciones del revisor humano a esta pieza de Instagram.',
-    `${READ_BASES} Aplica la skill revision-ajustes.`,
+    contextBrief(ctx, agent, contextKey(item)),
+    'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
-    FORMAT_RULES,
     ctaBrief(item, recentCtaWords(ctx, item)),
     RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
-function regeneratePrompt(ctx: Context, item: Item, target: RegenerationTarget): string {
+function regeneratePrompt(ctx: Context, agent: string, item: Item, target: RegenerationTarget): string {
   const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
   const annotations = item.annotations.filter((annotation) => annotation.target === target);
   return [
-    `Regenera solo ${part} de esta pieza de Instagram: escribe una versión nueva y mejor.`,
-    `${READ_BASES} Aplica la skill revision-ajustes.`,
+    contextBrief(ctx, agent, contextKey(item)),
+    `Regenera solo ${part} de esta pieza de Instagram: escribe una versión nueva y mejor. Aplica tus skills y las de este mensaje.`,
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    FORMAT_RULES,
     ctaBrief(item, recentCtaWords(ctx, item)),
     `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
     'Devuelve solo el JSON pedido.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
-
-const EDIT_RULES = [
-  'Reglas de la edición:',
-  '- Aplica la skill edicion-video y lee bases/sistema-de-video.md.',
-  '- La transcripción trae una palabra por línea: índice, segundo de inicio y texto. Los índices de fixes, emphasis y moments son los de esa lista.',
-  '- trim: segundo donde empieza y termina el video final. Quita silencios y arranques en falso del inicio y del final.',
-  '- fixes: corrige palabras mal transcritas, nombres propios y puntuación. Cada fix reemplaza las palabras de from a to (incluidas) por text. No reescribas lo que la persona dijo.',
-  '- emphasis: índices de las palabras que se resaltan en los subtítulos.',
-  '- hook: título que abre el video, máximo 9 palabras, con una frase entre [[ ]].',
-  '- moments: animaciones dentro del video, ancladas a la palabra donde aparecen. keyword muestra una etiqueta grande con text, note una anotación a mano con text, zoom acerca la imagen y lleva text vacío.',
-  '- cta: la llamada a la acción del cierre, en una línea.',
-  '- script: la transcripción corregida completa. copy: el texto de la publicación.',
-].join('\n');
 
 function transcriptBrief(transcript: Transcript): string {
   const lines = transcript.words.map((word, index) => `${index}\t${word.start.toFixed(2)}\t${word.text}`);
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript, recent: string[]): string {
+function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[]): string {
   return [
-    'Planifica la edición de este reel de Instagram a partir del video grabado.',
-    `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
+    contextBrief(ctx, agent, 'reel-grabado'),
+    'Planifica la edición de este reel de Instagram a partir del video grabado. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
-    EDIT_RULES,
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
-function editRevisePrompt(ctx: Context, item: Item, transcript: Transcript): string {
+function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript): string {
   return [
-    'Aplica las anotaciones del revisor humano a la edición de este reel grabado.',
-    `${READ_BASES} Aplica la skill revision-ajustes.`,
+    contextBrief(ctx, agent, 'reel-grabado'),
+    'Aplica las anotaciones del revisor humano a la edición de este reel grabado. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
-    EDIT_RULES,
     ctaBrief(item, recentCtaWords(ctx, item)),
     RULES_BRIEF,
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 export function nextWeek(now: Date, timezone: string): { from: string; to: string } {
@@ -419,7 +411,7 @@ function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
   return FORMATS.filter((format) => !missing.some((need) => need.format === format));
 }
 
-function planPrompt(ctx: Context, from: string, to: string): string {
+function planPrompt(ctx: Context, agent: string, from: string, to: string): string {
   const taxonomy = ctx.store.getTaxonomy();
   const planning = ctx.store.getPlanning();
   const slots = planning.slots
@@ -430,8 +422,9 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     .filter((item) => item.scheduled_at)
     .map((item) => `${item.scheduled_at} · ${item.format} · ${item.title}`);
   return [
+    contextBrief(ctx, agent),
     `Planifica la parrilla de Instagram del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
-    'Lee todo bases/ antes de planificar. Aplica la skill estrategia-parrilla.',
+    'Aplica tus skills y las de este mensaje.',
     previousResearch(ctx),
     `Pilares: ${taxonomy.pillars.join(', ')}.`,
     `Servicios: ${taxonomy.services.join(', ')}.`,
@@ -449,9 +442,7 @@ function planPrompt(ctx: Context, from: string, to: string): string {
     'En research escribe, en Markdown, lo que investigaste para esta semana: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.',
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  ].filter(Boolean).join('\n\n');
 }
 
 function normalizeSlides(slides: Slide[]): Slide[] {
@@ -502,6 +493,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     agent: run.job.agent,
     prompt: withContract(prompt, schema),
     schema,
+    tools: run.ctx.workspace.agentTools(run.job.agent),
     cwd: run.ctx.workspace.root,
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
@@ -662,6 +654,7 @@ async function askVersion<T>(
  */
 export function productionRequest(
   ctx: PromptContext,
+  agent: string,
   item: Item,
   transcript?: Transcript,
   recentCtaWords: string[] = [],
@@ -669,14 +662,14 @@ export function productionRequest(
   if (transcript) {
     const check = problemsOf(editReview(ctx, item, transcript, recentCtaWords));
     return {
-      prompt: withContract(editPrompt(ctx, item, transcript, recentCtaWords), EDIT_SCHEMA),
+      prompt: withContract(editPrompt(ctx, agent, item, transcript, recentCtaWords), EDIT_SCHEMA),
       schema: EDIT_SCHEMA,
       check: (output) => check(output as EditProposal),
     };
   }
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
   return {
-    prompt: withContract(producePrompt(ctx, item, recentCtaWords), PROPOSAL_SCHEMA),
+    prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), PROPOSAL_SCHEMA),
     schema: PROPOSAL_SCHEMA,
     check: (output) => check(output as Proposal),
   };
@@ -727,8 +720,8 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   const { ctx } = run;
   const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising
-    ? editRevisePrompt(ctx, item, transcript)
-    : editPrompt(ctx, item, transcript, recentCtaWords(ctx, item));
+    ? editRevisePrompt(ctx, run.job.agent, item, transcript)
+    : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
   const output = await askVersion<EditProposal>(run, item, {
     prompt,
@@ -808,7 +801,7 @@ async function produce(run: Run): Promise<void> {
       : await applyProposal(
           run,
           item,
-          await propose<Proposal>(run, item, producePrompt(ctx, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
+          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
         );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -822,7 +815,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
   };
-  const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, item, target), PROPOSAL_SCHEMA, (output) =>
+  const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, (output) =>
     withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
   );
   // El render se rehace solo si cambió una lámina.
@@ -840,7 +833,7 @@ async function revise(run: Run): Promise<void> {
   if (item.format === 'reel' && item.footage) {
     ({ learning } = await editFootage(run, item, true));
   } else {
-    const revision = await propose<Revision>(run, item, revisePrompt(ctx, item), REVISION_SCHEMA);
+    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item), REVISION_SCHEMA);
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {
@@ -855,7 +848,7 @@ async function revise(run: Run): Promise<void> {
 async function plan(run: Run): Promise<void> {
   const { ctx } = run;
   const { from, to } = nextWeek(ctx.now(), ctx.config.timezone);
-  const prompt = planPrompt(ctx, from, to);
+  const prompt = planPrompt(ctx, run.job.agent, from, to);
   const { answers } = await askChecked<Plan>(run, {
     prompt,
     schema: PLAN_SCHEMA,

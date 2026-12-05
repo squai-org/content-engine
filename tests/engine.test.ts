@@ -151,7 +151,9 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
-  assert.ok(inputs[0].prompt.startsWith('Crea la propuesta de esta pieza de Instagram.'));
+  // Las bases del manifiesto abren el prompt, para aprovechar la caché.
+  assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
+  assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza de Instagram.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
@@ -794,7 +796,8 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(produced?.footage, `${item.id}/material.mp4`);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material-original.mov')), false);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[0], /skills copy-instagram y edicion-video/);
+  assert.match(prompts[0], /<skill nombre="edicion-video">/);
+  assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
   assert.match(prompts[0], /para video grabado: video-hyperframes\.html\./);
