@@ -106,7 +106,7 @@ const SCHEMA = { type: 'object', required: ['copy'] };
 function fakeClaude(prompt: string, signal?: AbortSignal, onEvent?: (event: AgentEvent) => void) {
   const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
   chmodSync(bin, 0o755);
-  return claudeExecutor(bin)({ agent: 'planner', prompt, schema: SCHEMA, cwd: tmpdir(), signal, onEvent });
+  return claudeExecutor(bin)({ agent: 'planner', prompt, schema: SCHEMA, tools: ['Read', 'WebSearch'], cwd: tmpdir(), signal, onEvent });
 }
 
 test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en trozos', posixOnly, async () => {
@@ -117,6 +117,7 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const args = JSON.parse(echo.body) as string[];
   assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
   assert.equal(args[args.indexOf('--json-schema') + 1], JSON.stringify(SCHEMA));
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'WebSearch']);
   assert.deepEqual(
     rest.map((event) => event.kind),
     ['thinking', 'tool', 'tool_result', 'text'],
@@ -167,6 +168,7 @@ test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly
       agent: 'planner',
       prompt: 'is-error',
       schema: SCHEMA,
+      tools: [],
       cwd: tmpdir(),
       onUsage: (usage) => used.push(usage),
     }),

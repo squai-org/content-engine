@@ -5,7 +5,7 @@ description: Método para convertir la estrategia de contenido en la parrilla de
 
 # Parrilla semanal
 
-1. Lee `bases/estrategia.md`, `bases/icp.md`, `bases/research.md` y `bases/research-semanal.md` si existe.
+1. Usa `bases/estrategia.md`, `bases/icp.md`, `bases/research.md` y `bases/research-semanal.md` si existe.
 2. Ubica la semana en la ruta de la estrategia: qué etapa del embudo pesa más y qué llamada a la acción está vigente.
 3. Revisa fechas de la semana: del negocio, del lector y de la conversación del sector. Usa una fecha solo si activa una decisión o preocupación real del lector.
 4. Reparte las piezas según el ritmo semanal de la estrategia. Varía pilares y formatos. No repitas ángulos de títulos recientes.

@@ -59,3 +59,7 @@ _Avoid_: segmento, perfil, público
 **Ficha de servicio**:
 Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
 _Avoid_: ficha técnica, brochure, datos del producto
+
+**Manifiesto de contexto**:
+El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
+_Avoid_: lista de bases, contexto (a secas), config de agentes

@@ -21,6 +21,7 @@ type View =
   | 'templates'
   | 'skills'
   | 'agents'
+  | 'manifiesto'
   | 'actividad'
   | 'automatizacion'
   | 'conexiones'
@@ -46,6 +47,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
       { id: 'templates', label: 'Templates', icon: 'layout', tone: 'purple' },
       { id: 'skills', label: 'Skills', icon: 'sparkle', tone: 'yellow' },
       { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
+      { id: 'manifiesto', label: 'Manifiesto de contexto', icon: 'doc', tone: 'indigo' },
     ],
   },
   {
@@ -234,6 +236,7 @@ export function App() {
         )}
         {view === 'skills' && <Files kind="skills" title="Skills" extension="" />}
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
+        {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
         {view === 'actividad' && (
           <Activity selected={job} onSelect={setJob} onOpenItem={open} onChanged={refresh} />
         )}

@@ -3,10 +3,9 @@
 // en tests/fixtures/claude; `claudeExecutor` solo lanza el proceso, le pasa stdout y vigila
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
-import type { AgentEvent, Executor } from './agents.ts';
+import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import type { Usage } from './domain.ts';
 
-const TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill'];
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
 
@@ -153,27 +152,33 @@ export function claudeStream(): ClaudeStream {
  * del JSON Schema) y se pasa tal cual a `claude -p`; el schema va además en `--json-schema` para
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
+/**
+ * Los argumentos de `claude -p`. Las herramientas permitidas son exactamente las del frontmatter
+ * del agente; sin herramientas declaradas no se permite ninguna que pida permiso.
+ */
+export function claudeArgs({ agent, prompt, schema, tools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'tools'>): string[] {
+  return [
+    '-p',
+    prompt,
+    '--agent',
+    agent,
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--json-schema',
+    JSON.stringify(schema),
+    ...(tools.length ? ['--allowedTools', ...tools] : []),
+  ];
+}
+
 export function claudeExecutor(bin: string): Executor {
-  return ({ agent, prompt, schema, cwd, signal, onEvent, onUsage }) =>
+  return ({ agent, prompt, schema, tools, cwd, signal, onEvent, onUsage }) =>
     new Promise((resolve, reject) => {
       if (signal?.aborted) {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const args = [
-        '-p',
-        prompt,
-        '--agent',
-        agent,
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--json-schema',
-        JSON.stringify(schema),
-        '--allowedTools',
-        ...TOOLS,
-      ];
-      const child = spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(bin, claudeArgs({ agent, prompt, schema, tools }), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
       const stream = claudeStream();
       const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
       let stderr = '';
