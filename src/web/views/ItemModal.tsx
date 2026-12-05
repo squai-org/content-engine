@@ -53,6 +53,7 @@ type Fields = {
   copy: string;
   notes: Notes;
   first_comment: string;
+  conversions: string;
 };
 
 /** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina. */
@@ -92,6 +93,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     copy: item?.copy ?? '',
     notes: notesOf(item?.annotations ?? []),
     first_comment: item?.first_comment ?? '',
+    conversions: item?.conversions == null ? '' : String(item.conversions),
   };
 }
 
@@ -148,8 +150,13 @@ export function ItemModal({
   }
 
   const payload = () => {
-    const { notes, ...rest } = fields;
-    return { ...rest, annotations: annotationsOf(notes), scheduled_at: fromZonedInput(fields.scheduled_at, timezone) };
+    const { notes, conversions, ...rest } = fields;
+    return {
+      ...rest,
+      annotations: annotationsOf(notes),
+      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
+    };
   };
   const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
@@ -463,6 +470,26 @@ export function ItemModal({
                 onChange={(event) => set('copy', event.target.value)}
               />
               <small className="muted">{fields.copy.length} / {MAX_CAPTION}</small>
+            </label>
+          )}
+
+          {item?.cta_word && (
+            <p className="muted">
+              Palabra de CTA: <b>{item.cta_word}</b>
+            </p>
+          )}
+
+          {can?.conversions && (
+            <label className="field">
+              <span>Conversaciones / inscripciones</span>
+              <input
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Se carga a mano"
+                value={fields.conversions}
+                onChange={(event) => set('conversions', event.target.value)}
+              />
             </label>
           )}
 

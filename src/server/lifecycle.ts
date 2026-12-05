@@ -107,7 +107,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
     }
-    if (!(key === 'scheduled_at' ? can.date : key === 'format' ? can.format : can.content)) {
+    const editable = { scheduled_at: can.date, format: can.format, conversions: can.conversions }[key as string] ?? can.content;
+    if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
   }
@@ -146,6 +147,7 @@ export function allowed(item: Item): Allowed {
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
     footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+    conversions: item.status === 'publicada',
   };
 }
 
@@ -289,6 +291,7 @@ export function attach(ctx: Context, id: string, asset: string, append: boolean)
 
 export type Version = {
   copy: string;
+  cta_word: string;
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
   render?: (files: Files) => Promise<string[]>;
@@ -311,7 +314,7 @@ export async function recordVersion(
   let updated: Item;
   try {
     signal?.throwIfAborted();
-    updated = ctx.store.updateItem(item.id, { copy: version.copy, spec: version.spec, assets, iteration });
+    updated = ctx.store.updateItem(item.id, { copy: version.copy, cta_word: version.cta_word, spec: version.spec, assets, iteration });
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
     if (version.render) media.prune(item.id, item.assets);

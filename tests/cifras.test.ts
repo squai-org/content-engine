@@ -105,6 +105,7 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
       emphasis: [4],
       hook: 'Un [[agente]] te ahorra 8 horas',
       cta: 'Inscríbete',
+      cta_word: 'AGENTE',
       moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
     };
   });
