@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest } from './agents.ts';
-import { type Format, type Item, normalizeNewItem, type Transcript } from './domain.ts';
+import { DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Transcript } from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
 /**
@@ -61,7 +61,7 @@ function transcriptOf(text: string): Transcript {
 }
 
 function itemOf(fixture: Fixture): Item {
-  const input = normalizeNewItem(fixture);
+  const input = normalizeNewItem(fixture, DEFAULT_TAXONOMY);
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
   const at = '2026-01-01T00:00:00.000Z';
   return {
@@ -93,13 +93,15 @@ export async function runRegression(options: {
   workspace: Workspace;
   run: Executor;
   clock?: () => number;
+  timezone?: string;
+  now?: () => Date;
 }): Promise<RegressionRun> {
-  const { label, fixtures, workspace, run, clock = Date.now } = options;
+  const { label, fixtures, workspace, run, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
   const pieces: PieceResult[] = [];
   for (const fixture of fixtures) {
     const item = itemOf(fixture);
     const request = productionRequest(
-      { workspace },
+      { workspace, config: { timezone }, now },
       item,
       fixture.transcript ? transcriptOf(fixture.transcript) : undefined,
     );

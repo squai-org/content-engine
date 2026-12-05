@@ -206,13 +206,16 @@ const READ_BASES = 'Lee todo bases/ antes de escribir, salvo bases/servicios/: l
 const SHEET_RULES =
   'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
 
-function todayBrief(ctx: Context): string {
+/** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
+export type PromptContext = Pick<Context, 'workspace'> & { config: Pick<Context['config'], 'timezone'>; now: Context['now'] };
+
+function todayBrief(ctx: PromptContext): string {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: ctx.config.timezone }).format(ctx.now());
   return `Hoy es ${today}.`;
 }
 
 /** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
-function sheetBrief(ctx: Context, services: string[]): string {
+function sheetBrief(ctx: PromptContext, services: string[]): string {
   const sheets = services.map((service) => {
     const sheet = service ? ctx.workspace.serviceSheet(service) : null;
     return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
@@ -236,7 +239,7 @@ function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = f
   return names.length ? names.join(', ') : 'ninguno';
 }
 
-function producePrompt(ctx: Pick<Context, 'workspace'>, item: Item): string {
+function producePrompt(ctx: PromptContext, item: Item): string {
   return [
     'Crea la propuesta de esta pieza de Instagram.',
     `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
@@ -281,7 +284,7 @@ function transcriptBrief(transcript: Transcript): string {
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: Pick<Context, 'workspace'>, item: Item, transcript: Transcript): string {
+function editPrompt(ctx: PromptContext, item: Item, transcript: Transcript): string {
   return [
     'Planifica la edición de este reel de Instagram a partir del video grabado.',
     `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
@@ -450,7 +453,7 @@ function editProblems(output: EditProposal, transcript: Transcript): string[] {
  * la ejecución real y el set de regresión (regression.ts), para que midan lo mismo.
  */
 export function productionRequest(
-  ctx: Pick<Context, 'workspace'>,
+  ctx: PromptContext,
   item: Item,
   transcript?: Transcript,
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {

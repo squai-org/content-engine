@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
-import { normalizeNewItem } from '../src/server/domain.ts';
+import { DEFAULT_TAXONOMY, normalizeNewItem } from '../src/server/domain.ts';
 import {
   compareRuns,
   type Fixture,
@@ -62,7 +62,7 @@ test('las piezas de regresión cubren carrusel, post, reel y reel con video grab
   assert.ok(fixtures.length >= 8 && fixtures.length <= 10, `hay ${fixtures.length} fixtures`);
   assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
   for (const fixture of fixtures) {
-    assert.equal(normalizeNewItem(fixture).ok, true, fixture.id);
+    assert.equal(normalizeNewItem(fixture, DEFAULT_TAXONOMY).ok, true, fixture.id);
     assert.ok(fixture.origen, fixture.id);
   }
   const kinds = new Set(fixtures.map((fixture) => `${fixture.format}${fixture.transcript ? '+video' : ''}`));
@@ -83,6 +83,8 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
   // El agente real recibe lo mismo que en producción: el prompt de la pieza más el contrato.
   assert.match(seen[0].prompt, /La IA no piensa por ti/);
   assert.match(seen[0].prompt, /JSON Schema/);
+  // Con la fecha de hoy y la ficha del servicio, igual que la producción (#20).
+  assert.match(seen[0].prompt, /Hoy es \d{4}-\d{2}-\d{2}\./);
   assert.equal(seen[0].agent, 'productor');
 });
 
