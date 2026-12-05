@@ -4,6 +4,7 @@ import {
   buildEdit,
   type EditPlan,
   FORMATS,
+  type Format,
   type Item,
   type Job,
   MOMENT_KINDS,
@@ -228,14 +229,14 @@ const FORMAT_RULES = [
   '- Si el formato no es reel, deja script vacío.',
 ].join('\n');
 
-function templatesBrief(ctx: Context, item: Item, footage = false): string {
+function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
   const names = ctx.workspace
     .templatesFor(item.format, footage)
     .map((template) => template.name);
   return names.length ? names.join(', ') : 'ninguno';
 }
 
-function producePrompt(ctx: Context, item: Item): string {
+function producePrompt(ctx: Pick<Context, 'workspace'>, item: Item): string {
   return [
     'Crea la propuesta de esta pieza de Instagram.',
     `${READ_BASES} Aplica las skills copy-instagram y diseno-pieza.`,
@@ -280,7 +281,7 @@ function transcriptBrief(transcript: Transcript): string {
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: Context, item: Item, transcript: Transcript): string {
+function editPrompt(ctx: Pick<Context, 'workspace'>, item: Item, transcript: Transcript): string {
   return [
     'Planifica la edición de este reel de Instagram a partir del video grabado.',
     `${READ_BASES} Aplica las skills copy-instagram y edicion-video.`,
@@ -431,6 +432,42 @@ function slidesOf(proposal: Proposal): Slide[] {
   return normalizeSlides(Array.isArray(proposal.slides) ? proposal.slides : []);
 }
 
+/** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
+function proposalProblems(format: Format, output: Proposal): string[] {
+  const problems = proposalViolations(format, output.copy ?? '', slidesOf(output));
+  if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
+  return problems;
+}
+
+/** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
+function editProblems(output: EditProposal, transcript: Transcript): string[] {
+  return planViolations(normalizePlan(output, transcript), output.copy ?? '');
+}
+
+/**
+ * Lo que se le pide al productor para producir una pieza, y cómo se revisa lo que responde. Con
+ * `transcript` la pieza es un reel con video grabado y se le pide el plan de edición. Lo comparte
+ * la ejecución real y el set de regresión (regression.ts), para que midan lo mismo.
+ */
+export function productionRequest(
+  ctx: Pick<Context, 'workspace'>,
+  item: Item,
+  transcript?: Transcript,
+): { prompt: string; schema: object; check: (output: unknown) => string[] } {
+  if (transcript) {
+    return {
+      prompt: withContract(editPrompt(ctx, item, transcript), EDIT_SCHEMA),
+      schema: EDIT_SCHEMA,
+      check: (output) => editProblems(output as EditProposal, transcript),
+    };
+  }
+  return {
+    prompt: withContract(producePrompt(ctx, item), PROPOSAL_SCHEMA),
+    schema: PROPOSAL_SCHEMA,
+    check: (output) => proposalProblems(item.format, output as Proposal),
+  };
+}
+
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
@@ -441,11 +478,7 @@ async function propose<T extends Proposal>(
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    check: (output) => {
-      const problems = proposalViolations(item.format, output.copy ?? '', slidesOf(output));
-      if (item.format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
-      return problems;
-    },
+    check: (output) => proposalProblems(item.format, output),
   });
   if (problems.length) throw new Error(`La propuesta incumple reglas: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
@@ -477,7 +510,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     prompt,
     schema,
     failure: 'La edición incumple reglas',
-    check: (output) => planViolations(normalizePlan(output, transcript), output.copy ?? ''),
+    check: (output) => editProblems(output, transcript),
   });
   if (problems.length) throw new Error(`La edición incumple reglas: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];

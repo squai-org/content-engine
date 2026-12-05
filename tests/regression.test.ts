@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import type { Executor, ExecutorInput } from '../src/server/agents.ts';
+import { normalizeNewItem } from '../src/server/domain.ts';
+import {
+  compareRuns,
+  type Fixture,
+  loadFixtures,
+  renderReport,
+  runRegression,
+} from '../src/server/regression.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
+import { proposal } from './support.ts';
+
+const workspace = () => createWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')), resolve('seed'));
+
+const base = { origen: 'reconstruida' as const, pillar: 'Anti-humo', service: 'One', funnel: 'TOFU', cta: 'Lista de espera' };
+const carrusel: Fixture = { ...base, id: 'carrusel-a', title: 'Qué delegar a un agente', message: 'Tres tareas.', format: 'carrusel' };
+const post: Fixture = { ...base, id: 'post-a', title: 'La IA no piensa por ti', message: 'Tesis.', format: 'post' };
+const reel: Fixture = { ...base, id: 'reel-a', title: 'Qué es un agente', message: 'Explicación.', format: 'reel' };
+const grabado: Fixture = {
+  ...base,
+  id: 'reel-grabado-a',
+  title: 'Mi primer agente',
+  message: 'Lo grabé yo.',
+  format: 'reel',
+  transcript: 'Hoy les cuento qué es un agente Es un proceso que decide solo',
+};
+
+const goodPlan = {
+  copy: 'Tesis directa.',
+  template: 'video-hyperframes.html',
+  script: 'Hoy les cuento qué es un agente',
+  trim: { start: 0, end: 5 },
+  fixes: [],
+  emphasis: [3],
+  hook: 'Qué es un [[agente]]',
+  cta: 'Escríbenos',
+  moments: [{ word: 3, seconds: 2, kind: 'keyword', text: 'Agente' }],
+};
+
+/** Executor medido falso: responde según la pieza y avanza el reloj por la "duración" de cada corrida. */
+function fakeRun(answers: Record<string, unknown>, tick: { now: number }, costUsd: number | null = 0.05) {
+  const seen: ExecutorInput[] = [];
+  const run: Executor = async (input) => {
+    seen.push(input);
+    const title = Object.keys(answers).find((key) => input.prompt.includes(key));
+    tick.now += 2000;
+    const answer = title ? answers[title] : undefined;
+    if (costUsd !== null) input.onUsage?.({ cost_usd: costUsd, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 2000, session_id: 's' });
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  return { run, seen };
+}
+
+test('las piezas de regresión cubren carrusel, post, reel y reel con video grabado', () => {
+  const fixtures = loadFixtures();
+  assert.ok(fixtures.length >= 8 && fixtures.length <= 10, `hay ${fixtures.length} fixtures`);
+  assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
+  for (const fixture of fixtures) {
+    assert.equal(normalizeNewItem(fixture).ok, true, fixture.id);
+    assert.ok(fixture.origen, fixture.id);
+  }
+  const kinds = new Set(fixtures.map((fixture) => `${fixture.format}${fixture.transcript ? '+video' : ''}`));
+  for (const kind of ['carrusel', 'post', 'reel', 'reel+video']) assert.ok(kinds.has(kind), kind);
+  assert.ok(fixtures.filter((fixture) => fixture.transcript).every((fixture) => fixture.format === 'reel'));
+});
+
+test('el reporte de una pieza trae sus incumplimientos, costo y duración', async () => {
+  const tick = { now: 0 };
+  const { run, seen } = fakeRun({ 'La IA no piensa por ti': proposal }, tick);
+  const result = await runRegression({ label: 'antes', fixtures: [post], workspace: workspace(), run, clock: () => tick.now });
+  const piece = result.pieces[0];
+  assert.equal(result.label, 'antes');
+  assert.deepEqual(
+    { id: piece.id, violations: piece.violations, costUsd: piece.costUsd, durationMs: piece.durationMs, error: piece.error },
+    { id: 'post-a', violations: ['Un post o story necesita exactamente una lámina.'], costUsd: 0.05, durationMs: 2000, error: null },
+  );
+  // El agente real recibe lo mismo que en producción: el prompt de la pieza más el contrato.
+  assert.match(seen[0].prompt, /La IA no piensa por ti/);
+  assert.match(seen[0].prompt, /JSON Schema/);
+  assert.equal(seen[0].agent, 'productor');
+});
+
+test('el reporte lista las reglas del código que incumple la propuesta', async () => {
+  const tick = { now: 0 };
+  const bad = { ...proposal, copy: '', slides: [] };
+  const { run } = fakeRun({ 'Qué delegar a un agente': bad, 'Qué es un agente': { ...proposal, slides: proposal.slides, script: '' } }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [carrusel, reel], workspace: workspace(), run, clock: () => tick.now });
+  assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita entre 2 y 10 láminas.']);
+  assert.deepEqual(result.pieces[1].violations, ['Un reel necesita entre 3 y 9 escenas en slides.', 'El reel necesita guion.']);
+});
+
+test('un reel con video grabado recibe la transcripción y se revisa su plan de edición', async () => {
+  const tick = { now: 0 };
+  const { run, seen } = fakeRun({ 'Mi primer agente': { ...goodPlan, hook: '' } }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [grabado], workspace: workspace(), run, clock: () => tick.now });
+  assert.match(seen[0].prompt, /\n0\t1\.00\tHoy\n/);
+  assert.match(seen[0].prompt, /edicion-video/);
+  assert.deepEqual(result.pieces[0].violations, ['Falta hook: el título que abre el video.']);
+});
+
+test('un plan de edición que cumple no deja incumplimientos', async () => {
+  const tick = { now: 0 };
+  const { run } = fakeRun({ 'Mi primer agente': goodPlan }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [grabado], workspace: workspace(), run, clock: () => tick.now });
+  assert.deepEqual(result.pieces[0].violations, []);
+});
+
+test('una pieza cuyo executor falla queda con su error y las demás siguen', async () => {
+  const tick = { now: 0 };
+  const { run } = fakeRun({ 'La IA no piensa por ti': new Error('Claude AI usage limit reached'), 'Qué delegar a un agente': proposal }, tick, null);
+  const result = await runRegression({ label: 'x', fixtures: [post, carrusel], workspace: workspace(), run, clock: () => tick.now });
+  assert.equal(result.pieces[0].error, 'Claude AI usage limit reached');
+  assert.equal(result.pieces[0].costUsd, null);
+  assert.deepEqual(result.pieces[1].violations, []);
+});
+
+test('el archivo de salida trae la respuesta de cada pieza para la revisión humana', async () => {
+  const tick = { now: 0 };
+  const { run } = fakeRun({ 'Qué delegar a un agente': proposal, 'La IA no piensa por ti': new Error('falló') }, tick);
+  const result = await runRegression({ label: 'antes', fixtures: [carrusel, post], workspace: workspace(), run, clock: () => tick.now });
+  const text = renderReport(result);
+  assert.match(text, /^# Regresión antes/);
+  assert.match(text, /## carrusel-a · carrusel/);
+  assert.match(text, /Cumple las reglas/);
+  assert.match(text, /Tesis directa\./);
+  assert.match(text, /\$0\.0500/);
+  assert.match(text, /2\.0 s/);
+  assert.match(text, /## post-a · post[\s\S]*Error: falló/);
+});
+
+test('comparar dos corridas muestra por pieza la diferencia en incumplimientos y costo', async () => {
+  const tick = { now: 0 };
+  const worse = { ...proposal, copy: '' };
+  const before = await runRegression({
+    label: 'antes',
+    fixtures: [carrusel, post],
+    workspace: workspace(),
+    run: fakeRun({ 'Qué delegar a un agente': worse, 'La IA no piensa por ti': { ...proposal, slides: [proposal.slides[0]] } }, tick, 0.1).run,
+    clock: () => tick.now,
+  });
+  const after = await runRegression({
+    label: 'despues',
+    fixtures: [carrusel, post],
+    workspace: workspace(),
+    run: fakeRun({ 'Qué delegar a un agente': proposal, 'La IA no piensa por ti': { ...proposal, copy: '' , slides: [proposal.slides[0]] } }, tick, 0.07).run,
+    clock: () => tick.now,
+  });
+  const text = compareRuns(before, after);
+  assert.match(text, /^# Comparación antes → despues/);
+  assert.match(text, /carrusel-a \| 1 → 0 \(-1\) \| \$0\.1000 → \$0\.0700 \(-\$0\.0300\)/);
+  assert.match(text, /post-a \| 0 → 1 \(\+1\) \| \$0\.1000 → \$0\.0700 \(-\$0\.0300\)/);
+  assert.match(text, /Resueltas[\s\S]*El copy está vacío\./);
+  assert.match(text, /Nuevas[\s\S]*El copy está vacío\./);
+  assert.match(text, /Total.*\$0\.2000 → \$0\.1400/);
+});
+
+test('comparar marca las piezas que solo están en una corrida', async () => {
+  const tick = { now: 0 };
+  const { run } = fakeRun({ 'La IA no piensa por ti': proposal }, tick);
+  const one = await runRegression({ label: 'a', fixtures: [post], workspace: workspace(), run, clock: () => tick.now });
+  const two = await runRegression({ label: 'b', fixtures: [carrusel], workspace: workspace(), run: fakeRun({}, tick).run, clock: () => tick.now });
+  const text = compareRuns(one, two);
+  assert.match(text, /post-a \| solo en a/);
+  assert.match(text, /carrusel-a \| solo en b/);
+});
