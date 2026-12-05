@@ -191,7 +191,7 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/insights', async (c) => {
     if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await instagram.insights(c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
   });
 
   app.post('/api/templates/preview', async (c) => {

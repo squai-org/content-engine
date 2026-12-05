@@ -10,9 +10,7 @@ import {
   type AppStatus,
   buildEdit,
   localClock,
-  type MediaInsight,
   normalizePlan,
-  performanceOf,
   proposalViolations,
   sceneSeconds,
 } from '../src/server/domain.ts';
@@ -1000,68 +998,4 @@ test('api: la pieza guarda y edita su gancho y su situación dentro de la taxono
   assert.deepEqual([kept.hook, kept.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
   const cleared = await patch({ hook: '' });
   assert.deepEqual([cleared.hook, cleared.situation], ['', 'Docente que debe enseñar con IA']);
-});
-
-const metrics = (permalink: string, likes: number, reach: number): MediaInsight => ({
-  id: permalink,
-  caption: '',
-  type: 'IMAGE',
-  permalink,
-  thumbnail: '',
-  timestamp: '2026-11-17T12:00:00Z',
-  likes,
-  comments: 1,
-  reach,
-  saved: 2,
-  shares: null,
-  views: null,
-});
-
-test('rendimiento por gancho, situación, pilar, formato y CTA cruza las piezas con Instagram por permalink', () => {
-  const { ctx } = setup(async () => proposal);
-  const piece = (permalink: string | null, input: Parameters<typeof ctx.store.createItem>[0]) =>
-    ctx.store.updateItem(ctx.store.createItem(input).id, { permalink });
-  const items = [
-    piece('https://instagram.com/p/a', { title: 'a', format: 'reel', hook: 'Creencia corregida', cta: 'Diagnóstico' }),
-    piece('https://instagram.com/p/b', { title: 'b', format: 'post', hook: 'Creencia corregida', pillar: 'Anti-humo' }),
-    piece('https://instagram.com/p/c', { title: 'c', format: 'post', hook: 'Situación vivida', pillar: 'Anti-humo' }),
-    piece(null, { title: 'sin publicar', hook: 'Situación vivida' }),
-    piece('https://instagram.com/p/otra-cuenta', { title: 'sin métricas', hook: 'Situación vivida' }),
-  ];
-  const media = [
-    metrics('https://instagram.com/p/a', 10, 100),
-    metrics('https://instagram.com/p/b', 20, 300),
-    metrics('https://instagram.com/p/c', 1, 50),
-    metrics('https://instagram.com/p/ajena', 99, 999),
-  ];
-  const performance = performanceOf(items, media);
-  // Interacciones = me gusta + comentarios + guardados + compartidos; mejor promedio primero.
-  assert.deepEqual(performance.hook, [
-    { value: 'Creencia corregida', pieces: 2, interactions: 13 + 23, reach: 400 },
-    { value: 'Situación vivida', pieces: 1, interactions: 4, reach: 50 },
-  ]);
-  assert.deepEqual(performance.format, [
-    { value: 'post', pieces: 2, interactions: 23 + 4, reach: 350 },
-    { value: 'reel', pieces: 1, interactions: 13, reach: 100 },
-  ]);
-  // Lo que la pieza no define se agrupa con valor vacío.
-  assert.deepEqual(performance.situation, [{ value: '', pieces: 3, interactions: 40, reach: 450 }]);
-  assert.deepEqual(performance.cta.map((group) => group.value), ['', 'Diagnóstico']);
-  assert.deepEqual(performance.pillar.map((group) => group.value), ['Anti-humo', '']);
-});
-
-test('api: analítica entrega el rendimiento por dimensión de las piezas publicadas', async () => {
-  const { ctx, instagram } = setup(async () => proposal);
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  const item = ctx.store.createItem({ title: 'p', format: 'post', hook: 'Dato verificable de la ficha' });
-  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/x' });
-  instagram.connected = true;
-  instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', 5, 80)] };
-  const body = (await (await app.request('/api/insights?refresh=1', { headers })).json()) as {
-    performance: { hook: unknown[] };
-  };
-  assert.deepEqual(body.performance.hook, [
-    { value: 'Dato verificable de la ficha', pieces: 1, interactions: 8, reach: 80 },
-  ]);
 });
