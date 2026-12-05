@@ -20,6 +20,7 @@ import {
   isTime,
   LOG_LEVELS,
   type LogQuery,
+  isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
@@ -194,6 +195,8 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media) });
   });
 
+  app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
+
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string };
     const result = preview(ctx, body.content ?? '', body.service ?? '');
@@ -294,21 +297,21 @@ export function createApp(ctx: Context): Hono {
           to: c.req.query('to'),
           status: isStatus(status) ? status : undefined,
         })
-        .map(lifecycle.view),
+        .map((item) => lifecycle.view(ctx, item)),
     );
   });
 
   app.post('/api/items', async (c) => {
     const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(lifecycle.create(ctx, input.item)), 201);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     return c.json({
-      ...lifecycle.view(item),
+      ...lifecycle.view(ctx, item),
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
@@ -350,7 +353,7 @@ export function createApp(ctx: Context): Hono {
       patch.conversions = body.conversions as number;
     }
     return c.json(
-      lifecycle.view(lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
+      lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
     );
   });
 
@@ -368,7 +371,7 @@ export function createApp(ctx: Context): Hono {
     }
     const asset = media.upload(item.id, extension, Buffer.from(await c.req.arrayBuffer()));
     try {
-      return c.json(lifecycle.view(lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
+      return c.json(lifecycle.view(ctx, lifecycle.attach(ctx, item.id, asset, c.req.query('mode') === 'append')));
     } catch (error) {
       media.discard(asset);
       throw error;
@@ -385,7 +388,7 @@ export function createApp(ctx: Context): Hono {
     const updated = await lifecycle.replaceFootage(ctx, id, () =>
       media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
     );
-    return c.json(lifecycle.view(updated));
+    return c.json(lifecycle.view(ctx, updated));
   });
 
   app.get('/api/files/:kind', (c) => {
@@ -468,6 +471,12 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
+  app.post('/api/items/:id/regenerate', async (c) => {
+    const { target } = (await c.req.json()) as { target?: unknown };
+    if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
+    return c.json(lifecycle.regenerate(ctx, c.req.param('id'), target));
+  });
+
   app.get('/api/queue', (c) => c.json(store.listQueue()));
 
   app.get('/api/costs', (c) =>
@@ -493,6 +502,7 @@ export function createApp(ctx: Context): Hono {
     if (job.status === 'queued' || job.status === 'running') {
       return c.json({ error: 'La ejecución sigue en curso.' }, 409);
     }
+    if (job.target !== null && job.item_id) return c.json(lifecycle.regenerate(ctx, job.item_id, job.target));
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 

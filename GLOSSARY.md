@@ -41,6 +41,10 @@ _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la 
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
 _Avoid_: template (en prosa), diseño, tema
 
+**Formato sin plantilla**:
+Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+_Avoid_: formato bloqueado, plantilla faltante
+
 **Medios de la pieza**:
 Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado)
@@ -68,6 +72,10 @@ _Avoid_: ficha técnica, brochure, datos del producto
 **Anotación**:
 Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
 _Avoid_: nota, comentario, feedback
+
+**Regeneración**:
+Una ejecución del revisor acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual y las láminas se renderizan de nuevo solo si cambió una. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
+_Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
