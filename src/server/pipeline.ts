@@ -3,6 +3,8 @@ import type { Context } from './context.ts';
 import { localClock, type Slot, zonedToUtc } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -33,6 +35,10 @@ export function nextSlot(
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {
   let ticking = false;
   ctx.store.pruneJobs();
+  ctx.log.prune();
+  ctx.log.info('servidor.arranque', `Servidor iniciado en el commit ${ctx.config.commit}`, {
+    details: { commit: ctx.config.commit },
+  });
   lifecycle.recover(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
@@ -54,8 +60,10 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       ticking = false;
     }
   }, 30000);
+  const retention = setInterval(() => ctx.log.prune(), DAY_MS);
   return () => {
     clearInterval(worker);
     clearInterval(scheduler);
+    clearInterval(retention);
   };
 }

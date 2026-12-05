@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent } from '../src/server/agents.ts';
+import type { Usage } from '../src/server/domain.ts';
 import { agentEvents, claudeExecutor, claudeStream } from '../src/server/claude.ts';
 
 const fixture = (name: string) => readFileSync(join('tests/fixtures/claude', `${name}.jsonl`), 'utf8');
@@ -127,4 +128,49 @@ test('claudeExecutor: cancelar mata el proceso', posixOnly, async () => {
   const controller = new AbortController();
   const running = fakeClaude('hang', controller.signal, () => controller.abort());
   await assert.rejects(running, /Ejecución cancelada/);
+});
+
+test('stream de claude: el uso sale de la línea result', () => {
+  const stream = claudeStream();
+  stream.push(fixture('structured-output'));
+  assert.deepEqual(stream.end().usage, {
+    cost_usd: 0.12,
+    input_tokens: 1200,
+    output_tokens: 340,
+    cache_read_tokens: 8000,
+    cache_write_tokens: 2500,
+    turns: 3,
+    duration_ms: 41234,
+    session_id: '5f1c',
+  });
+});
+
+test('stream de claude: una ejecución con error conserva su costo y sin result no hay uso', () => {
+  const failed = claudeStream();
+  failed.push(fixture('is-error'));
+  const usage = failed.end().usage;
+  assert.equal(usage?.cost_usd, 0.04);
+  assert.equal(usage?.cache_write_tokens, 900);
+
+  const lines = fixture('structured-output').trimEnd().split('\n');
+  const cut = claudeStream();
+  cut.push(`${lines.slice(0, -1).join('\n')}\n`);
+  assert.equal(cut.end().usage, null);
+});
+
+test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly, async () => {
+  const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
+  chmodSync(bin, 0o755);
+  const used: Usage[] = [];
+  await assert.rejects(
+    claudeExecutor(bin)({
+      agent: 'planner',
+      prompt: 'is-error',
+      schema: SCHEMA,
+      cwd: tmpdir(),
+      onUsage: (usage) => used.push(usage),
+    }),
+    /usage limit/,
+  );
+  assert.deepEqual(used.map((usage) => usage.cost_usd), [0.04]);
 });

@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
-import type { Item } from '../src/server/domain.ts';
+import { createApp } from '../src/server/app.ts';
+import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { proposal, reach, setup } from './support.ts';
+import { login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
   const { ctx } = setup(async () => proposal);
@@ -391,4 +392,40 @@ test('un intento fallido del agente se reintenta y la pieza llega a revisión', 
   clock.advance(10 * 60000);
   assert.equal(await ctx.queue.work(), true);
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'revision');
+});
+
+test('ningún camino de la API publica una pieza que no está aprobada', async () => {
+  const { ctx, clock, instagram } = setup(async () => structuredClone(proposal));
+  instagram.connected = true;
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const patch = (id: string, body: object) =>
+    app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
+  const dueAt = new Date(ctx.now().getTime() - 60000).toISOString();
+
+  // Una pieza con fecha vencida en cada estado menos aprobada, sin versión producida.
+  const pending = STATUSES.filter((status) => status !== 'aprobada').map((status) => {
+    const item = lifecycle.create(ctx, { title: status, format: 'carrusel' });
+    ctx.store.updateItem(item.id, { scheduled_at: dueAt });
+    ctx.store.setStatus(item.id, status, null);
+    return item.id;
+  });
+  // Y una que sí pasó por revisión, a la espera de que la persona decida.
+  pending.push((await reach(ctx, 'revision')).id);
+
+  for (const id of pending) {
+    for (const status of STATUSES.filter((to) => to !== 'aprobada')) await patch(id, { status });
+    await app.request(`/api/items/${id}/run`, { method: 'POST', headers, body: JSON.stringify({ action: 'produce' }) });
+  }
+  while (await ctx.queue.work());
+  await lifecycle.publishDue(ctx);
+  assert.equal(instagram.published.length, 0);
+
+  // La aprobación de una persona es lo único que la habilita.
+  const reviewed = (await reach(ctx, 'revision')).id;
+  assert.equal((await patch(reviewed, { scheduled_at: dueAt })).status, 200);
+  assert.equal((await patch(reviewed, { status: 'aprobada' })).status, 200);
+  await lifecycle.publishDue(ctx);
+  assert.equal(instagram.published.length, 1);
+  assert.equal(ctx.store.getItem(reviewed)?.status, 'publicada');
 });
