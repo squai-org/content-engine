@@ -10,6 +10,9 @@ export const STATUSES = [
 ] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** Un día en milisegundos. */
+export const DAY_MS = 86_400_000;
+
 export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
 export type Format = (typeof FORMATS)[number];
 
@@ -201,7 +204,10 @@ export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
 export const PERFORMANCE_DAYS = 28;
 /** Cuántas piezas van en las mejores y en las peores. */
 export const PERFORMANCE_RANKING = 5;
-/** Con menos piezas medidas que esto, el rendimiento reciente avisa que la muestra es chica. */
+/**
+ * Con menos piezas medidas que esto en `PERFORMANCE_DAYS` días, el rendimiento reciente avisa que la
+ * muestra es chica. Para otro período el umbral se escala: 3 piezas en una semana.
+ */
 export const PERFORMANCE_MIN_SAMPLE = 10;
 
 /** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
@@ -217,6 +223,8 @@ export type PerformanceGroup = {
 /** Una pieza publicada con su tasa: (guardados + compartidos) / alcance. */
 export type RankedPiece = Pick<Item, 'id' | 'title' | 'format' | 'pillar' | 'cta' | 'hook' | 'situation' | 'conversions'> & {
   permalink: string;
+  saved: number;
+  shares: number;
   saves_shares: number;
   reach: number;
   rate: number;
@@ -233,6 +241,10 @@ export type Performance = {
   /** Las de peor tasa sin repetir las mejores, de la peor hacia arriba. */
   worst: RankedPiece[];
   groups: Record<PerformanceDimension, PerformanceGroup[]>;
+  /** Lo que sumaron en Instagram todas las piezas medidas. */
+  totals: { reach: number; saved: number; shares: number };
+  /** Piezas publicadas en el período (por su fecha programada) que no tienen métricas de Instagram. */
+  unmeasured: number;
   /** Conversiones cargadas y en cuántas piezas se cargaron (un 0 cuenta; sin cargar, no). */
   conversions: { total: number; pieces: number };
   /** El aviso de muestra chica; vacío si hay piezas suficientes. */
@@ -252,20 +264,29 @@ function rateOf(savesShares: number, reach: number): number {
  * cuenta en los agregados pero no entra al ranking.
  */
 export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
-  const since = now.getTime() - days * 86400000;
+  const since = now.getTime() - days * DAY_MS;
+  const metricsOf = (item: Item) => media.find((entry) => item.permalink && entry.permalink === item.permalink);
   const published = items.flatMap((item) => {
-    const metrics = media.find((entry) => item.permalink && entry.permalink === item.permalink);
+    const metrics = metricsOf(item);
     return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
   });
+  const unmeasured = items.filter((item) => {
+    const at = item.scheduled_at ? new Date(item.scheduled_at).getTime() : NaN;
+    return item.status === 'publicada' && !metricsOf(item) && at >= since && at <= now.getTime();
+  }).length;
   const ranked = published
     .filter(({ metrics }) => metrics.reach)
     .map(({ item, metrics }): RankedPiece => {
-      const savesShares = (metrics.saved ?? 0) + (metrics.shares ?? 0);
+      const saved = metrics.saved ?? 0;
+      const shares = metrics.shares ?? 0;
+      const savesShares = saved + shares;
       const reach = metrics.reach ?? 0;
       return {
         id: item.id,
         title: item.title,
         permalink: metrics.permalink,
+        saved,
+        shares,
         format: item.format,
         pillar: item.pillar,
         cta: item.cta,
@@ -300,21 +321,53 @@ export function performanceOf(items: Item[], media: MediaInsight[], now: Date, d
   };
   const registered = published.filter(({ item }) => item.conversions !== null);
   const pieces = published.length;
+  const sum = (field: 'reach' | 'saved' | 'shares') => published.reduce((acc, { metrics }) => acc + (metrics[field] ?? 0), 0);
+  const minSample = Math.ceil((PERFORMANCE_MIN_SAMPLE * days) / PERFORMANCE_DAYS);
   return {
     days,
     pieces,
     best: ranked.slice(0, PERFORMANCE_RANKING),
     worst: ranked.slice(PERFORMANCE_RANKING).slice(-PERFORMANCE_RANKING).reverse(),
     groups: Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance['groups'],
+    totals: { reach: sum('reach'), saved: sum('saved'), shares: sum('shares') },
+    unmeasured,
     conversions: {
       total: registered.reduce((sum, { item }) => sum + (item.conversions ?? 0), 0),
       pieces: registered.length,
     },
     warning:
-      pieces < PERFORMANCE_MIN_SAMPLE
+      pieces < minSample
         ? `Muestra chica: ${pieces} ${pieces === 1 ? 'pieza publicada' : 'piezas publicadas'} con métricas en los últimos ${days} días. Tómalo como indicio, no como regla.`
         : '',
   };
+}
+
+/** Una tasa como porcentaje con coma decimal: "4,0 %". */
+export function percent(rate: number): string {
+  return `${(rate * 100).toFixed(1).replace('.', ',')} %`;
+}
+
+/** Una pieza del ranking en una línea: tasa, formato, título (o el enlace), métricas, etiquetas y conversiones. */
+export function rankedLine(piece: RankedPiece, title = piece.title): string {
+  const details = [
+    `guardados ${piece.saved}`,
+    `compartidos ${piece.shares}`,
+    `alcance ${piece.reach}`,
+    piece.hook && `gancho: ${piece.hook}`,
+    piece.situation && `situación: ${piece.situation}`,
+    piece.pillar && `pilar: ${piece.pillar}`,
+    piece.cta && `CTA: ${piece.cta}`,
+    piece.conversions !== null && `conversiones: ${piece.conversions}`,
+  ].filter(Boolean);
+  return `- ${[percent(piece.rate), piece.format, title, ...details].join(' · ')}`;
+}
+
+/** Las conversiones registradas del período en una frase. */
+export function conversionsSummary(performance: Performance): string {
+  const { total, pieces } = performance.conversions;
+  return pieces
+    ? `Conversiones registradas: ${total} en ${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}.`
+    : 'Conversiones registradas: ninguna todavía.';
 }
 
 export type Insights = {
@@ -536,7 +589,7 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
 /** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
 export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
-  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * 86_400_000);
+  const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * DAY_MS);
   return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
@@ -551,9 +604,8 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
     return Date.parse(`${clock.date}T${clock.time}:00Z`) - instant;
   };
   // Hay a lo sumo un cambio de horario por día: los desfases de un día antes y uno después cubren ambos lados.
-  const DAY = 86_400_000;
-  const before = wall - offset(wall - DAY);
-  const after = wall - offset(wall + DAY);
+  const before = wall - offset(wall - DAY_MS);
+  const after = wall - offset(wall + DAY_MS);
   const matches = (instant: number) => {
     const clock = localClock(new Date(instant), timezone);
     return clock.date === date && clock.time === time;

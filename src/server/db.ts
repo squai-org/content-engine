@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   type Action,
   type Annotation,
+  DAY_MS,
   DEFAULT_PLANNING,
   DEFAULT_TAXONOMY,
   type Hook,
@@ -152,7 +153,7 @@ const ZERO_USAGE: Usage = {
   session_id: '',
 };
 const KEEP_JOBS = 300;
-const LOG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const LOG_RETENTION_MS = 30 * DAY_MS;
 const LOG_LIMIT = 200;
 const LOG_LIMIT_MAX = 1000;
 

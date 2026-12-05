@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type ConnectionInfo } from '../api.ts';
+import { api, type ConnectionInfo, DAY_MS } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { notice: string; onChanged: () => void };
 
-const DAY_MS = 86400000;
 
 export function Connections({ notice, onChanged }: Props) {
   const [info, setInfo] = useState<ConnectionInfo | null>(null);

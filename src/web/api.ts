@@ -37,7 +37,9 @@ export type {
   VersionOrigin,
 } from '../server/domain.ts';
 export {
+  conversionsSummary,
   currentFigures,
+  DAY_MS,
   FORMATS,
   fromZonedInput,
   interactionsOf,

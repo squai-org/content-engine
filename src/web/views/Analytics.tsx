@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api,
+  conversionsSummary,
   type InsightsView,
   interactionsOf as interactions,
   type MediaInsight,
@@ -185,9 +186,7 @@ export function Analytics({ connected }: Props) {
               <p className="muted">
                 Lo mismo que lee el planner: piezas publicadas en los últimos {data.performance.days} días
                 ({data.performance.pieces}), ordenadas por (guardados + compartidos) / alcance.{' '}
-                {data.performance.conversions.pieces
-                  ? `Conversiones registradas: ${data.performance.conversions.total} en ${data.performance.conversions.pieces} ${data.performance.conversions.pieces === 1 ? 'pieza' : 'piezas'}.`
-                  : 'Conversiones registradas: ninguna todavía.'}
+                {conversionsSummary(data.performance)}
               </p>
               {data.performance.warning && <p className="banner">{data.performance.warning}</p>}
               <div className="taxonomy">

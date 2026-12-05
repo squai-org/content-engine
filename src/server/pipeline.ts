@@ -1,9 +1,8 @@
 import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
-import { localClock, type Slot, zonedToUtc } from './domain.ts';
+import { DAY_MS, localClock, type Slot, zonedToUtc } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -17,7 +16,7 @@ export function nextSlot(
 ): string | null {
   const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
   for (let offset = 0; offset < 28; offset += 1) {
-    const clock = localClock(new Date(now.getTime() + offset * 86400000), timezone);
+    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
     const times = slots
       .filter((slot) => slot.weekday === clock.weekday)
       .map((slot) => slot.time)

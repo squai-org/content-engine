@@ -1,34 +1,27 @@
 import type { Context } from './context.ts';
-import { localClock, type Performance, performanceOf, type RankedPiece } from './domain.ts';
+import { conversionsSummary, DAY_MS, localClock, percent, type Performance, performanceOf, type RankedPiece, rankedLine } from './domain.ts';
 
 /** Cuántos días mira el informe semanal hacia atrás desde que se genera. */
 export const REPORT_DAYS = 7;
 
-const DAY_MS = 86_400_000;
-
-function pieceLine(piece: RankedPiece): string {
-  const conversions = piece.conversions === null ? '' : ` · ${piece.conversions} conversiones`;
-  return `- [${piece.title}](${piece.permalink}) · ${(piece.rate * 100).toFixed(1)}% · guardados + compartidos ${piece.saves_shares} · alcance ${piece.reach}${conversions}`;
-}
-
 /** El cuerpo del informe: lo publicado y medido en la semana, con el cálculo del rendimiento reciente. */
 function reportText(performance: Performance): string {
-  const totals = performance.groups.format;
-  const sum = (field: 'reach' | 'saves_shares') => totals.reduce((acc, group) => acc + group[field], 0);
-  const { total, pieces } = performance.conversions;
+  const { reach, saved, shares } = performance.totals;
+  const link = (piece: RankedPiece) => rankedLine(piece, `[${piece.title}](${piece.permalink})`);
   return [
     performance.warning && `> ${performance.warning}`,
     '## Resumen',
     [
       `- Piezas publicadas con métricas: ${performance.pieces}`,
-      `- Alcance: ${sum('reach')}`,
-      `- Guardados + compartidos: ${sum('saves_shares')}`,
-      pieces
-        ? `- Conversiones registradas: ${total} en ${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}`
-        : '- Conversiones registradas: ninguna',
+      `- Publicadas sin métricas: ${performance.unmeasured}`,
+      `- Alcance: ${reach}`,
+      `- Guardados: ${saved}`,
+      `- Compartidos: ${shares}`,
+      `- Guardados + compartidos sobre alcance: ${percent(reach ? (saved + shares) / reach : 0)}`,
+      `- ${conversionsSummary(performance)}`,
     ].join('\n'),
-    `## Mejores\n${performance.best.map(pieceLine).join('\n') || 'Ninguna pieza con alcance.'}`,
-    `## Peores\n${performance.worst.map(pieceLine).join('\n') || 'Ninguna: las piezas de la semana caben todas entre las mejores.'}`,
+    `## Mejores\n${performance.best.map(link).join('\n') || 'Ninguna pieza con alcance.'}`,
+    `## Peores\n${performance.worst.map(link).join('\n') || 'Ninguna: las piezas de la semana caben todas entre las mejores.'}`,
   ]
     .filter(Boolean)
     .join('\n\n');

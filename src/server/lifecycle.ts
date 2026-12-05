@@ -3,6 +3,7 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  DAY_MS,
   type Allowed,
   annotationLabel,
   annotationList,
@@ -29,7 +30,7 @@ const RUNNING_STATUS: Record<PieceAction, Status> = {
 };
 
 /** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
-const STALE_MS = 24 * 60 * 60 * 1000;
+const STALE_MS = DAY_MS;
 
 export class LifecycleError extends Error {
   readonly code: 400 | 404 | 409;

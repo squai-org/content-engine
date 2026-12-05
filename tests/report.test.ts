@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
-import type { MediaInsight } from '../src/server/domain.ts';
+import type { FileVersion, MediaInsight } from '../src/server/domain.ts';
 import { insights, login, proposal, setup } from './support.ts';
 
 // El informe semanal de fábrica sale los lunes a las 08:00 en America/Bogota (13:00 UTC).
@@ -35,6 +35,16 @@ async function runReport(ctx: ReturnType<typeof setup>['ctx'], clock: ReturnType
   assert.equal(await ctx.queue.work(), true);
 }
 
+/** Lee un informe y sus versiones por la API de archivos, como Analítica. */
+async function readReport(ctx: ReturnType<typeof setup>['ctx'], name: string) {
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const file = (await (await app.request(`/api/files/informes/${name}`, { headers })).json()) as { content?: string };
+  const versions = (await (await app.request(`/api/files/informes/${name}/versions`, { headers })).json()) as FileVersion[];
+  const list = (await (await app.request('/api/files/informes', { headers })).json()) as string[];
+  return { report: file.content ?? '', versions, list };
+}
+
 test('el informe semanal deja en el workspace lo publicado y medido en la semana', async () => {
   const { ctx, clock, instagram } = setup(async () => proposal);
   published(ctx, 'ganadora', 3);
@@ -53,17 +63,43 @@ test('el informe semanal deja en el workspace lo publicado y medido en la semana
 
   await runReport(ctx, clock);
 
-  assert.deepEqual(ctx.workspace.list('informes'), ['2026-11-30.md']);
-  const report = ctx.workspace.read('informes', '2026-11-30.md') ?? '';
+  const { report, versions, list } = await readReport(ctx, '2026-11-30.md');
+  assert.deepEqual(list, ['2026-11-30.md']);
   assert.match(report, /Semana del 2026-11-23 al 2026-11-30/);
   assert.match(report, /Piezas publicadas con métricas: 2/);
   assert.match(report, /Alcance: 1500/);
-  assert.match(report, /Guardados \+ compartidos: 41/);
+  assert.match(report, /- Guardados: 31\n- Compartidos: 10\n/);
   assert.match(report, /Conversiones registradas: 3 en 1 pieza/);
-  assert.match(report, /## Mejores\n- \[ganadora\]\(https:\/\/instagram\.com\/p\/ganadora\) · 4.0% · guardados \+ compartidos 40 · alcance 1000 · 3 conversiones/);
+  assert.match(
+    report,
+    /## Mejores\n- 4,0 % · post · \[ganadora\]\(https:\/\/instagram\.com\/p\/ganadora\) · guardados 30 · compartidos 10 · alcance 1000 · conversiones: 3/,
+  );
   assert.match(report, /## Peores/);
   assert.doesNotMatch(report, /antigua/);
-  assert.equal(ctx.workspace.versions('informes', '2026-11-30.md')[0].origin, 'informe');
+  assert.equal(versions[0].origin, 'informe');
+});
+
+test('el informe cuenta las publicadas sin métricas y avisa la muestra chica con el umbral de una semana', async () => {
+  const { ctx, clock, instagram } = setup(async () => proposal);
+  published(ctx, 'una');
+  published(ctx, 'dos');
+  // Publicada en la semana, pero Instagram todavía no trae sus métricas.
+  const pending = ctx.store.createItem({ title: 'sin datos', format: 'post' } as Parameters<typeof ctx.store.createItem>[0]);
+  ctx.store.updateItem(pending.id, { scheduled_at: '2026-11-28T17:00:00Z' });
+  ctx.store.setStatus(pending.id, 'publicada', null);
+  instagram.connected = true;
+  instagram.stats = { ...insights, media: [metrics('una', { saved: 5 }), metrics('dos', { shares: 2 })] };
+
+  await runReport(ctx, clock);
+  const two = (await readReport(ctx, '2026-11-30.md')).report;
+  assert.match(two, /Publicadas sin métricas: 1/);
+  assert.match(two, /Muestra chica: 2 piezas publicadas con métricas en los últimos 7 días/);
+
+  published(ctx, 'tres');
+  instagram.stats = { ...insights, media: [...instagram.stats.media, metrics('tres', {})] };
+  await automations.fire(ctx.store, 'informe-semanal');
+  await ctx.queue.work();
+  assert.doesNotMatch((await readReport(ctx, '2026-11-30.md')).report, /Muestra chica/);
 });
 
 test('sin cuenta conectada el informe se genera con el aviso', async () => {

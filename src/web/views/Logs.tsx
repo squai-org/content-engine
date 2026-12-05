@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type LogEntry, type LogLevel, LOG_LEVELS, logLine } from '../api.ts';
+import { api, DAY_MS, type LogEntry, type LogLevel, LOG_LEVELS, logLine } from '../api.ts';
 
 const LEVEL_LABEL: Record<LogLevel, string> = { info: 'Info', warn: 'Aviso', error: 'Error' };
 const LIMITS = [100, 200, 500, 1000];
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Filters = { level: string; q: string; item: string; job: string; from: string; to: string; limit: string };
 

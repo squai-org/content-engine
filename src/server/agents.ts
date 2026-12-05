@@ -3,10 +3,12 @@ import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
   type AppliedRule,
+  DAY_MS,
   annotationLabel,
   annotationList,
   appliedRules,
   buildEdit,
+  conversionsSummary,
   CTA_WORD_WINDOW,
   ctaWordViolations,
   type EditPlan,
@@ -24,10 +26,11 @@ import {
   type Performance,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
+  percent,
   performanceOf,
   planViolations,
   proposalViolations,
-  type RankedPiece,
+  rankedLine,
   type RegenerationTarget,
   type Slide,
   type Transcript,
@@ -414,7 +417,7 @@ export function nextWeek(now: Date, timezone: string): { from: string; to: strin
   const untilMonday = ((8 - index) % 7) || 7;
   const day = (offset: number) =>
     new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(
-      new Date(now.getTime() + offset * 86400000),
+      new Date(now.getTime() + offset * DAY_MS),
     );
   return { from: day(untilMonday), to: day(untilMonday + 6) };
 }
@@ -427,21 +430,6 @@ const DIMENSION_LABELS: Record<PerformanceDimension, string> = {
   cta: 'CTA',
 };
 
-function percent(rate: number): string {
-  return `${(rate * 100).toFixed(1).replace('.', ',')} %`;
-}
-
-function rankedLine(piece: RankedPiece): string {
-  const details = [
-    piece.hook && `gancho: ${piece.hook}`,
-    piece.situation && `situación: ${piece.situation}`,
-    piece.pillar && `pilar: ${piece.pillar}`,
-    piece.cta && `CTA: ${piece.cta}`,
-    piece.conversions !== null && `conversiones: ${piece.conversions}`,
-  ].filter(Boolean);
-  return `- ${[percent(piece.rate), piece.format, piece.title, ...details].join(' · ')}`;
-}
-
 /** El bloque "Rendimiento reciente" del planner, con el mismo cálculo que muestra Analítica. */
 function performanceText(performance: Performance): string {
   const groups = PERFORMANCE_DIMENSIONS.map((dimension) => {
@@ -451,16 +439,13 @@ function performanceText(performance: Performance): string {
     );
     return `${DIMENSION_LABELS[dimension]}: ${values.join('; ')}`;
   });
-  const { total, pieces } = performance.conversions;
   return [
     `Rendimiento reciente (últimos ${performance.days} días, ${performance.pieces} piezas publicadas con métricas; tasa = (guardados + compartidos) / alcance):`,
     performance.warning,
-    `Mejores:\n${performance.best.map(rankedLine).join('\n') || 'ninguna con alcance'}`,
-    performance.worst.length ? `Peores:\n${performance.worst.map(rankedLine).join('\n')}` : '',
+    `Mejores:\n${performance.best.map((piece) => rankedLine(piece)).join('\n') || 'ninguna con alcance'}`,
+    performance.worst.length ? `Peores:\n${performance.worst.map((piece) => rankedLine(piece)).join('\n')}` : '',
     `Tasa y piezas por valor:\n${groups.join('\n')}`,
-    pieces
-      ? `Conversiones registradas: ${total} en ${pieces} ${pieces === 1 ? 'pieza' : 'piezas'}.`
-      : 'Conversiones registradas: ninguna todavía.',
+    conversionsSummary(performance),
     'Repite los ángulos de las mejores y cambia los de las peores. Con muestra chica, no descartes nada solo por estos números.',
   ]
     .filter(Boolean)
