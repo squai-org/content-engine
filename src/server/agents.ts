@@ -2,6 +2,7 @@ import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
+  type AppliedRule,
   annotationLabel,
   annotationList,
   appliedRules,
@@ -684,8 +685,12 @@ const figuresProblem = (figures: Figure[]) =>
     .map((figure) => `"${figure.text}"`)
     .join(', ')}.`;
 
-/** Cómo se revisa una versión de la pieza: las reglas en código y las cifras sin respaldo. */
-type Review<T> = { rules: (output: T) => string[]; figures: (output: T) => Figure[] };
+/**
+ * Cómo se revisa una versión de la pieza: las reglas en código y las cifras sin respaldo que piden
+ * reintento. `version` son las cifras sin respaldo de toda la versión, para el aviso del historial;
+ * por defecto, las mismas de `figures`.
+ */
+type Review<T> = { rules: (output: T) => string[]; figures: (output: T) => Figure[]; version?: (output: T) => Figure[] };
 
 function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   return (output) => {
@@ -694,15 +699,21 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
+/**
+ * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
+ * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento.
+ */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   recentCtaWords: string[],
   scope: (output: T) => T = (output) => output,
+  part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   return {
     rules: (output) => proposalProblems(item.format, scope(output), recentCtaWords),
-    figures: (output) => proposalFigures(ctx, item, scope(output)),
+    figures: (output) => proposalFigures(ctx, item, part(scope(output))),
+    version: (output) => proposalFigures(ctx, item, scope(output)),
   };
 }
 
@@ -733,7 +744,7 @@ async function askVersion<T>(
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
-  const figures = review.figures(output);
+  const figures = (review.version ?? review.figures)(output);
   if (figures.length) run.ctx.store.addEvent(item.id, FIGURES_EVENT, figures.map((figure) => figure.text).join(', '));
   return output;
 }
@@ -768,20 +779,23 @@ export function productionRequest(
 
 /**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
- * de revisarla (en una regeneración, a la parte pedida): se revisa y se devuelve lo que se guarda.
+ * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
+ * devuelve lo que se guarda. `part` es lo nuevo de esa propuesta, cuyas cifras piden reintento.
  */
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
   prompt: string,
   schema: object,
-  scope: (output: T) => T = (output) => output,
+  scope?: (output: T) => T,
+  part?: (proposal: T) => T,
 ): Promise<T> {
+  scope ??= (output) => output;
   const answer = await askVersion<T>(run, item, {
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope),
+    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
   });
   const output = scope(answer);
   return { ...output, slides: slidesOf(output) };
@@ -897,17 +911,39 @@ async function produce(run: Run): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
-/** Rehace solo `target` con el revisor; el resto de la propuesta queda tal cual. */
+/** Solo la parte regenerada de una propuesta: el copy o la lámina pedida. */
+function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
+  return target === 'copy'
+    ? { ...proposal, slides: [], script: '' }
+    : { ...proposal, copy: '', script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+}
+
+/** Las reglas aplicadas de la versión anterior y las nuevas que informa el agente, sin repetir. */
+function mergedRules(previous: unknown, added: unknown): AppliedRule[] {
+  const rules = [...appliedRules(previous), ...appliedRules(added)];
+  return rules.filter((rule, index) => rules.findIndex((other) => other.base === rule.base && other.rule === rule.rule) === index);
+}
+
+/** Regenera solo `target` con el revisor; el resto de la propuesta y sus reglas aplicadas quedan tal cual. */
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
   const current: Proposal = {
     copy: item.copy,
+    rules: item.spec?.rules ?? [],
     cta_word: item.cta_word,
     template: item.spec?.template ?? '',
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
   };
-  const proposal = await propose<Proposal>(run, item, regeneratePrompt(run.ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, (output) =>
-    withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
+  const proposal = await propose<Proposal>(
+    run,
+    item,
+    regeneratePrompt(run.ctx, run.job.agent, item, target),
+    PROPOSAL_SCHEMA,
+    (output) => ({
+      ...withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
+      rules: mergedRules(current.rules, output.rules),
+    }),
+    (proposal) => regeneratedPart(proposal, target),
   );
   // El render se rehace solo si cambió una lámina.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
