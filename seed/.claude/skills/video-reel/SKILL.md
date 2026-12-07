@@ -13,7 +13,7 @@ Si la pieza trae un video grabado y su transcripción, no uses esta skill: aplic
 4. Escena 1: el gancho en menos de 8 palabras. Sin saludo ni presentación.
 5. Una idea por escena. Si una escena necesita más de 25 palabras, divídela.
 6. Resalta una sola frase por título con `[[ ]]`: la que debe quedar si solo se lee eso.
-7. Última escena: la única llamada a la acción de la pieza.
+7. Última escena: la única llamada a la acción de la pieza. El gancho y el desarrollo tratan el tema; la oferta vigente del servicio de la pieza (según su ficha y la estrategia) solo aparece en esta escena.
 8. En `template` escribe el nombre de un template de formato reel.
 9. Suma las palabras: el reel animado debe durar entre 15 y 40 segundos, a unas 3 palabras por segundo. El rango de 15 a 90 segundos es solo para video grabado (skill edicion-video).
 
