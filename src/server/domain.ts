@@ -102,6 +102,9 @@ export type Item = {
   updated_at: string;
 };
 
+/** Un post con foto de fondo subida: su material es esa foto (en el reel, el material es el video grabado). */
+export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean => item.format === 'post' && !!item.footage;
+
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
 /** El evento del historial con las cifras sin respaldo que quedaron en una versión de la pieza. */

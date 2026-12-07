@@ -145,9 +145,10 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
   return data;
 }
 
-export async function uploadFootage(itemId: string, file: File): Promise<ItemView> {
+/** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */
+export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo'): Promise<ItemView> {
   const response = await fetch(
-    `/api/items/${itemId}/footage?name=${encodeURIComponent(file.name)}`,
+    `/api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
   const data = (await response.json()) as ItemView & { error?: string };

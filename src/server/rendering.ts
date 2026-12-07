@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { buildEdit, type Edit, sceneSeconds, type Slide } from './domain.ts';
-import type { Files } from './media.ts';
+import { type Files, readBackdrop } from './media.ts';
 import {
   buildCompositionHtml,
   buildSlideHtml,
@@ -23,7 +23,8 @@ export type Template = TemplateInfo & { html: string };
 
 /** A recorded video already planned: its edit, where it starts and, in production, its file. */
 export type Footage = { duration: number; edit: Edit; start: number; path?: string };
-export type Content = { service: string } & ({ slides: Slide[] } | { footage: Footage });
+/** `backdrop`: el asset de la foto de fondo que subió la persona; sustituye a la foto de cada lámina. */
+export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | { footage: Footage });
 
 export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
@@ -71,10 +72,18 @@ function summary(template: Template, content: Content, planned: Plan): [string, 
   ];
 }
 
-/** La foto de cada lámina incrustada, cuando la plantilla lleva foto de fondo; el resto de plantillas no la usan. */
-function embeddedPhotos(engines: Engines, template: Template, content: Content): Promise<string[]> {
+/**
+ * La foto de cada lámina incrustada, cuando la plantilla lleva foto de fondo; el resto de plantillas no
+ * la usan. La subida por la persona se lee del archivo; la de Pexels se descarga.
+ */
+function embeddedPhotos(engines: Engines, template: Template, content: Content, files: Files): Promise<string[]> {
   if (!template.photo || !('slides' in content)) return Promise.resolve([]);
-  return Promise.all(content.slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
+  const { backdrop, slides } = content;
+  if (backdrop) {
+    const uploaded = readBackdrop(files.path(backdrop));
+    return Promise.resolve(slides.map(() => uploaded));
+  }
+  return Promise.all(slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
 }
 
 /** Renders `content` with `template` into `files`; returns the assets written. */
@@ -86,7 +95,7 @@ export async function render(
   { signal, onStep }: RenderOptions = {},
 ): Promise<string[]> {
   signal?.throwIfAborted();
-  const planned = plan(engines, template, content, await embeddedPhotos(engines, template, content));
+  const planned = plan(engines, template, content, await embeddedPhotos(engines, template, content, files));
   onStep?.(...summary(template, content, planned));
   let assets: string[];
   if (planned.engine === 'hyperframes') {

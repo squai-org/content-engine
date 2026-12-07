@@ -46,8 +46,12 @@ Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) par
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Medios de la pieza**:
-Los archivos de una pieza: el video grabado que sube la persona, su transcripción y las láminas o el video de cada versión.
-_Avoid_: assets, adjuntos, material (material es solo el video grabado)
+Los archivos de una pieza: su material (el video grabado o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones.
+_Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
+
+**Foto de fondo**:
+La foto sobre la que se compone un post con plantilla con foto. La busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto.
+_Avoid_: imagen de fondo, fondo, background
 
 **Cuenta de Instagram**:
 La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.

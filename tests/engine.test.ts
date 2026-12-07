@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,7 +22,7 @@ import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
 import { syncSeed } from '../src/server/workspace.ts';
-import { login, proposal, reach, setup, slide, transcript } from './support.ts';
+import { login, PHOTO, proposal, reach, setup, slide, transcript } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -1189,12 +1189,13 @@ test('una plantilla sin foto no exige los campos de foto', async () => {
 
 test('post con foto subida: no exige la URL de Pexels', async () => {
   let asks = 0;
-  const { ctx } = setup(async () => {
+  const { ctx, upload } = await photoApp(async () => {
     asks++;
     return withSlide({ photo: undefined });
   });
-  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
-  ctx.store.updateItem(item.id, { footage: `${item.id}/material-foto.jpg` });
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
+  assert.equal((await upload(item.id, 'fondo.jpg', JPG)).status, 200);
+  lifecycle.requestRun(ctx, 'produce', item.id);
   await ctx.queue.work();
   assert.equal(asks, 1);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
@@ -1338,4 +1339,149 @@ test('la semilla trae la skill post-foto-squai con sus referencias y los agentes
     [saved?.spec?.slides[0].photo, saved?.spec?.slides[0].align, saved?.spec?.slides[0].position],
     [PEXELS, 'right', '59% center'],
   );
+});
+
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('imagen')]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('imagen')]);
+const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 imagen')]);
+
+async function photoApp(executor: Parameters<typeof setup>[0] = async () => photoPost, ports: Parameters<typeof setup>[2] = {}) {
+  const made = setup(executor, {}, ports);
+  const app = createApp(made.ctx);
+  const headers = { cookie: await login(app) };
+  const upload = (id: string, name: string, body: BodyInit = PNG) =>
+    app.request(`/api/items/${id}/photo?name=${name}`, { method: 'POST', headers, body });
+  return { ...made, app, upload };
+}
+
+test('foto de fondo: el post la guarda como material en jpg, png o webp y la ventana la ve permitida', async () => {
+  const { ctx, upload } = await photoApp();
+  const post = ctx.store.createItem({ title: 'Post', format: 'post' });
+  for (const [name, bytes, saved] of [
+    ['a.PNG', PNG, 'material-foto.png'],
+    ['a.jpeg', JPG, 'material-foto.jpeg'],
+    ['a.webp', WEBP, 'material-foto.webp'],
+  ] as const) {
+    const response = await upload(post.id, name, bytes);
+    assert.equal(response.status, 200, name);
+    const view = (await response.json()) as { footage: string; allowed: { footage: boolean }; status: string };
+    assert.equal(view.footage, `${post.id}/${saved}`);
+    assert.equal(view.allowed.footage, true);
+    assert.equal(view.status, 'idea');
+    assert.deepEqual(readFileSync(join(ctx.config.dataDir, 'media', view.footage)), bytes);
+  }
+  const folder = join(ctx.config.dataDir, 'media', post.id);
+  assert.deepEqual(readdirSync(folder), ['material-foto.webp']);
+  assert.ok(ctx.store.listEvents(post.id).some((event) => event.kind === 'material'));
+});
+
+test('foto de fondo: rechaza otros tipos, archivos que no son la imagen que dicen y más de 15 MB, y conserva la anterior', async () => {
+  const { ctx, app, upload } = await photoApp();
+  const post = ctx.store.createItem({ title: 'Post', format: 'post' });
+  const reel = ctx.store.createItem({ title: 'Reel', format: 'reel' });
+  const carousel = ctx.store.createItem({ title: 'Carrusel', format: 'carrusel' });
+  assert.equal((await upload(post.id, 'a.png')).status, 200);
+  const before = ctx.store.getItem(post.id)?.footage;
+  assert.equal((await upload(post.id, 'a.gif', PNG)).status, 400);
+  assert.equal((await upload(post.id, 'a.mp4', PNG)).status, 400);
+  assert.equal((await upload(post.id, 'a.jpg', PNG)).status, 400);
+  assert.equal((await upload(post.id, 'a.png', 'no es una imagen')).status, 400);
+  const tooBig = await upload(post.id, 'a.png', Buffer.concat([PNG, Buffer.alloc(15 * 1024 * 1024)]));
+  assert.equal(tooBig.status, 400);
+  assert.match(((await tooBig.json()) as { error: string }).error, /15 MB/);
+  const noBody = await app.request(`/api/items/${post.id}/photo?name=a.png`, { method: 'POST', headers: { cookie: await login(app) } });
+  assert.equal(noBody.status, 400);
+  assert.equal(ctx.store.getItem(post.id)?.footage, before);
+  assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'media', post.id)), ['material-foto.png']);
+  assert.equal((await upload(reel.id, 'a.png')).status, 400);
+  assert.equal((await upload(carousel.id, 'a.png')).status, 400);
+  assert.equal((await upload('no-existe', 'a.png')).status, 404);
+});
+
+test('foto de fondo: responde 409 con una ejecución en curso o en cola sin cancelarla, y en publicando y publicada', async () => {
+  const { ctx, upload } = await photoApp();
+  const queued = lifecycle.create(ctx, { title: 'En cola', format: 'post' });
+  assert.equal(ctx.store.latestJob(queued.id)?.status, 'queued');
+  assert.equal((await upload(queued.id, 'a.png')).status, 409);
+  assert.equal(ctx.store.latestJob(queued.id)?.status, 'queued');
+  assert.equal(ctx.store.getItem(queued.id)?.footage, '');
+
+  const running = ctx.store.createItem({ title: 'En curso', format: 'post' });
+  ctx.store.enqueue('produce', 'productor', running.id, null);
+  assert.equal(ctx.store.claimJob(new Date().toISOString())?.item_id, queued.id);
+  assert.equal(ctx.store.claimJob(new Date().toISOString())?.item_id, running.id);
+  assert.equal(ctx.store.latestJob(running.id)?.status, 'running');
+  assert.equal((await upload(running.id, 'a.png')).status, 409);
+  assert.equal(ctx.store.latestJob(running.id)?.status, 'running');
+  for (const status of ['publicando', 'publicada'] as const) {
+    const item = ctx.store.createItem({ title: status, format: 'post' });
+    ctx.store.setStatus(item.id, status, null);
+    assert.equal((await upload(item.id, 'a.png')).status, 409, status);
+    assert.equal(ctx.store.getItem(item.id)?.footage, '');
+  }
+});
+
+test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpieza y solo se ofrecen plantillas con foto', async () => {
+  const prompts: string[] = [];
+  const fetched: string[] = [];
+  const { ctx, rendered, upload } = await photoApp(
+    async ({ prompt }) => {
+      prompts.push(prompt);
+      // El agente propone una plantilla sin foto: con la foto subida la pieza solo puede usar una con foto.
+      return { ...withSlide({ photo: undefined }), template: 'editorial.html' };
+    },
+    {
+      photos: async (url) => {
+        fetched.push(url);
+        return PHOTO;
+      },
+    },
+  );
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
+  assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
+  assert.deepEqual(ctx.workspace.templatesFor('post', false, true).map((info) => info.name), ['post-foto-squai.html']);
+
+  writeFileSync(join(ctx.config.dataDir, 'media', item.id, 'vieja.jpg'), 'x');
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  const saved = ctx.store.getItem(item.id);
+  assert.equal(saved?.status, 'revision');
+  assert.equal(saved?.spec?.template, 'post-foto-squai.html');
+  assert.equal(saved?.footage, `${item.id}/material-foto.png`);
+  assert.deepEqual(fetched, []);
+  assert.equal(rendered.length, 1);
+  assert.ok(rendered[0].html.includes(`url('data:image/png;base64,${PNG.toString('base64')}')`));
+  assert.match(prompts[0], /Templates disponibles en templates\/ para este formato: post-foto-squai\.html\./);
+  assert.match(prompts[0], /foto de fondo subida/);
+  assert.match(prompts[0], /no busques/i);
+  assert.match(prompts[0], /material-foto\.png/);
+  // La limpieza de versiones borra lo viejo pero conserva el material: la foto sigue ahí tras producir.
+  assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'media', item.id)), ['material-foto.png']);
+
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto' }], status: 'ajustes' });
+  await ctx.queue.work();
+  assert.match(prompts[1], /foto de fondo subida/);
+  assert.match(prompts[1], /Templates disponibles en templates\/ para este formato: post-foto-squai\.html\./);
+  assert.ok(rendered[1].html.includes(`base64,${PNG.toString('base64')}`));
+  assert.deepEqual(fetched, []);
+});
+
+test('foto de fondo subida: sin plantilla con foto el formato queda sin plantilla para producir', async () => {
+  const { ctx, upload } = await photoApp();
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
+  assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
+  ctx.workspace.remove('templates', 'post-foto-squai.html');
+  assert.equal(lifecycle.view(ctx, ctx.store.getItem(item.id)!).missing_template, true);
+  assert.throws(() => lifecycle.requestRun(ctx, 'produce', item.id), /con foto de fondo/);
+});
+
+test('foto de fondo: al cambiar el formato del post el material se descarta para no tratar la foto como video', async () => {
+  const { ctx, upload } = await photoApp();
+  const item = ctx.store.createItem({ title: 'Post', format: 'post' });
+  assert.equal((await upload(item.id, 'a.png', PNG)).status, 200);
+  const file = join(ctx.config.dataDir, 'media', item.id, 'material-foto.png');
+  assert.equal(existsSync(file), true);
+  lifecycle.edit(ctx, item.id, { format: 'reel' });
+  assert.equal(ctx.store.getItem(item.id)?.footage, '');
+  assert.equal(existsSync(file), false);
 });

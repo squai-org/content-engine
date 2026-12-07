@@ -336,7 +336,8 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
     return meta ? { name, ...meta } : null;
   }
 
-  function templatesFor(format: Format, footage = false): TemplateInfo[] {
+  /** `backdrop`: la pieza trae una foto de fondo subida, así que solo sirven las plantillas con foto. */
+  function templatesFor(format: Format, footage = false, backdrop = false): TemplateInfo[] {
     return list('templates')
       .map(templateInfo)
       .filter(
@@ -344,6 +345,7 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
           (info?.formats.includes(format) ?? false) &&
           info?.footage === footage &&
           (!info?.photo || format === 'post') &&
+          (!backdrop || info?.photo === true) &&
           (format === 'reel') === (info?.engine === 'hyperframes'),
       );
   }
@@ -435,12 +437,12 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       rmSync(SPECS[kind].nested ? dirname(path) : path, { recursive: true, force: true });
     },
 
-    pickTemplate(preferred: string, format: Format, footage = false): TemplateInfo {
-      const options = templatesFor(format, footage);
+    pickTemplate(preferred: string, format: Format, footage = false, backdrop = false): TemplateInfo {
+      const options = templatesFor(format, footage, backdrop);
       const wanted = preferred.trim().split(/\s/)[0];
       const match = options.find((option) => option.name === wanted) ?? options[0];
       if (!match) {
-        throw new Error(`No hay template para el formato ${format}${footage ? ' con video grabado' : ''}.`);
+        throw new Error(`No hay template para el formato ${format}${footage ? ' con video grabado' : ''}${backdrop ? ' con foto de fondo' : ''}.`);
       }
       return match;
     },

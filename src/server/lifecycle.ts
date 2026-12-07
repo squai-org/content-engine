@@ -10,7 +10,7 @@ import {
   type Item,
   type ItemView,
   type Job,
-  type MissingTemplate,
+  hasBackdrop,
   isPieceAction,
   type PieceAction,
   type RegenerationTarget,
@@ -74,16 +74,14 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** La plantilla que necesita producir la pieza: la de su formato, y en el reel, la de video grabado si lo tiene. */
-function templateNeed(item: Item): MissingTemplate {
-  return { format: item.format, footage: item.format === 'reel' && !!item.footage };
-}
-
 /** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
-  const { format, footage } = templateNeed(item);
-  if (ctx.workspace.templatesFor(format, footage).length) return null;
-  return `Formato sin plantilla: no hay una plantilla para ${format}${footage ? ' con video grabado' : ''}.`;
+  // El reel con video grabado usa la plantilla de video grabado; el post con foto subida, una con foto.
+  const footage = item.format === 'reel' && !!item.footage;
+  const backdrop = hasBackdrop(item);
+  if (ctx.workspace.templatesFor(item.format, footage, backdrop).length) return null;
+  const need = footage ? ' con video grabado' : backdrop ? ' con foto de fondo' : '';
+  return `Formato sin plantilla: no hay una plantilla para ${item.format}${need}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -172,7 +170,12 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
   }
-  const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
+  // El material es de un formato (video grabado del reel, foto de fondo del post): al cambiarlo no sirve.
+  const dropsMaterial = patch.format !== undefined && patch.format !== item.format && item.footage !== '';
+  const updated = Object.keys(patch).length
+    ? ctx.store.updateItem(id, dropsMaterial ? { ...patch, footage: '' } : patch)
+    : item;
+  if (dropsMaterial) mediaFolder(ctx.config).discard(item.footage);
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
@@ -190,7 +193,7 @@ export function allowed(item: Item): Allowed {
     content,
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
-    footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+    footage: (item.format === 'reel' || item.format === 'post') && !DATE_LOCKED.includes(item.status),
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
   };
@@ -433,5 +436,24 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   ctx.store.addEvent(id, 'material', 'Video grabado subido');
   const current = ctx.store.getItem(id);
   if (current && RUNNABLE_FROM.produce.includes(current.status)) tryQueueRun(ctx, 'produce', current);
+  return ctx.store.getItem(id) as Item;
+}
+
+/**
+ * Guarda la foto de fondo de un post como material de la pieza. A diferencia del video grabado no cancela
+ * nada: con una ejecución en curso o en cola la foto cambiaría a mitad de la composición, así que se rechaza.
+ */
+export async function replacePhoto(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.format !== 'post') throw new LifecycleError('Solo un post admite foto de fondo.', 400);
+  if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
+  const active = ctx.store.latestJob(id);
+  if (active?.status === 'queued' || active?.status === 'running') {
+    throw new LifecycleError('La pieza se está produciendo: sube la foto cuando termine.', 409);
+  }
+  const footage = await write();
+  ctx.store.updateItem(id, { footage });
+  ctx.store.addEvent(id, 'material', 'Foto de fondo subida');
   return ctx.store.getItem(id) as Item;
 }

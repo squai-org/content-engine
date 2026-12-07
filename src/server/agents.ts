@@ -29,6 +29,7 @@ import {
   percent,
   performanceOf,
   planViolations,
+  hasBackdrop,
   photoViolations,
   proposalViolations,
   rankedLine,
@@ -258,7 +259,7 @@ const SHEET_RULES =
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
 export type PromptContext = Pick<Context, 'workspace'> & {
-  config: Pick<Context['config'], 'timezone'>;
+  config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados; el set de regresión no tiene. */
   store?: Pick<Context['store'], 'listLearnings'>;
@@ -321,9 +322,19 @@ function ctaBrief(item: Item, recent: string[]): string {
 
 function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
   const names = ctx.workspace
-    .templatesFor(item.format, footage)
+    .templatesFor(item.format, footage, hasBackdrop(item))
     .map((template) => template.name);
   return names.length ? names.join(', ') : 'ninguno';
+}
+
+/** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
+function backdropBrief(ctx: PromptContext, item: Item): string {
+  if (!hasBackdrop(item)) return '';
+  const file = ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir, publicUrl: '' }).path(item.footage) : item.footage;
+  return [
+    `Esta pieza trae una foto de fondo subida por la persona: ${file}. Es la foto de la lámina y ya se incrusta en el render.`,
+    'No busques fotos ni uses WebSearch ni WebFetch; deja `photo` vacío. Mírala con Read y decide solo `align` y `position` según la skill post-foto-squai.',
+  ].join(' ');
 }
 
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
@@ -333,6 +344,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -353,6 +365,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
@@ -696,8 +709,11 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
 
 /** Si la plantilla elegida lleva foto, la foto que respalda la lámina: la subida por la persona, si hay. */
 function photoRules(ctx: PromptContext, item: Item, output: Proposal): { uploaded: boolean } | undefined {
-  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', item.format).photo) return undefined;
-  return { uploaded: Boolean(item.footage) };
+  const uploaded = hasBackdrop(item);
+  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', item.format, false, uploaded).photo) {
+    return undefined;
+  }
+  return { uploaded };
 }
 
 /**
@@ -895,7 +911,7 @@ function rendered(run: Run, template: Template, content: Content): (files: Files
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const template = proposal.slides.length
-    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format))
+    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format, false, hasBackdrop(item)))
     : null;
   return lifecycle.recordVersion(
     ctx,
@@ -905,7 +921,11 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
       cta_word: normalizeCtaWord(proposal.cta_word),
       spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
       render: template && rerender
-        ? rendered(run, template, { service: item.service, slides: proposal.slides })
+        ? rendered(run, template, {
+            service: item.service,
+            slides: proposal.slides,
+            ...(hasBackdrop(item) ? { backdrop: item.footage } : {}),
+          })
         : undefined,
     },
     run.signal,

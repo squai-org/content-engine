@@ -17,7 +17,7 @@ import {
   type Taxonomy,
   toZonedInput,
   upload,
-  uploadFootage,
+  uploadMaterial,
   usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
@@ -227,7 +227,8 @@ export function ItemModal({
 
   const sendFootage = (file: File) => {
     setUploading(true);
-    run(() => uploadFootage(itemId as string, file)).finally(() => setUploading(false));
+    const kind = item?.format === 'post' ? 'photo' : 'footage';
+    run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
   };
 
   const status = item?.status;
@@ -453,7 +454,7 @@ export function ItemModal({
               <input
                 ref={footageInput}
                 type="file"
-                accept=".mp4,.mov,.m4v,.webm,video/*"
+                accept={item.format === 'post' ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp' : '.mp4,.mov,.m4v,.webm,video/*'}
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -461,22 +462,44 @@ export function ItemModal({
                   event.target.value = '';
                 }}
               />
-              <span className="nav-icon big" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
-                <Icon name="video" size={18} />
-              </span>
+              {item.format === 'post' && item.footage ? (
+                <img
+                  className="footage-thumb"
+                  src={`/media/${item.footage}?v=${encodeURIComponent(item.updated_at)}`}
+                  alt="Foto de fondo"
+                />
+              ) : (
+                <span className="nav-icon big" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
+                  <Icon name={item.format === 'post' ? 'image' : 'video'} size={18} />
+                </span>
+              )}
               <span className="list-main">
-                <b>{item.footage ? 'Video grabado cargado' : 'Video grabado'}</b>
+                <b>
+                  {item.format === 'post'
+                    ? 'Foto de fondo'
+                    : item.footage
+                      ? 'Video grabado cargado'
+                      : 'Video grabado'}
+                </b>
                 <span className="muted">
                   {uploading
                     ? 'Subiendo. No cierres esta ventana.'
-                    : item.footage
-                      ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
-                      : 'Sube tu grabación y el agente la edita: subtítulos, títulos y animaciones. Sin video, el reel se anima desde el guion.'}
+                    : item.format === 'post'
+                      ? item.footage
+                        ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve.'
+                        : 'Sube tu foto (jpg, png o webp, hasta 15 MB). Sin foto, el agente busca una en Pexels.'
+                      : item.footage
+                        ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
+                        : 'Sube tu grabación y el agente la edita: subtítulos, títulos y animaciones. Sin video, el reel se anima desde el guion.'}
                 </span>
               </span>
-              <button type="button" disabled={uploading} onClick={() => footageInput.current?.click()}>
+              <button
+                type="button"
+                disabled={uploading || (item.format === 'post' && (status === 'produciendo' || status === 'ajustes'))}
+                onClick={() => footageInput.current?.click()}
+              >
                 <Icon name="upload" size={14} />
-                {item.footage ? 'Cambiar' : 'Subir video'}
+                {item.footage ? 'Cambiar' : item.format === 'post' ? 'Subir foto' : 'Subir video'}
               </button>
             </div>
           )}
