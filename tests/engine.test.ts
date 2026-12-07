@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -1065,6 +1065,9 @@ const photoPost = {
   ],
 };
 
+/** El pase visual se reconoce por su esquema: pregunta si el agente vio el render. */
+const isVisualPass = (input: ExecutorInput) => 'seen' in ((input.schema as { properties?: object }).properties ?? {});
+
 test('post con foto: la lámina se renderiza con la plantilla con foto y la foto incrustada', async () => {
   const fetched: string[] = [];
   const { ctx, rendered } = setup(async () => photoPost, {}, {
@@ -1128,8 +1131,8 @@ const withSlide = (patch: Record<string, unknown>) => ({ ...photoPost, slides: [
 
 test('post con foto válido pasa sin reintento', async () => {
   let asks = 0;
-  const { ctx } = setup(async () => {
-    asks++;
+  const { ctx } = setup(async (input) => {
+    if (!isVisualPass(input)) asks++;
     return photoPost;
   });
   const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
@@ -1173,7 +1176,7 @@ for (const [name, patch, reason] of BROKEN_PHOTOS) {
 
 test('post con foto: la propuesta corregida en el reintento llega a revisión', async () => {
   let asks = 0;
-  const { ctx } = setup(async () => (++asks === 1 ? withSlide({ align: 'top' }) : photoPost));
+  const { ctx } = setup(async (input) => (isVisualPass(input) || ++asks > 1 ? photoPost : withSlide({ align: 'top' })));
   const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
   await ctx.queue.work();
   assert.equal(asks, 2);
@@ -1189,8 +1192,8 @@ test('una plantilla sin foto no exige los campos de foto', async () => {
 
 test('post con foto subida: no exige la URL de Pexels', async () => {
   let asks = 0;
-  const { ctx, upload } = await photoApp(async () => {
-    asks++;
+  const { ctx, upload } = await photoApp(async (input) => {
+    if (!isVisualPass(input)) asks++;
     return withSlide({ photo: undefined });
   });
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
@@ -1425,8 +1428,10 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   const prompts: string[] = [];
   const fetched: string[] = [];
   const { ctx, rendered, upload } = await photoApp(
-    async ({ prompt }) => {
-      prompts.push(prompt);
+    async (input) => {
+      // El pase visual mira el render de la foto subida y deja la composición como está.
+      if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
+      prompts.push(input.prompt);
       // El agente propone una plantilla sin foto: con la foto subida la pieza solo puede usar una con foto.
       return { ...withSlide({ photo: undefined }), template: 'editorial.html' };
     },
@@ -1484,4 +1489,77 @@ test('foto de fondo: al cambiar el formato del post el material se descarta para
   lifecycle.edit(ctx, item.id, { format: 'reel' });
   assert.equal(ctx.store.getItem(item.id)?.footage, '');
   assert.equal(existsSync(file), false);
+});
+
+/** Un post con foto cuyo pase visual responde `look`; devuelve las preguntas del pase y los renders. */
+async function visualPass(look: (input: ExecutorInput) => object) {
+  const passes: ExecutorInput[] = [];
+  const { ctx, rendered } = setup(async (input) => {
+    if (!isVisualPass(input)) return photoPost;
+    passes.push(input);
+    return look(input);
+  });
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  return { ctx, item: ctx.store.getItem(item.id), passes, rendered };
+}
+
+test('pase visual: otra composición se renderiza exactamente una vez más y queda en la versión', async () => {
+  const { ctx, item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'left', position: '30% center', problems: 'El título tapa la cara.' }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(rendered.length, 2);
+  // El agente mira el JPG del primer render, que vive fuera del workspace: se le da esa carpeta.
+  const image = rendered[0].path;
+  assert.ok(passes[0].prompt.includes(image));
+  assert.match(passes[0].prompt, /right/);
+  assert.deepEqual(passes[0].dirs, [dirname(image)]);
+  assert.equal(rendered[1].path, image);
+  assert.match(rendered[1].html, /data-align="left"/);
+  assert.match(rendered[1].html, /background-position: 30% center/);
+  assert.deepEqual([item?.spec?.slides[0].align, item?.spec?.slides[0].position], ['left', '30% center']);
+  assert.equal(item?.spec?.slides[0].title, photoPost.slides[0].title);
+  assert.ok(!ctx.store.listEvents(item!.id).some((event) => /revisión visual/i.test(event.detail)));
+});
+
+test('pase visual: la misma composición no se vuelve a renderizar', async () => {
+  const { item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'right', position: '59% center', problems: '' }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(rendered.length, 1);
+});
+
+test('pase visual: si el agente no vio el render no se re-renderiza y queda aviso de revisión pendiente', async () => {
+  const { ctx, item, rendered } = await visualPass(() => ({ seen: false, align: 'left', position: 'center', problems: '' }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(rendered.length, 1);
+  assert.deepEqual([item?.spec?.slides[0].align, item?.spec?.slides[0].position], ['right', '59% center']);
+  assert.ok(ctx.store.listEvents(item!.id).some((event) => event.kind === 'aviso' && /revisión visual pendiente/i.test(event.detail)));
+});
+
+test('pase visual: una composición inválida se reintenta con el motivo y, si persiste, queda el primer render', async () => {
+  const { ctx, item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'top', position: '120% center', problems: '' }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 2);
+  assert.match(passes[1].prompt, /alineación/);
+  assert.equal(rendered.length, 1);
+  assert.equal(item?.spec?.slides[0].align, 'right');
+  assert.ok(ctx.store.listEvents(item!.id).some((event) => event.kind === 'aviso' && /revisión visual pendiente/i.test(event.detail)));
+});
+
+test('pase visual: nunca más de dos renders por producción, y no corre en posts sin foto', async () => {
+  let looks = 0;
+  const { rendered } = await visualPass(() => ({ seen: true, align: ++looks % 2 ? 'left' : 'center', position: 'center', problems: '' }));
+  assert.equal(looks, 1);
+  assert.equal(rendered.length, 2);
+
+  const inputs: ExecutorInput[] = [];
+  const plain = setup(async (input) => {
+    inputs.push(input);
+    return { ...proposal, slides: proposal.slides.slice(0, 1) };
+  });
+  lifecycle.create(plain.ctx, { title: 'Sin foto', format: 'post' });
+  await plain.ctx.queue.work();
+  assert.equal(plain.rendered.length, 1);
+  assert.ok(!inputs.some(isVisualPass));
 });
