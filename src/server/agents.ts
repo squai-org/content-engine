@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
@@ -62,6 +63,8 @@ export type ExecutorInput = AgentSettings & {
   prompt: string;
   schema: object;
   cwd: string;
+  /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
+  dirs?: string[];
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -129,6 +132,21 @@ const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, ...LEARNING_PROPERTIES },
   required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
+  additionalProperties: false,
+};
+
+/** Lo que responde el pase visual: si vio el render y la composición con la que debe quedar. */
+type Look = { seen: boolean; align: string; position: string; problems: string };
+
+const LOOK_SCHEMA = {
+  type: 'object',
+  properties: {
+    seen: { type: 'boolean' },
+    align: { type: 'string', enum: [...SLIDE_ALIGNS] },
+    position: { type: 'string' },
+    problems: { type: 'string' },
+  },
+  required: ['seen', 'align', 'position', 'problems'],
   additionalProperties: false,
 };
 
@@ -570,7 +588,7 @@ function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
-function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
+function ask<T>(run: Run, prompt: string, schema: object, dirs?: string[]): Promise<T> {
   log(run, 'prompt', run.job.agent, prompt);
   return run.ctx.executor({
     agent: run.job.agent,
@@ -578,6 +596,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     schema,
     ...run.ctx.workspace.agentSettings(run.job.agent),
     cwd: run.ctx.workspace.root,
+    ...(dirs ? { dirs } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -593,6 +612,8 @@ type Question<T> = {
   failure: string;
   /** Lo que se agrega al prompt para el siguiente intento. */
   feedback?: (problems: string[], output: T) => string;
+  /** Carpetas fuera del workspace que el agente puede leer. */
+  dirs?: string[];
 };
 
 const breakingRules = (problems: string[]) =>
@@ -604,12 +625,12 @@ const breakingRules = (problems: string[]) =>
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema);
+    const output = await ask<T>(run, prompt + suffix, schema, dirs);
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
@@ -897,19 +918,89 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
   const template = proposal.slides.length
     ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format))
     : null;
+  // El pase visual puede cambiar la composición: la versión guarda las láminas como quedaron en el render.
+  const slides = [...proposal.slides];
   return lifecycle.recordVersion(
     ctx,
     item,
     {
       copy: proposal.copy,
       cta_word: normalizeCtaWord(proposal.cta_word),
-      spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
-      render: template && rerender
-        ? rendered(run, template, { service: item.service, slides: proposal.slides })
-        : undefined,
+      spec: { template: template?.name ?? '', slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
+      render: template && rerender ? lookedRender(run, item, template, slides) : undefined,
     },
     run.signal,
   );
+}
+
+/**
+ * El render de las láminas. Con foto de fondo, el agente mira el primer render y, si corrige la
+ * composición, se renderiza una sola vez más con ella; `slides` queda con la composición final.
+ */
+function lookedRender(run: Run, item: Item, template: Template, slides: Slide[]): (files: Files) => Promise<string[]> {
+  const draw = rendered(run, template, { service: item.service, slides });
+  return async (files) => {
+    const assets = await draw(files);
+    if (!template.photo) return assets;
+    const composition = await look(run, item, slides[0], files.path(assets[0]));
+    if (!composition) return assets;
+    slides[0] = { ...slides[0], ...composition };
+    return draw(files);
+  };
+}
+
+function lookPrompt(slide: Slide, image: string): string {
+  return [
+    `Revisión visual del post con foto de fondo. Mira con \`Read\` el render en \`${image}\` (JPG de 1080×1350).`,
+    `Composición actual: align \`${slide.align}\`, position \`${slide.position}\`.`,
+    'Repasa el checklist de `.claude/skills/post-foto-squai/references/composition-and-alignment.md` sobre lo que ves:',
+    '1. ¿El sujeto (cara, manos) queda visible y ninguna línea del título lo cubre?',
+    '2. ¿La línea más ancha del título y del cuerpo se lee sobre la foto?',
+    '3. ¿Se leen el handle, el logo y `squai.io`? ¿Respetan 180 px a los lados y 80 px abajo?',
+    '4. ¿La foto se nota del lado del sujeto, o el scrim la apagó demasiado?',
+    '5. ¿El resaltado se separa de la línea de arriba, aunque ocupe dos líneas?',
+    'Si algo falla, devuelve la `align` y la `position` que lo corrigen, según la misma referencia; si todo está bien, devuelve las actuales. Solo cambias esas dos: ni el copy ni la foto.',
+    'En `problems`, lo que viste mal en una frase; vacío si nada.',
+    'Si no pudiste ver la imagen, responde `seen` en false con la composición actual: no digas que se ve bien.',
+  ].join('\n');
+}
+
+/**
+ * El pase visual: el agente mira el render y devuelve la composición con la que debe quedar. Solo
+ * devuelve una composición nueva y válida; si no vio el render, propuso una inválida o falló, la
+ * pieza sigue con el primer render y queda en su historial que la revisión visual está pendiente.
+ */
+async function look(run: Run, item: Item, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
+  const proposed = (output: Look): Slide => ({ ...slide, align: output.align as Slide['align'], position: output.position });
+  let pending: string;
+  try {
+    const { answers, problems } = await askChecked<Look>(run, {
+      prompt: lookPrompt(slide, image),
+      schema: LOOK_SCHEMA,
+      dirs: [dirname(image)],
+      failure: 'La revisión visual incumple reglas',
+      // La foto ya pasó la revisión de la propuesta: aquí solo cuentan alineación y posición.
+      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true) : []),
+    });
+    const output = answers[answers.length - 1];
+    if (output.seen === true && !problems.length) {
+      const { align, position } = proposed(output);
+      if (align === slide.align && position === slide.position) {
+        log(run, 'step', 'Revisión visual', 'La composición queda igual.');
+        return null;
+      }
+      log(run, 'step', 'Revisión visual', `${output.problems} Nueva composición: ${align}, ${position}.`.trim());
+      return { align, position };
+    }
+    pending = output.seen === true ? 'el agente propuso una composición que incumple reglas' : 'el agente no pudo ver el render';
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    run.ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    pending = 'falló el pase del agente';
+  }
+  log(run, 'step', 'Revisión visual pendiente', pending);
+  run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${pending}.`);
+  return null;
 }
 
 function requireItem(ctx: Context, job: Job): Item {

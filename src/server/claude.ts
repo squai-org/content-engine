@@ -171,9 +171,11 @@ export const UNTRUSTED_READS = [`Read(./${RESEARCH_DIR}/**)`, `Read(./${VERSIONS
  * y van como flags explícitos: con `--agent`, la sesión principal no garantiza tomarlos del
  * frontmatter. El presupuesto es del server y vale igual para todos los agentes. Las herramientas
  * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
+ * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`.
  */
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema'> & AgentSettings,
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [] }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs'> &
+    AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
@@ -193,6 +195,8 @@ export function claudeArgs(
     ...(model ? ['--model', model] : []),
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
+    // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
+    ...(dirs.length ? ['--add-dir', ...dirs] : []),
     '--tools',
     allowed.join(','),
     '--disallowedTools',

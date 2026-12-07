@@ -137,6 +137,13 @@ test('argumentos de claude: presupuesto del server; modelo, turnos y esfuerzo de
   for (const name of ['--model', '--max-turns', '--effort', '--fallback-model']) assert.ok(!bare.includes(name), name);
 });
 
+test('argumentos de claude: las carpetas fuera del workspace que el agente puede leer van en --add-dir', () => {
+  const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'], dirs: ['/data/media/abc'] }, 3);
+  assert.equal(args[args.indexOf('--add-dir') + 1], '/data/media/abc');
+  assert.ok(args[args.indexOf('--add-dir') + 2].startsWith('--'));
+  assert.ok(!claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'] }, 3).includes('--add-dir'));
+});
+
 test('argumentos de claude: solo herramientas seguras y nunca leer el research', () => {
   const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Bash', 'Write', 'Grep'] }, 3);
   assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep');

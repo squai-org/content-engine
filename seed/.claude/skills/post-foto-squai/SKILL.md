@@ -39,7 +39,7 @@ Una sola lámina. El JSON lleva:
 No tocas el scrim, el logo, el handle ni los márgenes: son reglas fijas del template.
 
 ### 6. Revisa
-Antes de responder, repasa con el checklist de `composition-and-alignment.md`. No puedes ver el render: no digas que se ve bien; la revisión visual del render queda pendiente si nadie la hizo.
+Antes de responder, repasa con el checklist de `composition-and-alignment.md`. Todavía no hay render: no digas que se ve bien. Después del primer render el servidor te pide un pase visual: miras el JPG con `Read`, repasas el mismo checklist y devuelves la `align` y la `position` con las que debe quedar; si cambian, se renderiza una sola vez más. Si no pudiste ver la imagen, dilo (`seen` en false): la revisión visual queda pendiente.
 
 ### 7. Resume la elección
 Añade a `rules` una entrada con `base` `.claude/skills/post-foto-squai/SKILL.md` y `rule` en una frase que nombre: la foto elegida (autor de Pexels e ID) y por qué conecta con la intención, y la alineación y la posición usadas y por qué. Ejemplo: `Foto de Ana Pérez (Pexels 3184465): persona abrumada entre papeles, encarna el dolor del proceso manual; texto a la izquierda porque el sujeto está a la derecha, posición 59% center.` Si no pudiste verificar algo (no viste la foto, solo su descripción), dilo ahí.

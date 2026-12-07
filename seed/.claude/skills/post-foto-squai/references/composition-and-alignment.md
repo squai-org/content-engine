@@ -3,7 +3,7 @@
 Idea central: el texto va del lado donde la foto **no** tiene acción, el sujeto queda en el lado opuesto, y el scrim oscurece más el lado del texto y menos el del sujeto.
 
 ## Cómo saber dónde está el sujeto
-No puedes ver la foto ni el render. Usa la descripción y las etiquetas de la página de Pexels (`WebFetch`), su proporción y lo que el resultado de búsqueda dice de la escena. Si no bastan, parte de `left` + `center` y di en el resumen (`rules`) que la composición es una suposición, para que la persona la cambie con una palabra.
+Al proponer todavía no hay render. Usa la descripción y las etiquetas de la página de Pexels (`WebFetch`), su proporción y lo que el resultado de búsqueda dice de la escena. Si no bastan, parte de `left` + `center` y di en el resumen (`rules`) que la composición es una suposición, para que la persona la cambie con una palabra.
 
 ## Qué alineación elegir
 | La foto tiene… | `align` | Resultado |
@@ -36,4 +36,4 @@ Solo `align` y `position`. El servidor no acepta cambios al scrim, los márgenes
 4. ¿La foto se nota del lado del sujeto, o el scrim la apagó demasiado?
 5. ¿El resaltado se separa de la línea de arriba, aunque ocupe dos líneas?
 
-Si no pudiste ver el render, dilo en el resumen: la revisión visual queda pendiente.
+En el pase visual miras el render con `Read` y repasas este checklist sobre lo que ves; si algo falla, corriges `align` o `position`. Si no pudiste ver el render, dilo (`seen` en false): la revisión visual queda pendiente.
