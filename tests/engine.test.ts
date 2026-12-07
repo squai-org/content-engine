@@ -19,7 +19,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
-import { findHeadlessShell } from '../src/server/engines.ts';
+import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
 import { syncSeed } from '../src/server/workspace.ts';
 import { login, proposal, reach, setup, slide, transcript } from './support.ts';
@@ -1122,4 +1122,113 @@ test('api: la vista previa de la plantilla con foto muestra una lámina de muest
   assert.match(body.slides[0], /data-service="Learn"/);
   assert.match(body.slides[0], /<mark>/);
   assert.doesNotMatch(body.slides[0], /\{\{/);
+});
+
+test('post con foto: si la descarga falla, la pieza termina en error con el motivo y sin enlace de respaldo', async () => {
+  const { ctx, clock, rendered } = setup(async () => photoPost, {}, {
+    photos: async () => {
+      throw new Error('La foto pesa más de 15 MB.');
+    },
+  });
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await ctx.queue.work();
+    clock.advance(3600000);
+  }
+  const failed = ctx.store.getItem(item.id);
+  assert.equal(failed?.status, 'error');
+  assert.match(failed?.error ?? '', /La foto pesa más de 15 MB/);
+  assert.equal(rendered.length, 0);
+});
+
+function stubFetch(respond: (url: string, init: RequestInit) => Promise<Response>) {
+  const original = globalThis.fetch;
+  globalThis.fetch = ((url: string, init: RequestInit) => respond(String(url), init)) as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+const image = (body: BodyInit = 'ABC', headers: Record<string, string> = { 'content-type': 'image/jpeg' }) =>
+  new Response(body, { headers });
+
+test('downloadPhoto: una foto de Pexels queda incrustada como data URI', async () => {
+  const restore = stubFetch(async () => image());
+  try {
+    assert.equal(await downloadPhoto(PEXELS), 'data:image/jpeg;base64,QUJD');
+  } finally {
+    restore();
+  }
+});
+
+test('downloadPhoto: rechaza hosts que no son images.pexels.com sin llegar a pedirlos', async () => {
+  let requested = 0;
+  const restore = stubFetch(async () => {
+    requested++;
+    return image();
+  });
+  try {
+    for (const url of [
+      'https://evil.example/foto.jpg',
+      'https://images.pexels.com.evil.example/foto.jpg',
+      'http://images.pexels.com/foto.jpg',
+      'https://www.pexels.com/foto.jpg',
+      'no es una url',
+    ]) {
+      await assert.rejects(downloadPhoto(url), /images\.pexels\.com/, url);
+    }
+    assert.equal(requested, 0);
+  } finally {
+    restore();
+  }
+});
+
+test('downloadPhoto: rechaza archivos mayores a 15 MB, anunciados o no', async () => {
+  const big = new Uint8Array(15 * 1024 * 1024 + 1);
+  for (const response of [
+    () => image(big),
+    () => image('ABC', { 'content-type': 'image/jpeg', 'content-length': String(big.length) }),
+  ]) {
+    const restore = stubFetch(async () => response());
+    try {
+      await assert.rejects(downloadPhoto(PEXELS), /15 MB/);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('downloadPhoto: rechaza lo que no es una imagen y las respuestas con error', async () => {
+  for (const [response, expected] of [
+    [image('<html>', { 'content-type': 'text/html' }), /no es una imagen/],
+    [image('ABC', {}), /no es una imagen/],
+    [new Response('', { status: 404, headers: { 'content-type': 'image/jpeg' } }), /404/],
+  ] as const) {
+    const restore = stubFetch(async () => response.clone());
+    try {
+      await assert.rejects(downloadPhoto(PEXELS), expected);
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('downloadPhoto: corta a los 25 s y no sigue redirecciones', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let init: RequestInit | undefined;
+  const restore = stubFetch(
+    (_url, options) =>
+      new Promise((_resolve, reject) => {
+        init = options;
+        options.signal?.addEventListener('abort', () => reject(options.signal?.reason));
+      }),
+  );
+  try {
+    const pending = assert.rejects(downloadPhoto(PEXELS), /25 s/);
+    t.mock.timers.tick(25000);
+    await pending;
+    assert.equal(init?.redirect, 'error');
+  } finally {
+    restore();
+  }
 });

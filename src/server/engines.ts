@@ -16,12 +16,55 @@ import {
   VIDEO_FPS,
 } from './render.ts';
 
-/** Baja la foto y la devuelve como data URI. Mínimo por ahora: los límites de host, tamaño y tiempo van en su propio ticket. */
+const PHOTO_HOST = 'images.pexels.com';
+const PHOTO_TIMEOUT_MS = 25_000;
+const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Baja la foto y la devuelve como data URI. Solo images.pexels.com, sin redirecciones, máximo 15 MB,
+ * 25 s y content-type image/*; cualquier otra cosa lanza un error claro (no hay enlace remoto de respaldo).
+ */
 export const downloadPhoto: Photos = async (url) => {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`No se pudo descargar la foto (${response.status}).`);
-  const type = response.headers.get('content-type') ?? 'image/jpeg';
-  return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
+  let address: URL | undefined;
+  try {
+    address = new URL(url);
+  } catch {}
+  if (address?.protocol !== 'https:' || address.hostname !== PHOTO_HOST) {
+    throw new Error(`La foto debe venir de https://${PHOTO_HOST} (${url}).`);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error(`La descarga de la foto superó los ${PHOTO_TIMEOUT_MS / 1000} s.`)),
+    PHOTO_TIMEOUT_MS,
+  );
+  try {
+    const response = await fetch(address, { signal: controller.signal, redirect: 'error' });
+    if (!response.ok) throw new Error(`No se pudo descargar la foto (${response.status}).`);
+    const type = response.headers.get('content-type') ?? '';
+    if (!type.toLowerCase().startsWith('image/')) {
+      throw new Error(`La foto no es una imagen (content-type "${type || 'ausente'}").`);
+    }
+    const tooBig = () => new Error('La foto pesa más de 15 MB.');
+    if (Number(response.headers.get('content-length')) > PHOTO_MAX_BYTES) throw tooBig();
+    if (!response.body) throw new Error('La foto llegó vacía.');
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = response.body.getReader();
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > PHOTO_MAX_BYTES) {
+        await reader.cancel();
+        throw tooBig();
+      }
+      chunks.push(part.value);
+    }
+    return `data:${type};base64,${Buffer.concat(chunks).toString('base64')}`;
+  } catch (error) {
+    // El abort llega como el motivo que le dimos; cualquier otro fallo de red pasa tal cual.
+    throw controller.signal.aborted ? controller.signal.reason : error;
+  } finally {
+    clearTimeout(timer);
+  }
 };
 
 const WORKERS = 2;
