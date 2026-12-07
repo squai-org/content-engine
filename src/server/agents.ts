@@ -32,6 +32,7 @@ import {
   proposalViolations,
   rankedLine,
   type RegenerationTarget,
+  SLIDE_ALIGNS,
   type Slide,
   type Transcript,
   unrequestedSlideChanges,
@@ -82,6 +83,9 @@ const SLIDES_SCHEMA = {
       body: { type: 'string' },
       note: { type: 'string' },
       source: { type: 'string' },
+      photo: { type: 'string' },
+      align: { type: 'string', enum: [...SLIDE_ALIGNS] },
+      position: { type: 'string' },
     },
     required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
@@ -527,6 +531,9 @@ function normalizeSlides(slides: Slide[]): Slide[] {
     body: slide.body ?? '',
     note: slide.note ?? '',
     source: slide.source ?? '',
+    ...(slide.photo ? { photo: slide.photo } : {}),
+    ...(slide.align ? { align: slide.align } : {}),
+    ...(slide.position ? { position: slide.position } : {}),
   }));
 }
 

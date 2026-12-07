@@ -133,6 +133,8 @@ export type TemplateInfo = {
   formats: string[];
   engine: Engine;
   footage: boolean;
+  /** Si la plantilla lleva foto de fondo: su HTML tiene el placeholder de imagen. */
+  photo: boolean;
 };
 
 /** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
@@ -231,6 +233,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
     formats: formats[1].split(',').map((format) => format.trim()),
     engine: engine && ENGINES.includes(engine) ? engine : 'nativo',
     footage: /<meta name="footage" content="si"/.test(html),
+    photo: html.includes('{{image}}'),
   };
 }
 
@@ -340,6 +343,7 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
         (info): info is TemplateInfo =>
           (info?.formats.includes(format) ?? false) &&
           info?.footage === footage &&
+          (!info?.photo || format === 'post') &&
           (format === 'reel') === (info?.engine === 'hyperframes'),
       );
   }

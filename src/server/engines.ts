@@ -10,10 +10,19 @@ import {
   type Composer,
   type CompositionJob,
   type MediaTools,
+  type Photos,
   gsapPath,
   localGsap,
   VIDEO_FPS,
 } from './render.ts';
+
+/** Baja la foto y la devuelve como data URI. Mínimo por ahora: los límites de host, tamaño y tiempo van en su propio ticket. */
+export const downloadPhoto: Photos = async (url) => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`No se pudo descargar la foto (${response.status}).`);
+  const type = response.headers.get('content-type') ?? 'image/jpeg';
+  return `data:${type};base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`;
+};
 
 const WORKERS = 2;
 const SHELL_NAMES = ['chrome-headless-shell', 'headless_shell'];

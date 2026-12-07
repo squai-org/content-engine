@@ -1047,3 +1047,79 @@ test('api: la pieza guarda y edita su gancho y su situación dentro de la taxono
   const cleared = await patch({ hook: '' });
   assert.deepEqual([cleared.hook, cleared.situation], ['', 'Docente que debe enseñar con IA']);
 });
+
+const PEXELS = 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1600';
+const photoPost = {
+  ...proposal,
+  template: 'post-foto-squai.html',
+  slides: [
+    {
+      kicker: '',
+      title: 'El problema no es el equipo, es el [[proceso]]',
+      body: 'Ordénalo primero.',
+      note: 'sin prisa',
+      photo: PEXELS,
+      align: 'right',
+      position: '59% center',
+    },
+  ],
+};
+
+test('post con foto: la lámina se renderiza con la plantilla con foto y la foto incrustada', async () => {
+  const fetched: string[] = [];
+  const { ctx, rendered } = setup(async () => photoPost, {}, {
+    photos: async (url) => {
+      fetched.push(url);
+      return 'data:image/jpeg;base64,QUJD';
+    },
+  });
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  const saved = ctx.store.getItem(item.id);
+  assert.equal(saved?.status, 'revision');
+  assert.deepEqual(fetched, [PEXELS]);
+  assert.equal(rendered.length, 1);
+  const [{ html, width, height }] = rendered;
+  assert.deepEqual([width, height], [1080, 1350]);
+  assert.match(html, /url\('data:image\/jpeg;base64,QUJD'\)/);
+  assert.match(html, /data-align="right"/);
+  assert.match(html, /background-position: 59% center/);
+  assert.match(html, /<html lang="es">/);
+  assert.match(html, /<mark>proceso<\/mark>/);
+  assert.doesNotMatch(html, /pexels|\{\{/);
+  assert.equal(saved?.spec?.slides[0].photo, PEXELS);
+  assert.equal(saved?.spec?.slides[0].align, 'right');
+});
+
+test('la plantilla con foto solo se ofrece al post y se reconoce por el placeholder de imagen', () => {
+  const { ctx } = setup(async () => proposal);
+  const names = (format: Parameters<typeof ctx.workspace.templatesFor>[0]) =>
+    ctx.workspace.templatesFor(format).map((info) => info.name);
+  assert.ok(names('post').includes('post-foto-squai.html'));
+  for (const format of ['carrusel', 'story', 'reel'] as const) {
+    assert.ok(!names(format).includes('post-foto-squai.html'), format);
+  }
+  const info = ctx.workspace.templatesFor('post').find((entry) => entry.name === 'post-foto-squai.html');
+  assert.equal(info?.photo, true);
+  assert.ok(ctx.workspace.templatesFor('post').some((entry) => !entry.photo));
+});
+
+test('api: la vista previa de la plantilla con foto muestra una lámina de muestra con foto', async () => {
+  const { ctx } = setup(async () => proposal);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const content = readFileSync(join(ctx.workspace.root, 'templates/post-foto-squai.html'), 'utf8');
+  const response = await app.request('/api/templates/preview', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ content, service: 'Learn' }),
+  });
+  const body = (await response.json()) as { formats: string[]; slides: string[] };
+  assert.deepEqual(body.formats, ['post']);
+  assert.equal(body.slides.length, 1);
+  assert.match(body.slides[0], /url\('https:\/\/images\.pexels\.com\/photos\/\d+\//);
+  assert.match(body.slides[0], /data-align="(left|right|center)"/);
+  assert.match(body.slides[0], /data-service="Learn"/);
+  assert.match(body.slides[0], /<mark>/);
+  assert.doesNotMatch(body.slides[0], /\{\{/);
+});

@@ -29,7 +29,19 @@ export function isPieceAction(action: Action): action is PieceAction {
   return action !== 'plan' && action !== 'report';
 }
 
-export type Slide = { kicker: string; title: string; body: string; note?: string; source?: string };
+export const SLIDE_ALIGNS = ['left', 'right', 'center'] as const;
+export type SlideAlign = (typeof SLIDE_ALIGNS)[number];
+/** Una lámina. `photo`, `align` y `position` son de las plantillas con foto de fondo: la foto, de qué lado va el texto y qué parte de la foto se ve. */
+export type Slide = {
+  kicker: string;
+  title: string;
+  body: string;
+  note?: string;
+  source?: string;
+  photo?: string;
+  align?: SlideAlign;
+  position?: string;
+};
 export type Word = { text: string; start: number; end: number };
 export type MomentKind = 'keyword' | 'zoom' | 'note';
 export const MOMENT_KINDS: MomentKind[] = ['keyword', 'zoom', 'note'];
@@ -996,7 +1008,7 @@ export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotat
   if (annotations.some((annotation) => annotation.target === 'general')) return [];
   const asked = new Set(annotations.map((annotation) => annotation.target));
   const text = (slide?: Slide) =>
-    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '']) : '';
+    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '', slide.photo ?? '', slide.align ?? '', slide.position ?? '']) : '';
   const changed: number[] = [];
   for (let index = 0; index < Math.max(before.length, after.length); index++) {
     if (!asked.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);

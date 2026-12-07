@@ -6,8 +6,10 @@ import type { Edit, Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
+/** Baja la foto de una lámina y la devuelve como data URI, lista para incrustar en el HTML. */
+export type Photos = (url: string) => Promise<string>;
 
-export type CompositionScene = Required<Slide> & { start: number; seconds: number };
+export type CompositionScene = Required<Pick<Slide, 'kicker' | 'title' | 'body' | 'note' | 'source'>> & { start: number; seconds: number };
 export type CompositionData = {
   service: string;
   duration: number;
@@ -75,6 +77,10 @@ export function buildSlideHtml(
     position: position(index, total),
     service: '',
     seconds: '4',
+    lang: 'es',
+    align: slide.align ?? 'center',
+    image_position: slide.position ?? 'center',
+    image: '',
   };
   for (const [key, value] of Object.entries(context)) values[key] = escapeHtml(value);
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);

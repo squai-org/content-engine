@@ -9,6 +9,7 @@ import {
   compositionData,
   gsapPath,
   localGsap,
+  type Photos,
   type Renderer,
 } from './render.ts';
 import { templateMeta, type TemplateInfo } from './workspace.ts';
@@ -24,7 +25,7 @@ export type Template = TemplateInfo & { html: string };
 export type Footage = { duration: number; edit: Edit; start: number; path?: string };
 export type Content = { service: string } & ({ slides: Slide[] } | { footage: Footage });
 
-export type Engines = { renderer: Renderer; compose: Composer; workspace: { tokens(): string } };
+export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
 
 type Plan =
@@ -33,7 +34,8 @@ type Plan =
 
 const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'hyperframes';
 
-function plan(engines: Engines, template: Template, content: Content): Plan {
+/** `images`: la foto de cada lámina ya resuelta (data URI al renderizar, la URL tal cual en la vista previa). */
+function plan(engines: Engines, template: Template, content: Content, images: string[] = []): Plan {
   if (isVideo(template)) {
     if ('slides' in content) {
       return { engine: 'hyperframes', data: compositionData(content.service, content.slides, sceneSeconds) };
@@ -51,7 +53,7 @@ function plan(engines: Engines, template: Template, content: Content): Plan {
   return {
     engine: 'nativo',
     pages: content.slides.map((slide, index) =>
-      buildSlideHtml(template.html, tokens, slide, index, total, { service: content.service }),
+      buildSlideHtml(template.html, tokens, slide, index, total, { service: content.service, image: images[index] ?? '' }),
     ),
   };
 }
@@ -69,6 +71,12 @@ function summary(template: Template, content: Content, planned: Plan): [string, 
   ];
 }
 
+/** La foto de cada lámina incrustada, cuando la plantilla lleva foto de fondo; el resto de plantillas no la usan. */
+function embeddedPhotos(engines: Engines, template: Template, content: Content): Promise<string[]> {
+  if (!template.photo || !('slides' in content)) return Promise.resolve([]);
+  return Promise.all(content.slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
+}
+
 /** Renders `content` with `template` into `files`; returns the assets written. */
 export async function render(
   engines: Engines,
@@ -78,7 +86,7 @@ export async function render(
   { signal, onStep }: RenderOptions = {},
 ): Promise<string[]> {
   signal?.throwIfAborted();
-  const planned = plan(engines, template, content);
+  const planned = plan(engines, template, content, await embeddedPhotos(engines, template, content));
   onStep?.(...summary(template, content, planned));
   let assets: string[];
   if (planned.engine === 'hyperframes') {
@@ -195,6 +203,16 @@ const SAMPLE_SLIDES: Slide[] = [
   },
 ];
 
+const SAMPLE_PHOTO_SLIDE: Slide = {
+  kicker: '',
+  title: 'El problema no es el equipo, es el [[proceso]]',
+  body: 'Ordenarlo primero hace que todo lo demás fluya.',
+  note: '(una nota a mano)',
+  photo: 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1600',
+  align: 'right',
+  position: 'center',
+};
+
 /** Sample content for a template: a recorded video when it takes one, otherwise sample láminas. */
 function sampleContent(template: Template, service: string, slides: Slide[]): Content {
   return template.footage && isVideo(template) ? { service, footage: sampleFootage() } : { service, slides };
@@ -213,8 +231,9 @@ export function preview(engines: Engines, html: string, service: string): Previe
   if (!template) return null;
   const { name: _name, html: _html, ...meta } = template;
   const multiple = meta.formats.includes('carrusel') || meta.formats.includes('reel');
-  const content = sampleContent(template, service, multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1));
-  const planned = plan(engines, template, content);
+  const slides = template.photo ? [SAMPLE_PHOTO_SLIDE] : multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1);
+  const content = sampleContent(template, service, slides);
+  const planned = plan(engines, template, content, slides.map((slide) => slide.photo ?? ''));
   if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
   const page = localGsap(
     buildCompositionHtml(html, engines.workspace.tokens(), planned.data),
