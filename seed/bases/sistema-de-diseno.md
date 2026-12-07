@@ -9,6 +9,7 @@ Uso de cada template:
 - `video-hyperframes.html`: reels sobre video grabado, con subtítulos y animaciones.
 - `editorial.html`: carruseles y posts con desarrollo.
 - `afirmacion.html`: post de una sola frase de choque.
+- `post-foto-squai.html`: post de una lámina con foto de fondo de Pexels; aplica la skill post-foto-squai.
 - `story.html`: stories.
 
 Medidas de `carrusel-squai.html`: 1080×1350, márgenes de 80 px arriba y abajo y 180 px a los lados, contenido en 720 px de ancho. El título se ajusta solo para caber.

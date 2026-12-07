@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { nextWeek } from '../src/server/agents.ts';
+import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import {
   type AppStatus,
@@ -1307,4 +1307,35 @@ test('downloadPhoto: corta a los 25 s y no sigue redirecciones', async (t) => {
   } finally {
     restore();
   }
+});
+
+test('la semilla trae la skill post-foto-squai con sus referencias y los agentes la reciben con las herramientas web', async () => {
+  const inputs: ExecutorInput[] = [];
+  const { ctx } = setup(async (input) => {
+    inputs.push(input);
+    return input.agent === 'revisor' ? { ...photoPost, learning: '', learning_scope: 'global' } : photoPost;
+  });
+  const skill = join(ctx.workspace.root, '.claude/skills/post-foto-squai');
+  const text = ['SKILL.md', 'references/template-rules.md', 'references/image-search.md', 'references/composition-and-alignment.md']
+    .map((file) => readFileSync(join(skill, file), 'utf8'))
+    .join('\n');
+  // La skill habla el flujo JSON del proyecto, no el del chat original.
+  for (const field of ['photo', 'align', 'position', 'post-foto-squai.html', 'WebSearch', 'WebFetch', 'autor']) assert.match(text, new RegExp(field), field);
+  assert.doesNotMatch(text, /present_files|playwright|--embed|build_post|analyze_image|\.py\b|<mark>/i);
+  for (const agent of ['productor', 'revisor']) {
+    assert.deepEqual(ctx.workspace.agentSettings(agent).tools.slice(-2), ['WebSearch', 'WebFetch'], agent);
+    assert.match(ctx.workspace.read('agents', `${agent}.md`) ?? '', /^skills:.*\bpost-foto-squai\b/m, agent);
+  }
+
+  // Un post sin foto subida ofrece la plantilla con foto, y la elegida se produce con la foto de Pexels.
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  assert.match(inputs[0].prompt, /Templates disponibles[^\n]*post-foto-squai\.html/);
+  const saved = ctx.store.getItem(item.id);
+  assert.equal(saved?.status, 'revision');
+  assert.equal(saved?.spec?.template, 'post-foto-squai.html');
+  assert.deepEqual(
+    [saved?.spec?.slides[0].photo, saved?.spec?.slides[0].align, saved?.spec?.slides[0].position],
+    [PEXELS, 'right', '59% center'],
+  );
 });
