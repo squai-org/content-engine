@@ -19,6 +19,20 @@ export type Format = (typeof FORMATS)[number];
 /** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
 export type MissingTemplate = { format: Format; footage: boolean };
 
+/**
+ * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (reel); con
+ * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
+ */
+export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
+
+/** La plantilla que falta, para el mensaje: "post con foto de fondo". */
+export const needLabel = ({ format, footage, backdrop }: TemplateNeed): string =>
+  `${format}${footage ? ' con video grabado' : backdrop ? ' con foto de fondo' : ''}`;
+
+/** Lo más que pesa una foto de fondo, subida por la persona o bajada de Pexels. */
+export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
+export const PHOTO_TOO_BIG = `La foto pesa más de ${PHOTO_MAX_BYTES / 1024 / 1024} MB.`;
+
 export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
 /** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
@@ -102,15 +116,35 @@ export type Item = {
   updated_at: string;
 };
 
-/** Un post con foto de fondo subida: su material es esa foto (en el reel, el material es el video grabado). */
-export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean => item.format === 'post' && !!item.footage;
+/**
+ * El material de la pieza es una foto de fondo (`material-foto.<jpg|png|webp>`) o un video grabado. Se
+ * distingue por el archivo y no por el formato: al cambiar el formato el material queda en la pieza.
+ */
+const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
+
+/** Un post con foto de fondo subida por la persona. */
+export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean =>
+  item.format === 'post' && isBackdropFile(item.footage);
+
+/** Un reel con video grabado: se edita en lugar de animarse desde el guion. */
+export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
+  item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
+
+/** La plantilla que necesita producir la pieza. */
+export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
+  format: item.format,
+  footage: hasRecordedVideo(item),
+  backdrop: hasBackdrop(item),
+});
 
 /** La anotación que deja el servidor cuando la persona cambia la foto de fondo de una pieza ya producida. */
 export const RECOMPOSE: Annotation = { target: 'general', text: 'Cambió la foto de fondo: recomponer' };
 
+export const isRecompose = (annotation: Annotation): boolean =>
+  annotation.target === RECOMPOSE.target && annotation.text === RECOMPOSE.text;
+
 /** Los ajustes solo recomponen la foto nueva: no hay otra anotación que permita tocar el copy. */
-export const onlyRecompose = (annotations: Annotation[]): boolean =>
-  annotations.length > 0 && annotations.every((annotation) => annotation.target === RECOMPOSE.target && annotation.text === RECOMPOSE.text);
+export const onlyRecompose = (annotations: Annotation[]): boolean => annotations.length > 0 && annotations.every(isRecompose);
 
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
@@ -768,9 +802,9 @@ const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
  * Reglas de las láminas de una plantilla con foto de fondo: alineación, posición de la foto, foto de
- * Pexels (o, en su lugar, una foto subida: `uploaded`) y un solo resaltado de 1 a 3 palabras en el título.
+ * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y un solo resaltado de 1 a 3 palabras en el título.
  */
-export function photoViolations(slides: Slide[], uploaded: boolean): string[] {
+export function photoViolations(slides: Slide[], backdrop: boolean): string[] {
   const problems: string[] = [];
   for (const slide of slides) {
     if (!slide.align || !SLIDE_ALIGNS.includes(slide.align)) {
@@ -780,17 +814,20 @@ export function photoViolations(slides: Slide[], uploaded: boolean): string[] {
     if (!PHOTO_POSITION.test(slide.position ?? '') || (percent !== undefined && Number(percent) > 100)) {
       problems.push('La posición de la foto es "center" o "N% center" (N de 0 a 100).');
     }
-    if (!uploaded && !PEXELS_PHOTO.test(slide.photo ?? '')) {
+    if (!backdrop && !PEXELS_PHOTO.test(slide.photo ?? '')) {
       problems.push('La foto es una URL images.pexels.com/photos/<id>/... que apareció en los resultados.');
     }
-    const highlights = [...slide.title.matchAll(/\[\[(.+?)\]\]/g)];
-    if (highlights.length !== 1) {
-      problems.push('El título lleva un solo resaltado, escrito [[así]].');
-    } else if (highlights[0][1].trim().split(/\s+/).length > 3) {
-      problems.push('El resaltado del título es de 1 a 3 palabras.');
-    }
+    problems.push(...highlightViolations(slide.title));
   }
   return problems;
+}
+
+/** El título de una lámina con foto lleva un solo resaltado de 1 a 3 palabras. */
+export function highlightViolations(title: string): string[] {
+  const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
+  if (highlights.length !== 1) return ['El título lleva un solo resaltado, escrito [[así]].'];
+  if (highlights[0][1].trim().split(/\s+/).length > 3) return ['El resaltado del título es de 1 a 3 palabras.'];
+  return [];
 }
 
 /** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
@@ -1042,16 +1079,20 @@ export function annotationList(annotations: Annotation[]): string {
 
 /**
  * Las láminas (desde 1) que cambiaron de una versión a otra sin que una anotación las pidiera.
- * Una anotación general vale para toda la pieza: con ella ningún cambio sobra.
+ * Una anotación general de la persona vale para toda la pieza: con ella ningún cambio sobra. La de
+ * recomponer (foto nueva) solo deja cambiar la composición de cada lámina, no su texto.
  */
 export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotations: Annotation[]): number[] {
-  if (annotations.some((annotation) => annotation.target === 'general')) return [];
-  const asked = new Set(annotations.map((annotation) => annotation.target));
+  const recompose = annotations.some(isRecompose);
+  const asked = annotations.filter((annotation) => !isRecompose(annotation));
+  if (asked.some((annotation) => annotation.target === 'general')) return [];
+  const targets = new Set(asked.map((annotation) => annotation.target));
+  const composition = (slide: Slide) => (recompose ? [] : [slide.photo ?? '', slide.align ?? '', slide.position ?? '']);
   const text = (slide?: Slide) =>
-    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '', slide.photo ?? '', slide.align ?? '', slide.position ?? '']) : '';
+    slide ? JSON.stringify([slide.kicker, slide.title, slide.body, slide.note ?? '', slide.source ?? '', ...composition(slide)]) : '';
   const changed: number[] = [];
   for (let index = 0; index < Math.max(before.length, after.length); index++) {
-    if (!asked.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
+    if (!targets.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
   }
   return changed;
 }

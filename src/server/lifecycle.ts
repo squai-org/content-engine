@@ -10,13 +10,16 @@ import {
   type Item,
   type ItemView,
   type Job,
-  hasBackdrop,
+  hasRecordedVideo,
+  isRecompose,
+  needLabel,
   RECOMPOSE,
   isPieceAction,
   type PieceAction,
   type RegenerationTarget,
   type Spec,
   type Status,
+  templateNeed,
 } from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
@@ -77,12 +80,9 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 
 /** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
-  // El reel con video grabado usa la plantilla de video grabado; el post con foto subida, una con foto.
-  const footage = item.format === 'reel' && !!item.footage;
-  const backdrop = hasBackdrop(item);
-  if (ctx.workspace.templatesFor(item.format, footage, backdrop).length) return null;
-  const need = footage ? ' con video grabado' : backdrop ? ' con foto de fondo' : '';
-  return `Formato sin plantilla: no hay una plantilla para ${item.format}${need}.`;
+  const need = templateNeed(item);
+  if (ctx.workspace.templatesFor(need).length) return null;
+  return `Formato sin plantilla: no hay una plantilla para ${needLabel(need)}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -171,12 +171,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
   }
-  // El material es de un formato (video grabado del reel, foto de fondo del post): al cambiarlo no sirve.
-  const dropsMaterial = patch.format !== undefined && patch.format !== item.format && item.footage !== '';
-  const updated = Object.keys(patch).length
-    ? ctx.store.updateItem(id, dropsMaterial ? { ...patch, footage: '' } : patch)
-    : item;
-  if (dropsMaterial) mediaFolder(ctx.config).discard(item.footage);
+  // Al cambiar el formato el material queda: solo cuenta como foto de fondo o video grabado si es del formato.
+  const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
@@ -213,7 +209,7 @@ export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
 
 /** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que regenerar por separado. */
 function canRegenerate(item: Item): boolean {
-  return item.status === 'revision' && item.iteration > 0 && !(item.format === 'reel' && item.footage);
+  return item.status === 'revision' && item.iteration > 0 && !hasRecordedVideo(item);
 }
 
 /**
@@ -449,7 +445,7 @@ const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
  * Una pieza ya producida (en revisión, ajustes o aprobada) pasa a ajustes con la anotación automática para
  * que el revisor la recomponga; en idea la foto solo se guarda.
  */
-export async function replacePhoto(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+export async function replaceBackdrop(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (item.format !== 'post') throw new LifecycleError('Solo un post admite foto de fondo.', 400);
@@ -461,7 +457,7 @@ export async function replacePhoto(ctx: Context, id: string, write: () => Promis
   const footage = await write();
   const current = ctx.store.getItem(id) ?? item;
   const recompose = RECOMPOSE_FROM.includes(current.status);
-  const annotated = current.annotations.some((annotation) => annotation.target === RECOMPOSE.target && annotation.text === RECOMPOSE.text);
+  const annotated = current.annotations.some(isRecompose);
   const saved = ctx.store.updateItem(
     id,
     recompose && !annotated ? { footage, annotations: [...current.annotations, RECOMPOSE] } : { footage },

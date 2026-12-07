@@ -8,6 +8,8 @@ import {
   FORMATS,
   type Format,
   fromZonedInput,
+  hasBackdrop,
+  hasRecordedVideo,
   isBusy,
   isVideo,
   type ItemView,
@@ -462,7 +464,7 @@ export function ItemModal({
                   event.target.value = '';
                 }}
               />
-              {item.format === 'post' && item.footage ? (
+              {hasBackdrop(item) ? (
                 <img
                   className="footage-thumb"
                   src={`/media/${item.footage}?v=${encodeURIComponent(item.updated_at)}`}
@@ -477,7 +479,7 @@ export function ItemModal({
                 <b>
                   {item.format === 'post'
                     ? 'Foto de fondo'
-                    : item.footage
+                    : hasRecordedVideo(item)
                       ? 'Video grabado cargado'
                       : 'Video grabado'}
                 </b>
@@ -485,10 +487,10 @@ export function ItemModal({
                   {uploading
                     ? 'Subiendo. No cierres esta ventana.'
                     : item.format === 'post'
-                      ? item.footage
+                      ? hasBackdrop(item)
                         ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla sin tocar el copy.'
                         : 'Sube tu foto (jpg, png o webp, hasta 15 MB). Sin foto, el agente busca una en Pexels.'
-                      : item.footage
+                      : hasRecordedVideo(item)
                         ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
                         : 'Sube tu grabación y el agente la edita: subtítulos, títulos y animaciones. Sin video, el reel se anima desde el guion.'}
                 </span>
@@ -499,7 +501,7 @@ export function ItemModal({
                 onClick={() => footageInput.current?.click()}
               >
                 <Icon name="upload" size={14} />
-                {item.footage ? 'Cambiar' : item.format === 'post' ? 'Subir foto' : 'Subir video'}
+                {hasBackdrop(item) || hasRecordedVideo(item) ? 'Cambiar' : item.format === 'post' ? 'Subir foto' : 'Subir video'}
               </button>
             </div>
           )}

@@ -32,12 +32,17 @@ import {
   performanceOf,
   planViolations,
   hasBackdrop,
+  hasRecordedVideo,
+  highlightViolations,
   photoViolations,
   proposalViolations,
   rankedLine,
   type RegenerationTarget,
   SLIDE_ALIGNS,
   type Slide,
+  type SlideAlign,
+  type TemplateNeed,
+  templateNeed,
   type Transcript,
   unrequestedSlideChanges,
   type Usage,
@@ -138,7 +143,7 @@ const REVISION_SCHEMA = {
 };
 
 /** Lo que responde el pase visual: si vio el render y la composición con la que debe quedar. */
-type Look = { seen: boolean; align: string; position: string; problems: string };
+type Look = { seen: boolean; align: SlideAlign; position: string; problems: string };
 
 const LOOK_SCHEMA = {
   type: 'object',
@@ -303,7 +308,7 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
 
 /** La clave del manifiesto para la pieza: su formato, o `reel-grabado` si es un reel con video grabado. */
 function contextKey(item: Item): string {
-  return item.format === 'reel' && item.footage ? 'reel-grabado' : item.format;
+  return hasRecordedVideo(item) ? 'reel-grabado' : item.format;
 }
 
 function todayBrief(ctx: PromptContext): string {
@@ -339,19 +344,26 @@ function ctaBrief(item: Item, recent: string[]): string {
     .join('\n');
 }
 
-function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
-  const names = ctx.workspace
-    .templatesFor(item.format, footage, hasBackdrop(item))
-    .map((template) => template.name);
+function templatesBrief(ctx: Pick<Context, 'workspace'>, need: TemplateNeed): string {
+  const names = ctx.workspace.templatesFor(need).map((template) => template.name);
   return names.length ? names.join(', ') : 'ninguno';
+}
+
+/** La foto de fondo subida, en disco: el agente la mira con Read. */
+function backdropFile(ctx: PromptContext, item: Item): string {
+  return ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir, publicUrl: '' }).path(item.footage) : item.footage;
+}
+
+/** Con foto de fondo subida el agente puede leer su carpeta, que está fuera del workspace. */
+function backdropDirs(ctx: PromptContext, item: Item): string[] | undefined {
+  return hasBackdrop(item) ? [dirname(backdropFile(ctx, item))] : undefined;
 }
 
 /** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
   if (!hasBackdrop(item)) return '';
-  const file = ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir, publicUrl: '' }).path(item.footage) : item.footage;
   return [
-    `Esta pieza trae una foto de fondo subida por la persona: ${file}. Es la foto de la lámina y ya se incrusta en el render.`,
+    `Esta pieza trae una foto de fondo subida por la persona: ${backdropFile(ctx, item)}. Es la foto de la lámina y ya se incrusta en el render.`,
     'No busques fotos ni uses WebSearch ni WebFetch; deja `photo` vacío. Mírala con Read y decide solo `align` y `position` según la skill post-foto-squai.',
   ].join(' ');
 }
@@ -362,7 +374,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
@@ -383,7 +395,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
@@ -398,7 +410,8 @@ const RECOMPOSE_BRIEF =
 
 /**
  * La propuesta actual con solo la composición nueva del revisor: alineación y posición de cada lámina.
- * El resaltado del título puede moverse si las palabras son las mismas; el resto del texto queda tal cual.
+ * El texto queda tal cual. Solo si el resaltado del título actual incumple la regla se toma el título
+ * del revisor, y solo si mueve el resaltado sin cambiar las palabras.
  * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
  */
 function recomposed(item: Item, output: Revision): Revision {
@@ -407,7 +420,8 @@ function recomposed(item: Item, output: Revision): Revision {
   const slides = (item.spec?.slides ?? []).map((slide, index) => {
     const next = proposed[index];
     if (!next) return slide;
-    const title = plain(next.title) === plain(slide.title) ? next.title : slide.title;
+    const fixes = highlightViolations(slide.title).length > 0 && plain(next.title) === plain(slide.title);
+    const title = fixes ? next.title : slide.title;
     return { ...slide, title, align: next.align, position: next.position, ...(hasBackdrop(item) ? { photo: '' } : {}) };
   });
   return {
@@ -452,7 +466,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
+    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -468,7 +482,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
+    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recentCtaWords(ctx, item)),
     RULES_BRIEF,
     ONLY_ANNOTATED,
@@ -689,10 +703,10 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { uploaded: boolean }): string[] {
+function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { backdrop: boolean }): string[] {
   const slides = slidesOf(output);
   const problems = proposalViolations(format, output.copy ?? '', slides);
-  if (photo) problems.push(...photoViolations(slides, photo.uploaded));
+  if (photo) problems.push(...photoViolations(slides, photo.backdrop));
   if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
@@ -760,12 +774,12 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
 }
 
 /** Si la plantilla elegida lleva foto, la foto que respalda la lámina: la subida por la persona, si hay. */
-function photoRules(ctx: PromptContext, item: Item, output: Proposal): { uploaded: boolean } | undefined {
-  const uploaded = hasBackdrop(item);
-  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', item.format, false, uploaded).photo) {
+function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdrop: boolean } | undefined {
+  const backdrop = hasBackdrop(item);
+  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', templateNeed(item)).photo) {
     return undefined;
   }
-  return { uploaded };
+  return { backdrop };
 }
 
 /**
@@ -809,10 +823,10 @@ function editReview(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T> },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[] },
 ): Promise<T> {
-  const { prompt, schema, failure, review } = question;
-  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review) });
+  const { prompt, schema, failure, review, dirs } = question;
+  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review), dirs });
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
@@ -886,6 +900,7 @@ async function propose<T extends Proposal>(
     schema,
     failure: 'La propuesta incumple reglas',
     review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
+    dirs: backdropDirs(run.ctx, item),
   });
   const output = scope(answer);
   return { ...output, slides: slidesOf(output) };
@@ -926,7 +941,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   });
   const plan = normalizePlan(output, transcript);
 
-  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
+  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
   const footage = { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) };
   const updated = await lifecycle.recordVersion(
     ctx,
@@ -963,7 +978,7 @@ function rendered(run: Run, template: Template, content: Content): (files: Files
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const template = proposal.slides.length
-    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format, false, hasBackdrop(item)))
+    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, templateNeed(item)))
     : null;
   // El pase visual puede cambiar la composición: la versión guarda las láminas como quedaron en el render.
   const slides = [...proposal.slides];
@@ -1022,7 +1037,7 @@ function lookPrompt(slide: Slide, image: string): string {
  * pieza sigue con el primer render y queda en su historial que la revisión visual está pendiente.
  */
 async function look(run: Run, item: Item, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
-  const proposed = (output: Look): Slide => ({ ...slide, align: output.align as Slide['align'], position: output.position });
+  const proposed = (output: Look): Slide => ({ ...slide, align: output.align, position: output.position });
   let pending: string;
   try {
     const { answers, problems } = await askChecked<Look>(run, {
@@ -1065,7 +1080,7 @@ async function produce(run: Run): Promise<void> {
   const item = requireItem(ctx, job);
   if (item.status !== 'produciendo') return;
   const updated =
-    item.format === 'reel' && item.footage
+    hasRecordedVideo(item)
       ? (await editFootage(run, item, false)).updated
       : await applyProposal(
           run,
@@ -1121,7 +1136,7 @@ async function revise(run: Run): Promise<void> {
   if (item.status !== 'ajustes') return;
   if (job.target !== null) return regenerate(run, item, job.target);
   let proposed: ProposedLearning;
-  if (item.format === 'reel' && item.footage) {
+  if (hasRecordedVideo(item)) {
     proposed = (await editFootage(run, item, true)).output;
   } else {
     // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.

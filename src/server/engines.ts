@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Config } from './config.ts';
+import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
 import {
   buildCompositionHtml,
   type Composer,
@@ -18,7 +19,6 @@ import {
 
 const PHOTO_HOST = 'images.pexels.com';
 const PHOTO_TIMEOUT_MS = 25_000;
-const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 
 /**
  * Baja la foto y la devuelve como data URI. Solo images.pexels.com, sin redirecciones, máximo 15 MB,
@@ -44,7 +44,7 @@ export const downloadPhoto: Photos = async (url) => {
     if (!type.toLowerCase().startsWith('image/')) {
       throw new Error(`La foto no es una imagen (content-type "${type || 'ausente'}").`);
     }
-    const tooBig = () => new Error('La foto pesa más de 15 MB.');
+    const tooBig = () => new Error(PHOTO_TOO_BIG);
     if (Number(response.headers.get('content-length')) > PHOTO_MAX_BYTES) throw tooBig();
     if (!response.body) throw new Error('La foto llegó vacía.');
     const chunks: Uint8Array[] = [];

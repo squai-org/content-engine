@@ -17,7 +17,9 @@ import {
   type Format,
   InputError,
   type MissingTemplate,
+  needLabel,
   SAFE_TOOLS,
+  type TemplateNeed,
   withoutAccents,
   type VersionOrigin,
 } from './domain.ts';
@@ -336,8 +338,8 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
     return meta ? { name, ...meta } : null;
   }
 
-  /** `backdrop`: la pieza trae una foto de fondo subida, así que solo sirven las plantillas con foto. */
-  function templatesFor(format: Format, footage = false, backdrop = false): TemplateInfo[] {
+  /** Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan foto. */
+  function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
     return list('templates')
       .map(templateInfo)
       .filter(
@@ -397,7 +399,7 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
   function missingTemplates(): MissingTemplate[] {
     return FORMATS.flatMap((format) =>
       (format === 'reel' ? [false, true] : [false])
-        .filter((footage) => templatesFor(format, footage).length === 0)
+        .filter((footage) => templatesFor({ format, footage }).length === 0)
         .map((footage) => ({ format, footage })),
     );
   }
@@ -437,13 +439,11 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       rmSync(SPECS[kind].nested ? dirname(path) : path, { recursive: true, force: true });
     },
 
-    pickTemplate(preferred: string, format: Format, footage = false, backdrop = false): TemplateInfo {
-      const options = templatesFor(format, footage, backdrop);
+    pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
+      const options = templatesFor(need);
       const wanted = preferred.trim().split(/\s/)[0];
       const match = options.find((option) => option.name === wanted) ?? options[0];
-      if (!match) {
-        throw new Error(`No hay template para el formato ${format}${footage ? ' con video grabado' : ''}${backdrop ? ' con foto de fondo' : ''}.`);
-      }
+      if (!match) throw new Error(`No hay template para el formato ${needLabel(need)}.`);
       return match;
     },
 

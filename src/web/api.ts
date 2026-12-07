@@ -42,6 +42,8 @@ export {
   DAY_MS,
   FORMATS,
   fromZonedInput,
+  hasBackdrop,
+  hasRecordedVideo,
   interactionsOf,
   isVideo,
   localClock,

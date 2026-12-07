@@ -402,7 +402,7 @@ export function createApp(ctx: Context): Hono {
       return c.json({ error: `Formatos permitidos: ${BACKDROP_EXTENSIONS.join(', ')}.` }, 400);
     }
     const id = c.req.param('id');
-    const updated = await lifecycle.replacePhoto(ctx, id, () =>
+    const updated = await lifecycle.replaceBackdrop(ctx, id, () =>
       media.saveBackdrop(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));

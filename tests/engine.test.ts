@@ -8,7 +8,14 @@ import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import {
   type AppStatus,
+  type Format,
   buildEdit,
+  hasBackdrop,
+  hasRecordedVideo,
+  isRecompose,
+  RECOMPOSE,
+  type Slide,
+  unrequestedSlideChanges,
   localClock,
   normalizePlan,
   performanceOf,
@@ -20,6 +27,7 @@ import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
+import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
 import { syncSeed } from '../src/server/workspace.ts';
 import { login, PHOTO, proposal, reach, setup, slide, transcript } from './support.ts';
@@ -690,8 +698,8 @@ test('un reel se compone con hyperframes, una escena por lámina', async () => {
     data.scenes.map((scene) => scene.start),
     [0, 2.5],
   );
-  assert.deepEqual(ctx.workspace.templatesFor('reel').map((template) => template.name), ['reel-hyperframes.html']);
-  assert.equal(ctx.workspace.templatesFor('carrusel').some((template) => template.engine !== 'nativo'), false);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-hyperframes.html']);
+  assert.equal(ctx.workspace.templatesFor({ format: 'carrusel' }).some((template) => template.engine !== 'nativo'), false);
 });
 
 test('api: vista previa con controles y muestra de un template de video', async () => {
@@ -1096,15 +1104,15 @@ test('post con foto: la lámina se renderiza con la plantilla con foto y la foto
 
 test('la plantilla con foto solo se ofrece al post y se reconoce por el placeholder de imagen', () => {
   const { ctx } = setup(async () => proposal);
-  const names = (format: Parameters<typeof ctx.workspace.templatesFor>[0]) =>
-    ctx.workspace.templatesFor(format).map((info) => info.name);
+  const names = (format: Format) =>
+    ctx.workspace.templatesFor({ format }).map((info) => info.name);
   assert.ok(names('post').includes('post-foto-squai.html'));
   for (const format of ['carrusel', 'story', 'reel'] as const) {
     assert.ok(!names(format).includes('post-foto-squai.html'), format);
   }
-  const info = ctx.workspace.templatesFor('post').find((entry) => entry.name === 'post-foto-squai.html');
+  const info = ctx.workspace.templatesFor({ format: 'post' }).find((entry) => entry.name === 'post-foto-squai.html');
   assert.equal(info?.photo, true);
-  assert.ok(ctx.workspace.templatesFor('post').some((entry) => !entry.photo));
+  assert.ok(ctx.workspace.templatesFor({ format: 'post' }).some((entry) => !entry.photo));
 });
 
 test('api: la vista previa de la plantilla con foto muestra una lámina de muestra con foto', async () => {
@@ -1444,7 +1452,7 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   );
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
   assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
-  assert.deepEqual(ctx.workspace.templatesFor('post', false, true).map((info) => info.name), ['post-foto-squai.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'post', backdrop: true }).map((info) => info.name), ['post-foto-squai.html']);
 
   writeFileSync(join(ctx.config.dataDir, 'media', item.id, 'vieja.jpg'), 'x');
   lifecycle.requestRun(ctx, 'produce', item.id);
@@ -1480,15 +1488,44 @@ test('foto de fondo subida: sin plantilla con foto el formato queda sin plantill
   assert.throws(() => lifecycle.requestRun(ctx, 'produce', item.id), /con foto de fondo/);
 });
 
-test('foto de fondo: al cambiar el formato del post el material se descarta para no tratar la foto como video', async () => {
-  const { ctx, upload } = await photoApp();
+test('foto de fondo: cambiar el formato conserva el material y no confunde el video del reel con una foto ni al revés', async () => {
+  const prompts: string[] = [];
+  const { ctx, rendered, upload } = await photoApp(async (input) => {
+    if (!isVisualPass(input)) prompts.push(input.prompt);
+    return { ...photoPost, template: 'editorial.html' };
+  });
+  // Un reel con video grabado pasa a post: el video queda en disco y el post no lo trata como foto de fondo.
+  const reel = ctx.store.createItem({ title: 'Reel', format: 'reel' });
+  const video = `${reel.id}/material.mp4`;
+  mkdirSync(join(ctx.config.dataDir, 'media', reel.id), { recursive: true });
+  writeFileSync(join(ctx.config.dataDir, 'media', video), 'video');
+  ctx.store.updateItem(reel.id, { footage: video });
+  lifecycle.edit(ctx, reel.id, { format: 'post' });
+  const post = ctx.store.getItem(reel.id) as NonNullable<ReturnType<typeof ctx.store.getItem>>;
+  assert.equal(post.footage, video);
+  assert.equal(existsSync(join(ctx.config.dataDir, 'media', video)), true);
+  assert.equal(hasBackdrop(post), false);
+  lifecycle.requestRun(ctx, 'produce', post.id);
+  await ctx.queue.work();
+  const produced = ctx.store.getItem(post.id);
+  assert.equal(produced?.status, 'revision');
+  // Sin foto subida se ofrecen todas las plantillas del post: el agente pudo elegir una sin foto.
+  assert.equal(produced?.spec?.template, 'editorial.html');
+  assert.match(prompts[0], /editorial\.html/);
+  assert.doesNotMatch(prompts[0], /foto de fondo subida/);
+  assert.doesNotMatch(rendered[0].html, /material\.mp4|data:video/);
+
+  // Un post con foto pasa a reel: la foto queda y el reel no la trata como video grabado.
   const item = ctx.store.createItem({ title: 'Post', format: 'post' });
   assert.equal((await upload(item.id, 'a.png', PNG)).status, 200);
   const file = join(ctx.config.dataDir, 'media', item.id, 'material-foto.png');
-  assert.equal(existsSync(file), true);
   lifecycle.edit(ctx, item.id, { format: 'reel' });
-  assert.equal(ctx.store.getItem(item.id)?.footage, '');
-  assert.equal(existsSync(file), false);
+  const asReel = ctx.store.getItem(item.id) as NonNullable<ReturnType<typeof ctx.store.getItem>>;
+  assert.equal(asReel.footage, `${item.id}/material-foto.png`);
+  assert.equal(existsSync(file), true);
+  assert.equal(hasRecordedVideo(asReel), false);
+  assert.equal(hasRecordedVideo({ format: 'reel', footage: video }), true);
+  assert.equal(hasBackdrop({ format: 'post', footage: `${item.id}/material-foto.webp` }), true);
 });
 
 /** Un post con foto cuyo pase visual responde `look`; devuelve las preguntas del pase y los renders. */
@@ -1657,5 +1694,76 @@ test('el revisor atiende "texto a la derecha" y "cambia la foto" con la validaci
     assert.match(revisions[1], /images\.pexels\.com/);
     const slide = saved?.spec?.slides[0];
     assert.deepEqual([slide?.align, slide?.position, slide?.photo], check);
+  }
+});
+
+test('foto de fondo subida: el productor y el revisor reciben la carpeta de la foto para mirarla con Read', async () => {
+  const inputs: ExecutorInput[] = [];
+  const { ctx, upload } = await photoApp(async (input) => {
+    if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
+    inputs.push(input);
+    return withSlide({ photo: undefined });
+  });
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
+  assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto' }], status: 'ajustes' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  const folder = join(ctx.config.dataDir, 'media', item.id);
+  assert.equal(inputs.length, 2);
+  for (const input of inputs) assert.deepEqual(input.dirs, [folder]);
+});
+
+test('readBackdrop: al incrustar vuelve a exigir la imagen que dice ser y hasta 15 MB', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-foto-'));
+  const file = (name: string, bytes: Buffer | string) => {
+    writeFileSync(join(dir, name), bytes);
+    return join(dir, name);
+  };
+  assert.equal(readBackdrop(file('a.png', PNG)), `data:image/png;base64,${PNG.toString('base64')}`);
+  assert.equal(readBackdrop(file('a.webp', WEBP)), `data:image/webp;base64,${WEBP.toString('base64')}`);
+  assert.throws(() => readBackdrop(file('b.png', JPG)), /no es una imagen \.png/);
+  assert.throws(() => readBackdrop(file('c.jpg', Buffer.concat([JPG, Buffer.alloc(15 * 1024 * 1024)]))), /15 MB/);
+  assert.throws(() => readBackdrop(file('d.mp4', 'video')), /jpg, png ni webp/);
+});
+
+test('con la foto cambiada la composición puede cambiar en todas las láminas, pero el texto solo donde hay anotación', () => {
+  const before: Slide[] = [
+    { ...photoPost.slides[0], align: 'right' },
+    { ...photoPost.slides[0], align: 'right', title: 'Dos [[dos]]' },
+  ];
+  const after: Slide[] = [
+    { ...before[0], align: 'left', position: 'center', photo: '' },
+    { ...before[1], align: 'left', photo: '', title: 'Otro [[dos]]' },
+  ];
+  assert.deepEqual(unrequestedSlideChanges(before, after, [RECOMPOSE]), [2]);
+  assert.deepEqual(unrequestedSlideChanges(before, after, [RECOMPOSE, { target: 2, text: 'Otro título' }]), []);
+  assert.deepEqual(unrequestedSlideChanges(before, after, [RECOMPOSE, { target: 'general', text: 'Más corto' }]), []);
+  assert.deepEqual(unrequestedSlideChanges(before, after, [{ target: 2, text: 'Otro título' }]), [1]);
+  assert.equal(isRecompose(RECOMPOSE), true);
+  assert.equal(isRecompose({ target: 'general', text: 'Más corto' }), false);
+});
+
+test('al recomponer el título queda tal cual; solo si su resaltado incumple la regla se toma el del revisor', async () => {
+  const moved = 'El problema no es el [[equipo]], es el proceso';
+  for (const [current, expected] of [
+    [photoPost.slides[0].title, photoPost.slides[0].title],
+    ['El problema no es el equipo, es el proceso', moved],
+  ]) {
+    const { ctx, upload } = await photoApp(async (input) => {
+      if (isVisualPass(input)) return { seen: true, align: 'left', position: '30% center', problems: '' };
+      if (input.prompt.includes('Aplica las anotaciones')) return withSlide({ title: moved, align: 'left', position: '30% center' });
+      return photoPost;
+    });
+    const item = await reach(ctx, 'revision', { title: 'Proceso', format: 'post' });
+    const spec = ctx.store.getItem(item.id)?.spec as NonNullable<typeof item.spec>;
+    ctx.store.updateItem(item.id, { spec: { ...spec, slides: [{ ...spec.slides[0], title: current }] } });
+    assert.equal((await upload(item.id, 'nueva.png')).status, 200);
+    await ctx.queue.work();
+    const saved = ctx.store.getItem(item.id);
+    assert.equal(saved?.status, 'revision', current);
+    assert.equal(saved?.spec?.slides[0].title, expected, current);
   }
 });
