@@ -137,14 +137,19 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
   return data;
 }
 
+/** La pieza que devuelve una subida; un rechazo del proxy (413) llega sin cuerpo JSON. */
+async function uploaded(response: Response): Promise<ItemView> {
+  const data = (await response.json().catch(() => ({}))) as ItemView & { error?: string };
+  if (response.ok) return data;
+  throw new Error(data.error ?? (response.status === 413 ? 'El archivo pesa más de lo que admite el servidor.' : `Error ${response.status}`));
+}
+
 export async function upload(itemId: string, file: File): Promise<ItemView> {
   const response = await fetch(
     `/api/items/${itemId}/assets?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
-  const data = (await response.json()) as ItemView & { error?: string };
-  if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
-  return data;
+  return uploaded(response);
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */
@@ -153,9 +158,7 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
     `/api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
-  const data = (await response.json()) as ItemView & { error?: string };
-  if (!response.ok) throw new Error(data.error ?? `Error ${response.status}`);
-  return data;
+  return uploaded(response);
 }
 
 
