@@ -34,7 +34,7 @@ Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la c
 ## Texto en pantalla
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- `title`: máximo 7 palabras. Una sola frase resaltada con `[[ ]]`.
+- `title`: máximo 7 palabras. Una sola palabra resaltada con `[[ ]]`, nunca una frase.
 - `body`: máximo 12 palabras. Opcional.
 - `note`: comentario a mano de máximo 6 palabras. Opcional, máximo en dos escenas.
 - Sin emojis.
@@ -58,9 +58,9 @@ Cuando la pieza trae una grabación, el servidor la convierte a 1080×1920, la t
 | Elemento | Regla |
 | --- | --- |
 | Duración | Entre 15 y 90 segundos después del recorte. La grabación se lee hasta 3 minutos |
-| Título inicial | Primeros 3 segundos, arriba. Máximo 9 palabras, una frase resaltada |
+| Título inicial | Primeros 3 segundos, arriba. Máximo 9 palabras, una palabra resaltada |
 | Subtítulos | Siempre. Hasta 3 palabras por línea, centrados bajo la mitad de la pantalla, fuera de la zona del pie. Cada palabra se enciende al decirse |
-| Resaltado | Una o dos palabras por frase, en el color de resaltado del servicio |
+| Resaltado | Una palabra por frase, en el color de resaltado del servicio |
 | Etiqueta | 1 a 3 palabras sobre el concepto que se acaba de nombrar. Dura unos 2 segundos |
 | Nota a mano | Comentario breve. Máximo dos por video |
 | Acercamiento | En afirmaciones fuertes o cambios de idea. Suave, 14 % |

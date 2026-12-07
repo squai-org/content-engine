@@ -45,7 +45,7 @@ Dos capas: una vertical fija y una horizontal que cambia con `align`.
 
 ## Copy
 - Español neutro latinoamericano, directo, no corporativo. Voz y tono de `bases/voz-y-tono.md` mandan.
-- Título corto (unos 60 caracteres o menos) con una palabra o frase en `[[ ]]`.
+- Título corto (unos 60 caracteres o menos) con una sola palabra en `[[ ]]`, nunca una frase.
 - Cuerpo: una o dos líneas. Nota manuscrita: una frase corta, opcional.
 - No muestres etiquetas internas (por ejemplo la clave del servicio) dentro del diseño.
 

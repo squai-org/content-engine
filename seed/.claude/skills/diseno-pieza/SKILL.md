@@ -7,7 +7,7 @@ description: Estructura del contenido visual de posts, carruseles, stories y ree
 
 1. Sigue `bases/sistema-de-diseno.md` y revisa los templates disponibles en `templates/`.
 2. Elige el template por la forma del contenido, no por costumbre.
-3. Cada lámina tiene `title` (idea principal), `body` (apoyo, opcional), `note` (anotación breve, opcional) y `source` (fuente de un dato, opcional). En `title` resalta una sola palabra con `[[ ]]` (en un reel, una frase corta).
+3. Cada lámina tiene `title` (idea principal), `body` (apoyo, opcional), `note` (anotación breve, opcional) y `source` (fuente de un dato, opcional). En `title` resalta una sola palabra con `[[ ]]`, nunca una frase, en todo formato.
 4. Una idea por lámina, con estos máximos de palabras (`source` no cuenta). Cuenta antes de entregar; si te pasas, corta palabras, no achiques la letra. Las 2 primeras palabras del título llevan la idea.
 
    | Lámina | `title` | `body` | `note` |
