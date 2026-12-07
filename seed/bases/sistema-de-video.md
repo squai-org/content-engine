@@ -34,9 +34,9 @@ Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la c
 ## Texto en pantalla
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- `title`: máximo 9 palabras. Una sola frase resaltada con `[[ ]]`.
-- `body`: máximo 16 palabras. Opcional.
-- `note`: comentario breve a mano. Opcional, máximo en dos escenas.
+- `title`: máximo 7 palabras. Una sola frase resaltada con `[[ ]]`.
+- `body`: máximo 12 palabras. Opcional.
+- `note`: comentario a mano de máximo 6 palabras. Opcional, máximo en dos escenas.
 - Sin emojis.
 
 ## Movimiento
