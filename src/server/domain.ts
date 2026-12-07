@@ -753,6 +753,36 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   return problems;
 }
 
+const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
+const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
+
+/**
+ * Reglas de las láminas de una plantilla con foto de fondo: alineación, posición de la foto, foto de
+ * Pexels (o, en su lugar, una foto subida: `uploaded`) y un solo resaltado de 1 a 3 palabras en el título.
+ */
+export function photoViolations(slides: Slide[], uploaded: boolean): string[] {
+  const problems: string[] = [];
+  for (const slide of slides) {
+    if (!slide.align || !SLIDE_ALIGNS.includes(slide.align)) {
+      problems.push(`La lámina necesita alineación: ${SLIDE_ALIGNS.join(', ')}.`);
+    }
+    const percent = PHOTO_POSITION.exec(slide.position ?? '')?.[1];
+    if (!PHOTO_POSITION.test(slide.position ?? '') || (percent !== undefined && Number(percent) > 100)) {
+      problems.push('La posición de la foto es "center" o "N% center" (N de 0 a 100).');
+    }
+    if (!uploaded && !PEXELS_PHOTO.test(slide.photo ?? '')) {
+      problems.push('La foto es una URL images.pexels.com/photos/<id>/... que apareció en los resultados.');
+    }
+    const highlights = [...slide.title.matchAll(/\[\[(.+?)\]\]/g)];
+    if (highlights.length !== 1) {
+      problems.push('El título lleva un solo resaltado, escrito [[así]].');
+    } else if (highlights[0][1].trim().split(/\s+/).length > 3) {
+      problems.push('El resaltado del título es de 1 a 3 palabras.');
+    }
+  }
+  return problems;
+}
+
 /** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
 export const CTA_WORD_WINDOW = 10;
 

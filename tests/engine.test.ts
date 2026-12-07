@@ -1123,3 +1123,79 @@ test('api: la vista previa de la plantilla con foto muestra una lámina de muest
   assert.match(body.slides[0], /<mark>/);
   assert.doesNotMatch(body.slides[0], /\{\{/);
 });
+
+const withSlide = (patch: Record<string, unknown>) => ({ ...photoPost, slides: [{ ...photoPost.slides[0], ...patch }] });
+
+test('post con foto válido pasa sin reintento', async () => {
+  let asks = 0;
+  const { ctx } = setup(async () => {
+    asks++;
+    return photoPost;
+  });
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  assert.equal(asks, 1);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+const BROKEN_PHOTOS: [string, Record<string, unknown>, RegExp][] = [
+  ['alineación inválida', { align: 'top' }, /alineación/],
+  ['sin alineación', { align: undefined }, /alineación/],
+  ['posición mal formada', { position: 'a la izquierda' }, /posición/],
+  ['posición sin center', { position: '59% top' }, /posición/],
+  ['posición fuera de rango', { position: '120% center' }, /posición/],
+  ['host no permitido', { photo: 'https://example.com/photos/1/a.jpg' }, /images\.pexels\.com/],
+  ['sin foto', { photo: undefined }, /images\.pexels\.com/],
+  ['foto de Pexels sin forma de foto', { photo: 'https://images.pexels.com/videos/1/a.mp4' }, /images\.pexels\.com/],
+  ['dos resaltados', { title: 'El [[problema]] es el [[proceso]]' }, /un solo resaltado/],
+  ['sin resaltado', { title: 'El problema es el proceso' }, /un solo resaltado/],
+  ['resaltado de más de 3 palabras', { title: 'El problema es [[el proceso de siempre aquí]]' }, /1 a 3 palabras/],
+];
+
+for (const [name, patch, reason] of BROKEN_PHOTOS) {
+  test(`post con foto: ${name} se reintenta con el motivo y, si persiste, queda en error`, async () => {
+    const prompts: string[] = [];
+    const { ctx, clock } = setup(async ({ prompt }) => {
+      prompts.push(prompt);
+      return withSlide(patch);
+    });
+    const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+    await ctx.queue.work();
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], reason);
+    clock.advance(3600000);
+    await ctx.queue.work();
+    clock.advance(3600000);
+    await ctx.queue.work();
+    assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+  });
+}
+
+test('post con foto: la propuesta corregida en el reintento llega a revisión', async () => {
+  let asks = 0;
+  const { ctx } = setup(async () => (++asks === 1 ? withSlide({ align: 'top' }) : photoPost));
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  assert.equal(asks, 2);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('una plantilla sin foto no exige los campos de foto', async () => {
+  const { ctx } = setup(async () => ({ ...proposal, slides: [slide] }));
+  const item = lifecycle.create(ctx, { title: 'x', format: 'post' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('post con foto subida: no exige la URL de Pexels', async () => {
+  let asks = 0;
+  const { ctx } = setup(async () => {
+    asks++;
+    return withSlide({ photo: undefined });
+  });
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  ctx.store.updateItem(item.id, { footage: `${item.id}/material-foto.jpg` });
+  await ctx.queue.work();
+  assert.equal(asks, 1);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});

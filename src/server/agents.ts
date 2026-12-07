@@ -29,6 +29,7 @@ import {
   percent,
   performanceOf,
   planViolations,
+  photoViolations,
   proposalViolations,
   rankedLine,
   type RegenerationTarget,
@@ -623,8 +624,10 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal, recent: string[]): string[] {
-  const problems = proposalViolations(format, output.copy ?? '', slidesOf(output));
+function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { uploaded: boolean }): string[] {
+  const slides = slidesOf(output);
+  const problems = proposalViolations(format, output.copy ?? '', slides);
+  if (photo) problems.push(...photoViolations(slides, photo.uploaded));
   if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
@@ -691,6 +694,12 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
+/** Si la plantilla elegida lleva foto, la foto que respalda la lámina: la subida por la persona, si hay. */
+function photoRules(ctx: PromptContext, item: Item, output: Proposal): { uploaded: boolean } | undefined {
+  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', item.format).photo) return undefined;
+  return { uploaded: Boolean(item.footage) };
+}
+
 /**
  * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
  * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento.
@@ -703,7 +712,10 @@ function proposalReview<T extends Proposal>(
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   return {
-    rules: (output) => proposalProblems(item.format, scope(output), recentCtaWords),
+    rules: (output) => {
+      const proposal = scope(output);
+      return proposalProblems(item.format, proposal, recentCtaWords, photoRules(ctx, item, proposal));
+    },
     figures: (output) => proposalFigures(ctx, item, part(scope(output))),
     version: (output) => proposalFigures(ctx, item, scope(output)),
   };
