@@ -1767,3 +1767,28 @@ test('al recomponer el título queda tal cual; solo si su resaltado incumple la 
     assert.equal(saved?.spec?.slides[0].title, expected, current);
   }
 });
+
+test('un productor.md sin herramientas web ni skill de foto igual produce el post con foto de Pexels', async () => {
+  // Así quedó en producción: el frontmatter del productor no tenía las herramientas web ni la skill de foto.
+  const inputs: ExecutorInput[] = [];
+  const { ctx } = setup(async (input) => {
+    inputs.push(input);
+    return photoPost;
+  });
+  const frozen = (ctx.workspace.read('agents', 'productor.md') ?? '')
+    .replace(/^tools:.*$/m, 'tools: Read, Glob, Grep, Skill')
+    .replace(/^skills:.*$/m, 'skills: copy-instagram, diseno-pieza');
+  ctx.workspace.write('agents', 'productor.md', frozen, 'archivos');
+
+  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
+  await ctx.queue.work();
+  assert.deepEqual(inputs[0].tools, ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch']);
+  assert.match(inputs[0].prompt, /Si eliges una plantilla con foto[^\n]*WebSearch[^\n]*images\.pexels\.com\/photos/);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+
+  // Un formato sin foto no gana herramientas ni la instrucción.
+  lifecycle.create(ctx, { title: 'Lista', format: 'carrusel' });
+  await ctx.queue.work();
+  assert.deepEqual(inputs.at(-1)?.tools, ['Read', 'Glob', 'Grep', 'Skill']);
+  assert.doesNotMatch(inputs.at(-1)?.prompt ?? '', /Si eliges una plantilla con foto/);
+});

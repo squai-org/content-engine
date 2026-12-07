@@ -359,6 +359,30 @@ function backdropDirs(ctx: PromptContext, item: Item): string[] | undefined {
   return hasBackdrop(item) ? [dirname(backdropFile(ctx, item))] : undefined;
 }
 
+const PHOTO_SEARCH_TOOLS = ['WebSearch', 'WebFetch'];
+
+/**
+ * Si el post puede usar una plantilla con foto y no trae foto subida, las herramientas del agente más
+ * las de buscar en Pexels: la regla de la foto exige una URL que apareció en los resultados, así que
+ * un frontmatter personalizado sin ellas no puede dejar al agente sin forma de cumplirla.
+ * Sin herramientas declaradas ya tiene todas: no hace falta cambiar nada.
+ */
+function photoSearchTools(run: Run, item: Item): string[] | undefined {
+  const { tools } = run.ctx.workspace.agentSettings(run.job.agent);
+  const photo = run.ctx.workspace.templatesFor(templateNeed(item)).some((template) => template.photo);
+  if (!tools.length || !photo || hasBackdrop(item) || PHOTO_SEARCH_TOOLS.every((tool) => tools.includes(tool))) return undefined;
+  return [...tools, ...PHOTO_SEARCH_TOOLS.filter((tool) => !tools.includes(tool))];
+}
+
+/**
+ * Cómo conseguir la foto si el agente elige una plantilla con foto: la regla de la foto vive en el
+ * código, así que la instrucción también, y no depende de que el agente tenga la skill de foto.
+ */
+function photoSearchBrief(ctx: PromptContext, item: Item): string {
+  if (hasBackdrop(item) || !ctx.workspace.templatesFor(templateNeed(item)).some((template) => template.photo)) return '';
+  return 'Si eliges una plantilla con foto, busca la foto en Pexels con WebSearch y WebFetch: en `photo` va una URL https://images.pexels.com/photos/<id>/... de una foto que apareció en los resultados, nunca vacía ni de otro sitio, y cada lámina lleva `align` y `position`.';
+}
+
 /** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
   if (!hasBackdrop(item)) return '';
@@ -376,6 +400,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     backdropBrief(ctx, item),
+    photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -397,6 +422,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     backdropBrief(ctx, item),
+    photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
@@ -646,13 +672,14 @@ function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
-function ask<T>(run: Run, prompt: string, schema: object, dirs?: string[]): Promise<T> {
+function ask<T>(run: Run, prompt: string, schema: object, dirs?: string[], tools?: string[]): Promise<T> {
   log(run, 'prompt', run.job.agent, prompt);
   return run.ctx.executor({
     agent: run.job.agent,
     prompt: withContract(prompt, schema),
     schema,
     ...run.ctx.workspace.agentSettings(run.job.agent),
+    ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
     signal: run.signal,
@@ -672,6 +699,8 @@ type Question<T> = {
   feedback?: (problems: string[], output: T) => string;
   /** Carpetas fuera del workspace que el agente puede leer. */
   dirs?: string[];
+  /** Herramientas en lugar de las del frontmatter del agente. */
+  tools?: string[];
 };
 
 const breakingRules = (problems: string[]) =>
@@ -683,12 +712,12 @@ const breakingRules = (problems: string[]) =>
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules, dirs } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema, dirs);
+    const output = await ask<T>(run, prompt + suffix, schema, dirs, tools);
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
@@ -823,10 +852,10 @@ function editReview(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[] },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[] },
 ): Promise<T> {
-  const { prompt, schema, failure, review, dirs } = question;
-  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review), dirs });
+  const { prompt, schema, failure, review, dirs, tools } = question;
+  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review), dirs, tools });
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
@@ -901,6 +930,7 @@ async function propose<T extends Proposal>(
     failure: 'La propuesta incumple reglas',
     review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
     dirs: backdropDirs(run.ctx, item),
+    tools: photoSearchTools(run, item),
   });
   const output = scope(answer);
   return { ...output, slides: slidesOf(output) };
