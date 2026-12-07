@@ -11,6 +11,7 @@ import {
   type ItemView,
   type Job,
   hasBackdrop,
+  RECOMPOSE,
   isPieceAction,
   type PieceAction,
   type RegenerationTarget,
@@ -439,9 +440,14 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   return ctx.store.getItem(id) as Item;
 }
 
+/** Los estados en que la pieza ya tiene una composición que la foto nueva obliga a rehacer. */
+const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
+
 /**
  * Guarda la foto de fondo de un post como material de la pieza. A diferencia del video grabado no cancela
  * nada: con una ejecución en curso o en cola la foto cambiaría a mitad de la composición, así que se rechaza.
+ * Una pieza ya producida (en revisión, ajustes o aprobada) pasa a ajustes con la anotación automática para
+ * que el revisor la recomponga; en idea la foto solo se guarda.
  */
 export async function replacePhoto(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
@@ -453,7 +459,18 @@ export async function replacePhoto(ctx: Context, id: string, write: () => Promis
     throw new LifecycleError('La pieza se está produciendo: sube la foto cuando termine.', 409);
   }
   const footage = await write();
-  ctx.store.updateItem(id, { footage });
+  const current = ctx.store.getItem(id) ?? item;
+  const recompose = RECOMPOSE_FROM.includes(current.status);
+  const annotated = current.annotations.some((annotation) => annotation.target === RECOMPOSE.target && annotation.text === RECOMPOSE.text);
+  const saved = ctx.store.updateItem(
+    id,
+    recompose && !annotated ? { footage, annotations: [...current.annotations, RECOMPOSE] } : { footage },
+  );
   ctx.store.addEvent(id, 'material', 'Foto de fondo subida');
+  if (recompose) {
+    // Como pedir ajustes, pero también desde aprobada: la foto nueva invalida la composición aprobada.
+    if (saved.status !== 'ajustes') ctx.store.addEvent(id, 'estado', `${saved.status} → ajustes`);
+    tryQueueRun(ctx, 'revise', saved);
+  }
   return ctx.store.getItem(id) as Item;
 }

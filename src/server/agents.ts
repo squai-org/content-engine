@@ -24,6 +24,7 @@ import {
   normalizeCtaWord,
   normalizeNewItem,
   normalizePlan,
+  onlyRecompose,
   type Performance,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
@@ -387,8 +388,38 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
+    onlyRecompose(item.annotations) ? RECOMPOSE_BRIEF : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+const RECOMPOSE_BRIEF =
+  'La persona cambió la foto de fondo: mírala y recalcula solo `align` y `position` de la lámina según la skill post-foto-squai. El copy y el texto de las láminas (título, cuerpo y nota) quedan igual, palabra por palabra: el servidor solo toma la alineación y la posición. Deja learning vacío.';
+
+/**
+ * La propuesta actual con solo la composición nueva del revisor: alineación y posición de cada lámina.
+ * El resaltado del título puede moverse si las palabras son las mismas; el resto del texto queda tal cual.
+ * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
+ */
+function recomposed(item: Item, output: Revision): Revision {
+  const plain = (title: string) => title.replace(/\[\[|\]\]/g, '');
+  const proposed = slidesOf(output);
+  const slides = (item.spec?.slides ?? []).map((slide, index) => {
+    const next = proposed[index];
+    if (!next) return slide;
+    const title = plain(next.title) === plain(slide.title) ? next.title : slide.title;
+    return { ...slide, title, align: next.align, position: next.position, ...(hasBackdrop(item) ? { photo: '' } : {}) };
+  });
+  return {
+    ...output,
+    copy: item.copy,
+    cta_word: item.cta_word,
+    template: item.spec?.template ?? output.template,
+    script: item.spec?.script ?? '',
+    rules: mergedRules(item.spec?.rules, output.rules),
+    slides,
+    learning: '',
+  };
 }
 
 function regeneratePrompt(ctx: Context, agent: string, item: Item, target: RegenerationTarget): string {
@@ -1093,7 +1124,15 @@ async function revise(run: Run): Promise<void> {
   if (item.format === 'reel' && item.footage) {
     proposed = (await editFootage(run, item, true)).output;
   } else {
-    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), REVISION_SCHEMA);
+    // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
+    const scope = onlyRecompose(item.annotations) ? (output: Revision) => recomposed(item, output) : undefined;
+    const revision = await propose<Revision>(
+      run,
+      item,
+      revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
+      REVISION_SCHEMA,
+      scope,
+    );
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {

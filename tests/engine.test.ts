@@ -1563,3 +1563,99 @@ test('pase visual: nunca más de dos renders por producción, y no corre en post
   assert.equal(plain.rendered.length, 1);
   assert.ok(!inputs.some(isVisualPass));
 });
+
+/** El revisor reescribe todo y propone otra composición: el servidor solo debe tomar alineación y posición. */
+const rewritten = {
+  ...photoPost,
+  copy: 'Otro copy distinto',
+  slides: [
+    { ...photoPost.slides[0], title: 'Otro [[título]]', body: 'Otro cuerpo.', note: 'otra nota', align: 'left', position: '30% center' },
+  ],
+  learning: 'Algo que no se aprendió',
+};
+
+async function recomposeApp() {
+  const revisions: ExecutorInput[] = [];
+  const made = await photoApp(async (input) => {
+    if (isVisualPass(input)) return { seen: true, align: input.prompt.includes('`left`') ? 'left' : 'right', position: '30% center', problems: '' };
+    if (input.prompt.includes('Aplica las anotaciones')) {
+      revisions.push(input);
+      return rewritten;
+    }
+    return photoPost;
+  });
+  return { ...made, revisions };
+}
+
+test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompone sin tocar el copy y vuelve a revisión', async () => {
+  for (const from of ['revision', 'aprobada', 'ajustes'] as const) {
+    const { ctx, upload, revisions } = await recomposeApp();
+    const item = await reach(ctx, from === 'aprobada' ? 'aprobada' : 'revision', { title: 'Proceso', format: 'post' });
+    // En ajustes sin ejecución en cola ni en curso la foto también se cambia.
+    if (from === 'ajustes') ctx.store.setStatus(item.id, 'ajustes', null);
+    const before = ctx.store.getItem(item.id) as NonNullable<ReturnType<typeof ctx.store.getItem>>;
+    assert.equal(before.status, from);
+
+    const response = await upload(item.id, 'nueva.png');
+    assert.equal(response.status, 200, from);
+    const view = (await response.json()) as { status: string; annotations: { target: string; text: string }[] };
+    assert.equal(view.status, 'ajustes', from);
+    assert.deepEqual(view.annotations, [{ target: 'general', text: 'Cambió la foto de fondo: recomponer' }]);
+    assert.equal(ctx.store.latestJob(item.id)?.action, 'revise');
+
+    await ctx.queue.work();
+    const after = ctx.store.getItem(item.id);
+    assert.equal(after?.status, 'revision', from);
+    assert.equal(after?.iteration, before.iteration + 1);
+    assert.deepEqual(after?.annotations, []);
+    assert.equal(after?.copy, before.copy);
+    assert.equal(after?.cta_word, before.cta_word);
+    const [was, now] = [before.spec?.slides[0], after?.spec?.slides[0]];
+    assert.deepEqual([now?.title, now?.body, now?.note], [was?.title, was?.body, was?.note]);
+    assert.deepEqual([now?.align, now?.position], ['left', '30% center']);
+    assert.equal(after?.footage, `${item.id}/material-foto.png`);
+    assert.match(revisions[0].prompt, /Cambió la foto de fondo: recomponer/);
+    assert.match(revisions[0].prompt, /solo `align` y `position`/);
+    assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'ajustes' && /recomponer/.test(event.detail)));
+    assert.deepEqual(ctx.store.listLearnings(), []);
+  }
+});
+
+test('en idea la foto solo se guarda: ni anotación ni ejecución', async () => {
+  const { ctx, upload } = await recomposeApp();
+  const item = ctx.store.createItem({ title: 'Post', format: 'post' });
+  assert.equal((await upload(item.id, 'a.png')).status, 200);
+  const saved = ctx.store.getItem(item.id);
+  assert.equal(saved?.status, 'idea');
+  assert.deepEqual(saved?.annotations, []);
+  assert.equal(ctx.store.latestJob(item.id), null);
+});
+
+test('el revisor atiende "texto a la derecha" y "cambia la foto" con la validación de la foto', async () => {
+  const OTHER = 'https://images.pexels.com/photos/1181675/pexels-photo-1181675.jpeg?auto=compress&cs=tinysrgb&w=1600';
+  for (const [text, patch, check] of [
+    ['texto a la derecha', { align: 'right', position: '20% center' }, ['right', '20% center', PEXELS]],
+    ['cambia la foto', { photo: OTHER, align: 'left', position: 'center' }, ['left', 'center', OTHER]],
+  ] as const) {
+    let broken = true;
+    const revisions: string[] = [];
+    const { ctx } = setup(async (input) => {
+      if (isVisualPass(input)) return { seen: true, align: check[0], position: check[1], problems: '' };
+      if (!input.prompt.includes('Aplica las anotaciones')) return photoPost;
+      revisions.push(input.prompt);
+      // Primero responde con una foto que no es de Pexels: la validación de la foto pide reintento.
+      const photo = broken ? 'https://example.com/foto.jpg' : 'photo' in patch ? patch.photo : PEXELS;
+      broken = false;
+      return withSlide({ ...patch, photo });
+    });
+    const item = await reach(ctx, 'revision', { title: 'Proceso', format: 'post' });
+    lifecycle.edit(ctx, item.id, { annotations: [{ target: 1, text }], status: 'ajustes' });
+    await ctx.queue.work();
+    const saved = ctx.store.getItem(item.id);
+    assert.equal(saved?.status, 'revision', text);
+    assert.equal(revisions.length, 2, text);
+    assert.match(revisions[1], /images\.pexels\.com/);
+    const slide = saved?.spec?.slides[0];
+    assert.deepEqual([slide?.align, slide?.position, slide?.photo], check);
+  }
+});

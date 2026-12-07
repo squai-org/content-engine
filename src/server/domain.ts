@@ -105,6 +105,13 @@ export type Item = {
 /** Un post con foto de fondo subida: su material es esa foto (en el reel, el material es el video grabado). */
 export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean => item.format === 'post' && !!item.footage;
 
+/** La anotación que deja el servidor cuando la persona cambia la foto de fondo de una pieza ya producida. */
+export const RECOMPOSE: Annotation = { target: 'general', text: 'Cambió la foto de fondo: recomponer' };
+
+/** Los ajustes solo recomponen la foto nueva: no hay otra anotación que permita tocar el copy. */
+export const onlyRecompose = (annotations: Annotation[]): boolean =>
+  annotations.length > 0 && annotations.every((annotation) => annotation.target === RECOMPOSE.target && annotation.text === RECOMPOSE.text);
+
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
 /** El evento del historial con las cifras sin respaldo que quedaron en una versión de la pieza. */

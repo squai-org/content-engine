@@ -486,7 +486,7 @@ export function ItemModal({
                     ? 'Subiendo. No cierres esta ventana.'
                     : item.format === 'post'
                       ? item.footage
-                        ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve.'
+                        ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla sin tocar el copy.'
                         : 'Sube tu foto (jpg, png o webp, hasta 15 MB). Sin foto, el agente busca una en Pexels.'
                       : item.footage
                         ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
@@ -495,7 +495,7 @@ export function ItemModal({
               </span>
               <button
                 type="button"
-                disabled={uploading || (item.format === 'post' && (status === 'produciendo' || status === 'ajustes'))}
+                disabled={uploading || (item.format === 'post' && activeJob !== null)}
                 onClick={() => footageInput.current?.click()}
               >
                 <Icon name="upload" size={14} />
