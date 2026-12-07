@@ -17,7 +17,9 @@ import {
   type Format,
   InputError,
   type MissingTemplate,
+  needLabel,
   SAFE_TOOLS,
+  type TemplateNeed,
   withoutAccents,
   type VersionOrigin,
 } from './domain.ts';
@@ -133,6 +135,8 @@ export type TemplateInfo = {
   formats: string[];
   engine: Engine;
   footage: boolean;
+  /** Si la plantilla lleva foto de fondo: su HTML tiene el placeholder de imagen. */
+  photo: boolean;
 };
 
 /** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
@@ -231,6 +235,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
     formats: formats[1].split(',').map((format) => format.trim()),
     engine: engine && ENGINES.includes(engine) ? engine : 'nativo',
     footage: /<meta name="footage" content="si"/.test(html),
+    photo: html.includes('{{image}}'),
   };
 }
 
@@ -333,13 +338,16 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
     return meta ? { name, ...meta } : null;
   }
 
-  function templatesFor(format: Format, footage = false): TemplateInfo[] {
+  /** Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan foto. */
+  function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
     return list('templates')
       .map(templateInfo)
       .filter(
         (info): info is TemplateInfo =>
           (info?.formats.includes(format) ?? false) &&
           info?.footage === footage &&
+          (!info?.photo || format === 'post') &&
+          (!backdrop || info?.photo === true) &&
           (format === 'reel') === (info?.engine === 'hyperframes'),
       );
   }
@@ -391,7 +399,7 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
   function missingTemplates(): MissingTemplate[] {
     return FORMATS.flatMap((format) =>
       (format === 'reel' ? [false, true] : [false])
-        .filter((footage) => templatesFor(format, footage).length === 0)
+        .filter((footage) => templatesFor({ format, footage }).length === 0)
         .map((footage) => ({ format, footage })),
     );
   }
@@ -431,13 +439,11 @@ export function createWorkspace(root: string, seedDir: string, versioning = DEFA
       rmSync(SPECS[kind].nested ? dirname(path) : path, { recursive: true, force: true });
     },
 
-    pickTemplate(preferred: string, format: Format, footage = false): TemplateInfo {
-      const options = templatesFor(format, footage);
+    pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
+      const options = templatesFor(need);
       const wanted = preferred.trim().split(/\s/)[0];
       const match = options.find((option) => option.name === wanted) ?? options[0];
-      if (!match) {
-        throw new Error(`No hay template para el formato ${format}${footage ? ' con video grabado' : ''}.`);
-      }
+      if (!match) throw new Error(`No hay template para el formato ${needLabel(need)}.`);
       return match;
     },
 

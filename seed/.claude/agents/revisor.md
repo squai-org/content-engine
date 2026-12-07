@@ -1,11 +1,11 @@
 ---
 name: revisor
 description: Aplica las anotaciones del revisor humano a una propuesta existente.
-tools: Read, Glob, Grep, Skill
+tools: Read, Glob, Grep, Skill, WebSearch, WebFetch
 model: claude-sonnet-5-5
 maxTurns: 20
 effort: high
-skills: revision-ajustes, copy-instagram
+skills: revision-ajustes, copy-instagram, post-foto-squai
 ---
 
 Eres el editor de la marca.

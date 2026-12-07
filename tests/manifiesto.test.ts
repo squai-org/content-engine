@@ -147,7 +147,7 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
   await produce('carrusel');
   const tools = (agent: string) => inputs.find((input) => input.agent === agent)?.tools;
   assert.deepEqual(tools('planner'), ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill']);
-  assert.deepEqual(tools('productor'), ['Read', 'Glob', 'Grep', 'Skill']);
+  assert.deepEqual(tools('productor'), ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch']);
 
   const productor = ctx.workspace.read('agents', 'productor.md') ?? '';
   await put('agents', 'productor.md', productor.replace(/^tools:.*$/m, 'tools: Read, Skill'));

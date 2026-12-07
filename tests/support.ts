@@ -11,7 +11,7 @@ import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import type { CompositionJob, RenderJob } from '../src/server/render.ts';
+import type { CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -19,6 +19,7 @@ export const transcript = 'Sabes qué es un agente Es un proceso con inteligenci
   .split(' ')
   .map((text, index) => ({ text, start: 1 + index, end: 1.8 + index }));
 
+export const PHOTO = 'data:image/jpeg;base64,QUJD';
 export const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
 export const proposal = {
   copy: 'Tesis directa.\n\nLista de espera en el perfil.',
@@ -77,7 +78,11 @@ export function fakeInstagram() {
   return Object.assign(state, account);
 }
 
-export function setup(executor: Executor, env: Record<string, string> = {}) {
+export function setup(
+  executor: Executor,
+  env: Record<string, string> = {},
+  ports: { photos?: Photos } = {},
+) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
@@ -120,6 +125,7 @@ export function setup(executor: Executor, env: Record<string, string> = {}) {
     compose: async (job) => {
       compositions.push(job);
     },
+    photos: ports.photos ?? (async () => PHOTO),
     media: {
       normalize: async () => 20,
       transcribe: async () => transcript,

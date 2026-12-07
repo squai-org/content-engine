@@ -10,12 +10,16 @@ import {
   type Item,
   type ItemView,
   type Job,
-  type MissingTemplate,
+  hasRecordedVideo,
+  isRecompose,
+  needLabel,
+  RECOMPOSE,
   isPieceAction,
   type PieceAction,
   type RegenerationTarget,
   type Spec,
   type Status,
+  templateNeed,
 } from './domain.ts';
 import type { Published } from './instagram.ts';
 import { type Files, mediaFolder } from './media.ts';
@@ -74,16 +78,11 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** La plantilla que necesita producir la pieza: la de su formato, y en el reel, la de video grabado si lo tiene. */
-function templateNeed(item: Item): MissingTemplate {
-  return { format: item.format, footage: item.format === 'reel' && !!item.footage };
-}
-
 /** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
-  const { format, footage } = templateNeed(item);
-  if (ctx.workspace.templatesFor(format, footage).length) return null;
-  return `Formato sin plantilla: no hay una plantilla para ${format}${footage ? ' con video grabado' : ''}.`;
+  const need = templateNeed(item);
+  if (ctx.workspace.templatesFor(need).length) return null;
+  return `Formato sin plantilla: no hay una plantilla para ${needLabel(need)}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -172,6 +171,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
   }
+  // Al cambiar el formato el material queda: solo cuenta como foto de fondo o video grabado si es del formato.
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
@@ -190,7 +190,7 @@ export function allowed(item: Item): Allowed {
     content,
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
-    footage: item.format === 'reel' && !DATE_LOCKED.includes(item.status),
+    footage: (item.format === 'reel' || item.format === 'post') && !DATE_LOCKED.includes(item.status),
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
   };
@@ -209,7 +209,7 @@ export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
 
 /** Un reel con video grabado se edita como un todo: no tiene láminas ni copy que regenerar por separado. */
 function canRegenerate(item: Item): boolean {
-  return item.status === 'revision' && item.iteration > 0 && !(item.format === 'reel' && item.footage);
+  return item.status === 'revision' && item.iteration > 0 && !hasRecordedVideo(item);
 }
 
 /**
@@ -433,5 +433,40 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   ctx.store.addEvent(id, 'material', 'Video grabado subido');
   const current = ctx.store.getItem(id);
   if (current && RUNNABLE_FROM.produce.includes(current.status)) tryQueueRun(ctx, 'produce', current);
+  return ctx.store.getItem(id) as Item;
+}
+
+/** Los estados en que la pieza ya tiene una composición que la foto nueva obliga a rehacer. */
+const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
+
+/**
+ * Guarda la foto de fondo de un post como material de la pieza. A diferencia del video grabado no cancela
+ * nada: con una ejecución en curso o en cola la foto cambiaría a mitad de la composición, así que se rechaza.
+ * Una pieza ya producida (en revisión, ajustes o aprobada) pasa a ajustes con la anotación automática para
+ * que el revisor la recomponga; en idea la foto solo se guarda.
+ */
+export async function replaceBackdrop(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.format !== 'post') throw new LifecycleError('Solo un post admite foto de fondo.', 400);
+  if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
+  const active = ctx.store.latestJob(id);
+  if (active?.status === 'queued' || active?.status === 'running') {
+    throw new LifecycleError('La pieza se está produciendo: sube la foto cuando termine.', 409);
+  }
+  const footage = await write();
+  const current = ctx.store.getItem(id) ?? item;
+  const recompose = RECOMPOSE_FROM.includes(current.status);
+  const annotated = current.annotations.some(isRecompose);
+  const saved = ctx.store.updateItem(
+    id,
+    recompose && !annotated ? { footage, annotations: [...current.annotations, RECOMPOSE] } : { footage },
+  );
+  ctx.store.addEvent(id, 'material', 'Foto de fondo subida');
+  if (recompose) {
+    // Como pedir ajustes, pero también desde aprobada: la foto nueva invalida la composición aprobada.
+    if (saved.status !== 'ajustes') ctx.store.addEvent(id, 'estado', `${saved.status} → ajustes`);
+    tryQueueRun(ctx, 'revise', saved);
+  }
   return ctx.store.getItem(id) as Item;
 }

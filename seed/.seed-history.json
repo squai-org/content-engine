@@ -3,10 +3,12 @@
   "8a519d99d67dde0b"
  ],
  ".claude/agents/productor.md": [
-  "dd2cd8c8dd3f3277"
+  "dd2cd8c8dd3f3277",
+  "2e2cb055667ff684"
  ],
  ".claude/agents/revisor.md": [
-  "5d60d469111009bc"
+  "5d60d469111009bc",
+  "67affd9d6bc60def"
  ],
  ".claude/skills/copy-instagram/SKILL.md": [
   "b35107bf018029d3"
@@ -51,5 +53,11 @@
  ],
  "templates/tokens.css": [
   "900c3a7f67b9c3e2"
+ ],
+ ".claude/skills/post-foto-squai/SKILL.md": [
+  "36da19ac47341347"
+ ],
+ ".claude/skills/post-foto-squai/references/composition-and-alignment.md": [
+  "8c3e9acbd52419a4"
  ]
 }

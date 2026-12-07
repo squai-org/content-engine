@@ -86,6 +86,18 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 | `{{index}}`, `{{total}}`, `{{position}}` | Número de lámina, total y `first`, `middle`, `last` o `single`. |
 | `{{service}}` | Servicio de la pieza. |
 | `{{tokens}}` | Contenido de `tokens.css`. |
+| `{{image}}` | Foto de fondo incrustada como data URI. Un template que lo usa es una plantilla con foto: solo se ofrece al post. |
+| `{{image_position}}` | Qué parte de la foto se ve: `center` o `N% center`. |
+| `{{align}}` | De qué lado va el texto: `left`, `right` o `center`. |
+| `{{lang}}` | Idioma del HTML, siempre `es`. |
+
+### Foto de fondo
+
+En una plantilla con foto el agente busca la foto en Pexels (skill `post-foto-squai`) y el servidor la descarga al renderizar: solo `https://images.pexels.com`, sin redirecciones, `content-type` `image/*`, hasta 15 MB y 25 s. Si la descarga falla, la pieza queda en error; no hay enlace remoto de respaldo.
+
+La persona puede subir su propia foto desde la ventana del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra, solo se ofrecen plantillas con foto y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el revisor recalcula solo la alineación y la posición, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
+
+Tras el primer render de una plantilla con foto, el agente mira la imagen (pase visual) con el checklist de la skill y, si corrige la alineación o la posición, se renderiza una sola vez más. Si no pudo verla, la pieza queda con el primer render y un aviso de revisión visual pendiente.
 
 ### Reels
 

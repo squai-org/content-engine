@@ -19,6 +19,7 @@ function ports() {
     compose: async (job: CompositionJob) => {
       composed.push(job);
     },
+    photos: async () => 'data:image/jpeg;base64,QUJD',
     workspace: { tokens: () => ':root{--tinta:#000}' },
   };
 }

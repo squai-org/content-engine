@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
@@ -23,16 +24,25 @@ import {
   normalizeCtaWord,
   normalizeNewItem,
   normalizePlan,
+  onlyRecompose,
   type Performance,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
   percent,
   performanceOf,
   planViolations,
+  hasBackdrop,
+  hasRecordedVideo,
+  highlightViolations,
+  photoViolations,
   proposalViolations,
   rankedLine,
   type RegenerationTarget,
+  SLIDE_ALIGNS,
   type Slide,
+  type SlideAlign,
+  type TemplateNeed,
+  templateNeed,
   type Transcript,
   unrequestedSlideChanges,
   type Usage,
@@ -60,6 +70,8 @@ export type ExecutorInput = AgentSettings & {
   prompt: string;
   schema: object;
   cwd: string;
+  /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
+  dirs?: string[];
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -82,6 +94,9 @@ const SLIDES_SCHEMA = {
       body: { type: 'string' },
       note: { type: 'string' },
       source: { type: 'string' },
+      photo: { type: 'string' },
+      align: { type: 'string', enum: [...SLIDE_ALIGNS] },
+      position: { type: 'string' },
     },
     required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
@@ -124,6 +139,21 @@ const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, ...LEARNING_PROPERTIES },
   required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
+  additionalProperties: false,
+};
+
+/** Lo que responde el pase visual: si vio el render y la composición con la que debe quedar. */
+type Look = { seen: boolean; align: SlideAlign; position: string; problems: string };
+
+const LOOK_SCHEMA = {
+  type: 'object',
+  properties: {
+    seen: { type: 'boolean' },
+    align: { type: 'string', enum: [...SLIDE_ALIGNS] },
+    position: { type: 'string' },
+    problems: { type: 'string' },
+  },
+  required: ['seen', 'align', 'position', 'problems'],
   additionalProperties: false,
 };
 
@@ -253,7 +283,7 @@ const SHEET_RULES =
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
 export type PromptContext = Pick<Context, 'workspace'> & {
-  config: Pick<Context['config'], 'timezone'>;
+  config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados; el set de regresión no tiene. */
   store?: Pick<Context['store'], 'listLearnings'>;
@@ -278,7 +308,7 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
 
 /** La clave del manifiesto para la pieza: su formato, o `reel-grabado` si es un reel con video grabado. */
 function contextKey(item: Item): string {
-  return item.format === 'reel' && item.footage ? 'reel-grabado' : item.format;
+  return hasRecordedVideo(item) ? 'reel-grabado' : item.format;
 }
 
 function todayBrief(ctx: PromptContext): string {
@@ -314,11 +344,28 @@ function ctaBrief(item: Item, recent: string[]): string {
     .join('\n');
 }
 
-function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, footage = false): string {
-  const names = ctx.workspace
-    .templatesFor(item.format, footage)
-    .map((template) => template.name);
+function templatesBrief(ctx: Pick<Context, 'workspace'>, need: TemplateNeed): string {
+  const names = ctx.workspace.templatesFor(need).map((template) => template.name);
   return names.length ? names.join(', ') : 'ninguno';
+}
+
+/** La foto de fondo subida, en disco: el agente la mira con Read. */
+function backdropFile(ctx: PromptContext, item: Item): string {
+  return ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir, publicUrl: '' }).path(item.footage) : item.footage;
+}
+
+/** Con foto de fondo subida el agente puede leer su carpeta, que está fuera del workspace. */
+function backdropDirs(ctx: PromptContext, item: Item): string[] | undefined {
+  return hasBackdrop(item) ? [dirname(backdropFile(ctx, item))] : undefined;
+}
+
+/** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
+function backdropBrief(ctx: PromptContext, item: Item): string {
+  if (!hasBackdrop(item)) return '';
+  return [
+    `Esta pieza trae una foto de fondo subida por la persona: ${backdropFile(ctx, item)}. Es la foto de la lámina y ya se incrusta en el render.`,
+    'No busques fotos ni uses WebSearch ni WebFetch; deja `photo` vacío. Mírala con Read y decide solo `align` y `position` según la skill post-foto-squai.',
+  ].join(' ');
 }
 
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
@@ -327,7 +374,8 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -347,12 +395,45 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, item)}.`,
+    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    backdropBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
+    onlyRecompose(item.annotations) ? RECOMPOSE_BRIEF : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+const RECOMPOSE_BRIEF =
+  'La persona cambió la foto de fondo: mírala y recalcula solo `align` y `position` de la lámina según la skill post-foto-squai. El copy y el texto de las láminas (título, cuerpo y nota) quedan igual, palabra por palabra: el servidor solo toma la alineación y la posición. Deja learning vacío.';
+
+/**
+ * La propuesta actual con solo la composición nueva del revisor: alineación y posición de cada lámina.
+ * El texto queda tal cual. Solo si el resaltado del título actual incumple la regla se toma el título
+ * del revisor, y solo si mueve el resaltado sin cambiar las palabras.
+ * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
+ */
+function recomposed(item: Item, output: Revision): Revision {
+  const plain = (title: string) => title.replace(/\[\[|\]\]/g, '');
+  const proposed = slidesOf(output);
+  const slides = (item.spec?.slides ?? []).map((slide, index) => {
+    const next = proposed[index];
+    if (!next) return slide;
+    const fixes = highlightViolations(slide.title).length > 0 && plain(next.title) === plain(slide.title);
+    const title = fixes ? next.title : slide.title;
+    return { ...slide, title, align: next.align, position: next.position, ...(hasBackdrop(item) ? { photo: '' } : {}) };
+  });
+  return {
+    ...output,
+    copy: item.copy,
+    cta_word: item.cta_word,
+    template: item.spec?.template ?? output.template,
+    script: item.spec?.script ?? '',
+    rules: mergedRules(item.spec?.rules, output.rules),
+    slides,
+    learning: '',
+  };
 }
 
 function regeneratePrompt(ctx: Context, agent: string, item: Item, target: RegenerationTarget): string {
@@ -385,7 +466,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
+    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -401,7 +482,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, item, true)}.`,
+    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recentCtaWords(ctx, item)),
     RULES_BRIEF,
     ONLY_ANNOTATED,
@@ -527,6 +608,9 @@ function normalizeSlides(slides: Slide[]): Slide[] {
     body: slide.body ?? '',
     note: slide.note ?? '',
     source: slide.source ?? '',
+    ...(slide.photo ? { photo: slide.photo } : {}),
+    ...(slide.align ? { align: slide.align } : {}),
+    ...(slide.position ? { position: slide.position } : {}),
   }));
 }
 
@@ -562,7 +646,7 @@ function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
-function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
+function ask<T>(run: Run, prompt: string, schema: object, dirs?: string[]): Promise<T> {
   log(run, 'prompt', run.job.agent, prompt);
   return run.ctx.executor({
     agent: run.job.agent,
@@ -570,6 +654,7 @@ function ask<T>(run: Run, prompt: string, schema: object): Promise<T> {
     schema,
     ...run.ctx.workspace.agentSettings(run.job.agent),
     cwd: run.ctx.workspace.root,
+    ...(dirs ? { dirs } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -585,6 +670,8 @@ type Question<T> = {
   failure: string;
   /** Lo que se agrega al prompt para el siguiente intento. */
   feedback?: (problems: string[], output: T) => string;
+  /** Carpetas fuera del workspace que el agente puede leer. */
+  dirs?: string[];
 };
 
 const breakingRules = (problems: string[]) =>
@@ -596,12 +683,12 @@ const breakingRules = (problems: string[]) =>
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema);
+    const output = await ask<T>(run, prompt + suffix, schema, dirs);
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
@@ -616,8 +703,10 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal, recent: string[]): string[] {
-  const problems = proposalViolations(format, output.copy ?? '', slidesOf(output));
+function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { backdrop: boolean }): string[] {
+  const slides = slidesOf(output);
+  const problems = proposalViolations(format, output.copy ?? '', slides);
+  if (photo) problems.push(...photoViolations(slides, photo.backdrop));
   if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
@@ -684,6 +773,15 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
+/** Si la plantilla elegida lleva foto, la foto que respalda la lámina: la subida por la persona, si hay. */
+function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdrop: boolean } | undefined {
+  const backdrop = hasBackdrop(item);
+  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', templateNeed(item)).photo) {
+    return undefined;
+  }
+  return { backdrop };
+}
+
 /**
  * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
  * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento.
@@ -696,7 +794,10 @@ function proposalReview<T extends Proposal>(
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   return {
-    rules: (output) => proposalProblems(item.format, scope(output), recentCtaWords),
+    rules: (output) => {
+      const proposal = scope(output);
+      return proposalProblems(item.format, proposal, recentCtaWords, photoRules(ctx, item, proposal));
+    },
     figures: (output) => proposalFigures(ctx, item, part(scope(output))),
     version: (output) => proposalFigures(ctx, item, scope(output)),
   };
@@ -722,10 +823,10 @@ function editReview(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T> },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[] },
 ): Promise<T> {
-  const { prompt, schema, failure, review } = question;
-  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review) });
+  const { prompt, schema, failure, review, dirs } = question;
+  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review), dirs });
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
@@ -799,6 +900,7 @@ async function propose<T extends Proposal>(
     schema,
     failure: 'La propuesta incumple reglas',
     review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
+    dirs: backdropDirs(run.ctx, item),
   });
   const output = scope(answer);
   return { ...output, slides: slidesOf(output) };
@@ -839,7 +941,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
   });
   const plan = normalizePlan(output, transcript);
 
-  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', 'reel', true));
+  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
   const footage = { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) };
   const updated = await lifecycle.recordVersion(
     ctx,
@@ -876,21 +978,95 @@ function rendered(run: Run, template: Template, content: Content): (files: Files
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const template = proposal.slides.length
-    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, item.format))
+    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, templateNeed(item)))
     : null;
+  // El pase visual puede cambiar la composición: la versión guarda las láminas como quedaron en el render.
+  const slides = [...proposal.slides];
   return lifecycle.recordVersion(
     ctx,
     item,
     {
       copy: proposal.copy,
       cta_word: normalizeCtaWord(proposal.cta_word),
-      spec: { template: template?.name ?? '', slides: proposal.slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
-      render: template && rerender
-        ? rendered(run, template, { service: item.service, slides: proposal.slides })
-        : undefined,
+      spec: { template: template?.name ?? '', slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
+      render: template && rerender ? lookedRender(run, item, template, slides) : undefined,
     },
     run.signal,
   );
+}
+
+/**
+ * El render de las láminas. Con foto de fondo, el agente mira el primer render y, si corrige la
+ * composición, se renderiza una sola vez más con ella; `slides` queda con la composición final.
+ */
+function lookedRender(run: Run, item: Item, template: Template, slides: Slide[]): (files: Files) => Promise<string[]> {
+  const draw = rendered(run, template, {
+    service: item.service,
+    slides,
+    ...(hasBackdrop(item) ? { backdrop: item.footage } : {}),
+  });
+  return async (files) => {
+    const assets = await draw(files);
+    if (!template.photo) return assets;
+    const composition = await look(run, item, slides[0], files.path(assets[0]));
+    if (!composition) return assets;
+    slides[0] = { ...slides[0], ...composition };
+    return draw(files);
+  };
+}
+
+function lookPrompt(slide: Slide, image: string): string {
+  return [
+    `Revisión visual del post con foto de fondo. Mira con \`Read\` el render en \`${image}\` (JPG de 1080×1350).`,
+    `Composición actual: align \`${slide.align}\`, position \`${slide.position}\`.`,
+    'Repasa el checklist de `.claude/skills/post-foto-squai/references/composition-and-alignment.md` sobre lo que ves:',
+    '1. ¿El sujeto (cara, manos) queda visible y ninguna línea del título lo cubre?',
+    '2. ¿La línea más ancha del título y del cuerpo se lee sobre la foto?',
+    '3. ¿Se leen el handle, el logo y `squai.io`? ¿Respetan 180 px a los lados y 80 px abajo?',
+    '4. ¿La foto se nota del lado del sujeto, o el scrim la apagó demasiado?',
+    '5. ¿El resaltado se separa de la línea de arriba, aunque ocupe dos líneas?',
+    'Si algo falla, devuelve la `align` y la `position` que lo corrigen, según la misma referencia; si todo está bien, devuelve las actuales. Solo cambias esas dos: ni el copy ni la foto.',
+    'En `problems`, lo que viste mal en una frase; vacío si nada.',
+    'Si no pudiste ver la imagen, responde `seen` en false con la composición actual: no digas que se ve bien.',
+  ].join('\n');
+}
+
+/**
+ * El pase visual: el agente mira el render y devuelve la composición con la que debe quedar. Solo
+ * devuelve una composición nueva y válida; si no vio el render, propuso una inválida o falló, la
+ * pieza sigue con el primer render y queda en su historial que la revisión visual está pendiente.
+ */
+async function look(run: Run, item: Item, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
+  const proposed = (output: Look): Slide => ({ ...slide, align: output.align, position: output.position });
+  let pending: string;
+  try {
+    const { answers, problems } = await askChecked<Look>(run, {
+      prompt: lookPrompt(slide, image),
+      schema: LOOK_SCHEMA,
+      dirs: [dirname(image)],
+      failure: 'La revisión visual incumple reglas',
+      // La foto ya pasó la revisión de la propuesta: aquí solo cuentan alineación y posición.
+      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true) : []),
+    });
+    const output = answers[answers.length - 1];
+    if (output.seen === true && !problems.length) {
+      const { align, position } = proposed(output);
+      if (align === slide.align && position === slide.position) {
+        log(run, 'step', 'Revisión visual', 'La composición queda igual.');
+        return null;
+      }
+      log(run, 'step', 'Revisión visual', `${output.problems} Nueva composición: ${align}, ${position}.`.trim());
+      return { align, position };
+    }
+    pending = output.seen === true ? 'el agente propuso una composición que incumple reglas' : 'el agente no pudo ver el render';
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    run.ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    pending = 'falló el pase del agente';
+  }
+  log(run, 'step', 'Revisión visual pendiente', pending);
+  run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${pending}.`);
+  return null;
 }
 
 function requireItem(ctx: Context, job: Job): Item {
@@ -904,7 +1080,7 @@ async function produce(run: Run): Promise<void> {
   const item = requireItem(ctx, job);
   if (item.status !== 'produciendo') return;
   const updated =
-    item.format === 'reel' && item.footage
+    hasRecordedVideo(item)
       ? (await editFootage(run, item, false)).updated
       : await applyProposal(
           run,
@@ -960,10 +1136,18 @@ async function revise(run: Run): Promise<void> {
   if (item.status !== 'ajustes') return;
   if (job.target !== null) return regenerate(run, item, job.target);
   let proposed: ProposedLearning;
-  if (item.format === 'reel' && item.footage) {
+  if (hasRecordedVideo(item)) {
     proposed = (await editFootage(run, item, true)).output;
   } else {
-    const revision = await propose<Revision>(run, item, revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), REVISION_SCHEMA);
+    // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
+    const scope = onlyRecompose(item.annotations) ? (output: Revision) => recomposed(item, output) : undefined;
+    const revision = await propose<Revision>(
+      run,
+      item,
+      revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
+      REVISION_SCHEMA,
+      scope,
+    );
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {

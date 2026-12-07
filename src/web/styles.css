@@ -2145,6 +2145,14 @@ a:focus-visible {
   font-size: 13px;
 }
 
+.footage-thumb {
+  width: 54px;
+  height: 68px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
 .player {
   display: flex;
   flex-direction: column;

@@ -8,7 +8,7 @@ import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
-import { mediaTools, videoComposer } from './engines.ts';
+import { downloadPhoto, mediaTools, videoComposer } from './engines.ts';
 import { mediaFolder } from './media.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
@@ -33,6 +33,7 @@ const ctx = createContext({
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
   compose: videoComposer(config, workspace.tokens),
+  photos: downloadPhoto,
   media: mediaTools(config),
   instagram: graphInstagram({ config, store, now, log }),
   monitor: createMonitor(config, store),

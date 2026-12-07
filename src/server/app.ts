@@ -29,7 +29,7 @@ import {
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
-import { mediaFolder } from './media.ts';
+import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
 import { isKind, type Kind, MANIFEST } from './workspace.ts';
@@ -47,6 +47,7 @@ const TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.mp4': 'video/mp4',
   '.mov': 'video/quicktime',
   '.json': 'application/json',
@@ -390,6 +391,19 @@ export function createApp(ctx: Context): Hono {
     const id = c.req.param('id');
     const updated = await lifecycle.replaceFootage(ctx, id, () =>
       media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+    );
+    return c.json(lifecycle.view(ctx, updated));
+  });
+
+  app.post('/api/items/:id/photo', async (c) => {
+    const extension = extname(c.req.query('name') ?? '').toLowerCase();
+    const body = c.req.raw.body;
+    if (!BACKDROP_EXTENSIONS.includes(extension) || !body) {
+      return c.json({ error: `Formatos permitidos: ${BACKDROP_EXTENSIONS.join(', ')}.` }, 400);
+    }
+    const id = c.req.param('id');
+    const updated = await lifecycle.replaceBackdrop(ctx, id, () =>
+      media.saveBackdrop(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
   });

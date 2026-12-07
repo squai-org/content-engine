@@ -1,19 +1,23 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   createWriteStream,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join } from 'node:path';
-import { Readable } from 'node:stream';
+import { basename, extname, join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import type { Transcript } from './domain.ts';
+import { InputError, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type Transcript } from './domain.ts';
 
 /** Asset names of one output (a version of a pieza, or a sample) and where each lives on disk. */
 export type Files = {
@@ -26,6 +30,42 @@ type Words = Transcript['words'];
 type CachedTranscript = { duration: number; words: Words | null };
 
 const FOOTAGE = 'material';
+const BACKDROP = `${FOOTAGE}-foto`;
+const isJpeg = (head: Buffer) => head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+/** Foto de fondo admitida: por extensión, su tipo y la firma que tienen los primeros bytes de ese formato. */
+const BACKDROP_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
+  '.jpg': { mime: 'image/jpeg', matches: isJpeg },
+  '.jpeg': { mime: 'image/jpeg', matches: isJpeg },
+  '.png': { mime: 'image/png', matches: (head) => head.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },
+  '.webp': {
+    mime: 'image/webp',
+    matches: (head) => head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WEBP',
+  },
+};
+export const BACKDROP_EXTENSIONS = Object.keys(BACKDROP_TYPES);
+
+/**
+ * La foto de fondo guardada en `file`, como data URI para incrustarla en la lámina. Vuelve a exigir lo
+ * mismo que al subirla (tipo por extensión y firma, hasta 15 MB): el archivo pudo cambiar en disco.
+ */
+export function readBackdrop(file: string): string {
+  const extension = extname(file).toLowerCase();
+  const type = BACKDROP_TYPES[extension];
+  if (!type) throw new Error(`La foto de fondo ${basename(file)} no es jpg, png ni webp.`);
+  if (statSync(file).size > PHOTO_MAX_BYTES) throw new Error(PHOTO_TOO_BIG);
+  if (!type.matches(startOf(file))) throw new Error(`La foto de fondo ${basename(file)} no es una imagen ${extension}.`);
+  return `data:${type.mime};base64,${readFileSync(file).toString('base64')}`;
+}
+
+function startOf(file: string): Buffer {
+  const descriptor = openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(12);
+    return head.subarray(0, readSync(descriptor, head, 0, 12, 0));
+  } finally {
+    closeSync(descriptor);
+  }
+}
 const SAMPLES = '_muestras';
 const KEEP_SAMPLES = 6;
 
@@ -86,6 +126,39 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
       }
       const asset = `${id}/${FOOTAGE}-original${extension}`;
       await pipeline(Readable.fromWeb(body), createWriteStream(path(asset)));
+      return asset;
+    },
+
+    /**
+     * Stores the foto de fondo of a post as its material, replacing the previous photo only (a post has no
+     * transcript to keep). The upload is validated before it replaces anything: on failure the old photo stays.
+     */
+    async saveBackdrop(id: string, extension: string, body: ReadableStream): Promise<string> {
+      const dir = folderOf(id);
+      // Nombre único: dos subidas a la vez no escriben el mismo archivo temporal.
+      const incoming = join(dir, `${BACKDROP}-${randomUUID()}.incoming`);
+      let size = 0;
+      const limit = new Transform({
+        transform(chunk: Buffer, _encoding, done) {
+          size += chunk.length;
+          done(size > PHOTO_MAX_BYTES ? new InputError(PHOTO_TOO_BIG) : null, chunk);
+        },
+      });
+      try {
+        await pipeline(Readable.fromWeb(body), limit, createWriteStream(incoming));
+        if (!BACKDROP_TYPES[extension]?.matches(startOf(incoming))) {
+          throw new InputError(`El archivo no es una imagen ${extension}.`);
+        }
+      } catch (error) {
+        rmSync(incoming, { force: true });
+        throw error;
+      }
+      for (const name of readdirSync(dir)) {
+        // Solo la foto anterior: el temporal de otra subida en curso es de esa subida.
+        if (name.startsWith(BACKDROP) && !name.endsWith('.incoming')) rmSync(join(dir, name), { force: true });
+      }
+      const asset = `${id}/${BACKDROP}${extension}`;
+      renameSync(incoming, path(asset));
       return asset;
     },
 
