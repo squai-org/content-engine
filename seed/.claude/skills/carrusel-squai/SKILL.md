@@ -12,6 +12,7 @@ Aplica cuando el template es `carrusel-squai.html`.
 3. Cada afirmación factual lleva en `source` una fuente verificable: marco, norma o estudio con año. Sin fuente, el dato no va.
 4. Si la tarjeta explica un concepto y no cita datos, deja `source` vacío.
 5. Tono objetivo, sin promesas ni cifras que la fuente no respalde. `note` es ironía suave, nunca un dato nuevo.
-6. Primera tarjeta: portada con la promesa del carrusel. Penúltima: la acción que el lector puede hacer. Última: qué hace Squai por ese lector y la llamada a la acción, en una línea.
-7. Cada línea del título cabe en 720 px: prefiere palabras cortas y títulos de menos de 9 palabras.
-8. Entre 4 y 8 tarjetas. Seis es la medida habitual.
+6. El carrusel enseña un tema útil completo; lo que se vende no es el tema. Primera tarjeta: portada con lo que el lector se lleva al deslizar (un problema suyo y la promesa de resolverlo), nunca la oferta, su precio, sus fechas ni sus condiciones. Segunda: entra directo al primer punto útil, sin introducción. Penúltima: la acción que el lector puede hacer hoy.
+7. Última tarjeta: la de venta. Antes de escribirla, valida qué se vende ahora del servicio de la pieza: la oferta vigente en su ficha, lo que la estrategia promueve para ese servicio en esta fecha y la llamada a la acción de la pieza. Escribe una frase que une el tema del carrusel con esa oferta y la llamada a la acción, como invitación. La oferta solo aparece en esta tarjeta.
+8. Cada línea del título cabe en 720 px: prefiere palabras cortas y títulos de menos de 9 palabras.
+9. Entre 4 y 8 tarjetas. Seis es la medida habitual.

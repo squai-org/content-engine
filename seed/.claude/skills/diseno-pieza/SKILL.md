@@ -9,7 +9,7 @@ description: Estructura del contenido visual de posts, carruseles, stories y ree
 2. Elige el template por la forma del contenido, no por costumbre.
 3. Cada lámina tiene `title` (idea principal), `body` (apoyo, opcional), `note` (anotación breve, opcional) y `source` (fuente de un dato, opcional). En `title` resalta una sola palabra con `[[ ]]` (en un reel, una frase corta).
 4. Título: máximo 12 palabras. Cuerpo: máximo 35 palabras. Una idea por lámina.
-5. Carrusel: entre 4 y 8 láminas. La primera es el gancho; la penúltima, la acción; la última, qué hace Squai por el lector y la llamada a la acción.
+5. Carrusel: entre 4 y 8 láminas. La primera es el gancho sobre un problema del lector; la penúltima, la acción; la última, la de venta: la oferta vigente del servicio de la pieza (según su ficha y lo que la estrategia promueve en esta fecha), unida al tema, y la llamada a la acción. En post y carrusel, la oferta, su precio y sus fechas no aparecen antes de la última lámina; en story pueden ser el tema si la estrategia lo indica.
 6. Post y story: una sola lámina.
 7. Sin emojis en la pieza visual.
 8. Si el template es `carrusel-squai.html`, aplica la skill carrusel-squai.
