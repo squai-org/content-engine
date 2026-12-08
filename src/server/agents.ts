@@ -8,6 +8,7 @@ import {
   annotationLabel,
   annotationList,
   appliedRules,
+  BEAT_ROLES,
   buildEdit,
   conversionsSummary,
   CTA_WORD_WINDOW,
@@ -16,12 +17,16 @@ import {
   FIGURES_EVENT,
   FORMATS,
   type Format,
+  type Guion,
+  GUION_VARIANTS,
+  guionViolations,
   type Insights,
   type Item,
   type Job,
   localClock,
   MOMENT_KINDS,
   normalizeCtaWord,
+  normalizeGuion,
   normalizeNewItem,
   normalizePlan,
   onlyRecompose,
@@ -129,6 +134,47 @@ const PROPOSAL_SCHEMA = {
   additionalProperties: false,
 };
 
+/** El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. */
+const GUION_SCHEMA = {
+  type: 'object',
+  properties: {
+    variant: { type: 'string', enum: [...GUION_VARIANTS] },
+    beats: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          role: { type: 'string', enum: [...BEAT_ROLES] },
+          text: { type: 'string' },
+          visual: { type: 'string' },
+          characters: { type: 'array', items: { type: 'string' } },
+          cta: { type: 'string' },
+        },
+        required: ['role', 'text', 'visual', 'characters', 'cta'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['variant', 'beats'],
+  additionalProperties: false,
+};
+
+const REEL_PROPERTIES = {
+  copy: { type: 'string' },
+  rules: RULES_SCHEMA,
+  cta_word: { type: 'string' },
+  template: { type: 'string' },
+  guion: GUION_SCHEMA,
+};
+const REEL_REQUIRED = ['copy', 'rules', 'cta_word', 'template', 'guion'];
+
+const REEL_SCHEMA = {
+  type: 'object',
+  properties: REEL_PROPERTIES,
+  required: REEL_REQUIRED,
+  additionalProperties: false,
+};
+
 /** El aprendizaje que propone el revisor y el alcance que sugiere: lo aprueba una persona. */
 const LEARNING_PROPERTIES = {
   learning: { type: 'string' },
@@ -141,6 +187,22 @@ const REVISION_SCHEMA = {
   required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
   additionalProperties: false,
 };
+
+const REEL_REVISION_SCHEMA = {
+  type: 'object',
+  properties: { ...REEL_PROPERTIES, ...LEARNING_PROPERTIES },
+  required: [...REEL_REQUIRED, 'learning', 'learning_scope'],
+  additionalProperties: false,
+};
+
+/** Un reel animado se produce con guion; el resto de las piezas sin video grabado, con láminas. */
+const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVideo(item);
+
+/** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
+function proposalSchema(item: Item, revising = false): object {
+  if (animatesGuion(item)) return revising ? REEL_REVISION_SCHEMA : REEL_SCHEMA;
+  return revising ? REVISION_SCHEMA : PROPOSAL_SCHEMA;
+}
 
 /** Lo que responde el pase visual: si vio el render y la composición con la que debe quedar. */
 type Look = { seen: boolean; align: SlideAlign; position: string; problems: string };
@@ -252,7 +314,8 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string };
+/** Una propuesta: con láminas o, en un reel animado, con guion (sin láminas ni `script`). */
+type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
 type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning;
 type EditProposal = EditPlan & ProposedLearning & { copy: string; rules?: unknown; cta_word: string; template: string; script: string };
@@ -736,7 +799,7 @@ function proposalProblems(format: Format, output: Proposal, recent: string[], ph
   const slides = slidesOf(output);
   const problems = proposalViolations(format, output.copy ?? '', slides);
   if (photo) problems.push(...photoViolations(slides, photo.backdrop));
-  if (format === 'reel' && !output.script?.trim()) problems.push('El reel necesita guion.');
+  if (format === 'reel') problems.push(...guionViolations(normalizeGuion(output.guion)));
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
 }
@@ -765,7 +828,8 @@ function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figu
   const slides = slidesOf(output)
     .filter((slide) => !slide.source?.trim())
     .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
-  return unsupportedFigures([output.copy ?? '', output.script ?? '', ...slides], figureSources(ctx, item));
+  const beats = output.guion ? normalizeGuion(output.guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
+  return unsupportedFigures([output.copy ?? '', output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
 }
 
 /** Cifras sin respaldo de un plan de edición. Lo que dice la persona en el video grabado también las respalda. */
@@ -885,9 +949,10 @@ export function productionRequest(
     };
   }
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
+  const schema = proposalSchema(item);
   return {
-    prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), PROPOSAL_SCHEMA),
-    schema: PROPOSAL_SCHEMA,
+    prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), schema),
+    schema,
     check: (output) => check(output as Proposal),
   };
 }
@@ -903,9 +968,10 @@ export function revisionRequest(
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
+  const schema = proposalSchema(item, true);
   return {
-    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), REVISION_SCHEMA),
-    schema: REVISION_SCHEMA,
+    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), schema),
+    schema,
     check: (output) => check(output as Revision),
   };
 }
@@ -933,7 +999,7 @@ async function propose<T extends Proposal>(
     tools: photoSearchTools(run, item),
   });
   const output = scope(answer);
-  return { ...output, slides: slidesOf(output) };
+  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion) } : {}) };
 }
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
@@ -1007,19 +1073,31 @@ function rendered(run: Run, template: Template, content: Content): (files: Files
 /** Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales. */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
-  const template = proposal.slides.length
+  const { guion } = proposal;
+  const template = proposal.slides.length || guion?.beats.length
     ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, templateNeed(item)))
     : null;
   // El pase visual puede cambiar la composición: la versión guarda las láminas como quedaron en el render.
   const slides = [...proposal.slides];
+  const draw = template && rerender
+    ? guion
+      ? rendered(run, template, { service: item.service, beats: guion.beats })
+      : lookedRender(run, item, template, slides)
+    : undefined;
   return lifecycle.recordVersion(
     ctx,
     item,
     {
       copy: proposal.copy,
       cta_word: normalizeCtaWord(proposal.cta_word),
-      spec: { template: template?.name ?? '', slides, script: proposal.script ?? '', rules: appliedRules(proposal.rules) },
-      render: template && rerender ? lookedRender(run, item, template, slides) : undefined,
+      spec: {
+        template: template?.name ?? '',
+        slides,
+        script: proposal.script ?? '',
+        rules: appliedRules(proposal.rules),
+        ...(guion ? { guion } : {}),
+      },
+      render: draw,
     },
     run.signal,
   );
@@ -1115,7 +1193,7 @@ async function produce(run: Run): Promise<void> {
       : await applyProposal(
           run,
           item,
-          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
+          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(item)),
         );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -1142,12 +1220,13 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     template: item.spec?.template ?? '',
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
+    ...(item.spec?.guion ? { guion: item.spec.guion } : {}),
   };
   const proposal = await propose<Proposal>(
     run,
     item,
     regeneratePrompt(run.ctx, run.job.agent, item, target),
-    PROPOSAL_SCHEMA,
+    proposalSchema(item),
     (output) => ({
       ...withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
@@ -1175,7 +1254,7 @@ async function revise(run: Run): Promise<void> {
       run,
       item,
       revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
-      REVISION_SCHEMA,
+      proposalSchema(item, true),
       scope,
     );
     await applyProposal(run, item, revision);

@@ -16,9 +16,8 @@ description: Estructura del contenido visual de posts, carruseles, stories y ree
    | Portada de carrusel | 8 | 12 | 0 |
    | Interior de carrusel | 8 | 25 | 8 |
    | Story | 8 | 15 | 0 |
-   | Escena de reel animado | 7 | 12 | 6 |
 5. Carrusel: entre 4 y 8 láminas. La primera es el gancho sobre un problema del lector; la penúltima, la acción; la última, la de venta: la oferta vigente del servicio de la pieza (según su ficha y lo que la estrategia promueve en esta fecha), unida al tema, y la llamada a la acción. En post y carrusel, la oferta, su precio y sus fechas no aparecen antes de la última lámina; en story pueden ser el tema si la estrategia lo indica.
 6. Post y story: una sola lámina.
 7. Sin emojis en la pieza visual.
 8. Carrusel: aplica también la skill carrusel-squai.
-9. Reel: aplica la skill video-reel. Si el formato no es reel, deja `script` vacío.
+9. Reel animado: no lleva láminas; su guion sigue la skill video-reel. En los demás formatos deja `script` vacío.

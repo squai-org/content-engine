@@ -8,6 +8,7 @@ import {
   FORMATS,
   type Format,
   fromZonedInput,
+  guionText,
   hasBackdrop,
   hasRecordedVideo,
   isBusy,
@@ -240,6 +241,7 @@ export function ItemModal({
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && item.iteration > 0;
+  const guion = item?.spec ? guionText(item.spec) : '';
   /** Las partes de la pieza que la persona puede anotar en la revisión. */
   const targets: [AnnotationTarget, string, string][] = [
     ['general', 'General', 'Qué debe cambiar en toda la pieza'],
@@ -247,7 +249,7 @@ export function ItemModal({
     ...(item?.spec?.slides ?? []).map(
       (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
     ),
-    ...(item?.spec?.script ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
+    ...(guion ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
   ];
   const options = (id: string, values: string[]) => (
     <datalist id={id}>
@@ -300,10 +302,10 @@ export function ItemModal({
             {item.assets.length > 1 && (
               <p className="muted note">{item.assets.length} láminas. Desliza para verlas.</p>
             )}
-            {item.spec?.script && (
+            {guion && (
               <div className="field">
                 <span>Guion</span>
-                <pre className="script">{item.spec.script}</pre>
+                <pre className="script">{guion}</pre>
               </div>
             )}
             {can?.content && (

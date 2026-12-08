@@ -1,12 +1,12 @@
 # Sistema de video
 
-Reglas para los reels. El productor escribe las escenas y elige un template de reel; el servidor las anima y exporta el video.
+Reglas para los reels. El productor escribe el guion del reel animado y elige un template de reel; el servidor lo valida, calcula los segundos de cada beat, lo anima y exporta el video.
 
 ## Formato
 
 | Red | Tamaño | Duración | Archivo |
 | --- | --- | --- | --- |
-| Instagram Reels | 1080×1920, 9:16 | 15 a 40 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
+| Instagram Reels | 1080×1920, 9:16 | 25 a 35 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
 
 ## Templates
 
@@ -23,20 +23,14 @@ Reglas para los reels. El productor escribe las escenas y elige un template de r
 
 Todo el texto vive dentro de esa área. El template ya la respeta.
 
-## Estructura
+## Guion
 
-1. Escena 1, gancho: la tesis o la tensión en menos de 8 palabras. Debe entenderse en los primeros 3 segundos.
-2. Escenas intermedias: una idea por escena.
-3. Escena final: la llamada a la acción. El template agrega `squai.io`.
-
-Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la cantidad de palabras: entre 2,5 y 7 segundos.
-
-## Texto en pantalla
+El reel animado es un guion de beats con rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, remate, cierre, o sus variantes mito → verdad y antes → después). La estructura, las palabras por beat y la duración están en la skill video-reel; el servidor las valida.
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- `title`: máximo 7 palabras. Una sola palabra resaltada con `[[ ]]`, nunca una frase.
-- `body`: máximo 12 palabras. Opcional.
-- `note`: comentario a mano de máximo 6 palabras. Opcional, máximo en dos escenas.
+- El gancho se entiende completo en los primeros 3 segundos: máximo 5 palabras, sin pregunta retórica.
+- Máximo 10 palabras por beat y una idea por beat.
+- El cierre lleva la llamada a la acción. El template agrega `squai.io`.
 - Sin emojis.
 
 ## Movimiento

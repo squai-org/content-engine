@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { buildEdit, type Edit, sceneSeconds, type Slide } from './domain.ts';
+import { type Beat, buildEdit, type Edit, normalizeGuion, type Slide } from './domain.ts';
 import { type Files, readBackdrop } from './media.ts';
 import {
   buildCompositionHtml,
@@ -23,8 +23,12 @@ export type Template = TemplateInfo & { html: string };
 
 /** A recorded video already planned: its edit, where it starts and, in production, its file. */
 export type Footage = { duration: number; edit: Edit; start: number; path?: string };
-/** `backdrop`: el asset de la foto de fondo que subió la persona; sustituye a la foto de cada lámina. */
-export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | { footage: Footage });
+/**
+ * Lo que se renderiza: láminas (plantilla nativa), los beats del guion de un reel animado o un video
+ * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
+ * sustituye a la foto de cada lámina.
+ */
+export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | { beats: Beat[] } | { footage: Footage });
 
 export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
@@ -38,9 +42,8 @@ const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'h
 /** `images`: la foto de cada lámina ya resuelta (data URI al renderizar, la URL tal cual en la vista previa). */
 function plan(engines: Engines, template: Template, content: Content, images: string[] = []): Plan {
   if (isVideo(template)) {
-    if ('slides' in content) {
-      return { engine: 'hyperframes', data: compositionData(content.service, content.slides, sceneSeconds) };
-    }
+    if ('slides' in content) throw new Error(`La plantilla de video ${template.name} anima un guion, no láminas.`);
+    if ('beats' in content) return { engine: 'hyperframes', data: compositionData(content.service, content.beats) };
     const { duration, edit, start, path } = content.footage;
     return {
       engine: 'hyperframes',
@@ -48,7 +51,7 @@ function plan(engines: Engines, template: Template, content: Content, images: st
       footage: path,
     };
   }
-  if (!('slides' in content)) throw new Error('El video grabado necesita un template de video.');
+  if (!('slides' in content)) throw new Error(`La plantilla ${template.name} pinta láminas: el guion y el video grabado necesitan una de video.`);
   const tokens = engines.workspace.tokens();
   const total = content.slides.length;
   return {
@@ -62,8 +65,8 @@ function plan(engines: Engines, template: Template, content: Content, images: st
 function summary(template: Template, content: Content, planned: Plan): [string, string] {
   if (planned.engine === 'nativo') return ['Renderizando láminas', `${planned.pages.length} · ${template.name}`];
   const seconds = Math.round(planned.data.duration);
-  if ('slides' in content) {
-    return ['Renderizando video', `${content.slides.length} escenas · ${seconds} s · ${template.name}`];
+  if (!('footage' in content)) {
+    return ['Renderizando video', `${'beats' in content ? content.beats.length : 0} beats · ${seconds} s · ${template.name}`];
   }
   const { edit } = content.footage;
   return [
@@ -222,9 +225,24 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
   position: 'center',
 };
 
-/** Sample content for a template: a recorded video when it takes one, otherwise sample láminas. */
+/** El guion de muestra de un reel animado: un concepto completo que dura entre 25 y 35 s. */
+const SAMPLE_GUION = normalizeGuion({
+  variant: 'concepto',
+  beats: [
+    { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['Sofi sorprendida'] },
+    { role: 'tension', text: 'Le pides algo y solo te devuelve texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['Sofi confundida'] },
+    { role: 'definicion', text: 'Un agente es un proceso que [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.' },
+    { role: 'mecanismo', text: 'Mira el objetivo, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.' },
+    { role: 'ejemplo', text: 'Ordena tu bandeja y agenda la reunión por ti', visual: 'Tarjetas de correo que se clasifican solas.' },
+    { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['Sofi feliz'] },
+    { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', cta: 'Escribe AGENTE por mensaje' },
+  ],
+}).beats;
+
+/** Sample content for a template: a recorded video or a guion when it animates, otherwise sample láminas. */
 function sampleContent(template: Template, service: string, slides: Slide[]): Content {
-  return template.footage && isVideo(template) ? { service, footage: sampleFootage() } : { service, slides };
+  if (!isVideo(template)) return { service, slides };
+  return template.footage ? { service, footage: sampleFootage() } : { service, beats: SAMPLE_GUION };
 }
 
 function fromHtml(html: string): Template | null {
@@ -258,5 +276,5 @@ export function sampleTemplate(html: string): Template | null {
 }
 
 export function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
-  return render(engines, template, sampleContent(template, service, SAMPLE_SLIDES.slice(0, 4)), files);
+  return render(engines, template, sampleContent(template, service, []), files);
 }
