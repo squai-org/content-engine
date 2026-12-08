@@ -117,6 +117,23 @@ export function localGsap(html: string, replacement: string): string {
   return html.replace(GSAP_TAG, () => replacement);
 }
 
+/**
+ * El render de un reel animado corre una composición escrita por un agente: el navegador solo puede
+ * pedir a la red las fuentes de Google. Todo lo demás es local o en línea.
+ */
+const NETWORK_POLICY = [
+  "default-src 'none'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  'font-src https://fonts.gstatic.com data:',
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+].join('; ');
+
+export function withoutNetwork(html: string): string {
+  return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${NETWORK_POLICY}">`);
+}
+
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
   const values: Record<string, string> = {

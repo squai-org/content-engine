@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { buildEdit, normalizeGuion } from '../src/server/domain.ts';
 import type { Files } from '../src/server/media.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
-import { buildCompositionHtml, type CompositionJob, compositionData, gsapPath, localGsap, type RenderJob } from '../src/server/render.ts';
+import { buildCompositionHtml, type CompositionJob, compositionData, gsapPath, localGsap, type RenderJob, withoutNetwork } from '../src/server/render.ts';
 import { chromium } from 'playwright-core';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
 import { templateMeta } from '../src/server/workspace.ts';
@@ -239,6 +239,39 @@ test(
       );
       assert.match(await page.textContent('#closing') ?? '', /squai\.io.*@heysquai/);
       assert.equal(await page.locator('#closing svg[aria-label="Squai"]').count(), 1);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+test(
+  'en el render del marco, cualquier petición a un host distinto de las fuentes falla y la composición sigue corriendo',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+    const composition = `<script>
+      addEventListener('securitypolicyviolation', (event) => (window.blocked ||= []).push(event.blockedURI));
+      fetch('https://api.example.com/datos').catch(() => {});
+      new Image().src = 'https://tracker.example.com/pixel.gif';
+      MARCO.timeline.set({}, {}, 0);
+    </script><img src="https://images.example.com/a.png">`;
+    const html = localGsap(
+      withoutNetwork(buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition)),
+      `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
+    );
+    const browser = await chromium.launch({ executablePath: shell });
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route(/^https?:/, (route) => route.abort());
+      await page.setContent(html);
+      await page.waitForTimeout(300);
+      const blocked = await page.evaluate(() => (window as unknown as { blocked?: string[] }).blocked ?? []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(blocked.sort(), ['https://api.example.com/datos', 'https://images.example.com/a.png', 'https://tracker.example.com/pixel.gif']);
+      assert.equal(await page.evaluate(() => typeof (window as unknown as { __timelines?: unknown }).__timelines), 'object');
     } finally {
       await browser.close();
     }
