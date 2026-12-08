@@ -2,14 +2,18 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import type { Edit, Slide } from './domain.ts';
+import type { Beat, Edit, Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
 /** Baja la foto de una lámina y la devuelve como data URI, lista para incrustar en el HTML. */
 export type Photos = (url: string) => Promise<string>;
 
-export type CompositionScene = Required<Pick<Slide, 'kicker' | 'title' | 'body' | 'note' | 'source'>> & { start: number; seconds: number };
+/**
+ * Un beat del guion en el video, con el segundo en que empieza. `title` repite el texto del beat
+ * para la plantilla actual del reel, que lo pinta como título, hasta que la reemplace el marco.
+ */
+export type CompositionScene = Beat & { start: number; title: string };
 export type CompositionData = {
   service: string;
   duration: number;
@@ -86,20 +90,11 @@ export function buildSlideHtml(
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
-export function compositionData(service: string, slides: Slide[], secondsOf: (slide: Slide) => number): CompositionData {
+export function compositionData(service: string, beats: Beat[]): CompositionData {
   let start = 0;
-  const scenes = slides.map((slide) => {
-    const seconds = secondsOf(slide);
-    const scene = {
-      kicker: slide.kicker,
-      title: slide.title,
-      body: slide.body,
-      note: slide.note ?? '',
-      source: slide.source ?? '',
-      start,
-      seconds,
-    };
-    start = Math.round((start + seconds) * 10) / 10;
+  const scenes = beats.map((beat) => {
+    const scene = { ...beat, title: beat.text, start };
+    start = Math.round((start + beat.seconds) * 10) / 10;
     return scene;
   });
   return { service, duration: start, scenes };

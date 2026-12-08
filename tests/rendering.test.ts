@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildEdit, sceneSeconds } from '../src/server/domain.ts';
+import { buildEdit, normalizeGuion } from '../src/server/domain.ts';
 import type { Files } from '../src/server/media.ts';
 import type { CompositionJob, RenderJob } from '../src/server/render.ts';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
 import { templateMeta } from '../src/server/workspace.ts';
-import { slide, transcript } from './support.ts';
+import { guiones, slide, transcript } from './support.ts';
 
 function ports() {
   const rendered: RenderJob[] = [];
@@ -48,6 +48,7 @@ function template(content: string, name = 'prueba.html'): Template {
 }
 
 const scenes = [slide, { ...slide, title: 'Dos' }, { ...slide, title: 'Tres' }];
+const beats = normalizeGuion(guiones.concepto).beats;
 
 test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   const native = ports();
@@ -63,7 +64,7 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   assert.match(native.rendered[1].html, /<style>:root\{--tinta:#000\}<\/style><p data-service="One">Dos<\/p>/);
 
   const animated = ports();
-  const video = await render(animated, template(html('hyperframes', 'carrusel')), { service: 'One', slides: scenes }, files, {
+  const video = await render(animated, template(html('hyperframes', 'carrusel')), { service: 'One', beats }, files, {
     onStep,
   });
   assert.deepEqual(video, ['p1/v2.mp4']);
@@ -72,17 +73,18 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   assert.equal(job.path, '/media/p1/v2.mp4');
   assert.equal(job.height, 1350);
   assert.equal(job.data.service, 'One');
-  assert.deepEqual(job.data.scenes.map((scene) => scene.title), ['La IA no piensa por ti', 'Dos', 'Tres']);
-  assert.equal(job.data.scenes[1].start, sceneSeconds(slide));
+  assert.deepEqual(job.data.scenes.map((scene) => scene.title), beats.map((beat) => beat.text));
+  assert.deepEqual(job.data.scenes.map((scene) => scene.start), [0, 3, 7, 11, 16, 20, 24]);
+  assert.equal(job.data.duration, 27);
   assert.deepEqual(steps, [
     'Renderizando láminas: 3 · prueba.html',
-    `Renderizando video: 3 escenas · ${Math.round(job.data.duration)} s · prueba.html`,
+    'Renderizando video: 7 beats · 27 s · prueba.html',
   ]);
 
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(
-    render(animated, template(html('hyperframes', 'reel')), { service: '', slides: scenes }, files, {
+    render(animated, template(html('hyperframes', 'reel')), { service: '', beats }, files, {
       signal: aborted.signal,
     }),
   );
@@ -149,11 +151,24 @@ test('solo una plantilla de reel animada genera un video de muestra', async () =
   const reel = sampleTemplate(html('hyperframes', 'reel')) as Template;
   const animated = ports();
   assert.deepEqual(await renderSample(animated, reel, 'One', files), ['p1/v2.mp4']);
-  assert.equal(animated.composed[0].data.scenes.length, 4);
+  assert.equal(animated.composed[0].data.scenes.length, 7);
   assert.equal(animated.composed[0].data.service, 'One');
 
   const recorded = sampleTemplate(html('hyperframes', 'reel', '<meta name="footage" content="si">')) as Template;
   await renderSample(animated, recorded, 'One', files);
   assert.ok(animated.composed[1].data.edit?.captions.length);
   assert.equal(animated.composed[1].footage, undefined);
+});
+
+test('una plantilla de video no anima láminas ni una de láminas anima un guion', async () => {
+  const engines = ports();
+  await assert.rejects(
+    render(engines, template(html('hyperframes', 'reel')), { service: 'One', slides: scenes }, files),
+    /anima un guion, no láminas/,
+  );
+  await assert.rejects(
+    render(engines, template(html('nativo', 'reel')), { service: 'One', beats }, files),
+    /pinta láminas/,
+  );
+  assert.equal(engines.composed.length + engines.rendered.length, 0);
 });

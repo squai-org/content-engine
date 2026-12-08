@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 ## Flujo
 
 1. El planner crea las ideas de la semana.
-2. El productor escribe el copy y genera las láminas, o las escenas del reel que el servidor anima y exporta en video.
+2. El productor escribe el copy y genera las láminas, o el guion del reel (beats con rol narrativo) que el servidor valida, cronometra, anima y exporta en video.
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
@@ -103,7 +103,7 @@ Tras el primer render de una plantilla con foto, el agente mira la imagen (pase 
 
 Los reels se exportan con [HyperFrames](https://github.com/heygen-com/hyperframes): el template es un HTML con una línea de tiempo de GSAP registrada en `window.__timelines`, y HyperFrames la recorre cuadro a cuadro hasta un MP4 a 30 fps. Un template de reel lleva `<meta name="engine" content="hyperframes">`.
 
-Cada lámina es una escena. El template recibe en `{{data}}` el objeto `service`, `duration` y `scenes` (`kicker`, `title`, `body`, `note`, `source`, `start`, `seconds`), y la duración total en `{{duration}}`.
+Cada beat del guion es una escena. El template recibe en `{{data}}` el objeto `service`, `duration` y `scenes` (`role`, `text`, `visual`, `characters`, `cta`, `start`, `seconds`, y `title` con el mismo texto que `text`, para los templates que todavía lo leen), y la duración total en `{{duration}}`. Los segundos de cada beat los calcula el servidor: 2,5 palabras por segundo, mínimo 1,5 s, +1 s si es un mecanismo o lleva personaje y al menos 3 s el cierre.
 
 En Templates, la vista previa de un reel tiene controles de reproducción, y «Exportar muestra» genera un MP4 de prueba. El aviso del render aparece en toda la app.
 

@@ -62,8 +62,12 @@ Un evento del servidor (arranque, error de una ruta, reintento o fallo de la col
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
-La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos. En el guion de un reel animado, el beat con rol `gancho` es donde esa forma se realiza.
 _Avoid_: hook (en prosa), arquetipo
+
+**Guion**:
+Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (5 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 25 a 35 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
+_Avoid_: script, escenas, storyboard
 
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, reelProposal, setup } from './support.ts';
 
 const BASES = [
   'aprendizajes.md',
@@ -24,7 +24,7 @@ async function harness() {
     if (input.agent === 'planner') return { items: [], research: '' };
     const reel = input.prompt.includes('"formato": "reel"');
     const answer = reel
-      ? { ...proposal, template: 'reel-hyperframes.html', slides: [0, 1, 2].map(() => proposal.slides[0]), script: 'Guion.' }
+      ? structuredClone(reelProposal)
       : structuredClone(proposal);
     return input.agent === 'revisor' ? { ...answer, learning: '' } : answer;
   });
