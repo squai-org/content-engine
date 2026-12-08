@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildEdit, normalizeGuion } from '../src/server/domain.ts';
 import type { Files } from '../src/server/media.ts';
-import type { CompositionJob, RenderJob } from '../src/server/render.ts';
+import { findHeadlessShell } from '../src/server/engines.ts';
+import { buildCompositionHtml, type CompositionJob, compositionData, gsapPath, localGsap, type RenderJob } from '../src/server/render.ts';
+import { chromium } from 'playwright-core';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
 import { templateMeta } from '../src/server/workspace.ts';
 import { guiones, slide, transcript } from './support.ts';
@@ -49,6 +54,7 @@ function template(content: string, name = 'prueba.html'): Template {
 
 const scenes = [slide, { ...slide, title: 'Dos' }, { ...slide, title: 'Tres' }];
 const beats = normalizeGuion(guiones.concepto).beats;
+const reel = { beats, composition: '<section class="beat"></section>', cta_word: 'AGENTE' };
 
 test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   const native = ports();
@@ -64,7 +70,7 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   assert.match(native.rendered[1].html, /<style>:root\{--tinta:#000\}<\/style><p data-service="One">Dos<\/p>/);
 
   const animated = ports();
-  const video = await render(animated, template(html('hyperframes', 'carrusel')), { service: 'One', beats }, files, {
+  const video = await render(animated, template(html('hyperframes', 'carrusel')), { service: 'One', ...reel }, files, {
     onStep,
   });
   assert.deepEqual(video, ['p1/v2.mp4']);
@@ -73,9 +79,11 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   assert.equal(job.path, '/media/p1/v2.mp4');
   assert.equal(job.height, 1350);
   assert.equal(job.data.service, 'One');
-  assert.deepEqual(job.data.scenes.map((scene) => scene.title), beats.map((beat) => beat.text));
-  assert.deepEqual(job.data.scenes.map((scene) => scene.start), [0, 3, 7, 11, 16, 20, 24]);
+  assert.deepEqual(job.data.beats.map((beat) => beat.text), beats.map((beat) => beat.text));
+  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 3, 7, 11, 16, 20, 24]);
   assert.equal(job.data.duration, 27);
+  assert.equal(job.data.cta_word, 'AGENTE');
+  assert.equal(job.composition, reel.composition);
   assert.deepEqual(steps, [
     'Renderizando láminas: 3 · prueba.html',
     'Renderizando video: 7 beats · 27 s · prueba.html',
@@ -84,7 +92,7 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   const aborted = new AbortController();
   aborted.abort();
   await assert.rejects(
-    render(animated, template(html('hyperframes', 'reel')), { service: '', beats }, files, {
+    render(animated, template(html('hyperframes', 'reel')), { service: '', ...reel }, files, {
       signal: aborted.signal,
     }),
   );
@@ -109,7 +117,8 @@ test('un video grabado se compone sobre su material con la edición', async () =
   const [job] = animated.composed;
   assert.equal(job.footage, '/media/p1/material.mp4');
   assert.deepEqual(job.data.footage, { src: '', start: 0.5 });
-  assert.deepEqual(job.data.scenes, []);
+  assert.deepEqual(job.data.beats, []);
+  assert.equal(job.composition, undefined);
   assert.equal(job.data.duration, built.duration);
   assert.equal(job.data.edit?.hook, 'Un [[hook]]');
   assert.deepEqual(steps, [
@@ -151,7 +160,8 @@ test('solo una plantilla de reel animada genera un video de muestra', async () =
   const reel = sampleTemplate(html('hyperframes', 'reel')) as Template;
   const animated = ports();
   assert.deepEqual(await renderSample(animated, reel, 'One', files), ['p1/v2.mp4']);
-  assert.equal(animated.composed[0].data.scenes.length, 7);
+  assert.equal(animated.composed[0].data.beats.length, 7);
+  assert.ok(animated.composed[0].composition);
   assert.equal(animated.composed[0].data.service, 'One');
 
   const recorded = sampleTemplate(html('hyperframes', 'reel', '<meta name="footage" content="si">')) as Template;
@@ -167,8 +177,70 @@ test('una plantilla de video no anima láminas ni una de láminas anima un guion
     /anima un guion, no láminas/,
   );
   await assert.rejects(
-    render(engines, template(html('nativo', 'reel')), { service: 'One', beats }, files),
+    render(engines, template(html('nativo', 'reel')), { service: 'One', ...reel }, files),
     /pinta láminas/,
   );
   assert.equal(engines.composed.length + engines.rendered.length, 0);
 });
+
+/** El headless shell de playwright, donde lo busca el servidor o, en Windows, en su carpeta local. */
+function headlessShell(): string | undefined {
+  const found = findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean));
+  const local = join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
+  if (found || !process.env.LOCALAPPDATA || !existsSync(local)) return found;
+  return readdirSync(local)
+    .filter((name) => name.startsWith('chromium_headless_shell-'))
+    .map((build) => join(local, build, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
+    .find((path) => existsSync(path));
+}
+const shell = headlessShell();
+
+test(
+  'el marco entrega el timeline con la duración del guion, cada beat entra en su corte y el cierre queda al final',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+    const composition = readFileSync(join(import.meta.dirname, '..', 'src', 'server', 'reel-sample.html'), 'utf8');
+    const data = compositionData('One', beats, 'AGENTE');
+    const html = localGsap(buildCompositionHtml(marco, '', data, composition), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+    const browser = await chromium.launch({ executablePath: shell });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      // Sin red: las fuentes caen a las de respaldo, el timeline no depende de ellas.
+      await page.route(/^https?:/, (route) => route.abort());
+      await page.setContent(html);
+      const at = (time: number) =>
+        page.evaluate((seconds) => {
+          const timeline = (window as unknown as { __timelines: Record<string, { seek(t: number): void }> }).__timelines.main;
+          timeline.seek(seconds);
+          const visible = (element: Element | null) => !!element && getComputedStyle(element).visibility === 'visible';
+          return {
+            beats: [...document.querySelectorAll('#stage [data-beat]')].map(visible),
+            closing: visible(document.getElementById('closing')),
+          };
+        }, time);
+      assert.deepEqual(errors, []);
+      assert.equal(await page.evaluate(() => (window as unknown as { __timelines: Record<string, { duration(): number }> }).__timelines.main.duration()), 27);
+      const shown = beats.slice(0, -1);
+      for (const [index, beat] of shown.entries()) {
+        const state = await at(data.beats[index].start + beat.seconds / 2);
+        assert.equal(state.beats[index], true, `beat ${index + 1} en su corte`);
+        assert.equal(state.beats.slice(index + 1).some(Boolean), false, `nada después del beat ${index + 1}`);
+        assert.equal(state.closing, false);
+      }
+      const closing = data.beats[data.beats.length - 1];
+      assert.equal((await at(closing.start + 1)).closing, true);
+      assert.equal((await at(data.duration)).closing, true);
+      assert.deepEqual(
+        await page.evaluate(() => ['closing-text', 'closing-cta', 'closing-word'].map((id) => document.getElementById(id)?.textContent)),
+        [closing.text.replace(/\[\[|\]\]/g, ''), closing.cta, 'AGENTE'],
+      );
+      assert.match(await page.textContent('#closing') ?? '', /squai\.io.*@heysquai/);
+      assert.equal(await page.locator('#closing svg[aria-label="Squai"]').count(), 1);
+    } finally {
+      await browser.close();
+    }
+  },
+);

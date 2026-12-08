@@ -137,6 +137,8 @@ export type TemplateInfo = {
   footage: boolean;
   /** Si la plantilla lleva foto de fondo: su HTML tiene el placeholder de imagen. */
   photo: boolean;
+  /** Si la plantilla es un marco de reel animado: su HTML tiene el lugar de la composición. */
+  marco: boolean;
 };
 
 /** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
@@ -222,6 +224,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
     engine: engine && ENGINES.includes(engine) ? engine : 'nativo',
     footage: /<meta name="footage" content="si"/.test(html),
     photo: html.includes('{{image}}'),
+    marco: html.includes('{{composition}}'),
   };
 }
 
@@ -300,7 +303,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return meta ? { name, ...meta } : null;
   }
 
-  /** Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan foto. */
+  /**
+   * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
+   * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+   */
   function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
     return list('templates')
       .map(templateInfo)
@@ -310,7 +316,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           info?.footage === footage &&
           (!info?.photo || format === 'post') &&
           (!backdrop || info?.photo === true) &&
-          (format === 'reel') === (info?.engine === 'hyperframes'),
+          (format === 'reel') === (info?.engine === 'hyperframes') &&
+          (format !== 'reel' || info?.marco === !footage),
       );
   }
 

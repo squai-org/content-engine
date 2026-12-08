@@ -1,0 +1,35 @@
+<style>
+.beat { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 80px; padding: 0 90px; background: var(--canvas); visibility: hidden; }
+.beat.dark { background: var(--mid); color: var(--canvas); }
+.say { font-family: var(--head); font-weight: 700; font-size: 112px; letter-spacing: -0.03em; line-height: 1.08; text-align: center; text-wrap: balance; }
+.shape { width: 380px; height: 380px; border-radius: var(--radius); background: var(--main); }
+.bubble { align-self: flex-start; padding: 32px 44px; border-radius: 48px 48px 48px 8px; background: var(--canvas); color: var(--mid); font-size: 52px; }
+.card { width: 760px; padding: 56px; border-radius: 56px; background: var(--main3); font-size: 56px; font-weight: 600; text-align: center; }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+.chip { padding: 22px 40px; border-radius: 999px; background: var(--main3); font-weight: 600; font-size: 50px; }
+.mail { width: 760px; padding: 32px 44px; border-radius: 32px; background: #fff; box-shadow: 0 12px 0 var(--main3); font-size: 46px; }
+</style>
+<section class="beat" data-beat="0"><div class="shape"></div><h1 class="say"></h1></section>
+<section class="beat dark" data-beat="1"><div class="bubble">Te explico qué es un agente…</div><div class="bubble">Y luego lo haces tú.</div><h1 class="say"></h1></section>
+<section class="beat" data-beat="2"><div class="card">Objetivo → siguiente paso</div><h1 class="say"></h1></section>
+<section class="beat" data-beat="3"><div class="chips"><span class="chip">Objetivo</span><span class="chip">Herramienta</span><span class="chip">Acción</span><span class="chip">Revisión</span></div><h1 class="say"></h1></section>
+<section class="beat" data-beat="4"><div class="mail">Correo · Factura de marzo</div><div class="mail">Reunión · jueves 10:00</div><h1 class="say"></h1></section>
+<section class="beat" data-beat="5"><div class="shape"></div><h1 class="say"></h1></section>
+<script>
+(() => {
+  const timeline = MARCO.timeline;
+  document.querySelectorAll("#stage .beat").forEach((box) => {
+    const beat = MARCO.beats[Number(box.dataset.beat)];
+    const parts = box.querySelectorAll(".shape, .bubble, .card, .chip, .mail");
+    MARCO.write(box.querySelector(".say"), beat.text);
+    timeline.set(box, { visibility: "visible" }, beat.start);
+    if (beat.start > 0) {
+      // Un círculo abre el beat sobre el anterior; el gancho se lee entero desde el primer frame.
+      timeline.fromTo(box, { clipPath: "circle(0% at 50% 50%)" }, { clipPath: "circle(80% at 50% 50%)", duration: 0.55, ease: "power3.inOut" }, beat.start);
+      timeline.fromTo(box.querySelector(".say"), { opacity: 0, y: 50 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, beat.start + 0.25);
+    }
+    timeline.fromTo(parts, { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.7)", stagger: 0.2 }, beat.start + 0.35);
+    timeline.set(box, { visibility: "hidden" }, beat.start + beat.seconds + 0.6);
+  });
+})();
+</script>

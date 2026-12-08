@@ -10,6 +10,7 @@ import {
   appliedRules,
   BEAT_ROLES,
   buildEdit,
+  compositionProblems,
   conversionsSummary,
   CTA_WORD_WINDOW,
   ctaWordViolations,
@@ -46,6 +47,7 @@ import {
   SLIDE_ALIGNS,
   type Slide,
   type SlideAlign,
+  type Spec,
   type TemplateNeed,
   templateNeed,
   type Transcript,
@@ -57,6 +59,7 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
+import { type CompositionData, compositionData } from './render.ts';
 import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
@@ -735,13 +738,19 @@ function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
-function ask<T>(run: Run, prompt: string, schema: object, dirs?: string[], tools?: string[]): Promise<T> {
-  log(run, 'prompt', run.job.agent, prompt);
+/** `agent`: quien responde, si no es el agente de la ejecución (el animador, dentro de la producción). */
+function ask<T>(
+  run: Run,
+  prompt: string,
+  schema: object,
+  { agent = run.job.agent, dirs, tools }: { agent?: string; dirs?: string[]; tools?: string[] } = {},
+): Promise<T> {
+  log(run, 'prompt', agent, prompt);
   return run.ctx.executor({
-    agent: run.job.agent,
+    agent,
     prompt: withContract(prompt, schema),
     schema,
-    ...run.ctx.workspace.agentSettings(run.job.agent),
+    ...run.ctx.workspace.agentSettings(agent),
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
@@ -764,6 +773,8 @@ type Question<T> = {
   dirs?: string[];
   /** Herramientas en lugar de las del frontmatter del agente. */
   tools?: string[];
+  /** El agente que responde, si no es el de la ejecución. */
+  agent?: string;
 };
 
 const breakingRules = (problems: string[]) =>
@@ -775,12 +786,12 @@ const breakingRules = (problems: string[]) =>
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools, agent } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema, dirs, tools);
+    const output = await ask<T>(run, prompt + suffix, schema, { agent, dirs, tools });
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
@@ -1070,37 +1081,92 @@ function rendered(run: Run, template: Template, content: Content): (files: Files
     );
 }
 
-/** Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales. */
+/**
+ * Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales y, en un
+ * reel animado, su composición.
+ */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const { guion } = proposal;
   const template = proposal.slides.length || guion?.beats.length
     ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, templateNeed(item)))
     : null;
-  // El pase visual puede cambiar la composición: la versión guarda las láminas como quedaron en el render.
-  const slides = [...proposal.slides];
+  const ctaWord = normalizeCtaWord(proposal.cta_word);
+  // El render puede cambiar la versión (la composición del animador, la de la foto del pase visual): se guarda como quedó.
+  const spec: Spec = {
+    template: template?.name ?? '',
+    slides: [...proposal.slides],
+    script: proposal.script ?? '',
+    rules: appliedRules(proposal.rules),
+    ...(guion ? { guion } : {}),
+    ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
+  };
   const draw = template && rerender
     ? guion
-      ? rendered(run, template, { service: item.service, beats: guion.beats })
-      : lookedRender(run, item, template, slides)
+      ? animatedRender(run, item, template, spec, ctaWord)
+      : lookedRender(run, item, template, spec.slides)
     : undefined;
-  return lifecycle.recordVersion(
-    ctx,
-    item,
-    {
-      copy: proposal.copy,
-      cta_word: normalizeCtaWord(proposal.cta_word),
-      spec: {
-        template: template?.name ?? '',
-        slides,
-        script: proposal.script ?? '',
-        rules: appliedRules(proposal.rules),
-        ...(guion ? { guion } : {}),
-      },
-      render: draw,
-    },
-    run.signal,
-  );
+  return lifecycle.recordVersion(ctx, item, { copy: proposal.copy, cta_word: ctaWord, spec, render: draw }, run.signal);
+}
+
+/** El agente que escribe la composición de un reel animado: corre dentro de la ejecución del productor o del revisor. */
+const ANIMATOR = 'animador';
+
+type Animation = { composition: string };
+
+const ANIMATION_SCHEMA = {
+  type: 'object',
+  properties: { composition: { type: 'string' } },
+  required: ['composition'],
+  additionalProperties: false,
+};
+
+const MARCO_BRIEF = [
+  'Cómo funciona el marco:',
+  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (logo, squai.io, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
+  '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
+  '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
+  '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
+  '- Sin scripts externos, sin URLs, sin `fetch` ni `import`.',
+  '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
+].join('\n');
+
+function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData): string {
+  return [
+    contextBrief(ctx, ANIMATOR, item),
+    'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
+    `Pieza:\n${itemBrief(item)}`,
+    `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
+    MARCO_BRIEF,
+    'Devuelve solo el JSON pedido.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/** Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución falla con el motivo. */
+async function animate(run: Run, item: Item, data: CompositionData): Promise<string> {
+  const failure = 'La composición incumple reglas';
+  const { answers, problems } = await askChecked<Animation>(run, {
+    agent: ANIMATOR,
+    prompt: animatePrompt(run.ctx, item, data),
+    schema: ANIMATION_SCHEMA,
+    failure,
+    check: (output) => compositionProblems(output?.composition),
+  });
+  if (problems.length) throw new Error(`${failure}: ${problems.join(' ')}`);
+  return answers[answers.length - 1].composition;
+}
+
+/**
+ * El render de un reel animado: el animador escribe la composición para los beats del guion y el servidor
+ * la renderiza dentro del marco. `spec` queda con la composición del render.
+ */
+function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
+  const beats = spec.guion?.beats ?? [];
+  return async (files) => {
+    const composition = await animate(run, item, compositionData(item.service, beats, ctaWord));
+    spec.composition = composition;
+    return rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
+  };
 }
 
 /**

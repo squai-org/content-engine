@@ -229,7 +229,7 @@ export function videoComposer(config: Config, tokens: () => string): Composer {
       }
       writeFileSync(
         join(project, 'index.html'),
-        localGsap(buildCompositionHtml(job.template, tokens(), data), '<script src="gsap.min.js"></script>'),
+        localGsap(buildCompositionHtml(job.template, tokens(), data, job.composition), '<script src="gsap.min.js"></script>'),
       );
       const result = await run(
         process.execPath,

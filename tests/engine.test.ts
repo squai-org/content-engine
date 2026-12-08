@@ -26,9 +26,9 @@ import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
-import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
+import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
-import { ensureInitialFiles } from '../src/server/workspace.ts';
+import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
 import { guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 test('reglas de la propuesta', () => {
@@ -637,67 +637,91 @@ test('api: vista previa de template, planificación y servidor', async () => {
   assert.ok(server.disk.total > 0);
 });
 
-test('un reel se compone con hyperframes, una escena por beat del guion', async () => {
-  const prompts: string[] = [];
-  const beats = guiones.concepto.beats.map((beat, index) => (index === 2 ? { ...beat, text: `${words(9)} <[[clave]]>` } : beat));
-  const { ctx, compositions, rendered } = setup(async ({ prompt }) => {
-    prompts.push(prompt);
-    return { ...reelProposal, template: 'no-existe.html', guion: { variant: 'concepto', beats } };
+test('un reel pasa del guion al animador y se compone dentro del marco con su cierre', async () => {
+  const inputs: ExecutorInput[] = [];
+  const composition = '<div class="beat" data-beat="1">Un agente no es chat</div><script>MARCO.timeline.to(".beat", { opacity: 1 }, 0);</script>';
+  const { ctx, compositions, rendered } = setup(async (input) => {
+    inputs.push(input);
+    return input.agent === 'animador' ? { composition } : { ...reelProposal, template: 'no-existe.html' };
   });
-  const item = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
+  ctx.store.addLearning({ text: 'Nada se encima con el texto del beat.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: null });
+  ctx.store.addLearning({ text: 'El carrusel cierra con una pregunta.', scope: { kind: 'formato', value: 'carrusel' }, status: 'aprobado', item_id: null });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   await ctx.queue.work();
-  assert.match(prompts[0], /para este formato: reel-hyperframes\.html\./);
+  assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador']);
+  assert.match(inputs[0].prompt, /para este formato: reel-marco\.html\./);
+
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.equal(produced?.spec?.template, 'reel-hyperframes.html');
+  assert.equal(produced?.spec?.template, 'reel-marco.html');
+  assert.equal(produced?.spec?.composition, composition);
   assert.deepEqual(produced?.assets, [`${item.id}/v1.mp4`]);
   assert.equal(rendered.length, 0);
+
+  // El servidor es dueño del tiempo: el render y el animador reciben los mismos cortes.
   const [job] = compositions;
+  assert.equal(compositions.length, 1);
   assert.equal(job.width, 1080);
   assert.equal(job.height, 1920);
   assert.equal(job.data.service, 'One');
-  assert.equal(job.data.scenes.length, 7);
-  const html = buildCompositionHtml(job.template, '', job.data);
-  assert.match(html, /data-duration="\d+(\.\d)?"/);
-  assert.match(html, /"title":"p1 p2 p3 p4 p5 p6 p7 p8 p9 \\u003c\[\[clave\]\]>"/);
-  assert.doesNotMatch(html, /\{\{data\}\}/);
-  const data = compositionData('One', [
-    { ...beats[0], seconds: 2.5 },
-    { ...beats[1], seconds: 2.5 },
-  ]);
-  assert.equal(data.duration, 5);
-  assert.deepEqual(
-    data.scenes.map((scene) => scene.start),
-    [0, 2.5],
-  );
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-hyperframes.html']);
-  assert.equal(ctx.workspace.templatesFor({ format: 'carrusel' }).some((template) => template.engine !== 'nativo'), false);
+  assert.equal(job.data.duration, 27);
+  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 3, 7, 11, 16, 20, 24]);
+  assert.deepEqual(job.data.beats.map((beat) => beat.seconds), [3, 4, 4, 5, 4, 4, 3]);
+  assert.equal(job.data.cta_word, produced?.cta_word);
+  assert.equal(job.composition, composition);
+
+  // El animador: Opus, esfuerzo alto, sin herramientas de escritura, con el guion cronometrado y su contexto.
+  const animador = inputs[1];
+  assert.equal(animador.model, 'claude-opus-5-5');
+  assert.equal(animador.effort, 'high');
+  assert.deepEqual(animador.tools, ['Read', 'Glob', 'Grep', 'Skill']);
+  assert.ok(animador.prompt.includes(JSON.stringify(job.data.beats)));
+  assert.match(animador.prompt, /<skill nombre="animador-reel">/);
+  assert.match(animador.prompt, /<base nombre="sistema-de-video\.md">/);
+  assert.match(animador.prompt, /Nada se encima con el texto del beat\./);
+  assert.doesNotMatch(animador.prompt, /El carrusel cierra con una pregunta\./);
+
+  // El marco pone la composición y la escena de cierre: logo, squai.io, llamada a la acción y palabra de CTA.
+  const html = buildCompositionHtml(job.template, '', job.data, job.composition);
+  assert.ok(html.includes(composition));
+  assert.match(html, /aria-label="Squai"/);
+  assert.match(html, /squai\.io/);
+  assert.match(html, /@heysquai/);
+  assert.doesNotMatch(html, /\{\{\w+\}\}/);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-marco.html']);
 });
 
-test('api: vista previa con controles y muestra de un template de video', async () => {
+test('api: la vista previa del reel es el marco con el reel de ejemplo, con controles y muestra en video', async () => {
   const { ctx, compositions } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const read = (name: string) => readFileSync(join(ctx.workspace.root, 'templates', name), 'utf8');
   const post = (path: string, content: string) =>
     app.request(path, { method: 'POST', headers, body: JSON.stringify({ content, service: 'One' }) });
-  const preview = (await (await post('/api/templates/preview', read('reel-hyperframes.html'))).json()) as {
+  const preview = (await (await post('/api/templates/preview', read('reel-marco.html'))).json()) as {
     engine: string;
     duration: number;
     slides: string[];
   };
   assert.equal(preview.engine, 'hyperframes');
-  assert.ok(preview.duration > 10);
+  assert.ok(preview.duration >= 25 && preview.duration <= 35, `${preview.duration} s`);
   assert.equal(preview.slides.length, 1);
-  assert.doesNotMatch(preview.slides[0], /cdn\.jsdelivr\.net/);
-  assert.match(preview.slides[0], /GSAP 3\.15\.0/);
-  assert.match(preview.slides[0], /addEventListener\("message"/);
+  const [page] = preview.slides;
+  assert.doesNotMatch(page, /cdn\.jsdelivr\.net/);
+  assert.match(page, /GSAP 3\.15\.0/);
+  assert.match(page, /addEventListener\("message"/);
+  // El reel de ejemplo: su guion, su composición dentro del marco y la palabra de CTA del cierre; nada de láminas viejas.
+  assert.match(page, /Un agente no es \[\[chat\]\]/);
+  assert.match(page, /<section class="beat" data-beat="0">/);
+  assert.match(page, /"cta_word":"AGENTE"/);
+  assert.doesNotMatch(page, /Paso \d|kicker|\{\{\w+\}\}/);
 
-  const sample = await post('/api/templates/sample', read('reel-hyperframes.html'));
+  const sample = await post('/api/templates/sample', read('reel-marco.html'));
   const { url } = (await sample.json()) as { url: string };
   assert.match(url, /^\/media\/_muestras\/[0-9a-f]{16}\.mp4$/);
   assert.equal(compositions.length, 1);
-  assert.equal(compositions[0].data.scenes.length, 7);
+  assert.equal(compositions[0].data.beats.length, 7);
+  assert.match(compositions[0].composition ?? '', /<section class="beat" data-beat="0">/);
   assert.equal((await post('/api/templates/sample', read('editorial.html'))).status, 400);
 });
 
@@ -1783,12 +1807,12 @@ test('un guion válido de cada variante llega a revisión con los segundos de ca
     assert.deepEqual(produced?.spec?.slides, []);
     const total = seconds.reduce((sum, value) => sum + value, 0);
     assert.ok(total >= 25 && total <= 35, `${variant}: ${total} s`);
-    // Mientras llega el marco, la plantilla actual anima el texto de cada beat.
+    // El timeline del marco dura lo que el guion y cada beat entra en su corte.
     const [job] = compositions;
     assert.equal(job.data.duration, total);
-    assert.deepEqual(job.data.scenes.map((scene) => scene.title), guion.beats.map((beat) => beat.text));
-    assert.deepEqual(job.data.scenes.map((scene) => scene.seconds), seconds);
-    assert.equal(job.data.scenes[1].start, seconds[0]);
+    assert.deepEqual(job.data.beats.map((beat) => beat.text), guion.beats.map((beat) => beat.text));
+    assert.deepEqual(job.data.beats.map((beat) => beat.seconds), seconds);
+    assert.equal(job.data.beats[1].start, seconds[0]);
   }
 });
 
@@ -1834,7 +1858,7 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
 
-test('el esquema del reel animado es el guion, sin láminas, y la vista previa no muestra "Paso N" ni "Cierre"', async () => {
+test('el esquema del reel animado es el guion, sin láminas', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
     inputs.push(input);
@@ -1847,15 +1871,6 @@ test('el esquema del reel animado es el guion, sin láminas, y la vista previa n
   assert.deepEqual(Object.keys(schema.properties.guion.properties.beats.items.properties), ['role', 'text', 'visual', 'characters', 'cta']);
   assert.doesNotMatch(inputs[0].prompt, /"kicker"|"body"|"note"|"source"/);
   assert.match(inputs[0].prompt, /<skill nombre="video-reel">/);
-
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  const content = readFileSync(join(ctx.workspace.root, 'templates', 'reel-hyperframes.html'), 'utf8');
-  const response = await app.request('/api/templates/preview', { method: 'POST', headers, body: JSON.stringify({ content, service: 'One' }) });
-  const preview = (await response.json()) as { duration: number; slides: string[] };
-  assert.doesNotMatch(preview.slides[0], /Paso \d|Cierre/);
-  assert.match(preview.slides[0], /Un agente no es \[\[chat\]\]/);
-  assert.ok(preview.duration >= 25 && preview.duration <= 35, `${preview.duration} s`);
 });
 
 test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se compone de nuevo', async () => {
@@ -1872,7 +1887,8 @@ test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se co
   await ctx.queue.work();
   const revised = ctx.store.getItem(item.id);
   assert.equal(revised?.status, 'revision');
-  const schema = inputs.at(-1)?.schema as { properties: object };
+  assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador', 'revisor', 'animador']);
+  const schema = inputs[2].schema as { properties: object };
   assert.ok('guion' in schema.properties && 'learning' in schema.properties);
   assert.equal(revised?.spec?.guion?.beats[4].seconds, 3.2);
   assert.equal(compositions.length, 2);
@@ -1911,4 +1927,47 @@ test('el planner puede proponer un reel animado sin voz en off y la estrategia p
   assert.doesNotMatch(planner?.prompt ?? '', /únicamente con voz en off|Sin voz en off no se planifican/);
   assert.match(planner?.prompt ?? '', /Reels animados sin voz en off/);
   assert.match(planner?.prompt ?? '', /En la escena de cierre y en el cierre del copy/);
+});
+
+test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decorado ya no existen', async () => {
+  const { ctx } = setup(async () => reelProposal);
+  assert.equal(ctx.workspace.list('templates').includes('reel-hyperframes.html'), false);
+  const marco = ctx.workspace.read('templates', 'reel-marco.html') ?? '';
+  assert.doesNotMatch(marco, /kicker|id="progress"|id="grid"|class="shape"|id="handle"|Gloria Hallelujah/);
+  assert.match(marco, /Familjen\+Grotesk.*Atkinson\+Hyperlegible\+Next/);
+
+  // Una plantilla de reel animado sin lugar para la composición no es un marco: no se ofrece.
+  ctx.workspace.write('templates', 'reel-viejo.html', marco.replace('{{composition}}', ''), 'archivos');
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-marco.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), ['video-hyperframes.html']);
+  assert.deepEqual(ctx.workspace.missingTemplates(), []);
+});
+
+test('una composición vacía se reintenta con el motivo y, si insiste, la pieza queda en error sin video', async () => {
+  const prompts: string[] = [];
+  const { ctx, compositions, clock } = setup(async ({ agent, prompt }) => {
+    if (agent !== 'animador') return reelProposal;
+    prompts.push(prompt);
+    return { composition: '  ' };
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /La composición está vacía/);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    clock.advance(3600000);
+    await ctx.queue.work();
+  }
+  const failed = ctx.store.getItem(item.id);
+  assert.equal(failed?.status, 'error');
+  assert.match(failed?.error ?? '', /La composición incumple reglas: La composición está vacía/);
+  assert.equal(compositions.length, 0);
+});
+
+test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura, y su contexto del reel', () => {
+  const root = mkdtempSync(join(tmpdir(), 'inicial-'));
+  ensureInitialFiles(root);
+  const settings = createWorkspace(root).agentSettings('animador');
+  assert.deepEqual(settings, { tools: ['Read', 'Glob', 'Grep', 'Skill'], model: 'claude-opus-5-5', maxTurns: 30, effort: 'high' });
+  assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- reel: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
 });
