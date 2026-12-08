@@ -7,6 +7,7 @@ import {
   type Allowed,
   annotationLabel,
   annotationList,
+  annotationUnit,
   type Item,
   type ItemView,
   type Job,
@@ -143,9 +144,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
   const can = allowed(item);
-  const slides = item.spec?.slides.length ?? 0;
-  const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > slides);
-  if (missing) throw new LifecycleError(`La pieza no tiene lámina ${missing.target}.`, 400);
+  const unit = annotationUnit(item);
+  const parts = (unit === 'Beat' ? item.spec?.guion?.beats.length : item.spec?.slides.length) ?? 0;
+  const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
+  if (missing) throw new LifecycleError(`La pieza no tiene ${unit.toLowerCase()} ${missing.target}.`, 400);
   for (const key of changed(item, patch)) {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
@@ -257,7 +259,7 @@ export function runFinished(ctx: Context, job: Job): void {
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
-    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations));
+    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
   enter(ctx, item, 'revision');

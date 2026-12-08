@@ -1227,14 +1227,36 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   return annotations;
 }
 
-export function annotationLabel(target: AnnotationTarget): string {
-  if (typeof target === 'number') return `Lámina ${target}`;
+/** Qué cuenta un número de anotación: el beat del guion de un reel animado, o la lámina de las demás piezas. */
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): 'Beat' | 'Lámina' => (item.spec?.guion ? 'Beat' : 'Lámina');
+
+export function annotationLabel(target: AnnotationTarget, unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+  if (typeof target === 'number') return `${unit} ${target}`;
   return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
 }
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
-export function annotationList(annotations: Annotation[]): string {
-  return annotations.map(({ target, text }) => `- ${annotationLabel(target)}: ${text}`).join('\n');
+export function annotationList(annotations: Annotation[], unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+  return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
+}
+
+/** Si alguna anotación pide cambiar el texto o la estructura de un reel animado: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
+export const asksText = (annotations: Annotation[]): boolean => annotations.some((annotation) => annotation.target !== 'general');
+
+/**
+ * Los beats (desde 1) que cambiaron de una versión a otra sin que una anotación los pidiera. Una
+ * anotación general o del guion vale para todo el guion: con ella ningún cambio sobra. Los segundos
+ * los calcula el servidor, así que no cuentan.
+ */
+export function unrequestedBeatChanges(before: Beat[], after: Beat[], annotations: Annotation[]): number[] {
+  if (annotations.some((annotation) => annotation.target === 'general' || annotation.target === 'guion')) return [];
+  const targets = new Set(annotations.map((annotation) => annotation.target));
+  const text = (beat?: Beat) => (beat ? JSON.stringify([beat.role, beat.text, beat.visual, beat.characters, beat.cta]) : '');
+  const changed: number[] = [];
+  for (let index = 0; index < Math.max(before.length, after.length); index++) {
+    if (!targets.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
+  }
+  return changed;
 }
 
 /**
