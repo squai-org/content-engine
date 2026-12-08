@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +8,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
+import { INITIAL_FILES } from './initial-files.ts';
 import {
   type AgentSettings,
   EFFORTS,
@@ -154,8 +154,6 @@ export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
 }
 
-const SEED_HISTORY = '.seed-history.json';
-const SEED_MANIFEST = '.seed.json';
 /** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
 export const VERSIONS_DIR = '.versiones';
 
@@ -204,18 +202,6 @@ function writeVersioned(root: string, file: string, content: string, origin: Ver
   writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
 }
 
-function fingerprint(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16);
-}
-
-function walk(dir: string, base = dir): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    // Rutas con '/' en cualquier sistema: el manifiesto de la semilla no depende del separador.
-    return entry.isDirectory() ? walk(path, base) : [relative(base, path).split(sep).join('/')];
-  });
-}
-
 function readJson<T>(path: string, fallback: T): T {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as T;
@@ -239,47 +225,23 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
   };
 }
 
-export function syncSeed(root: string, seedDir: string, versioning = DEFAULT_VERSIONING): string[] {
-  if (!existsSync(seedDir)) return [];
+/**
+ * Crea los archivos mínimos que le faltan al workspace (`INITIAL_FILES`) y devuelve cuáles creó.
+ * Nunca sobrescribe ni borra un archivo existente: lo que hay en el workspace es de quien lo edita.
+ */
+export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING): string[] {
   mkdirSync(root, { recursive: true });
-  const history = readJson<Record<string, string[]>>(join(seedDir, SEED_HISTORY), {});
-  const manifestPath = join(root, SEED_MANIFEST);
-  const manifest = readJson<Record<string, string>>(manifestPath, {});
-  const fresh = !existsSync(manifestPath);
-  const written: string[] = [];
-  for (const file of walk(seedDir)) {
-    if (file === SEED_HISTORY) continue;
-    const source = join(seedDir, file);
-    const target = join(root, file);
-    const seedHash = fingerprint(source);
-    const copy = () => {
-      writeVersioned(root, file, readFileSync(source, 'utf8'), 'semilla', versioning);
-      manifest[file] = seedHash;
-      written.push(file);
-    };
-    if (!existsSync(target)) {
-      if (manifest[file] !== seedHash) copy();
-      continue;
-    }
-    const current = fingerprint(target);
-    if (current === seedHash) manifest[file] = seedHash;
-    else if (manifest[file] === current || (fresh && history[file]?.includes(current))) copy();
+  const created: string[] = [];
+  for (const [file, content] of Object.entries(INITIAL_FILES)) {
+    if (existsSync(join(root, file))) continue;
+    writeVersioned(root, file, content, 'inicial', versioning);
+    created.push(file);
   }
-  const current = new Set(walk(seedDir));
-  for (const file of Object.keys(manifest)) {
-    if (current.has(file)) continue;
-    const target = join(root, file);
-    if (existsSync(target) && (fingerprint(target) === manifest[file] || history[file]?.includes(fingerprint(target)))) {
-      rmSync(target, { force: true });
-    }
-    delete manifest[file];
-  }
-  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 1)}\n`);
-  return written;
+  return created;
 }
 
-export function createWorkspace(root: string, seedDir: string, versioning = DEFAULT_VERSIONING) {
-  syncSeed(root, seedDir, versioning);
+export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
+  ensureInitialFiles(root, versioning);
 
   function pathFor(kind: Kind, name: string): string {
     const spec = SPECS[kind];

@@ -37,7 +37,7 @@ Feed a las 12:00 (hora de Colombia). Un festivo mueve su pieza al miércoles de 
 - Con 16 piezas la muestra solo sirve para detectar extremos. Si el motor no tiene las métricas de las 16, se completan con los insights de la app.
 - Si una semana no hay tiempo de revisar las 5 piezas, la prueba se corta: 3 piezas de feed y sin stories.
 
-**Registro de cada lunes (a mano):** publicaciones hechas frente a planeadas por red, piezas tarde, interacciones y mensajes de LinkedIn, vistas de Shorts, conversaciones directas y solicitudes de diagnóstico.
+**Registro de cada lunes (a mano):** publicaciones hechas y planeadas por red, piezas tarde, mensajes y diagnósticos.
 
 ## Redes y ritmo semanal
 

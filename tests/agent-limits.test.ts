@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 
-/** Los campos del frontmatter de un agente de la semilla, como texto. */
+/** Los campos del frontmatter de un agente inicial, como texto. */
 function frontmatter(agent: string): Record<string, string> {
-  const text = readFileSync(`seed/.claude/agents/${agent}.md`, 'utf8');
+  const text = INITIAL_FILES[`.claude/agents/${agent}.md`];
   const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1] ?? '';
   return Object.fromEntries(
     block.split(/\r?\n/).map((line) => {
@@ -15,7 +15,7 @@ function frontmatter(agent: string): Record<string, string> {
 }
 
 for (const agent of ['planner', 'productor', 'revisor']) {
-  test(`el ${agent} de la semilla declara tope de turnos, esfuerzo y modelo por ID`, () => {
+  test(`el ${agent} inicial declara tope de turnos, esfuerzo y modelo por ID`, () => {
     const fields = frontmatter(agent);
     assert.match(fields.maxTurns ?? '', /^[1-9]\d*$/);
     assert.ok(['low', 'medium', 'high', 'xhigh', 'max'].includes(fields.effort), `effort: ${fields.effort}`);

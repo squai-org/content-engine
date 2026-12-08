@@ -6,6 +6,7 @@ type Props = { kind: string; name: string; dirty: boolean; onClose: () => void; 
 
 const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   archivos: 'Editado en Archivos',
+  inicial: 'Archivo inicial',
   semilla: 'Actualización de la semilla',
   aprendizaje: 'Aprendizaje del revisor',
   planner: 'Research del planner',

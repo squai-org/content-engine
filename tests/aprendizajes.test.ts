@@ -202,7 +202,7 @@ test('los aprendizajes de la base de antes se importan al arrancar como aprobado
   );
   // Un servidor que ya corría antes de esta versión: el arranque importa lo que haya.
   const restart = () => createContext({ ...ctx });
-  // El setup ya arrancó una vez con la base vacía de la semilla: se borra la marca para simular la versión anterior.
+  // El setup ya arrancó una vez sin base de aprendizajes: se borra la marca para simular la versión anterior.
   ctx.store.setSetting('aprendizajes.importados', false);
   restart();
   restart();

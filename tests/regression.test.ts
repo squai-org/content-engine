@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { DEFAULT_TAXONOMY, normalizeNewItem } from '../src/server/domain.ts';
@@ -12,10 +12,9 @@ import {
   renderReport,
   runRegression,
 } from '../src/server/regression.ts';
-import { createWorkspace } from '../src/server/workspace.ts';
-import { proposal } from './support.ts';
+import { fixtureWorkspace, proposal } from './support.ts';
 
-const workspace = () => createWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')), resolve('seed'));
+const workspace = () => fixtureWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')));
 
 const base = { origen: 'reconstruida' as const, pillar: 'Anti-humo', service: 'One', funnel: 'TOFU', cta: 'Lista de espera' };
 const carrusel: Fixture = { ...base, id: 'carrusel-a', title: 'Qué delegar a un agente', message: 'Tres tareas.', format: 'carrusel' };

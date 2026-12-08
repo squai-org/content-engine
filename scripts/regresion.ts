@@ -41,7 +41,7 @@ if (command === 'correr') {
     process.exit(1);
   }
   const dataDir = resolve(process.env.DATA_DIR ?? 'data');
-  const workspace = createWorkspace(join(dataDir, 'workspace'), resolve('seed'));
+  const workspace = createWorkspace(join(dataDir, 'workspace'));
   // Con la base de datos local, los prompts llevan los aprendizajes aprobados, como en producción.
   const database = join(dataDir, 'content.db');
   const store = existsSync(database) ? createStore(database) : undefined;

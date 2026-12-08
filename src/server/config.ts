@@ -9,7 +9,6 @@ export type Config = {
   sessionSecret: string;
   timezone: string;
   dataDir: string;
-  seedDir: string;
   webDir: string;
   claudeBin: string;
   /** Tope de gasto en dólares de cada llamada a Claude Code; al superarlo la ejecución falla. */
@@ -84,7 +83,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionSecret,
     timezone,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
-    seedDir: resolve('seed'),
     webDir: resolve('dist/web'),
     claudeBin: env.CLAUDE_BIN ?? 'claude',
     agentMaxBudgetUsd: agentMaxBudgetUsd(env),

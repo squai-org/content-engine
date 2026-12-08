@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -29,7 +28,8 @@ import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml, compositionData } from '../src/server/render.ts';
-import { syncSeed } from '../src/server/workspace.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { ensureInitialFiles } from '../src/server/workspace.ts';
 import { login, PHOTO, proposal, reach, setup, slide, transcript } from './support.ts';
 
 test('reglas de la propuesta', () => {
@@ -399,7 +399,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
   assert.deepEqual(kinds, ['prompt', 'step', 'prompt', 'step']);
 });
 
-test('la planificación de semilla pide 4 piezas en 4 franjas, una por día', async () => {
+test('la planificación por defecto pide 4 piezas en 4 franjas, una por día', async () => {
   const prompts: string[] = [];
   const { ctx } = setup(async ({ prompt }) => {
     prompts.push(prompt);
@@ -538,47 +538,23 @@ test('resaltado, anotación, fuente y contexto en la lámina', () => {
   assert.equal(sceneSeconds({ kicker: '', title: 'a '.repeat(60), body: '' }), 7);
 });
 
-test('la semilla actualiza archivos intactos y respeta los editados', () => {
-  const base = mkdtempSync(join(tmpdir(), 'seed-'));
-  const seed = join(base, 'seed');
-  const root = join(base, 'workspace');
-  mkdirSync(join(seed, 'bases'), { recursive: true });
-  writeFileSync(join(seed, 'bases/a.md'), 'a1');
-  writeFileSync(join(seed, 'bases/b.md'), 'b1');
-  assert.deepEqual(syncSeed(root, seed).sort(), ['bases/a.md', 'bases/b.md']);
+test('los archivos iniciales se crean solo si faltan y nunca se sobrescriben ni se borran', () => {
+  const root = mkdtempSync(join(tmpdir(), 'inicial-'));
+  const created = ensureInitialFiles(root);
+  assert.deepEqual(created.sort(), Object.keys(INITIAL_FILES).sort());
+  for (const file of created) assert.equal(readFileSync(join(root, file), 'utf8'), INITIAL_FILES[file]);
 
-  writeFileSync(join(root, 'bases/b.md'), 'editado');
-  writeFileSync(join(seed, 'bases/a.md'), 'a2');
-  writeFileSync(join(seed, 'bases/b.md'), 'b2');
-  writeFileSync(join(seed, 'bases/c.md'), 'c1');
-  assert.deepEqual(syncSeed(root, seed).sort(), ['bases/a.md', 'bases/c.md']);
-  assert.equal(readFileSync(join(root, 'bases/a.md'), 'utf8'), 'a2');
-  assert.equal(readFileSync(join(root, 'bases/b.md'), 'utf8'), 'editado');
-
-  rmSync(join(root, 'bases/c.md'));
-  assert.deepEqual(syncSeed(root, seed), []);
-  assert.equal(existsSync(join(root, 'bases/c.md')), false);
-
-  rmSync(join(seed, 'bases/a.md'));
-  rmSync(join(seed, 'bases/b.md'));
-  syncSeed(root, seed);
-  assert.equal(existsSync(join(root, 'bases/a.md')), false);
-  assert.equal(readFileSync(join(root, 'bases/b.md'), 'utf8'), 'editado');
-  writeFileSync(join(seed, 'bases/a.md'), 'a2');
-  writeFileSync(join(seed, 'bases/b.md'), 'b2');
-
-  const legacy = join(base, 'legacy');
-  mkdirSync(join(legacy, 'bases'), { recursive: true });
-  writeFileSync(join(legacy, 'bases/a.md'), 'a0');
-  writeFileSync(join(legacy, 'bases/b.md'), 'mío');
-  writeFileSync(
-    join(seed, '.seed-history.json'),
-    JSON.stringify({ 'bases/a.md': [createHash('sha256').update('a0').digest('hex').slice(0, 16)] }),
-  );
-  syncSeed(legacy, seed);
-  assert.equal(readFileSync(join(legacy, 'bases/a.md'), 'utf8'), 'a2');
-  assert.equal(readFileSync(join(legacy, 'bases/b.md'), 'utf8'), 'mío');
-  assert.equal(existsSync(join(legacy, '.seed-history.json')), false);
+  // Lo que ya existe es de quien lo edita: ni se reescribe ni se borra, aunque no venga de los iniciales.
+  writeFileSync(join(root, 'bases/estrategia.md'), 'editada');
+  rmSync(join(root, 'bases/icp.md'));
+  mkdirSync(join(root, 'templates'), { recursive: true });
+  writeFileSync(join(root, 'templates/propio.html'), 'mío');
+  writeFileSync(join(root, '.seed.json'), '{}');
+  assert.deepEqual(ensureInitialFiles(root), ['bases/icp.md']);
+  assert.equal(readFileSync(join(root, 'bases/estrategia.md'), 'utf8'), 'editada');
+  assert.equal(readFileSync(join(root, 'templates/propio.html'), 'utf8'), 'mío');
+  assert.equal(readFileSync(join(root, '.seed.json'), 'utf8'), '{}');
+  assert.deepEqual(ensureInitialFiles(root), []);
 });
 
 test('siguiente horario libre', () => {
@@ -953,7 +929,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
   assert.equal(status.timezone, 'America/Bogota');
 });
 
-test('api: la taxonomía trae ganchos y situaciones de semilla y se editan', async () => {
+test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
@@ -968,7 +944,7 @@ test('api: la taxonomía trae ganchos y situaciones de semilla y se editan', asy
     'Dato verificable de la ficha',
   ]);
   assert.ok(seeded.situations.length > 0);
-  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe de la semilla.
+  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe por defecto.
   ctx.store.setSetting('taxonomy', { pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] });
   assert.deepEqual((await status()).hooks, seeded.hooks);
   const saved = await app.request('/api/taxonomy', {
@@ -1321,7 +1297,7 @@ test('downloadPhoto: corta a los 25 s y no sigue redirecciones', async (t) => {
   }
 });
 
-test('la semilla trae la skill post-foto-squai con sus referencias y los agentes la reciben con las herramientas web', async () => {
+test('el workspace de ejemplo trae la skill post-foto-squai con sus referencias y los agentes la reciben con las herramientas web', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
     inputs.push(input);

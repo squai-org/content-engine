@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { diffLines, type DiffLine, type FileVersion } from '../src/server/domain.ts';
-import { createWorkspace, syncSeed } from '../src/server/workspace.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
 import { login, setup } from './support.ts';
 
 async function client(env: Record<string, string> = {}) {
@@ -80,25 +80,12 @@ test('un archivo sin historial guarda su contenido previo antes del primer cambi
   assert.equal(previous.data.content, 'previo\n');
 });
 
-test('la semilla también deja versión', () => {
-  const base = mkdtempSync(join(tmpdir(), 'versiones-'));
-  const seed = join(base, 'seed');
-  const root = join(base, 'workspace');
-  mkdirSync(join(seed, 'bases'), { recursive: true });
-  writeFileSync(join(seed, 'bases/a.md'), 'a1');
-  let now = new Date('2026-12-01T00:00:00Z');
-  const versioning = { now: () => now, keep: 10 };
-  const workspace = createWorkspace(root, seed, versioning);
-
-  now = new Date('2026-12-02T00:00:00Z');
-  writeFileSync(join(seed, 'bases/a.md'), 'a2');
-  assert.deepEqual(syncSeed(root, seed, versioning), ['bases/a.md']);
+test('un archivo inicial deja versión', () => {
+  const root = mkdtempSync(join(tmpdir(), 'versiones-'));
+  const workspace = createWorkspace(root, { now: () => new Date('2026-12-01T00:00:00Z'), keep: 10 });
   assert.deepEqual(
-    workspace.versions('bases', 'a.md').map(({ at, origin }) => ({ at, origin })),
-    [
-      { at: '2026-12-02T00:00:00.000Z', origin: 'semilla' },
-      { at: '2026-12-01T00:00:00.000Z', origin: 'semilla' },
-    ],
+    workspace.versions('bases', 'estrategia.md').map(({ at, origin }) => ({ at, origin })),
+    [{ at: '2026-12-01T00:00:00.000Z', origin: 'inicial' }],
   );
 });
 

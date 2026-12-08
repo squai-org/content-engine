@@ -54,7 +54,7 @@ ssh usuario@servidor sudo content-engine-deploy
 
 Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no responde tras el despliegue, vuelve solo a la versión anterior.
 
-El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Los archivos nuevos de `seed` se copian a `data/workspace` al arrancar. Un archivo de `seed` que cambió solo se actualiza si nadie lo editó en el servidor.
+El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` solo los archivos mínimos que falten (agentes, manifiesto y bases vacías, en `src/server/initial-files.ts`). Nunca sobrescribe ni borra lo que ya existe: el contenido se escribe desde Archivos.
 
 ## Operación
 
@@ -161,13 +161,12 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 | `src/server` | API, cola, agentes, render de láminas y video, monitor y publicador |
 | `src/web` | Interfaz |
 | `deploy` | Instalador, despliegue, respaldo y servicios |
-| `seed` | Agentes, skills, bases y templates iniciales |
 | `regression` | Piezas históricas (`fixtures`) del set de regresión y sus corridas (`runs`, fuera de git) |
-| `data` | Base de datos, piezas y copia editable de `seed` |
+| `data` | Base de datos, piezas y workspace editable (bases, skills, templates, agentes) |
 
 ## Set de regresión
 
-Prueba un cambio de prompt, de bases, de manifiesto o de topes **antes** de llevarlo a producción. Corre el executor real (`claude`) sobre las piezas de `regression/fixtures`, con el workspace local (`$DATA_DIR/workspace`, por defecto `data/workspace`, que se sincroniza con `seed`), y por cada pieza reporta las reglas en código que incumple la respuesta, el costo y la duración. Llama a Claude Code de verdad y gasta: es manual y no corre en CI (con `CI` definida se niega).
+Prueba un cambio de prompt, de bases, de manifiesto o de topes **antes** de llevarlo a producción. Corre el executor real (`claude`) sobre las piezas de `regression/fixtures`, con el workspace local (`$DATA_DIR/workspace`, por defecto `data/workspace`), y por cada pieza reporta las reglas en código que incumple la respuesta, el costo y la duración. Llama a Claude Code de verdad y gasta: es manual y no corre en CI (con `CI` definida se niega).
 
 ```bash
 npm run regresion -- correr antes            # corrida "antes" (etiqueta libre)

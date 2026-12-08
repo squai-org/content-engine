@@ -13,7 +13,7 @@ const SECTIONS = [
   '## Lo que nunca se afirma',
 ];
 
-test('las fichas de servicio llegan con la semilla y se editan desde Archivos', async () => {
+test('las fichas de servicio del workspace se editan desde Archivos', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
