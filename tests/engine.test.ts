@@ -1971,3 +1971,55 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
   assert.deepEqual(settings, { tools: ['Read', 'Glob', 'Grep', 'Skill'], model: 'claude-opus-5-5', maxTurns: 30, effort: 'high' });
   assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- reel: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
 });
+
+const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&display=swap">';
+const VALID_COMPOSITION = `${FONTS}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg><section data-beat="0">Hola</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+
+const REJECTED_COMPOSITIONS: Record<string, [string, RegExp]> = {
+  'un script con src': [`<script src="app.js"></script>`, /<script src>/],
+  'un script de otro host': [`<script src="https://cdn.example.com/x.js"></script>`, /<script src>/],
+  'una imagen externa': [`<img src="https://example.com/a.png">`, /URL externa.*example\.com/],
+  'una URL externa sin protocolo': [`<img src="//example.com/a.png">`, /URL externa.*example\.com/],
+  'una URL externa en CSS': [`<style>.a { background: url(http://example.com/a.png); }</style>`, /URL externa.*example\.com/],
+  fetch: [`<script>fetch('/datos')</script>`, /fetch/],
+  XMLHttpRequest: [`<script>new XMLHttpRequest()</script>`, /XMLHttpRequest/],
+  WebSocket: [`<script>new WebSocket('ws://x')</script>`, /WebSocket/],
+  'import dinámico': [`<script>import('./x.js')</script>`, /import/],
+  'import estático': [`<script type="module">import gsap from 'gsap'</script>`, /import/],
+  '@import de CSS': [`<style>@import 'x.css';</style>`, /import/],
+  'un tamaño excesivo': [`<p>${'x'.repeat(201 * 1024)}</p>`, /KB/],
+};
+
+for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS)) {
+  test(`una composición con ${name} se rechaza con el motivo, el animador reintenta y llega la corregida`, async () => {
+    const prompts: string[] = [];
+    const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+      if (agent !== 'animador') return reelProposal;
+      prompts.push(prompt);
+      return { composition: prompts.length === 1 ? composition : VALID_COMPOSITION };
+    });
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+    await ctx.queue.work();
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], reason);
+    assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+    assert.equal(compositions.length, 1);
+    assert.equal(compositions[0].composition, VALID_COMPOSITION);
+  });
+}
+
+test('una composición que sigue con un script externo deja la pieza en error con el motivo y sin render', async () => {
+  const { ctx, compositions, clock } = setup(async ({ agent }) =>
+    agent === 'animador' ? { composition: '<script src="https://cdn.example.com/x.js"></script>' } : reelProposal,
+  );
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    clock.advance(3600000);
+    await ctx.queue.work();
+  }
+  const failed = ctx.store.getItem(item.id);
+  assert.equal(failed?.status, 'error');
+  assert.match(failed?.error ?? '', /La composición incumple reglas: .*<script src>/);
+  assert.equal(compositions.length, 0);
+});

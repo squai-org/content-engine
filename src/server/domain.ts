@@ -1034,9 +1034,49 @@ export function guionViolations(guion: Guion): string[] {
   return problems;
 }
 
-/** Las reglas de la composición que escribe el animador para el marco; vacío si sirve. */
+const MAX_COMPOSITION_BYTES = 200 * 1024;
+const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+/** Los espacios de nombres de SVG no piden nada a la red. */
+const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
+/** Lo que abre una conexión desde el código de la composición, con el motivo que se le da al animador. */
+const FORBIDDEN_CODE: [RegExp, string][] = [
+  [/\bfetch\s*\(/, 'fetch'],
+  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
+  [/\bWebSocket\b/, 'WebSocket'],
+  [/\bEventSource\b/, 'EventSource'],
+  [/\bsendBeacon\b/, 'sendBeacon'],
+  [/\b(?:importScripts|(?:Shared)?Worker)\s*\(/, 'Worker e importScripts'],
+  [/\bimport\s*\(|\bimport\s*[{*"']|\bimport\s+\w+\s+from\b|@import\b/, 'import'],
+];
+
+/**
+ * Las reglas de la composición que escribe el animador para el marco; vacío si sirve. Es HTML de un
+ * agente: sin scripts externos, sin red (salvo las fuentes de Google) y de tamaño acotado.
+ */
 export function compositionProblems(composition: unknown): string[] {
-  return typeof composition === 'string' && composition.trim() ? [] : ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
+  if (typeof composition !== 'string' || !composition.trim()) {
+    return ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
+  }
+  const problems: string[] = [];
+  const kilobytes = Math.ceil(Buffer.byteLength(composition) / 1024);
+  if (kilobytes * 1024 > MAX_COMPOSITION_BYTES) {
+    problems.push(`La composición pesa ${kilobytes} KB; el máximo es ${MAX_COMPOSITION_BYTES / 1024} KB. Simplifícala.`);
+  }
+  if (/<script\b[^>]*\bsrc\s*=/i.test(composition)) {
+    problems.push('La composición usa <script src>: solo se admite código en línea dentro de <script>. El marco ya trae GSAP.');
+  }
+  const hosts = new Set<string>();
+  for (const [url] of composition.matchAll(/(?:https?:)?\/\/[^\s"'<>()\\]+/gi)) {
+    const host = url.replace(/^(?:https?:)?\/\//i, '').split(/[/?#:]/)[0].toLowerCase();
+    if (!FONT_HOSTS.has(host) && !XML_NAMESPACES.test(url)) hosts.add(host || url);
+  }
+  if (hosts.size) {
+    problems.push(`La composición usa una URL externa (${[...hosts].join(', ')}): solo se admiten las fuentes de Google; dibuja todo en SVG o CSS.`);
+  }
+  for (const [pattern, name] of FORBIDDEN_CODE) {
+    if (pattern.test(composition)) problems.push(`La composición usa ${name}: no puede abrir conexiones ni cargar código; todo va en línea.`);
+  }
+  return problems;
 }
 
 const CAPTION_WORDS = 3;
