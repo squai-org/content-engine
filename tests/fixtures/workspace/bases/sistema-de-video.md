@@ -27,7 +27,7 @@ Todo el texto vive dentro de esa área. El template ya la respeta.
 
 1. Escena 1, gancho: la tesis o la tensión en menos de 8 palabras. Debe entenderse en los primeros 3 segundos.
 2. Escenas intermedias: una idea por escena.
-3. Escena final: la llamada a la acción. El template agrega `squai.io`.
+3. Escena final: el cierre. Invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el template agrega `squai.io`. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en las escenas intermedias.
 
 Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la cantidad de palabras: entre 2,5 y 7 segundos.
 
