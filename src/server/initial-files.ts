@@ -1,0 +1,65 @@
+// Lo mínimo que el workspace necesita para funcionar. Se crea solo lo que falta: nunca se
+// sobrescribe ni se borra un archivo que ya existe. Lo demás (skills, templates, fichas y el
+// contenido de cada base) lo escribe cada quien desde Archivos.
+
+const agent = (name: string, description: string, maxTurns: number, body: string) => `---
+name: ${name}
+description: ${description}
+tools: Read, Glob, Grep, Skill, WebSearch, WebFetch
+model: claude-sonnet-5-5
+maxTurns: ${maxTurns}
+effort: high
+---
+
+${body}
+`;
+
+const base = (title: string, purpose: string) => `# ${title}\n\n${purpose}\n`;
+
+/** Ruta relativa al workspace (con '/') → contenido inicial. */
+export const INITIAL_FILES: Record<string, string> = {
+  '.claude/agents/planner.md': agent(
+    'planner',
+    'Planifica la parrilla semanal de contenido a partir de la estrategia.',
+    40,
+    'Eres el estratega de contenido de la marca.\n\nLas bases que te corresponden llegan en el mensaje. La estrategia manda sobre cualquier idea propia.\n\nEntregas ideas de piezas para una semana, cada una con pilar, formato, servicio, etapa del embudo, una sola llamada a la acción y fecha.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
+  ),
+  '.claude/agents/productor.md': agent(
+    'productor',
+    'Convierte una idea de la parrilla en una propuesta con copy y pieza visual.',
+    30,
+    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. Para un reel entregas el guion y las escenas. Si la pieza trae un video grabado, entregas el plan de edición sobre su transcripción.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
+  ),
+  '.claude/agents/revisor.md': agent(
+    'revisor',
+    'Aplica las anotaciones del revisor humano a una propuesta existente.',
+    20,
+    'Eres el editor de la marca.\n\nRecibes una propuesta y las anotaciones de una persona. Cambias solo lo que piden las anotaciones y conservas el resto igual.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Si una anotación contradice las bases, gana la anotación.',
+  ),
+  'contexto/manifiesto.md': `# Manifiesto de contexto
+
+Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
+
+## planner
+
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, sistema-de-video.md, aprendizajes.md
+
+## productor
+
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
+- reel: sistema-de-video.md
+- reel-grabado: sistema-de-video.md
+
+## revisor
+
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
+- reel: sistema-de-video.md
+- reel-grabado: sistema-de-video.md
+`,
+  'bases/estrategia.md': base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
+  'bases/voz-y-tono.md': base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
+  'bases/icp.md': base('Cliente ideal', 'A quién le habla la marca, qué vive y qué le preocupa.'),
+  'bases/research.md': base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
+  'bases/sistema-de-diseno.md': base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
+  'bases/sistema-de-video.md': base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+};

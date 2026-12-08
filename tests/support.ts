@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Executor } from '../src/server/agents.ts';
@@ -12,8 +12,14 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
 import type { CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
-import { createWorkspace } from '../src/server/workspace.ts';
+import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
+
+/** Un workspace de ejemplo con agentes, skills, bases y templates reales, copiado a `root`. */
+export function fixtureWorkspace(root: string, versioning?: Versioning) {
+  cpSync(resolve('tests/fixtures/workspace'), root, { recursive: true });
+  return createWorkspace(root, versioning);
+}
 
 export const transcript = 'Sabes qué es un agente Es un proceso con inteligencia artificial la gente decide sola'
   .split(' ')
@@ -110,9 +116,9 @@ export function setup(
   const output: string[] = [];
   const ctx = createContext({
     now,
-    config: { ...config, seedDir: resolve('seed') },
+    config,
     store,
-    workspace: createWorkspace(join(dataDir, 'workspace'), resolve('seed'), { now, keep: config.versionsKept }),
+    workspace: fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept }),
     executor: async (input) => {
       const result = await executor(input);
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.

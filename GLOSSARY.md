@@ -90,7 +90,7 @@ Una ejecución del revisor acotada a una lámina o al copy de una pieza en revis
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la semilla, un aprendizaje promovido, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 _Avoid_: backup, revisión, snapshot
 
 **Research semanal**:

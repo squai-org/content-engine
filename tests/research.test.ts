@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -75,7 +75,7 @@ test('al arrancar, el research semanal existente se mueve al histórico', () => 
   writeFileSync(join(root, 'bases/research-semanal.md'), old);
 
   for (const boot of [1, 2]) {
-    const workspace = createWorkspace(root, resolve('seed'));
+    const workspace = createWorkspace(root);
     assert.ok(!existsSync(join(root, 'bases/research-semanal.md')), `arranque ${boot}`);
     assert.deepEqual(workspace.list('research'), ['2026-12-07.md', 'indice.md']);
     assert.equal(workspace.read('research', '2026-12-07.md'), old);

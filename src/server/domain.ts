@@ -571,7 +571,7 @@ export type Learning = {
 };
 
 /** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
-export type VersionOrigin = 'archivos' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
+export type VersionOrigin = 'archivos' | 'inicial' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
