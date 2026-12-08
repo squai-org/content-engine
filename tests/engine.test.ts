@@ -1878,3 +1878,37 @@ test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se co
   assert.equal(compositions.length, 2);
   assert.equal(compositions[1].data.duration, 26.2);
 });
+
+test('el planner puede proponer un reel animado sin voz en off y la estrategia pone la oferta en la escena de cierre', async () => {
+  const inputs: ExecutorInput[] = [];
+  const { ctx, clock } = setup(async (input) => {
+    inputs.push(input);
+    return input.agent === 'planner'
+      ? {
+          items: [
+            {
+              title: 'Qué es un agente de IA',
+              message: 'Reel animado sin voz en off: qué es un agente y cómo decide.',
+              pillar: 'Entender la IA',
+              format: 'reel',
+              service: 'One',
+              funnel: 'TOFU',
+              cta: 'Lista de espera',
+              scheduled_at: '2026-11-17T12:00:00-05:00',
+            },
+          ],
+          research: '',
+        }
+      : { ...proposal, slides: [slide] };
+  });
+  clock.set('2026-11-15T23:30:00Z');
+  tickWeekly(ctx);
+  await ctx.queue.work();
+
+  const [reel] = ctx.store.listItems();
+  assert.equal(reel.format, 'reel');
+  const planner = inputs.find((input) => input.agent === 'planner');
+  assert.doesNotMatch(planner?.prompt ?? '', /únicamente con voz en off|Sin voz en off no se planifican/);
+  assert.match(planner?.prompt ?? '', /Reels animados sin voz en off/);
+  assert.match(planner?.prompt ?? '', /En la escena de cierre y en el cierre del copy/);
+});

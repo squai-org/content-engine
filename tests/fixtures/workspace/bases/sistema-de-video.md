@@ -30,7 +30,7 @@ El reel animado es un guion de beats con rol narrativo (gancho, tensión, defini
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
 - El gancho se entiende completo en los primeros 3 segundos: máximo 5 palabras, sin pregunta retórica.
 - Máximo 10 palabras por beat y una idea por beat.
-- El cierre lleva la llamada a la acción. El template agrega `squai.io`.
+- El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el template agrega `squai.io`. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.
 
 ## Movimiento

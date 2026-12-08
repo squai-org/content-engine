@@ -63,8 +63,8 @@ Mandan sobre cualquier otra parte de esta estrategia que diga lo contrario.
 
 ### Mezcla de la semana
 
-- **Al menos 2 reels de las 4 piezas:** 1 reel con video grabado y otro reel (corte del grabado o del video largo con otro gancho, o reel animado con voz en off). Sin video grabado esa semana, esa pieza vuelve a post estático.
-- **Reels animados solo con texto: únicamente con voz en off.** Sin voz en off no se planifican.
+- **Al menos 2 reels de las 4 piezas:** 1 reel con video grabado y otro reel (corte del grabado o del video largo con otro gancho, o reel animado). Sin video grabado esa semana, esa pieza vuelve a post estático.
+- **Reels animados sin voz en off: permitidos.** Explican un tema con texto corto, ilustraciones y movimiento; el reel sale con pista silenciosa y la música la agrega la persona en Instagram.
 - El resto, carruseles (el formato de guardados) y posts, variando pilares.
 - **Todas las piezas de feed son TOFU o MOFU**, también en diciembre y enero. BOFU es solo para la story.
 
@@ -74,7 +74,7 @@ Squai aún no tiene seguidores: el feed existe para que alguien que no nos conoc
 
 | Tipo | Para qué sirve | De qué habla | Dónde aparece la oferta |
 | --- | --- | --- | --- |
-| Reel | Llegar a quien no nos sigue y ganar seguidores | Un error común, una creencia corregida o un antes y después, resuelto en segundos | Solo en el cierre del copy |
+| Reel | Llegar a quien no nos sigue y ganar seguidores | Un error común, una creencia corregida o un antes y después, resuelto en segundos | En la escena de cierre y en el cierre del copy |
 | Carrusel | Autoridad: que lo guarden y lo compartan | Un tema útil enseñado completo: método, pasos, lista de verificación, cuadro para decidir | Solo en la última lámina y en el cierre del copy |
 | Post | Una tesis o una observación propia que se entiende sola | La idea, con su argumento en el copy | Solo en el cierre del copy |
 | Story | Convertir a quien ya nos sigue | El programa: qué se aprende, para quién es, objeciones, precio, descuento y fechas de la ficha | En toda la story |
