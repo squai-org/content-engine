@@ -214,11 +214,14 @@ export type Usage = {
   session_id: string;
 };
 
+/** La ejecución falla de una vez: la cola no la reintenta, porque reintentarla no cambiaría el resultado. */
+export class FinalError extends Error {}
+
 /**
  * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
  * volvería a gastar hasta el mismo tope.
  */
-export class LimitReachedError extends Error {}
+export class LimitReachedError extends FinalError {}
 
 export type Job = Usage & {
   id: string;

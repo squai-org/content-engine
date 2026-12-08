@@ -25,7 +25,7 @@ export type CompositionData = {
 };
 /**
  * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
- * escribió para ese reel, que el marco recibe en su lugar.
+ * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
  */
 export type CompositionJob = {
   template: string;
@@ -34,6 +34,7 @@ export type CompositionJob = {
   width: number;
   height: number;
   path: string;
+  frames: string[];
   footage?: string;
   signal?: AbortSignal;
 };
@@ -41,10 +42,26 @@ export type MediaTools = {
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
 };
-export type Composer = (job: CompositionJob) => Promise<void>;
+/**
+ * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
+ * o los errores técnicos que lo impidieron (error de JavaScript, timeline sin registrar, duración distinta).
+ */
+export type Verification = { frames: string[] } | { errors: string[] };
+export type Composer = (job: CompositionJob) => Promise<Verification>;
+
+/** El render de un reel encontró errores técnicos en la composición: el animador los puede corregir. */
+export class CompositionErrors extends Error {
+  readonly errors: string[];
+  constructor(errors: string[]) {
+    super(errors.join(' '));
+    this.errors = errors;
+  }
+}
 
 export const VIDEO_FPS = 30;
 const FONT_WAIT_MS = 8000;
+/** Lo que puede diferir la duración del timeline de la del guion sin contar como error (redondeo de los beats). */
+const DURATION_TOLERANCE = 0.05;
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -147,8 +164,9 @@ export function buildCompositionHtml(template: string, tokens: string, data: Com
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
-async function load(page: Page, html: string): Promise<void> {
-  await page.setContent(html, { waitUntil: 'networkidle' });
+/** `waitUntil`: el reel no espera a que la red quede quieta; sus fuentes tienen el mismo tope que el resto. */
+async function load(page: Page, html: string, waitUntil: 'networkidle' | 'domcontentloaded' = 'networkidle'): Promise<void> {
+  await page.setContent(html, { waitUntil });
   await page.evaluate(
     (limit) =>
       Promise.race([
@@ -169,6 +187,47 @@ async function withBrowser<T>(
   } finally {
     await browser.close();
   }
+}
+
+type Timelines = { __timelines?: Record<string, { duration?: () => number; seek: (time: number) => void } | undefined> };
+
+/**
+ * Verifica en el navegador la página de un reel animado (el marco con su composición y GSAP incrustado)
+ * antes de renderizar el video: sin errores de JavaScript, con el timeline `main` registrado y con la
+ * duración del guion. Si cumple, deja en `job.frames` el frame clave de cada beat (su punto medio) y los
+ * devuelve; si no, devuelve los errores técnicos tal cual. La red la cierra la página (`withoutNetwork`).
+ */
+export function verifyComposition(
+  executablePath: string | undefined,
+  html: string,
+  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames'>,
+): Promise<Verification> {
+  return withBrowser(executablePath, async (browser) => {
+    const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
+    await load(page, html, 'domcontentloaded');
+    const duration = await page.evaluate(() => {
+      const timeline = (window as unknown as Timelines).__timelines?.main;
+      return typeof timeline?.duration === 'function' ? timeline.duration() : null;
+    });
+    if (duration === null) errors.push('El timeline main no está registrado en window.__timelines.');
+    else if (Math.abs(duration - job.data.duration) > DURATION_TOLERANCE) {
+      errors.push(`El timeline dura ${Math.round(duration * 100) / 100} s; el guion dura ${job.data.duration} s.`);
+    }
+    if (errors.length) return { errors };
+    for (const [index, beat] of job.data.beats.entries()) {
+      await page
+        .evaluate((time) => {
+          // seek devuelve el timeline: no se devuelve a Node, que intentaría serializarlo.
+          (window as unknown as Timelines).__timelines?.main?.seek(time);
+        }, beat.start + beat.seconds / 2)
+        .catch((error: Error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
+      mkdirSync(dirname(job.frames[index]), { recursive: true });
+      await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
+    }
+    return errors.length ? { errors } : { frames: job.frames };
+  });
 }
 
 export function chromiumRenderer(executablePath: string | undefined): Renderer {
