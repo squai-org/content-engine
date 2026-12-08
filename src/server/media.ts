@@ -23,6 +23,8 @@ import { InputError, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type Transcript } from './d
 export type Files = {
   video: string;
   images: (count: number) => string[];
+  /** El frame clave de cada beat de un reel animado: se queda junto al video hasta que se limpia la versión. */
+  frames: (count: number) => string[];
   path: (asset: string) => string;
 };
 
@@ -84,6 +86,7 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
   const files = (prefix: string): Files => ({
     video: `${prefix}.mp4`,
     images: (count) => Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}.jpg`),
+    frames: (count) => Array.from({ length: count }, (_, index) => `${prefix}-beat-${index + 1}.jpg`),
     path,
   });
   const footage = (id: string) => `${id}/${FOOTAGE}.mp4`;

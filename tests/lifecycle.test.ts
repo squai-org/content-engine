@@ -252,6 +252,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   let cancelling: Promise<unknown> | undefined;
   ctx.compose = async () => {
     cancelling = ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
+    return { frames: [] };
   };
   lifecycle.edit(ctx, reel.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();

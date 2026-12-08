@@ -38,6 +38,7 @@ import {
   performanceOf,
   planViolations,
   hasBackdrop,
+  FinalError,
   hasRecordedVideo,
   highlightViolations,
   photoViolations,
@@ -59,8 +60,8 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
-import { type CompositionData, compositionData } from './render.ts';
-import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
+import { type CompositionData, compositionData, CompositionErrors } from './render.ts';
+import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
 export type AgentEvent = {
@@ -1057,7 +1058,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
       copy: output.copy,
       cta_word: normalizeCtaWord(output.cta_word),
       spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan, rules: appliedRules(output.rules) },
-      render: rendered(run, template, { service: item.service, footage }),
+      render: assetsOf(rendered(run, template, { service: item.service, footage })),
     },
     run.signal,
   );
@@ -1073,12 +1074,17 @@ function renderOptions(run: Run): RenderOptions {
 }
 
 /** El render de la versión, que deja su error en los registros: composición si la plantilla es de video, render si son láminas. */
-function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<string[]> {
+function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<Rendered> {
   const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
   return (files) =>
     logged(run, event, `No se renderizó con ${template.name}`, () =>
       render(run.ctx, template, content, files, renderOptions(run)),
     );
+}
+
+/** El render tal como lo guarda una versión: solo sus assets. */
+function assetsOf(draw: (files: Files) => Promise<Rendered>): (files: Files) => Promise<string[]> {
+  return async (files) => (await draw(files)).assets;
 }
 
 /**
@@ -1121,6 +1127,12 @@ const ANIMATION_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Lo que el animador corrige: su composición anterior y los errores técnicos exactos de su render. */
+type Correction = { composition: string; errors: string[] };
+
+/** Las correcciones técnicas automáticas que tiene el animador antes de que el reel quede en error. */
+const MAX_CORRECTIONS = 2;
+
 const MARCO_BRIEF = [
   'Cómo funciona el marco:',
   '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (logo, squai.io, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
@@ -1131,23 +1143,34 @@ const MARCO_BRIEF = [
   '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
 ].join('\n');
 
-function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData): string {
+function correctionBrief(correction?: Correction): string {
+  if (!correction) return '';
+  return [
+    'Tu composición anterior falló al renderizar con estos errores técnicos:',
+    ...correction.errors.map((error) => `- ${error}`),
+    'Corrígelos y devuelve la composición completa. Tu composición anterior:',
+    correction.composition,
+  ].join('\n');
+}
+
+function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData, correction?: Correction): string {
   return [
     contextBrief(ctx, ANIMATOR, item),
     'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     MARCO_BRIEF,
+    correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
 
 /** Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución falla con el motivo. */
-async function animate(run: Run, item: Item, data: CompositionData): Promise<string> {
+async function animate(run: Run, item: Item, data: CompositionData, correction?: Correction): Promise<string> {
   const failure = 'La composición incumple reglas';
   const { answers, problems } = await askChecked<Animation>(run, {
     agent: ANIMATOR,
-    prompt: animatePrompt(run.ctx, item, data),
+    prompt: animatePrompt(run.ctx, item, data, correction),
     schema: ANIMATION_SCHEMA,
     failure,
     check: (output) => compositionProblems(output?.composition),
@@ -1157,16 +1180,39 @@ async function animate(run: Run, item: Item, data: CompositionData): Promise<str
 }
 
 /**
- * El render de un reel animado: el animador escribe la composición para los beats del guion y el servidor
- * la renderiza dentro del marco. `spec` queda con la composición del render.
+ * El reel animado renderizado y verificado: el animador escribe la composición para los beats del guion
+ * y el servidor la renderiza dentro del marco. Si el render encuentra errores técnicos, el animador los
+ * recibe tal cual y corrige, hasta `MAX_CORRECTIONS` veces, cada una en el historial; si persisten, la
+ * ejecución falla de una vez con el motivo. `spec` queda con la composición del render; devuelve sus
+ * assets y el frame clave de cada beat.
  */
-function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
+async function verifiedAnimation(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string, files: Files): Promise<Rendered> {
   const beats = spec.guion?.beats ?? [];
-  return async (files) => {
-    const composition = await animate(run, item, compositionData(item.service, beats, ctaWord));
+  const data = compositionData(item.service, beats, ctaWord);
+  let correction: Correction | undefined;
+  for (let corrections = 0; ; corrections += 1) {
+    const composition = await animate(run, item, data, correction);
     spec.composition = composition;
-    return rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
-  };
+    try {
+      return await rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
+    } catch (error) {
+      if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
+      const errors = error.errors.join(' ');
+      if (corrections === MAX_CORRECTIONS) {
+        throw new FinalError(
+          `El reel no se pudo renderizar tras ${MAX_CORRECTIONS} correcciones automáticas: ${errors} Pide un ajuste concreto del movimiento o vuelve a producirlo.`,
+        );
+      }
+      const detail = `Corrección automática ${corrections + 1} de ${MAX_CORRECTIONS}: ${errors}`;
+      log(run, 'step', 'Corrección técnica', detail);
+      run.ctx.store.addEvent(item.id, 'correccion', detail);
+      correction = { composition, errors: error.errors };
+    }
+  }
+}
+
+function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
+  return assetsOf((files) => verifiedAnimation(run, item, template, spec, ctaWord, files));
 }
 
 /**
@@ -1180,12 +1226,12 @@ function lookedRender(run: Run, item: Item, template: Template, slides: Slide[])
     ...(hasBackdrop(item) ? { backdrop: item.footage } : {}),
   });
   return async (files) => {
-    const assets = await draw(files);
+    const { assets } = await draw(files);
     if (!template.photo) return assets;
     const composition = await look(run, item, slides[0], files.path(assets[0]));
     if (!composition) return assets;
     slides[0] = { ...slides[0], ...composition };
-    return draw(files);
+    return (await draw(files)).assets;
   };
 }
 

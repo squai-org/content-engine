@@ -8,6 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import {
   type AppStatus,
   type Format,
+  type Item,
   buildEdit,
   hasBackdrop,
   hasRecordedVideo,
@@ -1970,4 +1971,92 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
   const settings = createWorkspace(root).agentSettings('animador');
   assert.deepEqual(settings, { tools: ['Read', 'Glob', 'Grep', 'Skill'], model: 'claude-opus-5-5', maxTurns: 30, effort: 'high' });
   assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- reel: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
+});
+
+/** Un animador que numera cada composición que escribe, y anota los prompts que recibe. */
+function numberedAnimator(prompts: string[], answer: (input: ExecutorInput) => unknown = () => reelProposal) {
+  return async (input: ExecutorInput) => {
+    if (input.agent !== 'animador') return answer(input);
+    prompts.push(input.prompt);
+    return { composition: `<section>intento ${prompts.length}</section>` };
+  };
+}
+
+test('un error técnico del render vuelve al animador con el mensaje exacto y el historial registra cada corrección', async () => {
+  const prompts: string[] = [];
+  const verdicts = [
+    { errors: ['Error de JavaScript en la página: boom is not defined'] },
+    { errors: ['El timeline dura 20 s; el guion dura 27 s.'] },
+  ];
+  const { ctx, compositions } = setup(numberedAnimator(prompts), {}, {
+    compose: async (job) => verdicts.shift() ?? { frames: job.frames },
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  const done = ctx.store.getItem(item.id);
+  assert.equal(done?.status, 'revision');
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[1], /Error de JavaScript en la página: boom is not defined/);
+  assert.match(prompts[1], /<section>intento 1<\/section>/);
+  assert.match(prompts[2], /El timeline dura 20 s; el guion dura 27 s\./);
+  assert.match(prompts[2], /<section>intento 2<\/section>/);
+  assert.equal(compositions.length, 3);
+  assert.equal(done?.spec?.composition, '<section>intento 3</section>');
+  const corrections = ctx.store.listEvents(item.id).filter((event) => event.kind === 'correccion').reverse();
+  assert.equal(corrections.length, 2);
+  assert.match(corrections[0].detail, /Corrección automática 1 de 2: Error de JavaScript en la página: boom is not defined/);
+  assert.match(corrections[1].detail, /Corrección automática 2 de 2: El timeline dura 20 s/);
+});
+
+test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin reintentos ciegos, y se puede pedir un ajuste', async () => {
+  const prompts: string[] = [];
+  let broken = false;
+  const { ctx, compositions } = setup(
+    numberedAnimator(prompts, (input) =>
+      input.agent === 'revisor' ? { ...reelProposal, learning: '', learning_scope: 'formato' } : reelProposal,
+    ),
+    {},
+    { compose: async (job) => (broken ? { errors: ['El timeline main no está registrado en window.__timelines.'] } : { frames: job.frames }) },
+  );
+  // Primera producción: no hay versión que conservar, la pieza queda en error y se puede volver a producir.
+  broken = true;
+  const first = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  const failed = ctx.store.getItem(first.id) as Item;
+  assert.equal(failed.status, 'error');
+  assert.match(failed.error ?? '', /El reel no se pudo renderizar tras 2 correcciones automáticas: El timeline main no está registrado/);
+  assert.equal(prompts.length, 3);
+  assert.equal(compositions.length, 3);
+  assert.equal(ctx.store.listJobs()[0].status, 'failed');
+  assert.equal(failed.assets.length, 0);
+  assert.ok(lifecycle.allowed(failed).runs.includes('produce'));
+
+  // Con una versión que ya renderizó, el ajuste que falla deja la pieza en error con su video, y la persona pide otro ajuste.
+  broken = false;
+  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const assets = item.assets;
+  broken = true;
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'guion', text: 'Más lento el mecanismo' }], status: 'ajustes' });
+  await ctx.queue.work();
+  const errored = ctx.store.getItem(item.id) as Item;
+  assert.equal(errored.status, 'error');
+  assert.deepEqual(errored.assets, assets);
+  broken = false;
+  lifecycle.edit(ctx, item.id, { status: 'revision' });
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'guion', text: 'Más lento el mecanismo' }], status: 'ajustes' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('un render correcto entrega un frame clave por beat, en la carpeta de la versión', async () => {
+  const { ctx, compositions } = setup(async () => reelProposal);
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  const [job] = compositions;
+  assert.equal(job.frames.length, guiones.concepto.beats.length);
+  assert.equal(new Set(job.frames).size, job.frames.length);
+  assert.equal(new Set(job.frames.map((frame) => dirname(frame))).size, 1);
+  assert.equal(dirname(job.frames[0]), dirname(job.path));
+  assert.ok(job.frames.every((frame) => frame.endsWith('.jpg')));
 });
