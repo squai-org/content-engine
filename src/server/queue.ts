@@ -1,5 +1,5 @@
 import type { Store } from './db.ts';
-import { type Job, LimitReachedError } from './domain.ts';
+import { FinalError, type Job } from './domain.ts';
 
 const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
@@ -52,7 +52,7 @@ export function createQueue(deps: QueueDeps): Queue {
         store.cancelJob(job.id);
         store.addJobEvent(job.id, 'step', 'Cancelada', '');
         deps.cancelled(job);
-      } else if (job.attempts < MAX_ATTEMPTS && !(error instanceof LimitReachedError)) {
+      } else if (job.attempts < MAX_ATTEMPTS && !(error instanceof FinalError)) {
         const runAfter = new Date(now().getTime() + job.attempts * RETRY_MINUTES * 60000);
         store.retryJob(job.id, text, runAfter.toISOString());
         store.addJobEvent(job.id, 'error', `Intento ${job.attempts} falló. Se reintenta.`, text);

@@ -61,7 +61,7 @@ type Fields = {
   conversions: string;
 };
 
-/** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina. */
+/** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina (o de beat, en un reel animado). */
 type Notes = Record<string, string>;
 
 function notesOf(annotations: Annotation[]): Notes {
@@ -246,6 +246,9 @@ export function ItemModal({
   const targets: [AnnotationTarget, string, string][] = [
     ['general', 'General', 'Qué debe cambiar en toda la pieza'],
     ['copy', 'Copy', 'Qué cambiar en el copy'],
+    ...(item?.spec?.guion?.beats ?? []).map(
+      (beat, index): [AnnotationTarget, string, string] => [index + 1, `Beat ${index + 1}`, beat.text],
+    ),
     ...(item?.spec?.slides ?? []).map(
       (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
     ),

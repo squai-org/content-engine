@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildEdit, normalizeGuion } from '../src/server/domain.ts';
 import type { Files } from '../src/server/media.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
-import { buildCompositionHtml, type CompositionJob, compositionData, gsapPath, localGsap, type RenderJob } from '../src/server/render.ts';
+import {
+  buildCompositionHtml,
+  type CompositionJob,
+  compositionData,
+  CompositionErrors,
+  gsapPath,
+  localGsap,
+  type RenderJob,
+  type Verification,
+  verifyComposition,
+  withoutNetwork,
+} from '../src/server/render.ts';
 import { chromium } from 'playwright-core';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
 import { templateMeta } from '../src/server/workspace.ts';
 import { guiones, slide, transcript } from './support.ts';
 
-function ports() {
+function ports(verdicts: Verification[] = []) {
   const rendered: RenderJob[] = [];
   const composed: CompositionJob[] = [];
   return {
@@ -21,8 +32,9 @@ function ports() {
     renderer: async (jobs: RenderJob[]) => {
       rendered.push(...jobs);
     },
-    compose: async (job: CompositionJob) => {
+    compose: async (job: CompositionJob): Promise<Verification> => {
       composed.push(job);
+      return verdicts.shift() ?? { frames: job.frames };
     },
     photos: async () => 'data:image/jpeg;base64,QUJD',
     workspace: { tokens: () => ':root{--tinta:#000}' },
@@ -32,6 +44,7 @@ function ports() {
 const files: Files = {
   video: 'p1/v2.mp4',
   images: (count) => Array.from({ length: count }, (_, index) => `p1/v2-${index + 1}.jpg`),
+  frames: (count) => Array.from({ length: count }, (_, index) => `p1/v2-beat-${index + 1}.jpg`),
   path: (asset) => `/media/${asset}`,
 };
 
@@ -60,10 +73,11 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   const native = ports();
   const steps: string[] = [];
   const onStep = (name: string, detail: string) => steps.push(`${name}: ${detail}`);
-  const images = await render(native, template(html('nativo', 'reel')), { service: 'One', slides: scenes }, files, {
+  const { assets: images, frames: none } = await render(native, template(html('nativo', 'reel')), { service: 'One', slides: scenes }, files, {
     onStep,
   });
   assert.deepEqual(images, ['p1/v2-1.jpg', 'p1/v2-2.jpg', 'p1/v2-3.jpg']);
+  assert.deepEqual(none, []);
   assert.equal(native.composed.length, 0);
   assert.deepEqual(native.rendered.map((job) => job.path), images.map(files.path));
   assert.equal(native.rendered[0].width, 1080);
@@ -73,10 +87,13 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   const video = await render(animated, template(html('hyperframes', 'carrusel')), { service: 'One', ...reel }, files, {
     onStep,
   });
-  assert.deepEqual(video, ['p1/v2.mp4']);
+  // Un frame clave por beat, junto al video.
+  const frames = beats.map((_, index) => `/media/p1/v2-beat-${index + 1}.jpg`);
+  assert.deepEqual(video, { assets: ['p1/v2.mp4'], frames });
   assert.equal(animated.rendered.length, 0);
   const [job] = animated.composed;
   assert.equal(job.path, '/media/p1/v2.mp4');
+  assert.deepEqual(job.frames, frames);
   assert.equal(job.height, 1350);
   assert.equal(job.data.service, 'One');
   assert.deepEqual(job.data.beats.map((beat) => beat.text), beats.map((beat) => beat.text));
@@ -97,6 +114,13 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
     }),
   );
   assert.equal(animated.composed.length, 1);
+
+  // Los errores técnicos del render salen tal cual, sin assets.
+  const broken = ports([{ errors: ['Error de JavaScript en la página: boom', 'El timeline dura 3 s; el guion dura 27 s.'] }]);
+  await assert.rejects(
+    render(broken, template(html('hyperframes', 'reel')), { service: 'One', ...reel }, files),
+    (error) => error instanceof CompositionErrors && error.errors.length === 2 && /boom/.test(error.errors[0]),
+  );
 });
 
 test('un video grabado se compone sobre su material con la edición', async () => {
@@ -113,8 +137,9 @@ test('un video grabado se compone sobre su material con la edición', async () =
     files,
     { onStep: (name, detail) => steps.push(`${name}: ${detail}`) },
   );
-  assert.deepEqual(assets, ['p1/v2.mp4']);
+  assert.deepEqual(assets, { assets: ['p1/v2.mp4'], frames: [] });
   const [job] = animated.composed;
+  assert.equal(job.frames.length, 0);
   assert.equal(job.footage, '/media/p1/material.mp4');
   assert.deepEqual(job.data.footage, { src: '', start: 0.5 });
   assert.deepEqual(job.data.beats, []);
@@ -245,11 +270,11 @@ test(
   },
 );
 
-/** Abre el marco con `composition` sobre el guion concepto, sin red; `at` mueve el timeline y lee la página. */
+/** Abre el marco con `composition` sobre el guion concepto, sin red y con la política del render; `at` mueve el timeline y lee la página. */
 async function openMarco(composition: string) {
   const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
   const html = localGsap(
-    buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition),
+    withoutNetwork(buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition)),
     `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
   );
   const browser = await chromium.launch({ executablePath: shell });
@@ -417,6 +442,85 @@ test(
       });
       assert.deepEqual(tension, ['rgb(10, 12, 26)', 'rgb(244, 246, 255)']);
       assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
+/** Una composición mínima: el texto de cada beat entra en su corte y sale al terminar. */
+const MINIMAL_COMPOSITION = `<div id="beats"></div>
+<script>
+MARCO.beats.slice(0, -1).forEach((beat, index) => {
+  const title = MARCO.write(document.createElement("h1"), beat.text);
+  title.dataset.beat = index;
+  title.style.cssText = "position:absolute;inset:0;display:grid;place-items:center;padding:90px;font-size:96px;visibility:hidden";
+  document.getElementById("beats").append(title);
+  MARCO.timeline.set(title, { visibility: "visible" }, beat.start).set(title, { visibility: "hidden" }, beat.start + beat.seconds);
+});
+</script>`;
+
+function marcoPage(composition: string): string {
+  const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+  const data = compositionData('One', beats, 'AGENTE');
+  return localGsap(withoutNetwork(buildCompositionHtml(marco, '', data, composition)), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+}
+
+test(
+  'smoke: el marco con una composición mínima registra el timeline con la duración del guion y deja un frame por beat',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'frames-'));
+    try {
+      const data = compositionData('One', beats, 'AGENTE');
+      const frames = beats.map((_, index) => join(dir, `v1-beat-${index + 1}.jpg`));
+      const job = { data, width: 1080, height: 1920, frames };
+      assert.deepEqual(await verifyComposition(shell, marcoPage(MINIMAL_COMPOSITION), job), { frames });
+      const written = frames.map((frame) => readFileSync(frame));
+      assert.ok(written.every((bytes) => bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))));
+      // Cada beat se ve distinto: el gancho no es el cierre.
+      assert.notDeepEqual(written[0], written[written.length - 1]);
+
+      // Los errores técnicos salen tal cual, sin frames.
+      const broken = await verifyComposition(shell, marcoPage('<script>boom();</script>'), job);
+      assert.ok('errors' in broken && broken.errors.some((error) => /Error de JavaScript en la página: .*boom/.test(error)));
+      const longer = await verifyComposition(shell, marcoPage('<script>MARCO.timeline.set({}, {}, 40);</script>'), job);
+      assert.deepEqual(longer, { errors: ['El timeline dura 40 s; el guion dura 27 s.'] });
+      const unregistered = await verifyComposition(shell, marcoPage('<script>delete window.__timelines.main;</script>'), job);
+      assert.deepEqual(unregistered, { errors: ['El timeline main no está registrado en window.__timelines.'] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test(
+  'en el render del marco, cualquier petición a un host distinto de las fuentes falla y la composición sigue corriendo',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+    const composition = `<script>
+      addEventListener('securitypolicyviolation', (event) => (window.blocked ||= []).push(event.blockedURI));
+      fetch('https://api.example.com/datos').catch(() => {});
+      new Image().src = 'https://tracker.example.com/pixel.gif';
+      MARCO.timeline.set({}, {}, 0);
+    </script><img src="https://images.example.com/a.png">`;
+    const html = localGsap(
+      withoutNetwork(buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition)),
+      `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
+    );
+    const browser = await chromium.launch({ executablePath: shell });
+    try {
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route(/^https?:/, (route) => route.abort());
+      await page.setContent(html);
+      await page.waitForTimeout(300);
+      const blocked = await page.evaluate(() => (window as unknown as { blocked?: string[] }).blocked ?? []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(blocked.sort(), ['https://api.example.com/datos', 'https://images.example.com/a.png', 'https://tracker.example.com/pixel.gif']);
+      assert.equal(await page.evaluate(() => typeof (window as unknown as { __timelines?: unknown }).__timelines), 'object');
     } finally {
       await browser.close();
     }

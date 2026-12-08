@@ -98,7 +98,7 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:

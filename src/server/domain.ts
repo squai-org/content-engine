@@ -214,11 +214,14 @@ export type Usage = {
   session_id: string;
 };
 
+/** La ejecución falla de una vez: la cola no la reintenta, porque reintentarla no cambiaría el resultado. */
+export class FinalError extends Error {}
+
 /**
  * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
  * volvería a gastar hasta el mismo tope.
  */
-export class LimitReachedError extends Error {}
+export class LimitReachedError extends FinalError {}
 
 export type Job = Usage & {
   id: string;
@@ -1034,9 +1037,49 @@ export function guionViolations(guion: Guion): string[] {
   return problems;
 }
 
-/** Las reglas de la composición que escribe el animador para el marco; vacío si sirve. */
+const MAX_COMPOSITION_BYTES = 200 * 1024;
+const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+/** Los espacios de nombres de SVG no piden nada a la red. */
+const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
+/** Lo que abre una conexión desde el código de la composición, con el motivo que se le da al animador. */
+const FORBIDDEN_CODE: [RegExp, string][] = [
+  [/\bfetch\s*\(/, 'fetch'],
+  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
+  [/\bWebSocket\b/, 'WebSocket'],
+  [/\bEventSource\b/, 'EventSource'],
+  [/\bsendBeacon\b/, 'sendBeacon'],
+  [/\b(?:importScripts|(?:Shared)?Worker)\s*\(/, 'Worker e importScripts'],
+  [/\bimport\s*\(|\bimport\s*[{*"']|\bimport\s+\w+\s+from\b|@import\b/, 'import'],
+];
+
+/**
+ * Las reglas de la composición que escribe el animador para el marco; vacío si sirve. Es HTML de un
+ * agente: sin scripts externos, sin red (salvo las fuentes de Google) y de tamaño acotado.
+ */
 export function compositionProblems(composition: unknown): string[] {
-  return typeof composition === 'string' && composition.trim() ? [] : ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
+  if (typeof composition !== 'string' || !composition.trim()) {
+    return ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
+  }
+  const problems: string[] = [];
+  const kilobytes = Math.ceil(Buffer.byteLength(composition) / 1024);
+  if (kilobytes * 1024 > MAX_COMPOSITION_BYTES) {
+    problems.push(`La composición pesa ${kilobytes} KB; el máximo es ${MAX_COMPOSITION_BYTES / 1024} KB. Simplifícala.`);
+  }
+  if (/<script\b[^>]*\bsrc\s*=/i.test(composition)) {
+    problems.push('La composición usa <script src>: solo se admite código en línea dentro de <script>. El marco ya trae GSAP.');
+  }
+  const hosts = new Set<string>();
+  for (const [url] of composition.matchAll(/(?:https?:)?\/\/[^\s"'<>()\\]+/gi)) {
+    const host = url.replace(/^(?:https?:)?\/\//i, '').split(/[/?#:]/)[0].toLowerCase();
+    if (!FONT_HOSTS.has(host) && !XML_NAMESPACES.test(url)) hosts.add(host || url);
+  }
+  if (hosts.size) {
+    problems.push(`La composición usa una URL externa (${[...hosts].join(', ')}): solo se admiten las fuentes de Google; dibuja todo en SVG o CSS.`);
+  }
+  for (const [pattern, name] of FORBIDDEN_CODE) {
+    if (pattern.test(composition)) problems.push(`La composición usa ${name}: no puede abrir conexiones ni cargar código; todo va en línea.`);
+  }
+  return problems;
 }
 
 const CAPTION_WORDS = 3;
@@ -1227,14 +1270,36 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   return annotations;
 }
 
-export function annotationLabel(target: AnnotationTarget): string {
-  if (typeof target === 'number') return `Lámina ${target}`;
+/** Qué cuenta un número de anotación: el beat del guion de un reel animado, o la lámina de las demás piezas. */
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): 'Beat' | 'Lámina' => (item.spec?.guion ? 'Beat' : 'Lámina');
+
+export function annotationLabel(target: AnnotationTarget, unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+  if (typeof target === 'number') return `${unit} ${target}`;
   return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
 }
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
-export function annotationList(annotations: Annotation[]): string {
-  return annotations.map(({ target, text }) => `- ${annotationLabel(target)}: ${text}`).join('\n');
+export function annotationList(annotations: Annotation[], unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+  return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
+}
+
+/** Si alguna anotación pide cambiar el texto o la estructura de un reel animado: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
+export const asksText = (annotations: Annotation[]): boolean => annotations.some((annotation) => annotation.target !== 'general');
+
+/**
+ * Los beats (desde 1) que cambiaron de una versión a otra sin que una anotación los pidiera. Una
+ * anotación general o del guion vale para todo el guion: con ella ningún cambio sobra. Los segundos
+ * los calcula el servidor, así que no cuentan.
+ */
+export function unrequestedBeatChanges(before: Beat[], after: Beat[], annotations: Annotation[]): number[] {
+  if (annotations.some((annotation) => annotation.target === 'general' || annotation.target === 'guion')) return [];
+  const targets = new Set(annotations.map((annotation) => annotation.target));
+  const text = (beat?: Beat) => (beat ? JSON.stringify([beat.role, beat.text, beat.visual, beat.characters, beat.cta]) : '');
+  const changed: number[] = [];
+  for (let index = 0; index < Math.max(before.length, after.length); index++) {
+    if (!targets.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
+  }
+  return changed;
 }
 
 /**

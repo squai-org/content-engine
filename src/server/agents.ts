@@ -7,7 +7,9 @@ import {
   DAY_MS,
   annotationLabel,
   annotationList,
+  annotationUnit,
   appliedRules,
+  asksText,
   BEAT_ROLES,
   buildEdit,
   compositionProblems,
@@ -38,6 +40,7 @@ import {
   performanceOf,
   planViolations,
   hasBackdrop,
+  FinalError,
   hasRecordedVideo,
   highlightViolations,
   photoViolations,
@@ -51,6 +54,7 @@ import {
   type TemplateNeed,
   templateNeed,
   type Transcript,
+  unrequestedBeatChanges,
   unrequestedSlideChanges,
   type Usage,
   withRegenerated,
@@ -59,8 +63,8 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
-import { type CompositionData, compositionData } from './render.ts';
-import { type Content, render, type RenderOptions, type Template } from './rendering.ts';
+import { type CompositionData, compositionData, CompositionErrors } from './render.ts';
+import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
 export type AgentEvent = {
@@ -191,10 +195,14 @@ const REVISION_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Qué piden las anotaciones de un reel: lo visual (solo se rehace la composición) o el texto y la estructura (se rehace el guion y la composición). */
+const REVISION_SCOPES = ['visual', 'texto'] as const;
+type RevisionScope = (typeof REVISION_SCOPES)[number];
+
 const REEL_REVISION_SCHEMA = {
   type: 'object',
-  properties: { ...REEL_PROPERTIES, ...LEARNING_PROPERTIES },
-  required: [...REEL_REQUIRED, 'learning', 'learning_scope'],
+  properties: { ...REEL_PROPERTIES, ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
+  required: [...REEL_REQUIRED, 'learning', 'learning_scope', 'scope'],
   additionalProperties: false,
 };
 
@@ -320,7 +328,7 @@ const PLAN_SCHEMA = {
 /** Una propuesta: con láminas o, en un reel animado, con guion (sin láminas ni `script`). */
 type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
 type ProposedLearning = { learning?: string; learning_scope?: string };
-type Revision = Proposal & ProposedLearning;
+type Revision = Proposal & ProposedLearning & { scope?: RevisionScope };
 type EditProposal = EditPlan & ProposedLearning & { copy: string; rules?: unknown; cta_word: string; template: string; script: string };
 type Plan = { items: Record<string, string>[]; research: string };
 
@@ -478,20 +486,34 @@ const ONLY_ANNOTATED = [
   'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
+const REEL_REVISION_BRIEF = [
+  'Esta pieza es un reel animado: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
+  '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
+  '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
+  'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
+].join('\n');
+
+/** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
+function currentProposal(item: Item): string {
+  const { composition: _composition, ...spec } = item.spec ?? ({} as Spec);
+  return JSON.stringify({ copy: item.copy, ...spec }, null, 2);
+}
+
 function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
-    `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
-    `Anotaciones:\n${annotationList(item.annotations)}`,
+    `Propuesta actual:\n${currentProposal(item)}`,
+    `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
     RULES_BRIEF,
     ONLY_ANNOTATED,
+    animatesGuion(item) ? REEL_REVISION_BRIEF : '',
     onlyRecompose(item.annotations) ? RECOMPOSE_BRIEF : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -525,6 +547,25 @@ function recomposed(item: Item, output: Revision): Revision {
     rules: mergedRules(item.spec?.rules, output.rules),
     slides,
     learning: '',
+  };
+}
+
+/**
+ * La revisión de un reel animado. Si las anotaciones son solo visuales (las generales las clasifica el
+ * revisor; una del copy, del guion o de un beat es de texto) el guion, el copy y la palabra de CTA son los actuales: el servidor toma del revisor solo
+ * las reglas y el aprendizaje. Con una de texto o estructura, la respuesta tal cual.
+ */
+const askedVisual = (item: Item, output: Revision): boolean => !asksText(item.annotations) && output.scope === 'visual';
+
+function guionScoped(item: Item, output: Revision): Revision {
+  if (!askedVisual(item, output) || !item.spec?.guion) return output;
+  return {
+    ...output,
+    copy: item.copy,
+    cta_word: item.cta_word,
+    template: item.spec.template,
+    rules: mergedRules(item.spec.rules, output.rules),
+    guion: item.spec.guion,
   };
 }
 
@@ -1057,7 +1098,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
       copy: output.copy,
       cta_word: normalizeCtaWord(output.cta_word),
       spec: { template: template.name, slides: [], script: output.script ?? '', edit: plan, rules: appliedRules(output.rules) },
-      render: rendered(run, template, { service: item.service, footage }),
+      render: assetsOf(rendered(run, template, { service: item.service, footage })),
     },
     run.signal,
   );
@@ -1073,12 +1114,17 @@ function renderOptions(run: Run): RenderOptions {
 }
 
 /** El render de la versión, que deja su error en los registros: composición si la plantilla es de video, render si son láminas. */
-function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<string[]> {
+function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<Rendered> {
   const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
   return (files) =>
     logged(run, event, `No se renderizó con ${template.name}`, () =>
       render(run.ctx, template, content, files, renderOptions(run)),
     );
+}
+
+/** El render tal como lo guarda una versión: solo sus assets. */
+function assetsOf(draw: (files: Files) => Promise<Rendered>): (files: Files) => Promise<string[]> {
+  return async (files) => (await draw(files)).assets;
 }
 
 /**
@@ -1121,6 +1167,12 @@ const ANIMATION_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Lo que el animador corrige: su composición anterior y los errores técnicos exactos de su render. */
+type Correction = { composition: string; errors: string[] };
+
+/** Las correcciones técnicas automáticas que tiene el animador antes de que el reel quede en error. */
+const MAX_CORRECTIONS = 2;
+
 const MARCO_BRIEF = [
   'Cómo funciona el marco:',
   '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (logo, squai.io, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
@@ -1133,23 +1185,45 @@ const MARCO_BRIEF = [
   '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
 ].join('\n');
 
-function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData): string {
+function correctionBrief(correction?: Correction): string {
+  if (!correction) return '';
+  return [
+    'Tu composición anterior falló al renderizar con estos errores técnicos:',
+    ...correction.errors.map((error) => `- ${error}`),
+    'Corrígelos y devuelve la composición completa. Tu composición anterior:',
+    correction.composition,
+  ].join('\n');
+}
+
+/** En un ajuste, la composición actual y las anotaciones de la persona: el animador cambia lo que piden, no empieza de cero. */
+function adjustmentBrief(item: Item): string {
+  if (!item.annotations.length || !item.spec?.composition) return '';
+  return [
+    `Composición actual:\n${item.spec.composition}`,
+    `Anotaciones de la persona, por beat o en general:\n${annotationList(item.annotations, 'Beat')}`,
+    'Ajusta la composición actual a las anotaciones de movimiento y de lo visual, y deja igual lo que no tocan. Las de texto ya están en el guion de este mensaje.',
+  ].join('\n\n');
+}
+
+function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData, correction?: Correction): string {
   return [
     contextBrief(ctx, ANIMATOR, item),
     'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     MARCO_BRIEF,
+    adjustmentBrief(item),
+    correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
 
 /** Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución falla con el motivo. */
-async function animate(run: Run, item: Item, data: CompositionData): Promise<string> {
+async function animate(run: Run, item: Item, data: CompositionData, correction?: Correction): Promise<string> {
   const failure = 'La composición incumple reglas';
   const { answers, problems } = await askChecked<Animation>(run, {
     agent: ANIMATOR,
-    prompt: animatePrompt(run.ctx, item, data),
+    prompt: animatePrompt(run.ctx, item, data, correction),
     schema: ANIMATION_SCHEMA,
     failure,
     check: (output) => compositionProblems(output?.composition),
@@ -1159,16 +1233,39 @@ async function animate(run: Run, item: Item, data: CompositionData): Promise<str
 }
 
 /**
- * El render de un reel animado: el animador escribe la composición para los beats del guion y el servidor
- * la renderiza dentro del marco. `spec` queda con la composición del render.
+ * El reel animado renderizado y verificado: el animador escribe la composición para los beats del guion
+ * y el servidor la renderiza dentro del marco. Si el render encuentra errores técnicos, el animador los
+ * recibe tal cual y corrige, hasta `MAX_CORRECTIONS` veces, cada una en el historial; si persisten, la
+ * ejecución falla de una vez con el motivo. `spec` queda con la composición del render; devuelve sus
+ * assets y el frame clave de cada beat.
  */
-function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
+async function verifiedAnimation(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string, files: Files): Promise<Rendered> {
   const beats = spec.guion?.beats ?? [];
-  return async (files) => {
-    const composition = await animate(run, item, compositionData(item.service, beats, ctaWord));
+  const data = compositionData(item.service, beats, ctaWord);
+  let correction: Correction | undefined;
+  for (let corrections = 0; ; corrections += 1) {
+    const composition = await animate(run, item, data, correction);
     spec.composition = composition;
-    return rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
-  };
+    try {
+      return await rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
+    } catch (error) {
+      if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
+      const errors = error.errors.join(' ');
+      if (corrections === MAX_CORRECTIONS) {
+        throw new FinalError(
+          `El reel no se pudo renderizar tras ${MAX_CORRECTIONS} correcciones automáticas: ${errors} Pide un ajuste concreto del movimiento o vuelve a producirlo.`,
+        );
+      }
+      const detail = `Corrección automática ${corrections + 1} de ${MAX_CORRECTIONS}: ${errors}`;
+      log(run, 'step', 'Corrección técnica', detail);
+      run.ctx.store.addEvent(item.id, 'correccion', detail);
+      correction = { composition, errors: error.errors };
+    }
+  }
+}
+
+function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
+  return assetsOf((files) => verifiedAnimation(run, item, template, spec, ctaWord, files));
 }
 
 /**
@@ -1182,12 +1279,12 @@ function lookedRender(run: Run, item: Item, template: Template, slides: Slide[])
     ...(hasBackdrop(item) ? { backdrop: item.footage } : {}),
   });
   return async (files) => {
-    const assets = await draw(files);
+    const { assets } = await draw(files);
     if (!template.photo) return assets;
     const composition = await look(run, item, slides[0], files.path(assets[0]));
     if (!composition) return assets;
     slides[0] = { ...slides[0], ...composition };
-    return draw(files);
+    return (await draw(files)).assets;
   };
 }
 
@@ -1317,7 +1414,11 @@ async function revise(run: Run): Promise<void> {
     proposed = (await editFootage(run, item, true)).output;
   } else {
     // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
-    const scope = onlyRecompose(item.annotations) ? (output: Revision) => recomposed(item, output) : undefined;
+    const scope = animatesGuion(item)
+      ? (output: Revision) => guionScoped(item, output)
+      : onlyRecompose(item.annotations)
+        ? (output: Revision) => recomposed(item, output)
+        : undefined;
     const revision = await propose<Revision>(
       run,
       item,
@@ -1325,10 +1426,18 @@ async function revise(run: Run): Promise<void> {
       proposalSchema(item, true),
       scope,
     );
+    if (animatesGuion(item)) {
+      const visual = askedVisual(item, revision);
+      log(run, 'step', visual ? 'Ajuste visual' : 'Ajuste de texto', visual ? 'Solo se rehace la composición; el guion queda igual.' : 'Se rehacen los beats anotados y la composición.');
+    }
     await applyProposal(run, item, revision);
     const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
     if (unrequested.length) {
       ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
+    }
+    const beats = unrequestedBeatChanges(item.spec?.guion?.beats ?? [], revision.guion?.beats ?? [], item.annotations);
+    if (beats.length) {
+      ctx.store.addEvent(item.id, 'aviso', `El revisor cambió beats sin anotación: ${beats.join(', ')}.`);
     }
     proposed = revision;
   }
