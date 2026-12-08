@@ -78,7 +78,8 @@ test('el revisor y el planner reciben las bases de su manifiesto; el research se
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });
   await ctx.queue.work();
 
-  const [productor, revisor, planner] = inputs;
+  // El animador del reel recibe lo suyo: aquí cuentan el productor, el revisor y el planner.
+  const [productor, revisor, planner] = inputs.filter((input) => input.agent !== 'animador');
   assert.deepEqual([productor.agent, revisor.agent, planner.agent], ['productor', 'revisor', 'planner']);
   const reel = ['aprendizajes.md', 'estrategia.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md'];
   assert.deepEqual(received(productor.prompt), reel);

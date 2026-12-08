@@ -102,8 +102,19 @@ export type GuionVariant = (typeof GUION_VARIANTS)[number];
 export type Beat = { role: BeatRole; text: string; visual: string; characters: string[]; cta: string; seconds: number };
 /** El guion de un reel animado: su variante narrativa y sus beats, en orden. */
 export type Guion = { variant: GuionVariant; beats: Beat[] };
-/** `guion`: el de un reel animado, que reemplaza a las láminas (`slides` queda vacío). */
-export type Spec = { template: string; slides: Slide[]; script: string; edit?: EditPlan; rules?: AppliedRule[]; guion?: Guion };
+/**
+ * `guion`: el de un reel animado, que reemplaza a las láminas (`slides` queda vacío). `composition`: el
+ * HTML, SVG y GSAP que escribió el animador para ese guion y que el servidor inserta en el marco.
+ */
+export type Spec = {
+  template: string;
+  slides: Slide[];
+  script: string;
+  edit?: EditPlan;
+  rules?: AppliedRule[];
+  guion?: Guion;
+  composition?: string;
+};
 
 /** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
@@ -1021,6 +1032,11 @@ export function guionViolations(guion: Guion): string[] {
     problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. Ajusta los beats.`);
   }
   return problems;
+}
+
+/** Las reglas de la composición que escribe el animador para el marco; vacío si sirve. */
+export function compositionProblems(composition: unknown): string[] {
+  return typeof composition === 'string' && composition.trim() ? [] : ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
 }
 
 const CAPTION_WORDS = 3;

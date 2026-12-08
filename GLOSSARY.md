@@ -69,6 +69,18 @@ _Avoid_: hook (en prosa), arquetipo
 Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (5 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 25 a 35 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
 _Avoid_: script, escenas, storyboard
 
+**Marco**:
+La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+_Avoid_: plantilla del reel (en prosa), template, layout
+
+**Composición**:
+El HTML, SVG y GSAP de un reel animado, escrito a medida para su guion: anima cada beat en su corte sobre el timeline del marco, y el servidor la inserta en el marco y la renderiza. Se guarda con la versión de la pieza.
+_Avoid_: animación (para la composición entera), escenas, HTML del reel
+
+**Animador**:
+El agente que escribe la composición de un reel animado a partir del guion con los segundos de cada beat. Corre dentro de la producción o la revisión del reel, después del guion; recibe su skill, el sistema de video y los aprendizajes aprobados del formato reel, y devuelve la composición en su respuesta, sin herramientas de escritura.
+_Avoid_: diseñador, motion, productor (el productor escribe el guion)
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
 _Avoid_: segmento, perfil, público

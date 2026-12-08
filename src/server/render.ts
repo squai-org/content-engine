@@ -9,21 +9,28 @@ export type Renderer = (jobs: RenderJob[]) => Promise<void>;
 /** Baja la foto de una lámina y la devuelve como data URI, lista para incrustar en el HTML. */
 export type Photos = (url: string) => Promise<string>;
 
+/** Un beat del guion en el video, con el segundo en que empieza: el corte que respeta la composición. */
+export type TimedBeat = Beat & { start: number };
 /**
- * Un beat del guion en el video, con el segundo en que empieza. `title` repite el texto del beat
- * para la plantilla actual del reel, que lo pinta como título, hasta que la reemplace el marco.
+ * Los datos del video. Un reel animado lleva sus beats cronometrados y la palabra de CTA, que el
+ * marco pone en la escena de cierre; un reel grabado, su video y su plan de edición, sin beats.
  */
-export type CompositionScene = Beat & { start: number; title: string };
 export type CompositionData = {
   service: string;
   duration: number;
-  scenes: CompositionScene[];
+  beats: TimedBeat[];
+  cta_word?: string;
   footage?: { src: string; start: number };
   edit?: Edit;
 };
+/**
+ * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
+ * escribió para ese reel, que el marco recibe en su lugar.
+ */
 export type CompositionJob = {
   template: string;
   data: CompositionData;
+  composition?: string;
   width: number;
   height: number;
   path: string;
@@ -90,14 +97,14 @@ export function buildSlideHtml(
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
-export function compositionData(service: string, beats: Beat[]): CompositionData {
+export function compositionData(service: string, beats: Beat[], ctaWord: string): CompositionData {
   let start = 0;
-  const scenes = beats.map((beat) => {
-    const scene = { ...beat, title: beat.text, start };
+  const timed = beats.map((beat) => {
+    const scene = { ...beat, start };
     start = Math.round((start + beat.seconds) * 10) / 10;
     return scene;
   });
-  return { service, duration: start, scenes };
+  return { service, duration: start, beats: timed, cta_word: ctaWord };
 }
 
 const GSAP_TAG = /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/gsap@[^"]*"><\/script>/;
@@ -110,9 +117,11 @@ export function localGsap(html: string, replacement: string): string {
   return html.replace(GSAP_TAG, () => replacement);
 }
 
-export function buildCompositionHtml(template: string, tokens: string, data: CompositionData): string {
+/** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
+export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
   const values: Record<string, string> = {
     tokens,
+    composition,
     data: JSON.stringify(data).replace(/</g, '\\u003c'),
     duration: String(data.duration),
     footage: data.footage?.src ?? '',

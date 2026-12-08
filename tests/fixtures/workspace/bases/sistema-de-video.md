@@ -1,6 +1,6 @@
 # Sistema de video
 
-Reglas para los reels. El productor escribe el guion del reel animado y elige un template de reel; el servidor lo valida, calcula los segundos de cada beat, lo anima y exporta el video.
+Reglas para los reels. El productor escribe el guion del reel animado; el servidor lo valida y calcula los segundos de cada beat; el animador escribe la composición, que el servidor inserta en el marco y exporta como video.
 
 ## Formato
 
@@ -12,7 +12,7 @@ Reglas para los reels. El productor escribe el guion del reel animado y elige un
 
 | Template | Úsalo para |
 | --- | --- |
-| `reel-hyperframes.html` | Reels animados desde el guion, sin grabación |
+| `reel-marco.html` | El marco de los reels animados: lienzo, marca, timeline y escena de cierre. La composición del animador va dentro |
 | `video-hyperframes.html` | Reels sobre un video grabado, con subtítulos y animaciones |
 
 ## Zonas seguras
@@ -21,7 +21,7 @@ Reglas para los reels. El productor escribe el guion del reel animado y elige un
 - Abajo: 460 px libres para el pie, los botones y la descripción.
 - Lados: 90 px.
 
-Todo el texto vive dentro de esa área. El template ya la respeta.
+Todo el texto vive dentro de esa área.
 
 ## Guion
 
@@ -30,16 +30,15 @@ El reel animado es un guion de beats con rol narrativo (gancho, tensión, defini
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
 - El gancho se entiende completo en los primeros 3 segundos: máximo 5 palabras, sin pregunta retórica.
 - Máximo 10 palabras por beat y una idea por beat.
-- El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el template agrega `squai.io`. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
+- El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el marco agrega el logo, `squai.io`, `@heysquai` y la palabra de CTA. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.
 
 ## Movimiento
 
-- Las palabras del título entran una por una, de abajo hacia arriba.
-- El resaltado se dibuja después del título.
-- La transición entre escenas dura menos de medio segundo y no tapa el texto. La barra superior marca el avance.
-- El movimiento acompaña la lectura: nada se mueve mientras el lector lee el cuerpo.
-- Primera y última escena llevan el color del servicio; las demás, fondo claro.
+- El marco es mínimo: sin fondo decorativo, barra de progreso ni handle fijo. Todo lo que se mueve lo escribe el animador.
+- Cada beat entra en su corte y algo cambia en pantalla cada 2 a 4 segundos. El movimiento explica el mensaje del beat.
+- Transiciones continuas: una forma que se transforma en la siguiente escena, un empuje hacia un elemento o un círculo que abre el siguiente momento.
+- Fondo claro por defecto; oscuro en los beats de tensión o de mito. El cierre lleva el color del servicio y dura al menos 3 segundos.
 
 ## Color
 

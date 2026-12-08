@@ -84,6 +84,11 @@ export function fakeInstagram() {
   return Object.assign(state, account);
 }
 
+/** Lo que responde el animador: la composición de un reel, que va dentro del marco. */
+export const animation = {
+  composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
+};
+
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
@@ -120,7 +125,10 @@ export function setup(
     store,
     workspace: fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept }),
     executor: async (input) => {
-      const result = await executor(input);
+      const answer = await executor(input);
+      // Un executor que no atiende al animador recibe la composición de muestra: el reel sigue su camino.
+      const animated = typeof (answer as { composition?: unknown } | null)?.composition === 'string';
+      const result = input.agent === 'animador' && !animated ? animation : answer;
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
       const word = (result as { cta_word?: string } | null)?.cta_word;
       return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
@@ -229,7 +237,7 @@ export const guiones = {
 export const reelProposal = {
   copy: proposal.copy,
   cta_word: proposal.cta_word,
-  template: 'reel-hyperframes.html',
+  template: 'reel-marco.html',
   rules: [],
   guion: guiones.concepto,
 };

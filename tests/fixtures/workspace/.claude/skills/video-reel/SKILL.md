@@ -51,4 +51,4 @@ El servidor calcula los segundos de cada beat; no los escribas:
 
 La suma tiene que quedar entre 25 y 35 segundos. Si te quedas corto, agrega un beat de mecanismo o de ejemplo; si te pasas, recorta texto o junta beats.
 
-En `template` escribe el nombre de un template de formato reel. El `copy` del reel sigue la skill copy-instagram.
+En `template` escribe el nombre del marco del reel (`reel-marco.html`). El `copy` del reel sigue la skill copy-instagram.

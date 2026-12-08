@@ -23,19 +23,21 @@ export type Template = TemplateInfo & { html: string };
 
 /** A recorded video already planned: its edit, where it starts and, in production, its file. */
 export type Footage = { duration: number; edit: Edit; start: number; path?: string };
+/** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
+export type Animation = { beats: Beat[]; composition: string; cta_word: string };
 /**
- * Lo que se renderiza: láminas (plantilla nativa), los beats del guion de un reel animado o un video
+ * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
  * sustituye a la foto de cada lámina.
  */
-export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | { beats: Beat[] } | { footage: Footage });
+export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | Animation | { footage: Footage });
 
 export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
 
 type Plan =
   | { engine: 'nativo'; pages: string[] }
-  | { engine: 'hyperframes'; data: CompositionData; footage?: string };
+  | { engine: 'hyperframes'; data: CompositionData; composition?: string; footage?: string };
 
 const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'hyperframes';
 
@@ -43,11 +45,17 @@ const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'h
 function plan(engines: Engines, template: Template, content: Content, images: string[] = []): Plan {
   if (isVideo(template)) {
     if ('slides' in content) throw new Error(`La plantilla de video ${template.name} anima un guion, no láminas.`);
-    if ('beats' in content) return { engine: 'hyperframes', data: compositionData(content.service, content.beats) };
+    if ('beats' in content) {
+      return {
+        engine: 'hyperframes',
+        data: compositionData(content.service, content.beats, content.cta_word),
+        composition: content.composition,
+      };
+    }
     const { duration, edit, start, path } = content.footage;
     return {
       engine: 'hyperframes',
-      data: { service: content.service, duration, scenes: [], footage: { src: '', start }, edit },
+      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit },
       footage: path,
     };
   }
@@ -106,6 +114,7 @@ export async function render(
     await engines.compose({
       template: template.html,
       data: planned.data,
+      ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
       width: template.width,
       height: template.height,
       path: files.path(files.video),
@@ -239,10 +248,15 @@ const SAMPLE_GUION = normalizeGuion({
   ],
 }).beats;
 
-/** Sample content for a template: a recorded video or a guion when it animates, otherwise sample láminas. */
+/** La composición del reel de ejemplo para el guion de muestra: lo que el animador escribe dentro del marco. */
+const SAMPLE_COMPOSITION = readFileSync(new URL('./reel-sample.html', import.meta.url), 'utf8');
+
+/** Sample content for a template: a recorded video or the sample reel when it animates, otherwise sample láminas. */
 function sampleContent(template: Template, service: string, slides: Slide[]): Content {
   if (!isVideo(template)) return { service, slides };
-  return template.footage ? { service, footage: sampleFootage() } : { service, beats: SAMPLE_GUION };
+  return template.footage
+    ? { service, footage: sampleFootage() }
+    : { service, beats: SAMPLE_GUION, composition: SAMPLE_COMPOSITION, cta_word: 'AGENTE' };
 }
 
 function fromHtml(html: string): Template | null {
@@ -263,7 +277,7 @@ export function preview(engines: Engines, html: string, service: string): Previe
   const planned = plan(engines, template, content, slides.map((slide) => slide.photo ?? ''));
   if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
   const page = localGsap(
-    buildCompositionHtml(html, engines.workspace.tokens(), planned.data),
+    buildCompositionHtml(html, engines.workspace.tokens(), planned.data, planned.composition),
     `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
   ).replace(/<\/body>/i, () => `<script>${PLAYER}</script></body>`);
   return { ...meta, duration: planned.data.duration, slides: [page] };
