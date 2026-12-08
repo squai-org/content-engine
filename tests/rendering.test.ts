@@ -244,3 +244,181 @@ test(
     }
   },
 );
+
+/** Abre el marco con `composition` sobre el guion concepto, sin red; `at` mueve el timeline y lee la página. */
+async function openMarco(composition: string) {
+  const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+  const html = localGsap(
+    buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition),
+    `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
+  );
+  const browser = await chromium.launch({ executablePath: shell });
+  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route(/^https?:/, (route) => route.abort());
+  await page.setContent(html);
+  const at = async <T>(time: number, read: () => T): Promise<T> => {
+    await page.evaluate((seconds) => {
+      (window as unknown as { __timelines: Record<string, { seek(t: number): void }> }).__timelines.main.seek(seconds);
+    }, time);
+    return page.evaluate(read);
+  };
+  return { browser, page, errors, at };
+}
+
+test('el fondo pasa a oscuro en la tensión y vuelve a claro, con una transición continua', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  // Concepto: gancho 0-3, tensión 3-7, definición 7-11.
+  const { browser, errors, at } = await openMarco('');
+  try {
+    const tone = () => {
+      const style = getComputedStyle(document.getElementById('root') as Element);
+      return { background: style.backgroundColor, color: style.color };
+    };
+    const light = { background: 'rgb(244, 246, 255)', color: 'rgb(10, 12, 26)' };
+    const dark = { background: 'rgb(10, 12, 26)', color: 'rgb(244, 246, 255)' };
+    assert.deepEqual(await at(0, tone), light);
+    assert.deepEqual(await at(2.9, tone), light);
+    const entering = await at(3.3, tone);
+    assert.notDeepEqual(entering, light);
+    assert.notDeepEqual(entering, dark);
+    assert.deepEqual(await at(5, tone), dark);
+    const leaving = await at(7.3, tone);
+    assert.notDeepEqual(leaving, light);
+    assert.notDeepEqual(leaving, dark);
+    assert.deepEqual(await at(9, tone), light);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('los helpers de movimiento del marco animan sobre el timeline', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  const composition = `
+<h1 id="t" style="position:absolute;left:90px;top:300px;width:600px;font:700 80px/1.1 sans-serif"></h1>
+<span id="w" style="position:absolute;left:90px;top:700px;font-size:60px"></span>
+<div id="a" style="position:absolute;left:100px;top:100px;width:200px;height:200px;border-radius:31%;background:var(--main)"></div>
+<div id="b" style="position:absolute;left:500px;top:900px;width:400px;height:120px;border-radius:24px;background:var(--main3)"></div>
+<div id="o" style="position:absolute;inset:0;background:var(--hl);visibility:hidden"></div>
+<div id="cam" style="position:absolute;inset:0;pointer-events:none"><div id="target" style="position:absolute;left:700px;top:1300px;width:100px;height:100px"></div></div>
+<span id="n" style="position:absolute;left:90px;top:1500px"></span>
+<svg style="position:absolute;left:0;top:1600px" width="400" height="20"><path id="p" d="M0 10 L300 10" stroke="black"/></svg>
+<script>
+MARCO.write(document.getElementById("t"), "uno dos [[tres]] cuatro cinco seis");
+MARCO.reveal("#t", 1);
+MARCO.swap("#w", ["uno", "dos", "tres"], 1, { every: 1 });
+MARCO.morph("#a", "#b", 4);
+MARCO.circle("#o", 6, { origin: "#target" });
+MARCO.push("#cam", "#target", 8, { scale: 2 });
+MARCO.count("#n", 40, 10, { duration: 1 });
+MARCO.draw("#p", 12, { duration: 1 });
+</script>`;
+  const { browser, errors, at } = await openMarco(composition);
+  try {
+    // Revelación con máscara por línea: cada palabra sube desde su máscara, la primera línea antes que la última.
+    const shown = () =>
+      [...document.querySelectorAll('#t .mask')].map((mask) => {
+        const box = mask.getBoundingClientRect();
+        const word = (mask.firstElementChild as Element).getBoundingClientRect();
+        return Math.max(0, Math.min(box.bottom, word.bottom) - Math.max(box.top, word.top)) / word.height;
+      });
+    assert.equal(await at(0, () => document.getElementById('t')?.textContent), 'uno dos tres cuatro cinco seis');
+    assert.equal(await at(0, () => document.querySelectorAll('#t .mark').length), 1);
+    assert.ok((await at(0.5, shown)).every((part) => part < 0.05));
+    const rising = await at(1.3, shown);
+    assert.ok(rising[0] > rising[rising.length - 1] + 0.1, `la primera línea va delante: ${rising}`);
+    assert.ok((await at(3, shown)).every((part) => part > 0.95));
+
+    // Palabra que cambia: una a la vez, en su máscara.
+    const word = () =>
+      [...document.querySelectorAll('#w > *')]
+        .filter((part) => {
+          const box = (document.getElementById('w') as Element).getBoundingClientRect();
+          const rect = part.getBoundingClientRect();
+          return rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1;
+        })
+        .map((part) => part.textContent);
+    assert.deepEqual(await at(0.5, word), ['uno']);
+    assert.deepEqual(await at(1.6, word), ['dos']);
+    assert.deepEqual(await at(2.6, word), ['tres']);
+
+    // Transformación de forma: la forma viaja y se convierte en la otra.
+    const morph = () => ({
+      a: getComputedStyle(document.getElementById('a') as Element).opacity,
+      b: getComputedStyle(document.getElementById('b') as Element).opacity,
+      middle: document.elementFromPoint(450, 580)?.id ?? '',
+    });
+    assert.deepEqual(await at(3.9, morph), { a: '1', b: '0', middle: 'stage' });
+    const travelling = await at(4.4, morph);
+    assert.equal(travelling.a, '0');
+    assert.equal(travelling.b, '0');
+    assert.ok(!['a', 'b', 'cam', 'stage'].includes(travelling.middle), `algo viaja por el medio: ${travelling.middle}`);
+    assert.deepEqual(await at(5, morph), { a: '0', b: '1', middle: 'stage' });
+
+    // Apertura con círculo desde un elemento.
+    const opening = () => {
+      const style = getComputedStyle(document.getElementById('o') as Element);
+      return { visibility: style.visibility, clip: style.clipPath };
+    };
+    assert.equal((await at(5.9, opening)).visibility, 'hidden');
+    const open = await at(7, opening);
+    assert.equal(open.visibility, 'visible');
+    assert.match(open.clip, /^circle\(150% at 750px 1350px\)$/);
+
+    // Empuje de cámara: el destino crece sin moverse de su lugar.
+    const target = () => {
+      const box = (document.getElementById('target') as Element).getBoundingClientRect();
+      return [Math.round(box.width), Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
+    };
+    assert.deepEqual(await at(7.9, target), [100, 750, 1350]);
+    assert.deepEqual(await at(9.5, target), [200, 750, 1350]);
+
+    // Contador y dibujo de línea.
+    const count = () => document.getElementById('n')?.textContent;
+    assert.equal(await at(9.9, count), '0');
+    const counting = Number(await at(10.5, count));
+    assert.ok(counting > 0 && counting < 40, `${counting}`);
+    assert.equal(await at(11.2, count), '40');
+    const drawn = () => Math.round(Number.parseFloat(getComputedStyle(document.getElementById('p') as Element).strokeDashoffset));
+    assert.equal(await at(11.9, drawn), 300);
+    assert.equal(await at(13.1, drawn), 0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test(
+  'el reel de ejemplo usa los helpers del marco y la skill del animador los describe con el ejemplo dorado',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const sample = readFileSync(join(import.meta.dirname, '..', 'src', 'server', 'reel-sample.html'), 'utf8');
+    const workspace = join(import.meta.dirname, 'fixtures', 'workspace');
+    const skill = readFileSync(join(workspace, '.claude', 'skills', 'animador-reel', 'SKILL.md'), 'utf8');
+    const { browser, errors, at } = await openMarco(sample);
+    try {
+      const marco = await at(0, () => Object.keys((window as unknown as { MARCO: object }).MARCO));
+      const helpers = ['reveal', 'swap', 'morph', 'circle', 'push', 'count', 'draw'];
+      assert.deepEqual(marco, ['timeline', 'beats', 'duration', 'service', 'write', ...helpers]);
+      for (const name of marco) assert.ok(skill.includes(`MARCO.${name}`), `la skill describe MARCO.${name}`);
+      for (const name of helpers) assert.ok(sample.includes(`MARCO.${name}(`), `el ejemplo usa MARCO.${name}`);
+      // El ejemplo dorado de la skill es el mismo reel de ejemplo que se ve en Plantillas.
+      const golden = /```html\r?\n([\s\S]+?)```/.exec(skill)?.[1] ?? '';
+      assert.equal(golden.replace(/\r\n/g, '\n').trim(), sample.replace(/\r\n/g, '\n').trim());
+      // El sistema de video dice los colores del marco y ya no trae las reglas viejas.
+      const system = readFileSync(join(workspace, 'bases', 'sistema-de-video.md'), 'utf8');
+      const services = /const SERVICES = \{([\s\S]+?)\};/.exec(readFileSync(join(workspace, 'templates', 'reel-marco.html'), 'utf8'))?.[1] ?? '';
+      for (const color of services.match(/#[0-9a-f]{6}/gi) ?? []) assert.ok(system.includes(color), `sistema-de-video trae ${color}`);
+      assert.doesNotMatch(system, /palabra por palabra|40 s|Texto siempre Midnight|nada se mueve/i);
+      // Tensión en oscuro dentro del ejemplo: el texto del beat se lee claro sobre fondo oscuro.
+      const tension = await at(5, () => {
+        const say = document.querySelector('#stage [data-beat="1"] .say') as Element;
+        return [getComputedStyle(document.getElementById('root') as Element).backgroundColor, getComputedStyle(say).color];
+      });
+      assert.deepEqual(tension, ['rgb(10, 12, 26)', 'rgb(244, 246, 255)']);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);

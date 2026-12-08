@@ -33,16 +33,32 @@ El reel animado es un guion de beats con rol narrativo (gancho, tensión, defini
 - El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el marco agrega el logo, `squai.io`, `@heysquai` y la palabra de CTA. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.
 
+## Lenguaje visual
+
+El reel animado se ve como un producto que se explica: poco texto por momento, un fondo tranquilo y elementos que se mueven en función del mensaje. El marco es mínimo (sin fondo decorativo, barra de progreso ni handle fijo); todo lo que se mueve lo escribe el animador con los helpers del marco y la skill animador-reel.
+
+- **Forma.** Redondeada: la forma de marca lleva el radio de 31 %, las tarjetas y burbujas de 48 a 56 px y los chips van en píldora. Sin bordes rectos ni sombras difusas.
+- **Color.** Sigue el servicio de la pieza. Uno o dos colores de marca por beat sobre el fondo tranquilo.
+
+| Servicio | Principal | Suave | Resaltado |
+| --- | --- | --- | --- |
+| Grow | Teal `#44d4c8` | `#c8f1ec` | Gold `#f9c24d` |
+| Learn | Gold `#f9c24d` | `#ffe6a6` | Periwinkle `#8a8ef9` |
+| One | Periwinkle `#8a8ef9` | `#e4e6f7` | Teal `#44d4c8` |
+
+- **Tono.** Fondo claro (`#F4F6FF`) con texto Midnight (`#0A0C1A`) por defecto. En los beats de tensión o de mito el fondo pasa a Midnight y el texto a claro, y vuelve al claro en el primer beat que no es de tensión ni de mito; el marco hace el cambio en el corte, continuo. El cierre lleva el color del servicio.
+- **Tipografías.** Familjen Grotesk 700 para el texto de cada beat, de 96 a 120 px y hasta tres líneas. Atkinson Hyperlegible Next 400 y 600 para la interfaz (chips, tarjetas, mensajes), de 44 px o más. Sin letra manuscrita.
+- **Resaltado.** `[[ ]]` marca la idea central del beat con el color de resaltado del servicio; uno por beat.
+- **Íconos.** Solo cuando cargan un significado que una forma o la interfaz no pueden dar, y como máximo uno por reel. Línea Midnight, sin librerías de íconos ni emojis.
+
 ## Movimiento
 
-- El marco es mínimo: sin fondo decorativo, barra de progreso ni handle fijo. Todo lo que se mueve lo escribe el animador.
 - Cada beat entra en su corte y algo cambia en pantalla cada 2 a 4 segundos. El movimiento explica el mensaje del beat.
-- Transiciones continuas: una forma que se transforma en la siguiente escena, un empuje hacia un elemento o un círculo que abre el siguiente momento.
-- Fondo claro por defecto; oscuro en los beats de tensión o de mito. El cierre lleva el color del servicio y dura al menos 3 segundos.
-
-## Color
-
-Sigue el servicio de la pieza: Grow teal, Learn gold, One periwinkle. Texto siempre Midnight.
+- Continuidad: ningún beat entra con un fundido genérico. Una forma se transforma en la siguiente escena, la cámara empuja hacia un elemento, un círculo abre el siguiente momento desde el elemento que lo provoca o el texto se revela con máscara línea por línea.
+- El gancho se lee completo y quieto desde el primer frame. El remate repite la composición del gancho.
+- Easing: entradas con `power3.out`, transiciones con `power3.inOut` y piezas que aparecen con un rebote corto (`back.out`). Entradas de 0,3 a 0,8 s; después el elemento queda quieto mientras se lee.
+- Interfaz animada pieza por pieza (tarjetas, chips, burbujas de chat, contadores, gráficos que se dibujan) cuando el mensaje muestra un mecanismo o un ejemplo.
+- El cierre lleva el color del servicio y dura al menos 3 segundos.
 
 ## Video grabado
 
