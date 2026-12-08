@@ -62,8 +62,6 @@ export const VIDEO_FPS = 30;
 const FONT_WAIT_MS = 8000;
 /** Lo que puede diferir la duración del timeline de la del guion sin contar como error (redondeo de los beats). */
 const DURATION_TOLERANCE = 0.05;
-/** Lo único que la página de un reel puede pedir a la red: las fuentes de Google Fonts. */
-const FONT_HOSTS = /^https:\/\/fonts\.(googleapis|gstatic)\.com\//;
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -136,6 +134,23 @@ export function localGsap(html: string, replacement: string): string {
   return html.replace(GSAP_TAG, () => replacement);
 }
 
+/**
+ * El render de un reel animado corre una composición escrita por un agente: el navegador solo puede
+ * pedir a la red las fuentes de Google. Todo lo demás es local o en línea.
+ */
+const NETWORK_POLICY = [
+  "default-src 'none'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  'font-src https://fonts.gstatic.com data:',
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+].join('; ');
+
+export function withoutNetwork(html: string): string {
+  return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${NETWORK_POLICY}">`);
+}
+
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
   const values: Record<string, string> = {
@@ -180,7 +195,7 @@ type Timelines = { __timelines?: Record<string, { duration?: () => number; seek:
  * Verifica en el navegador la página de un reel animado (el marco con su composición y GSAP incrustado)
  * antes de renderizar el video: sin errores de JavaScript, con el timeline `main` registrado y con la
  * duración del guion. Si cumple, deja en `job.frames` el frame clave de cada beat (su punto medio) y los
- * devuelve; si no, devuelve los errores técnicos tal cual. Solo las fuentes salen a la red.
+ * devuelve; si no, devuelve los errores técnicos tal cual. La red la cierra la página (`withoutNetwork`).
  */
 export function verifyComposition(
   executablePath: string | undefined,
@@ -191,7 +206,6 @@ export function verifyComposition(
     const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
-    await page.route(/^https?:/, (route) => (FONT_HOSTS.test(route.request().url()) ? route.continue() : route.abort()));
     await load(page, html, 'domcontentloaded');
     const duration = await page.evaluate(() => {
       const timeline = (window as unknown as Timelines).__timelines?.main;

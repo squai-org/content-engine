@@ -2060,3 +2060,146 @@ test('un render correcto entrega un frame clave por beat, en la carpeta de la ve
   assert.equal(dirname(job.frames[0]), dirname(job.path));
   assert.ok(job.frames.every((frame) => frame.endsWith('.jpg')));
 });
+
+const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&display=swap">';
+const VALID_COMPOSITION = `${FONTS}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg><section data-beat="0">Hola</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+
+const REJECTED_COMPOSITIONS: Record<string, [string, RegExp]> = {
+  'un script con src': [`<script src="app.js"></script>`, /<script src>/],
+  'un script de otro host': [`<script src="https://cdn.example.com/x.js"></script>`, /<script src>/],
+  'una imagen externa': [`<img src="https://example.com/a.png">`, /URL externa.*example\.com/],
+  'una URL externa sin protocolo': [`<img src="//example.com/a.png">`, /URL externa.*example\.com/],
+  'una URL externa en CSS': [`<style>.a { background: url(http://example.com/a.png); }</style>`, /URL externa.*example\.com/],
+  fetch: [`<script>fetch('/datos')</script>`, /fetch/],
+  XMLHttpRequest: [`<script>new XMLHttpRequest()</script>`, /XMLHttpRequest/],
+  WebSocket: [`<script>new WebSocket('ws://x')</script>`, /WebSocket/],
+  'import dinámico': [`<script>import('./x.js')</script>`, /import/],
+  'import estático': [`<script type="module">import gsap from 'gsap'</script>`, /import/],
+  '@import de CSS': [`<style>@import 'x.css';</style>`, /import/],
+  'un tamaño excesivo': [`<p>${'x'.repeat(201 * 1024)}</p>`, /KB/],
+};
+
+for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS)) {
+  test(`una composición con ${name} se rechaza con el motivo, el animador reintenta y llega la corregida`, async () => {
+    const prompts: string[] = [];
+    const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+      if (agent !== 'animador') return reelProposal;
+      prompts.push(prompt);
+      return { composition: prompts.length === 1 ? composition : VALID_COMPOSITION };
+    });
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+    await ctx.queue.work();
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], reason);
+    assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+    assert.equal(compositions.length, 1);
+    assert.equal(compositions[0].composition, VALID_COMPOSITION);
+  });
+}
+
+test('una composición que sigue con un script externo deja la pieza en error con el motivo y sin render', async () => {
+  const { ctx, compositions, clock } = setup(async ({ agent }) =>
+    agent === 'animador' ? { composition: '<script src="https://cdn.example.com/x.js"></script>' } : reelProposal,
+  );
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    clock.advance(3600000);
+    await ctx.queue.work();
+  }
+  const failed = ctx.store.getItem(item.id);
+  assert.equal(failed?.status, 'error');
+  assert.match(failed?.error ?? '', /La composición incumple reglas: .*<script src>/);
+  assert.equal(compositions.length, 0);
+});
+
+/** Un reel animado en revisión; el revisor responde con `revision` y los demás con el guion de concepto. */
+async function reelInReview(revision: (input: ExecutorInput) => object) {
+  const inputs: ExecutorInput[] = [];
+  const { ctx, compositions } = setup(async (input) => {
+    inputs.push(input);
+    return input.agent === 'revisor' ? revision(input) : reelProposal;
+  });
+  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const ask = async (annotations: { target: 'general' | 'copy' | 'guion' | number; text: string }[]) => {
+    lifecycle.edit(ctx, item.id, { annotations, status: 'ajustes' });
+    await ctx.queue.work();
+    return ctx.store.getItem(item.id);
+  };
+  return { ctx, inputs, compositions, item, ask };
+}
+
+const revised = (scope: 'visual' | 'texto', beats = guiones.concepto.beats) => ({
+  ...reelProposal,
+  scope,
+  guion: { variant: 'concepto', beats },
+  learning: '',
+  learning_scope: 'formato',
+});
+
+test('una anotación visual de un reel corre solo al animador y el guion queda idéntico', async () => {
+  // El revisor clasifica; aunque reescriba un beat, en una anotación visual el guion no se toca.
+  const rewritten = guiones.concepto.beats.map((beat, index) => (index === 2 ? { ...beat, text: words(6) } : beat));
+  const { ctx, inputs, compositions, item, ask } = await reelInReview(() => revised('visual', rewritten));
+  const before = ctx.store.getItem(item.id)?.spec;
+  const after = await ask([{ target: 'general', text: 'El personaje más grande' }]);
+  assert.equal(after?.status, 'revision');
+  assert.deepEqual(after?.spec?.guion, before?.guion);
+  assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador', 'revisor', 'animador']);
+  assert.deepEqual(compositions[1].data.beats, compositions[0].data.beats);
+  // El animador recibe la anotación y la composición que ajusta.
+  assert.match(inputs[3].prompt, /El personaje más grande/);
+  assert.ok(inputs[3].prompt.includes(before?.composition ?? 'sin composición'));
+  assert.ok(!ctx.store.listEvents(item.id).some((event) => event.kind === 'aviso'));
+});
+
+test('una anotación de texto sobre el beat N rehace ese beat y la composición, y deja los demás', async () => {
+  const rewritten = guiones.concepto.beats.map((beat, index) => (index === 4 ? { ...beat, text: words(8) } : beat));
+  const { ctx, inputs, compositions, item, ask } = await reelInReview(() => revised('texto', rewritten));
+  const before = ctx.store.getItem(item.id)?.spec?.guion?.beats ?? [];
+  const after = await ask([{ target: 5, text: 'Ejemplo más corto' }]);
+  const beats = after?.spec?.guion?.beats ?? [];
+  assert.equal(after?.status, 'revision');
+  assert.equal(beats[4].text, words(8));
+  assert.deepEqual(beats.filter((_, index) => index !== 4), before.filter((_, index) => index !== 4));
+  assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador', 'revisor', 'animador']);
+  assert.equal(compositions.length, 2);
+  assert.equal(compositions[1].data.duration, 26.2);
+  assert.match(inputs[2].prompt, /- Beat 5: Ejemplo más corto/);
+  assert.ok(!ctx.store.listEvents(item.id).some((event) => event.kind === 'aviso'));
+  assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'ajustes' && /Beat 5: Ejemplo más corto/.test(event.detail)));
+});
+
+test('una anotación general de texto se clasifica por la misma regla y rehace el guion', async () => {
+  const rewritten = guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, text: words(7) } : beat));
+  const { item, ask } = await reelInReview(() => revised('texto', rewritten));
+  const after = await ask([{ target: 'general', text: 'La tensión dice poco' }]);
+  assert.equal(after?.spec?.guion?.beats[1].text, words(7));
+  assert.equal(item.id, after?.id);
+});
+
+test('una anotación sobre un beat obliga a rehacer el texto aunque el revisor la clasifique de visual', async () => {
+  const rewritten = guiones.concepto.beats.map((beat, index) => (index === 4 ? { ...beat, text: words(8) } : beat));
+  const { ask } = await reelInReview(() => revised('visual', rewritten));
+  const after = await ask([{ target: 5, text: 'Ejemplo más corto' }]);
+  assert.equal(after?.spec?.guion?.beats[4].text, words(8));
+});
+
+test('tocar un beat sin anotación deja un aviso en el historial', async () => {
+  const rewritten = guiones.concepto.beats.map((beat, index) => (index === 1 || index === 4 ? { ...beat, text: words(8) } : beat));
+  const { ctx, item, ask } = await reelInReview(() => revised('texto', rewritten));
+  await ask([{ target: 5, text: 'Ejemplo más corto' }]);
+  const warnings = ctx.store.listEvents(item.id).filter((event) => event.kind === 'aviso');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0].detail, /El revisor cambió beats sin anotación: 2\./);
+});
+
+test('un reel anota sus beats por número y rechaza uno que no existe', async () => {
+  const { ctx, item } = await reelInReview(() => revised('texto'));
+  assert.throws(
+    () => lifecycle.edit(ctx, item.id, { annotations: [{ target: 8, text: 'x' }] }),
+    /La pieza no tiene beat 8\./,
+  );
+  const saved = lifecycle.edit(ctx, item.id, { annotations: [{ target: 7, text: 'Cierre más claro' }] });
+  assert.deepEqual(saved.annotations, [{ target: 7, text: 'Cierre más claro' }]);
+});
