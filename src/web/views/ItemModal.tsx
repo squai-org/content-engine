@@ -58,6 +58,7 @@ type Fields = {
   copy: string;
   notes: Notes;
   first_comment: string;
+  keep_visible: string;
   conversions: string;
 };
 
@@ -104,6 +105,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     copy: item?.copy ?? '',
     notes: notesOf(item?.annotations ?? []),
     first_comment: item?.first_comment ?? '',
+    keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
   };
 }
@@ -509,6 +511,19 @@ export function ItemModal({
                 {hasBackdrop(item) || hasRecordedVideo(item) ? 'Cambiar' : item.format === 'post' ? 'Subir foto' : 'Subir video'}
               </button>
             </div>
+          )}
+
+          {item && can?.footage && item.format === 'reel' && (
+            <label className="field">
+              <span>Qué no tapar</span>
+              <input
+                placeholder="Opcional. Objetos del video que los textos no deben tapar, por ejemplo: la taza, la pantalla del laptop."
+                value={fields.keep_visible}
+                disabled={locked}
+                onChange={(event) => set('keep_visible', event.target.value)}
+              />
+              <small className="muted">Los rostros se protegen siempre.</small>
+            </label>
           )}
 
           {produced && (

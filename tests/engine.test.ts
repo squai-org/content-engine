@@ -920,11 +920,12 @@ type FaceAt = { box: { x: number; y: number; w: number; h: number }; points: { x
 
 /**
  * Un reel con video grabado producido; `place` responde el paso de ubicación y `faces`, las caras
- * que el motor de footage detecta en cada frame (ninguna si no se da).
+ * que el motor de footage detecta en cada frame (ninguna si no se da) y `keepVisible` llena «qué no tapar».
  */
 async function recordedReel(
   place: (input: ExecutorInput) => unknown,
   faces: (instant: { element: string; at: number }) => FaceAt[] = () => [],
+  keepVisible = '',
 ) {
   const prompts: string[] = [];
   const placements: ExecutorInput[] = [];
@@ -944,6 +945,9 @@ async function recordedReel(
   const app = createApp(env.ctx);
   const headers = { cookie: await login(app) };
   const item = env.ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
+  if (keepVisible) {
+    await app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ keep_visible: keepVisible }) });
+  }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
   await env.ctx.queue.work();
   return { ...env, app, headers, item, prompts, placements, instants };
@@ -1120,6 +1124,47 @@ test('ubicación del reel grabado: una revisión pedida por la persona vuelve a 
   assert.equal(revised?.iteration, 2);
   assert.deepEqual(revised?.spec?.edit?.hook_box, moved);
   assert.equal(eventsOf(ctx, item.id, 'ubicacion').length, 2);
+});
+
+test('qué no tapar: se guarda al crear la pieza por la API', async () => {
+  const { ctx } = setup(async () => ({}));
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const created = await app.request('/api/items', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'Agentes', format: 'reel', keep_visible: ' la taza ' }),
+  });
+  const { id } = (await created.json()) as { id: string };
+  assert.equal(ctx.store.getItem(id)?.keep_visible, 'la taza');
+});
+
+test('qué no tapar: se edita por la API de la pieza en revisión y la siguiente ubicación lo recibe', async () => {
+  const { ctx, app, headers, item, placements } = await recordedReel(() => placed);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  const edited = await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ keep_visible: 'la pantalla del laptop', status: 'ajustes', notes: 'Cambia el hook.' }),
+  });
+  assert.equal(((await edited.json()) as { keep_visible: string }).keep_visible, 'la pantalla del laptop');
+  const read = await app.request(`/api/items/${item.id}`, { headers });
+  assert.equal(((await read.json()) as { keep_visible: string }).keep_visible, 'la pantalla del laptop');
+  await ctx.queue.work();
+  assert.equal(placements.length, 2);
+  assert.doesNotMatch(placements[0].prompt, /no tapes:/);
+  assert.match(placements[1].prompt, /Además de la cara, no tapes: la pantalla del laptop\./);
+});
+
+test('qué no tapar: el paso de ubicación recibe el texto de la pieza', async () => {
+  const { placements } = await recordedReel(() => placed, undefined, 'la taza, la pantalla del laptop');
+  assert.match(placements[0].prompt, /Además de la cara, no tapes: la taza, la pantalla del laptop/);
+});
+
+test('qué no tapar: vacío, el paso de ubicación solo protege la cara', async () => {
+  const { placements } = await recordedReel(() => placed);
+  assert.doesNotMatch(placements[0].prompt, /Además de la cara/);
+  assert.doesNotMatch(placements[0].prompt, /no tapes:/);
 });
 
 test('POST /api/items y el planner aceptan y descartan las mismas piezas', async () => {

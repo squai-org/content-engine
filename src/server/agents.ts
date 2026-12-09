@@ -1200,7 +1200,9 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
       '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
       '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara, en ninguno de sus 3 frames.',
       '- Evita la caja de la cara; tócala solo si no hay espacio libre, y entonces prefiere frente o borde. Nunca quites un texto.',
-    ].join('\n'),
+      item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
+    ].filter(Boolean).join('
+'),
     'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
     'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
   ].filter(Boolean).join('\n\n');
