@@ -1278,6 +1278,31 @@ export const MIN_BOX: Record<Placeable['kind'], { w: number; h: number }> = {
 
 export type PlacedBox = Box & { element: string };
 
+/**
+ * Una cara detectada en un frame, en px del lienzo: su caja y sus 6 puntos en el orden de BlazeFace
+ * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
+ */
+export type Face = { box: Box; points: { x: number; y: number }[] };
+/** Las caras de un frame del texto `element`, tomado en el segundo `at` del video. */
+export type FacesAt = { element: string; at: number; faces: Face[] };
+/** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
+const GUARDED_POINTS: [number[], string][] = [
+  [[0, 1], 'ojos'],
+  [[2], 'nariz'],
+  [[3], 'boca'],
+];
+
+/** Las partes protegidas de la cara (ojos, nariz, boca) que caen dentro del rectángulo. */
+function coveredParts(box: Box, face: Face): string[] {
+  const inside = (point: { x: number; y: number } | undefined) =>
+    !!point && point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
+  return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
+}
+
+function listed(parts: string[]): string {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
 /** Los rectángulos de la respuesta, en enteros, por elemento; lo que no es un rectángulo se descarta. */
 export function placedBoxes(input: unknown): Map<string, Box> {
   const boxes = new Map<string, Box>();
@@ -1289,8 +1314,12 @@ export function placedBoxes(input: unknown): Map<string, Box> {
   return boxes;
 }
 
-/** Lo que incumple cada rectángulo: zona segura, franja de subtítulos y tamaño mínimo; vacío si sirven. */
-export function boxViolations(elements: Placeable[], boxes: Map<string, Box>): string[] {
+/**
+ * Lo que incumple cada rectángulo: zona segura, franja de subtítulos, tamaño mínimo y, en cada frame
+ * del texto (`frames`), ojos, nariz o boca de una cara detectada; vacío si sirven. Un frame sin caras
+ * solo deja las reglas de márgenes y tamaño.
+ */
+export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, frames: FacesAt[] = []): string[] {
   const problems: string[] = [];
   for (const { element, kind } of elements) {
     const box = boxes.get(element);
@@ -1310,6 +1339,14 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>): s
     const min = MIN_BOX[kind];
     if (w < min.w || h < min.h) {
       problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
+    }
+    for (const frame of frames.filter((entry) => entry.element === element)) {
+      for (const face of frame.faces) {
+        const parts = coveredParts(box, face);
+        if (parts.length) {
+          problems.push(`El rectángulo de \`${element}\` tapa ${listed(parts)} de una cara en el frame de ${frame.at.toFixed(2)} s.`);
+        }
+      }
     }
   }
   return problems;

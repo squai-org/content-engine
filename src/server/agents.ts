@@ -1191,14 +1191,15 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
   return [
     contextBrief(ctx, agent, item),
     'Ubica los textos de este reel grabado sobre el video. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). Cada frame es un JPG de 1080×1920 con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
+    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). Cada frame es un JPG de 1080×1920 con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`,
     `Textos:\n${list.join('\n')}`,
     [
       'Para cada texto devuelve en `boxes` un rectángulo `{element, x, y, w, h}` en px del lienzo, libre en sus 3 frames:',
       `- Dentro de la zona segura: x ≥ ${SAFE_ZONE.left}, x + w ≤ ${SAFE_ZONE.right}, y ≥ ${SAFE_ZONE.top}, y + h ≤ ${SAFE_ZONE.bottom}.`,
       `- Sin tocar la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
       '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
-      '- Sin tapar la cara de la persona: evita ojos, nariz y boca; si no hay espacio libre, prefiere frente o borde. Nunca quites un texto.',
+      '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara, en ninguno de sus 3 frames.',
+      '- Evita la caja de la cara; tócala solo si no hay espacio libre, y entonces prefiere frente o borde. Nunca quites un texto.',
     ].join('\n'),
     'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
     'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
@@ -1228,7 +1229,7 @@ async function placed(run: Run, item: Item, video: string, transcript: Transcrip
       schema: PLACEMENT_SCHEMA,
       dirs: [folder],
       failure: 'La ubicación incumple reglas',
-      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes)) : []),
+      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes), frames) : []),
     });
     const output = answers[answers.length - 1];
     if (output?.seen !== true) return pend('el agente no pudo ver los frames');

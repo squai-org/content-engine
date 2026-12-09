@@ -198,7 +198,7 @@ export function mediaTools(config: Config): MediaTools {
       }
     },
 
-    // ffmpeg saca cada frame del video ya normalizado (1080×1920); Chromium le dibuja las marcas.
+    // ffmpeg saca cada frame del video ya normalizado (1080×1920); en Chromium, MediaPipe detecta las caras y se dibujan las marcas.
     async frames(video, instants, folder, signal) {
       const raw = join(folder, 'crudos');
       mkdirSync(raw, { recursive: true });
@@ -223,12 +223,12 @@ export function mediaTools(config: Config): MediaTools {
             throw new Error(`No pude sacar el frame de ${frame.at} s: ${result.output.trim().slice(-400) || result.code}`);
           }
         }
-        await markFrames(headlessShell(config), frames);
+        const faces = await markFrames(headlessShell(config), frames);
         signal?.throwIfAborted();
+        return frames.map(({ source: _source, ...frame }, index) => ({ ...frame, faces: faces[index] ?? [] }));
       } finally {
         rmSync(raw, { recursive: true, force: true });
       }
-      return frames.map(({ source: _source, ...frame }) => frame);
     },
   };
 }

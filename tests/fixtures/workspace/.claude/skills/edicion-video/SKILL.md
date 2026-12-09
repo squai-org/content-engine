@@ -27,10 +27,10 @@ El `copy` sigue la skill copy-instagram y no repite el guion: lo resume y lleva 
 
 ## Paso de ubicación
 
-Después del plan, el servidor te muestra 3 frames de cada texto que va sobre el video (el título y cada `keyword` o `note`; los `zoom` no se ubican): al inicio, a la mitad y al final de su tiempo en pantalla. Cada frame es de 1080×1920 y lleva una cuadrícula cada 100 px rotulada, la zona segura sombreada y la franja de subtítulos marcada. Míralos con `Read` y devuelve un rectángulo `{x, y, w, h}` por texto, libre en los 3 frames.
+Después del plan, el servidor te muestra 3 frames de cada texto que va sobre el video (el título y cada `keyword` o `note`; los `zoom` no se ubican): al inicio, a la mitad y al final de su tiempo en pantalla. Cada frame es de 1080×1920 y lleva una cuadrícula cada 100 px rotulada, la zona segura sombreada, la franja de subtítulos marcada y, por cada cara detectada, su caja en verde con los puntos de ojos, nariz y boca en rojo y los de las orejas en azul. Míralos con `Read` y devuelve un rectángulo `{x, y, w, h}` por texto, libre en los 3 frames.
 
 1. Dentro de la zona segura: x de 90 a 990, y de 290 a 1460.
 2. Fuera de la franja de subtítulos (y de 1150 a 1410).
 3. Tamaño mínimo: título 700×200; etiqueta y nota 300×110. Dale más espacio a un texto largo.
-4. No tapes la cara: nunca ojos, nariz ni boca. Si no hay espacio libre, ubica el texto sobre la frente o el borde de la cara. Nunca quites un texto.
+4. Ningún punto rojo (ojos, nariz, boca) dentro del rectángulo, en ninguno de los 3 frames: el servidor lo rechaza. Evita también la caja de la cara; tócala solo si no hay espacio libre, y entonces sobre la frente o el borde. Nunca quites un texto.
 5. Si no pudiste ver los frames, dilo con `seen` en false. No inventes rectángulos.
