@@ -230,6 +230,21 @@ const LOOK_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Lo que responde el animador al mirar los frames: si los vio, la composición con la que debe quedar y qué aprendió. */
+type ReelLook = { seen: boolean; composition: string; problems: string; learning: string };
+
+const REEL_LOOK_SCHEMA = {
+  type: 'object',
+  properties: {
+    seen: { type: 'boolean' },
+    composition: { type: 'string' },
+    problems: { type: 'string' },
+    learning: { type: 'string' },
+  },
+  required: ['seen', 'composition', 'problems', 'learning'],
+  additionalProperties: false,
+};
+
 const INDEX = { type: 'integer', minimum: 0 };
 const EDIT_PROPERTIES = {
   copy: { type: 'string' },
@@ -1264,8 +1279,86 @@ async function verifiedAnimation(run: Run, item: Item, template: Template, spec:
   }
 }
 
+/** El reel animado renderizado, verificado y, tras un pase visual sobre sus frames, corregido a lo más una vez. */
 function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
-  return assetsOf((files) => verifiedAnimation(run, item, template, spec, ctaWord, files));
+  return assetsOf(async (files) => {
+    const first = await verifiedAnimation(run, item, template, spec, ctaWord, files);
+    return reelLook(run, item, template, spec, ctaWord, files, first);
+  });
+}
+
+function reelLookPrompt(ctx: PromptContext, item: Item, spec: Spec, data: CompositionData, frames: string[]): string {
+  return [
+    contextBrief(ctx, ANIMATOR, item),
+    `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${data.beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
+    `Composición actual:\n${spec.composition}`,
+    [
+      'Repasa este checklist sobre lo que ves:',
+      '1. ¿Hay texto desbordado, cortado o fuera del lienzo?',
+      '2. ¿Hay elementos encimados que no deberían estarlo?',
+      '3. ¿Se lee todo: tamaño, contraste con el fondo y respeto de las zonas seguras?',
+      '4. ¿La jerarquía guía la vista: lo principal del beat domina y lo demás lo acompaña?',
+      '5. ¿Hay continuidad entre beats: mismo lenguaje de color, tipografía y movimiento?',
+    ].join('\n'),
+    'Si algo falla, devuelve en `composition` la composición completa corregida; si todo está bien, déjala vacía. Cambias solo lo visual: el guion no cambia.',
+    'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, la regla general que se aprende, sin cifras, solo si el error se repetiría en otros reels; si no, vacío. Una persona lo aprueba antes de usarlo.',
+    'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+  ].join('\n\n');
+}
+
+/**
+ * El pase visual del reel: el animador mira los frames del render y, si corrige la composición, se
+ * valida y se renderiza una sola vez más. Si no vio los frames, propuso una composición inválida o la
+ * corrección no se pudo renderizar, el reel queda con el primer render y el aviso de revisión pendiente.
+ * Un error generalizable queda como aprendizaje pendiente de reel. Nunca hay más de dos renders.
+ */
+async function reelLook(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string, files: Files, first: Rendered): Promise<Rendered> {
+  const beats = spec.guion?.beats ?? [];
+  const data = compositionData(item.service, beats, ctaWord);
+  const current = spec.composition ?? '';
+  const pend = (reason: string) => {
+    log(run, 'step', 'Revisión visual pendiente', reason);
+    run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${reason}.`);
+    return first;
+  };
+  let output: ReelLook;
+  try {
+    const { answers, problems } = await askChecked<ReelLook>(run, {
+      agent: ANIMATOR,
+      prompt: reelLookPrompt(run.ctx, item, spec, data, first.frames),
+      schema: REEL_LOOK_SCHEMA,
+      dirs: first.frames.length ? [dirname(first.frames[0])] : [],
+      failure: 'La revisión visual incumple reglas',
+      check: (answer) => (answer.seen === true && answer.composition?.trim() ? compositionProblems(answer.composition) : []),
+    });
+    output = answers[answers.length - 1];
+    if (output.seen !== true) return pend('el agente no pudo ver los frames');
+    if (problems.length) return pend('el agente propuso una composición que incumple reglas');
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    run.ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    return pend('falló el pase del agente');
+  }
+  const learning = learnings.propose(run.ctx, item, output.learning ?? '', 'formato');
+  if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
+  const composition = output.composition?.trim() ? output.composition : current;
+  if (composition === current) {
+    const detail = 'La composición queda igual.';
+    log(run, 'step', 'Revisión visual', detail);
+    run.ctx.store.addEvent(item.id, 'revision-visual', detail);
+    return first;
+  }
+  try {
+    const second = await rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
+    spec.composition = composition;
+    const detail = `${output.problems} Composición corregida y renderizada de nuevo.`.trim();
+    log(run, 'step', 'Revisión visual', detail);
+    run.ctx.store.addEvent(item.id, 'revision-visual', detail);
+    return second;
+  } catch (error) {
+    if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
+    return pend('la corrección no se pudo renderizar');
+  }
 }
 
 /**

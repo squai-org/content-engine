@@ -21,6 +21,7 @@ import {
   performanceOf,
   proposalViolations,
 } from '../src/server/domain.ts';
+import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
@@ -642,7 +643,7 @@ test('un reel pasa del guion al animador y se compone dentro del marco con su ci
   const inputs: ExecutorInput[] = [];
   const composition = '<div class="beat" data-beat="1">Un agente no es chat</div><script>MARCO.timeline.to(".beat", { opacity: 1 }, 0);</script>';
   const { ctx, compositions, rendered } = setup(async (input) => {
-    inputs.push(input);
+    if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'animador' ? { composition } : { ...reelProposal, template: 'no-existe.html' };
   });
   ctx.store.addLearning({ text: 'Nada se encima con el texto del beat.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: null });
@@ -1878,7 +1879,7 @@ test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se co
   const inputs: ExecutorInput[] = [];
   const shorter = guiones.concepto.beats.map((beat, index) => (index === 4 ? { ...beat, text: words(8) } : beat));
   const { ctx, compositions } = setup(async (input) => {
-    inputs.push(input);
+    if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'revisor'
       ? { ...reelProposal, guion: { variant: 'concepto', beats: shorter }, learning: '', learning_scope: 'formato' }
       : reelProposal;
@@ -1976,7 +1977,7 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
 /** Un animador que numera cada composición que escribe, y anota los prompts que recibe. */
 function numberedAnimator(prompts: string[], answer: (input: ExecutorInput) => unknown = () => reelProposal) {
   return async (input: ExecutorInput) => {
-    if (input.agent !== 'animador') return answer(input);
+    if (input.agent !== 'animador' || isVisualPass(input)) return answer(input);
     prompts.push(input.prompt);
     return { composition: `<section>intento ${prompts.length}</section>` };
   };
@@ -2082,8 +2083,9 @@ const REJECTED_COMPOSITIONS: Record<string, [string, RegExp]> = {
 for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS)) {
   test(`una composición con ${name} se rechaza con el motivo, el animador reintenta y llega la corregida`, async () => {
     const prompts: string[] = [];
-    const { ctx, compositions } = setup(async ({ agent, prompt }) => {
-      if (agent !== 'animador') return reelProposal;
+    const { ctx, compositions } = setup(async (input) => {
+      const { agent, prompt } = input;
+      if (agent !== 'animador' || isVisualPass(input)) return reelProposal;
       prompts.push(prompt);
       return { composition: prompts.length === 1 ? composition : VALID_COMPOSITION };
     });
@@ -2117,7 +2119,7 @@ test('una composición que sigue con un script externo deja la pieza en error co
 async function reelInReview(revision: (input: ExecutorInput) => object) {
   const inputs: ExecutorInput[] = [];
   const { ctx, compositions } = setup(async (input) => {
-    inputs.push(input);
+    if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'revisor' ? revision(input) : reelProposal;
   });
   const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
@@ -2202,4 +2204,115 @@ test('un reel anota sus beats por número y rechaza uno que no existe', async ()
   );
   const saved = lifecycle.edit(ctx, item.id, { annotations: [{ target: 7, text: 'Cierre más claro' }] });
   assert.deepEqual(saved.annotations, [{ target: 7, text: 'Cierre más claro' }]);
+});
+
+/** El pase visual del animador: el que pide los frames de los beats con `seen` en su esquema. */
+const isReelLook = (input: ExecutorInput) => input.agent === 'animador' && isVisualPass(input);
+
+const CORRECTED = `${FONTS}<section data-beat="0" style="font-size: 60px">Corregida</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const looked = (answer: object = {}) => ({ seen: true, composition: '', problems: '', learning: '', ...answer });
+
+async function reelLook(look: (input: ExecutorInput) => object, ports: Parameters<typeof setup>[2] = {}) {
+  const passes: ExecutorInput[] = [];
+  const animations: string[] = [];
+  const { ctx, compositions } = setup(async (input) => {
+    if (input.agent === 'animador' && !isReelLook(input)) animations.push(input.prompt);
+    if (!isReelLook(input)) return input.agent === 'animador' ? { composition: VALID_COMPOSITION } : reelProposal;
+    passes.push(input);
+    return look(input);
+  }, {}, ports);
+  const created = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  return { ctx, item: ctx.store.getItem(created.id), passes, compositions, animations };
+}
+
+const lookEvents = (ctx: Parameters<typeof lifecycle.edit>[0], id: string) =>
+  ctx.store.listEvents(id).filter((event) => event.kind === 'revision-visual' || event.kind === 'aviso');
+
+test('pase visual del reel: corre una vez, mira la carpeta de los frames y, si todo está bien, no renderiza más', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked());
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 1);
+  assert.deepEqual(passes[0].dirs, [dirname(compositions[0].frames[0])]);
+  for (const frame of compositions[0].frames) assert.ok(passes[0].prompt.includes(frame));
+  assert.match(passes[0].prompt, /Read/);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /queda igual/i);
+});
+
+test('pase visual del reel: una corrección válida se renderiza una vez más y queda en la versión', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: CORRECTED, problems: 'El título desborda en el beat 3.' }));
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.equal(compositions[0].composition, VALID_COMPOSITION);
+  assert.equal(compositions[1].composition, CORRECTED);
+  assert.equal(compositions[1].path, compositions[0].path);
+  assert.equal(item?.spec?.composition, CORRECTED);
+  const [event] = lookEvents(ctx, item!.id);
+  assert.equal(event.kind, 'revision-visual');
+  assert.match(event.detail, /El título desborda en el beat 3\./);
+});
+
+test('pase visual del reel: si no vio los frames queda el primer render y el aviso de revisión pendiente', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ seen: false, composition: CORRECTED }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 1);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  const [event] = lookEvents(ctx, item!.id);
+  assert.equal(event.kind, 'aviso');
+  assert.match(event.detail, /Revisión visual pendiente: el agente no pudo ver los frames/);
+});
+
+test('pase visual del reel: una corrección inválida se reintenta una vez y, si sigue inválida, queda el primer render con el aviso', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: '<script src="https://cdn.example.com/x.js"></script>' }));
+  assert.equal(passes.length, 2);
+  assert.match(passes[1].prompt, /<script src>/);
+  assert.equal(compositions.length, 1);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: .*incumple reglas/);
+});
+
+test('pase visual del reel: si la corrección falla al verificarse, queda el primer render y nunca hay más de dos renders', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(
+    () => looked({ composition: CORRECTED }),
+    { compose: async (job) => (job.composition === CORRECTED ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
+  );
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
+  assert.ok(!ctx.store.listEvents(item!.id).some((event) => event.kind === 'correccion'));
+});
+
+test('pase visual del reel: si el pase falla, el reel sigue con el primer render y el aviso', async () => {
+  const { ctx, item, compositions } = await reelLook(() => {
+    throw new Error('sin cuota');
+  });
+  assert.equal(item?.status, 'revision');
+  assert.equal(compositions.length, 1);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: falló el pase del agente/);
+});
+
+test('pase visual del reel: un error generalizable queda como aprendizaje pendiente de formato reel y, aprobado, llega al animador', async () => {
+  const learning = 'Los títulos de más de 6 palabras desbordan: bajar el tamaño del texto.';
+  let looks = 0;
+  const { ctx, item, animations } = await reelLook(() =>
+    ++looks === 1 ? looked({ composition: CORRECTED, problems: 'Desborda.', learning }) : looked(),
+  );
+  const [pending] = ctx.store.listLearnings('pendiente');
+  assert.equal(pending.text, learning);
+  assert.deepEqual(pending.scope, { kind: 'formato', value: 'reel' });
+  assert.equal(pending.item_id, item?.id);
+  assert.equal(item?.spec?.composition, CORRECTED);
+  // Nada se aplica sin aprobación: el animador de la siguiente pieza no lo ve hasta entonces.
+  lifecycle.create(ctx, { title: 'Otro reel', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.ok(!animations[1].includes(learning));
+  learnings.approve(ctx, pending.id, { scope: 'formato', value: 'reel' });
+  lifecycle.create(ctx, { title: 'Un tercer reel', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.ok(animations[2].includes(learning));
 });
