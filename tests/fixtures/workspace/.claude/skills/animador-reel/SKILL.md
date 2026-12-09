@@ -100,7 +100,10 @@ Guion concepto de 7 beats: gancho «Un agente no es [[chat]]», tensión, defini
 .beat { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 72px; padding: 290px 90px 460px; background: var(--bg); visibility: hidden; }
 .beat[data-beat="0"] { visibility: visible; }
 .say { font-family: var(--head); font-weight: 700; font-size: 112px; letter-spacing: -0.03em; line-height: 1.08; text-align: center; text-wrap: balance; }
-.shape { width: 420px; height: 420px; border-radius: var(--radius); background: var(--main); }
+.hero { display: flex; justify-content: center; width: 460px; }
+.hero svg { width: 460px; height: auto; }
+.worried { align-self: flex-start; margin: 0 0 -40px 40px; }
+.worried svg { width: 260px; height: auto; }
 .chat { display: flex; flex-direction: column; gap: 28px; width: 100%; }
 .bubble { display: flex; flex-direction: column; gap: 18px; max-width: 760px; padding: 36px 44px; border-radius: 48px 48px 48px 12px; background: var(--main3); color: var(--mid); font-size: 52px; font-weight: 600; }
 .bubble.ask { align-self: flex-end; border-radius: 48px 48px 12px 48px; background: var(--hl); }
@@ -119,8 +122,8 @@ Guion concepto de 7 beats: gancho «Un agente no es [[chat]]», tensión, defini
 .mail { display: flex; justify-content: space-between; padding: 24px 32px; border-radius: 28px; background: var(--canvas); font-size: 44px; }
 .mail b { padding: 4px 22px; border-radius: 999px; background: var(--main3); font-size: 36px; }
 </style>
-<section class="beat" data-beat="0"><div class="shape"></div><h1 class="say"></h1></section>
-<section class="beat" data-beat="1"><div class="chat"><div class="bubble ask">¿Qué es un agente?</div><div class="bubble reply"><div class="bar"></div><div class="bar"></div><div class="bar" style="width: 60%"></div></div></div><h1 class="say"></h1></section>
+<section class="beat" data-beat="0"><div class="hero"><peep id="sofi-gancho" character="sofi" poses="busto-explica" faces="sorpresa"></peep></div><h1 class="say"></h1></section>
+<section class="beat" data-beat="1"><div class="worried"><peep id="sofi-tension" character="sofi" poses="busto-celular" faces="sorpresa preocupacion"></peep></div><div class="chat"><div class="bubble ask">¿Qué es un agente?</div><div class="bubble reply"><div class="bar"></div><div class="bar"></div><div class="bar" style="width: 60%"></div></div></div><h1 class="say"></h1></section>
 <section class="beat" data-beat="2"><div class="card">Siguiente paso:<br><span class="next"></span></div><h1 class="say"></h1></section>
 <section class="beat" data-beat="3">
 <div class="loop">
@@ -136,7 +139,7 @@ Guion concepto de 7 beats: gancho «Un agente no es [[chat]]», tensión, defini
 </div>
 <h1 class="say"></h1>
 </section>
-<section class="beat" data-beat="5"><div class="shape"></div><h1 class="say"></h1></section>
+<section class="beat" data-beat="5"><div class="hero"><peep id="sofi-remate" character="sofi" poses="busto-explica" faces="alegria"></peep></div><h1 class="say"></h1></section>
 <script>
 (() => {
   const timeline = MARCO.timeline;
@@ -147,13 +150,19 @@ Guion concepto de 7 beats: gancho «Un agente no es [[chat]]», tensión, defini
   // Cada beat se esconde cuando el siguiente ya lo tapó.
   for (let index = 0; index < 5; index++) timeline.set(beat(index), { visibility: "hidden" }, start(index + 1) + 0.8);
 
-  // Gancho: legible desde el primer frame; la forma respira y la cámara empuja hacia ella.
-  const hook = beat(0).querySelector(".shape");
-  timeline.fromTo(hook, { rotate: -8, scale: 0.94 }, { rotate: 0, scale: 1, duration: end(0), ease: "sine.inOut" }, 0);
+  // Gancho: legible desde el primer frame; Sofi entra sorprendida, respira y la cámara empuja hacia ella.
+  const hook = beat(0).querySelector(".hero");
+  MARCO.peep.enter("#sofi-gancho", 0.2);
+  timeline.fromTo(hook, { rotate: -4, scale: 0.96 }, { rotate: 0, scale: 1, duration: end(0), ease: "sine.inOut" }, 0);
   MARCO.push(beat(0), hook, end(0) - 0.6, { scale: 3, duration: 0.6, ease: "power3.in" });
 
-  // Tensión: un círculo abre desde la forma, en oscuro; la pregunta y la respuesta que solo es texto.
+  // Tensión: un círculo abre desde Sofi, en oscuro; la pregunta y la respuesta que solo es texto.
+  // Sofi llega sorprendida, se preocupa cuando ve que solo hay texto y duda con la cabeza.
   MARCO.circle(beat(1), start(1), { origin: hook });
+  MARCO.peep.enter("#sofi-tension", start(1) + 0.2, "mask");
+  MARCO.peep.face("#sofi-tension", "preocupacion", start(1) + 1.4);
+  MARCO.peep.tilt("#sofi-tension", -6, start(1) + 1.6);
+  MARCO.peep.tilt("#sofi-tension", 0, start(1) + 2.8);
   const [ask, reply] = beat(1).querySelectorAll(".bubble");
   timeline.from(ask, { opacity: 0, y: 60, scale: 0.9, duration: 0.5, ease: "back.out(1.7)" }, start(1) + 0.4);
   timeline.from(reply, { opacity: 0, y: 60, scale: 0.9, duration: 0.5, ease: "back.out(1.7)" }, start(1) + 1.1);
@@ -182,9 +191,11 @@ Guion concepto de 7 beats: gancho «Un agente no es [[chat]]», tensión, defini
   MARCO.count(beat(4).querySelector(".count"), 24, start(4) + 0.9, { duration: 1.5 });
   MARCO.reveal(beat(4).querySelector(".say"), start(4) + 0.3);
 
-  // Remate: vuelve la composición del gancho, abierta con un círculo desde el centro.
+  // Remate: vuelve la composición del gancho, abierta con un círculo desde el centro; Sofi, contenta, asiente.
   MARCO.circle(beat(5), start(5));
-  timeline.from(beat(5).querySelector(".shape"), { scale: 0.6, rotate: -8, duration: 0.7, ease: "back.out(1.6)" }, start(5) + 0.2);
+  timeline.from(beat(5).querySelector(".hero"), { scale: 0.6, rotate: -8, duration: 0.7, ease: "back.out(1.6)" }, start(5) + 0.2);
+  MARCO.peep.tilt("#sofi-remate", 5, start(5) + 0.9);
+  MARCO.peep.tilt("#sofi-remate", 0, start(5) + 1.6);
   MARCO.reveal(beat(5).querySelector(".say"), start(5) + 0.3);
 })();
 </script>

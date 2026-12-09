@@ -21,6 +21,9 @@ import {
 import { chromium } from 'playwright-core';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
 import { templateMeta } from '../src/server/workspace.ts';
+import { compositionViolations } from '../src/server/domain.ts';
+import { compositionCharacterViolations, peepTags } from '../src/server/characters.ts';
+import { assembleCharacters } from '../src/server/peeps.ts';
 import { guiones, slide, transcript } from './support.ts';
 
 function ports(verdicts: Verification[] = []) {
@@ -484,7 +487,15 @@ test(
     const sample = readFileSync(join(import.meta.dirname, '..', 'src', 'server', 'reel-sample.html'), 'utf8');
     const workspace = join(import.meta.dirname, 'fixtures', 'workspace');
     const skill = readFileSync(join(workspace, '.claude', 'skills', 'animador-reel', 'SKILL.md'), 'utf8');
-    const { browser, errors, at } = await openMarco(sample);
+    // Los personajes del guion de muestra (Sofi en el gancho, la tensión y el remate) están en el ejemplo,
+    // con entrada, inclinación de cabeza y cambio de cara, y existen en el catálogo.
+    assert.deepEqual([...compositionViolations(sample), ...compositionCharacterViolations(sample)], []);
+    const sofi = peepTags(sample).filter((tag) => tag.attributes.character === 'sofi');
+    assert.deepEqual(sofi.map((tag) => tag.attributes.id), ['sofi-gancho', 'sofi-tension', 'sofi-remate']);
+    const faces = sofi.flatMap((tag) => tag.attributes.faces.split(' '));
+    for (const face of ['sorpresa', 'preocupacion', 'alegria']) assert.ok(faces.includes(face), `Sofi trae la cara ${face}`);
+    for (const move of ['enter', 'tilt', 'face']) assert.ok(sample.includes(`MARCO.peep.${move}(`), `el ejemplo usa MARCO.peep.${move}`);
+    const { browser, errors, at } = await openMarco(assembleCharacters(sample));
     try {
       const marco = await at(0, () => Object.keys((window as unknown as { MARCO: object }).MARCO));
       const helpers = ['reveal', 'swap', 'morph', 'circle', 'push', 'count', 'draw'];
@@ -505,6 +516,13 @@ test(
         return [getComputedStyle(document.getElementById('root') as Element).backgroundColor, getComputedStyle(say).color];
       });
       assert.deepEqual(tension, ['rgb(10, 12, 26)', 'rgb(244, 246, 255)']);
+      // En la tensión Sofi ya cambió de la sorpresa a la preocupación.
+      const face = await at(5, () =>
+        [...document.querySelectorAll('#sofi-tension .peep-face')]
+          .filter((part) => getComputedStyle(part).visibility !== 'hidden')
+          .map((part) => (part as SVGElement).dataset.face),
+      );
+      assert.deepEqual(face, ['preocupacion']);
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();
