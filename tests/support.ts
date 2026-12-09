@@ -11,7 +11,7 @@ import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import type { CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
+import type { Composer, CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -92,7 +92,7 @@ export const animation = {
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
-  ports: { photos?: Photos } = {},
+  ports: { photos?: Photos; compose?: Composer } = {},
 ) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
@@ -136,8 +136,10 @@ export function setup(
     renderer: async (jobs) => {
       rendered.push(...jobs);
     },
+    // Por defecto el render sale bien: un frame clave por beat, donde el puerto los dejaría.
     compose: async (job) => {
       compositions.push(job);
+      return ports.compose ? ports.compose(job) : { frames: job.frames };
     },
     photos: ports.photos ?? (async () => PHOTO),
     media: {

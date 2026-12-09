@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { type Beat, buildEdit, type Edit, normalizeGuion, type Slide } from './domain.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -7,6 +7,7 @@ import {
   buildSlideHtml,
   type Composer,
   type CompositionData,
+  CompositionErrors,
   compositionData,
   gsapPath,
   localGsap,
@@ -35,6 +36,8 @@ export type Content = { service: string } & ({ slides: Slide[]; backdrop?: strin
 
 export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
+/** Lo que deja un render: los assets de la versión y, en un reel animado, el frame clave de cada beat (rutas). */
+export type Rendered = { assets: string[]; frames: string[] };
 
 type Plan =
   | { engine: 'nativo'; pages: string[] }
@@ -98,30 +101,38 @@ function embeddedPhotos(engines: Engines, template: Template, content: Content, 
   return Promise.all(slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
 }
 
-/** Renders `content` with `template` into `files`; returns the assets written. */
+/**
+ * Renders `content` with `template` into `files`; returns the assets written and the key frames. Si el
+ * render de video encuentra errores técnicos, lanza `CompositionErrors` con ellos.
+ */
 export async function render(
   engines: Engines,
   template: Template,
   content: Content,
   files: Files,
   { signal, onStep }: RenderOptions = {},
-): Promise<string[]> {
+): Promise<Rendered> {
   signal?.throwIfAborted();
   const planned = plan(engines, template, content, await embeddedPhotos(engines, template, content, files));
   onStep?.(...summary(template, content, planned));
   let assets: string[];
+  let frames: string[] = [];
   if (planned.engine === 'hyperframes') {
     assets = [files.video];
-    await engines.compose({
+    const verified = await engines.compose({
       template: template.html,
       data: planned.data,
       ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
       width: template.width,
       height: template.height,
       path: files.path(files.video),
+      frames: files.frames(planned.data.beats.length).map(files.path),
       ...(planned.footage ? { footage: planned.footage } : {}),
       signal,
     });
+    signal?.throwIfAborted();
+    if ('errors' in verified) throw new CompositionErrors(verified.errors);
+    frames = verified.frames;
   } else {
     assets = files.images(planned.pages.length);
     await engines.renderer(
@@ -134,7 +145,7 @@ export async function render(
     );
   }
   signal?.throwIfAborted();
-  return assets;
+  return { assets, frames };
 }
 
 const PLAYER = `
@@ -290,6 +301,9 @@ export function sampleTemplate(html: string): Template | null {
   return template?.formats.includes('reel') && isVideo(template) ? template : null;
 }
 
-export function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
-  return render(engines, template, sampleContent(template, service, []), files);
+/** La muestra solo guarda su video: los frames clave son para el pase visual de una pieza, no para la vista Plantillas. */
+export async function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
+  const { assets, frames } = await render(engines, template, sampleContent(template, service, []), files);
+  for (const frame of frames) rmSync(frame, { force: true });
+  return assets;
 }

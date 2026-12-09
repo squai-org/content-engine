@@ -14,6 +14,8 @@ import {
   type Photos,
   gsapPath,
   localGsap,
+  verifyComposition,
+  withoutNetwork,
   VIDEO_FPS,
 } from './render.ts';
 
@@ -227,9 +229,10 @@ export function videoComposer(config: Config, tokens: () => string): Composer {
         symlinkSync(job.footage, join(project, 'footage.mp4'));
         data.footage = { ...data.footage, src: 'footage.mp4' };
       }
+      const page = buildCompositionHtml(job.template, tokens(), data, job.composition);
       writeFileSync(
         join(project, 'index.html'),
-        localGsap(buildCompositionHtml(job.template, tokens(), data, job.composition), '<script src="gsap.min.js"></script>'),
+        localGsap(job.composition === undefined ? page : withoutNetwork(page), '<script src="gsap.min.js"></script>'),
       );
       const result = await run(
         process.execPath,
@@ -249,7 +252,18 @@ export function videoComposer(config: Config, tokens: () => string): Composer {
 
   return async (job) => {
     mkdirSync(dirname(job.path), { recursive: true });
+    // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
+    if (job.composition !== undefined) {
+      const page = localGsap(
+        withoutNetwork(buildCompositionHtml(job.template, tokens(), job.data, job.composition)),
+        `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
+      );
+      const verified = await verifyComposition(shell, page, job);
+      job.signal?.throwIfAborted();
+      if ('errors' in verified) return verified;
+    }
     await hyperframes(job);
     await ensureAudio(config.ffmpegPath, job.path, job.signal);
+    return { frames: job.composition !== undefined ? job.frames : [] };
   };
 }

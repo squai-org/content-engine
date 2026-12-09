@@ -11,11 +11,16 @@
 :root { --mid: #0A0C1A; --canvas: #F4F6FF; --main: #44d4c8; --main3: #c8f1ec; --hl: #f9c24d; --head: 'Familjen Grotesk', 'Arial Narrow', sans-serif; --body: 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif; --radius: 31%; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--canvas); }
-#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; color: var(--mid); font-family: var(--body); background: var(--canvas); }
+#root { --bg: #F4F6FF; --fg: #0A0C1A; position: relative; width: 1080px; height: 1920px; overflow: hidden; color: var(--fg); font-family: var(--body); background: var(--bg); }
 #stage { position: absolute; inset: 0; overflow: hidden; }
-.mark { position: relative; display: inline-block; padding: 0 0.16em; margin: 0 -0.06em; white-space: nowrap; }
+.mark { position: relative; display: inline-block; padding: 0 0.16em; margin: 0 -0.06em; white-space: nowrap; color: var(--mid); }
+.mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: 0.12em; margin-bottom: -0.12em; }
+.mask > * { display: inline-block; }
+.swap { display: inline-grid; overflow: hidden; vertical-align: bottom; }
+.swap > * { grid-area: 1 / 1; }
+.ghost { position: absolute; z-index: 5; visibility: hidden; }
 .mark::before { content: ''; position: absolute; inset: 0.08em 0 0.02em; z-index: -1; border-radius: 0.3em; background: var(--hl); }
-#closing { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: center; gap: 56px; padding: 0 90px; background: var(--main); visibility: hidden; }
+#closing { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: center; gap: 56px; padding: 0 90px; background: var(--main); color: var(--mid); visibility: hidden; }
 #closing .logo-card { align-self: flex-start; padding: 28px 40px; border-radius: 48px; background: var(--canvas); }
 #logo { display: block; width: 420px; height: auto; }
 #closing-text { font-family: var(--head); font-weight: 700; font-size: 104px; letter-spacing: -0.03em; line-height: 1.08; text-wrap: balance; }
@@ -92,6 +97,138 @@ const PEEP = {
     return TIMELINE.fromTo(peep, { y: 160, scale: 0.85, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.7, ease: "back.out(1.8)" }, at);
   },
 };
+// Helpers de movimiento: cada uno anima sobre TIMELINE desde el segundo `at` y devuelve TIMELINE.
+// Reciben un elemento o un selector CSS; `options` cambia la duración (`duration`) y la curva (`ease`).
+const pick = (target) => (typeof target === "string" ? document.querySelector(target) : target);
+/** Caja de `element` en el lienzo, sin contar transformaciones: sirve aunque otro tween ya lo haya movido. */
+function boxOf(element) {
+  const root = document.getElementById("root");
+  let left = 0;
+  let top = 0;
+  for (let node = element; node && node !== root; node = node.offsetParent) {
+    left += node.offsetLeft;
+    top += node.offsetTop;
+  }
+  const width = element.offsetWidth;
+  const height = element.offsetHeight;
+  return { left, top, width, height, x: left + width / 2, y: top + height / 2 };
+}
+/** Revelación con máscara por línea: cada palabra sube desde su máscara y cada línea sale tras la anterior. */
+function reveal(target, at, options = {}) {
+  const { duration = 0.6, stagger = 0.12, ease = "power3.out" } = options;
+  const element = pick(target);
+  const masks = [];
+  const mask = (node) => {
+    const box = document.createElement("span");
+    box.className = "mask";
+    node.replaceWith(box);
+    box.append(node);
+    masks.push(box);
+  };
+  for (const node of [...element.childNodes]) {
+    if (node.nodeType !== Node.TEXT_NODE) {
+      mask(node);
+      continue;
+    }
+    const parts = node.textContent.split(/(\s+)/).filter(Boolean).map((part) =>
+      /^\s+$/.test(part) ? document.createTextNode(part) : Object.assign(document.createElement("span"), { textContent: part }));
+    node.replaceWith(...parts);
+    parts.filter((part) => part.nodeType !== Node.TEXT_NODE).forEach(mask);
+  }
+  const lines = [];
+  for (const box of masks) {
+    const line = lines.find((candidate) => candidate.top === box.offsetTop);
+    if (line) line.words.push(box.firstElementChild);
+    else lines.push({ top: box.offsetTop, words: [box.firstElementChild] });
+  }
+  lines.forEach((line, index) => TIMELINE.fromTo(line.words, { yPercent: 120 }, { yPercent: 0, duration, ease }, at + index * stagger));
+  return TIMELINE;
+}
+/** Palabra que cambia: muestra `words[0]` y en `at` pasa a la siguiente, una cada `every` segundos, en su máscara. */
+function swap(target, words, at, options = {}) {
+  const { every = 0.8, duration = 0.45, ease = "power3.inOut" } = options;
+  const element = pick(target);
+  element.textContent = "";
+  element.classList.add("swap");
+  const parts = words.map((word) => writeText(element.appendChild(document.createElement("span")), word));
+  parts.slice(1).forEach((part, index) => {
+    const time = at + index * every;
+    TIMELINE.fromTo(parts[index], { yPercent: 0 }, { yPercent: -120, duration, ease, immediateRender: false }, time);
+    TIMELINE.fromTo(part, { yPercent: 120 }, { yPercent: 0, duration, ease }, time);
+  });
+  return TIMELINE;
+}
+/** Transformación de forma: `from` viaja y se convierte en `to` (posición, tamaño, radio y color); al llegar queda `to`. */
+function morph(fromTarget, toTarget, at, options = {}) {
+  const { duration = 0.8, ease = "power3.inOut" } = options;
+  const from = pick(fromTarget);
+  const to = pick(toTarget);
+  const shape = (element) => {
+    const box = boxOf(element);
+    const style = getComputedStyle(element);
+    const radius = style.borderTopLeftRadius;
+    return {
+      left: box.left,
+      top: box.top,
+      width: box.width,
+      height: box.height,
+      backgroundColor: style.backgroundColor,
+      borderRadius: radius.endsWith("%") ? (parseFloat(radius) / 100) * Math.min(box.width, box.height) : parseFloat(radius) || 0,
+    };
+  };
+  const ghost = document.getElementById("stage").appendChild(document.createElement("div"));
+  ghost.className = "ghost";
+  gsap.set(to, { opacity: 0 });
+  TIMELINE.set(from, { opacity: 0 }, at);
+  TIMELINE.set(ghost, { visibility: "visible" }, at);
+  TIMELINE.fromTo(ghost, shape(from), { ...shape(to), duration, ease, immediateRender: false }, at);
+  TIMELINE.set(ghost, { visibility: "hidden" }, at + duration);
+  TIMELINE.set(to, { opacity: 1 }, at + duration);
+  return TIMELINE;
+}
+/** Apertura con círculo: `target` aparece en `at` dentro de un círculo que crece desde `origin` (un elemento, un selector o "x y"). */
+function circle(target, at, options = {}) {
+  const { duration = 0.6, ease = "power3.inOut", origin = "50% 50%" } = options;
+  const element = pick(target);
+  let center = origin;
+  if (typeof origin !== "string" || !/^\S+(%|px) \S+(%|px)$/.test(origin)) {
+    const focus = boxOf(pick(origin));
+    const box = boxOf(element);
+    center = `${focus.x - box.left}px ${focus.y - box.top}px`;
+  }
+  TIMELINE.set(element, { visibility: "visible" }, at);
+  TIMELINE.fromTo(element, { clipPath: `circle(0% at ${center})` }, { clipPath: `circle(150% at ${center})`, duration, ease }, at);
+  return TIMELINE;
+}
+/** Empuje de cámara: escala `camera` hacia `focus`, que crece sin moverse de su lugar. */
+function push(cameraTarget, focusTarget, at, options = {}) {
+  const { scale = 1.6, duration = 0.8, ease = "power2.inOut" } = options;
+  const camera = pick(cameraTarget);
+  const box = boxOf(camera);
+  const focus = boxOf(pick(focusTarget));
+  const origin = `${focus.x - box.left}px ${focus.y - box.top}px`;
+  TIMELINE.fromTo(camera, { scale: 1, transformOrigin: origin }, { scale, duration, ease, immediateRender: false }, at);
+  return TIMELINE;
+}
+/** Contador: el número de `target` sube de `from` (0) a `value` en enteros. */
+function count(target, value, at, options = {}) {
+  const { from = 0, duration = 1.2, ease = "power1.inOut" } = options;
+  const element = pick(target);
+  element.textContent = String(from);
+  TIMELINE.fromTo(element, { textContent: from }, { textContent: value, snap: { textContent: 1 }, duration, ease, immediateRender: false }, at);
+  return TIMELINE;
+}
+/** Dibujo de línea: el trazo de cada `path`, `line` o `circle` SVG se dibuja de punta a punta. */
+function draw(target, at, options = {}) {
+  const { duration = 0.9, ease = "power2.inOut", stagger = 0 } = options;
+  gsap.utils.toArray(target).forEach((path, index) => {
+    const length = path.getTotalLength();
+    path.style.strokeDasharray = `${length}`;
+    path.style.strokeDashoffset = `${length}`;
+    TIMELINE.fromTo(path, { strokeDashoffset: length }, { strokeDashoffset: 0, duration, ease, immediateRender: false }, at + index * stagger);
+  });
+  return TIMELINE;
+}
 window.MARCO = {
   timeline: TIMELINE,
   beats: DATA.beats,
@@ -99,6 +236,13 @@ window.MARCO = {
   service: SERVICE,
   write: writeText,
   peep: PEEP,
+  reveal,
+  swap,
+  morph,
+  circle,
+  push,
+  count,
+  draw,
 };
 </script>
 </head>
@@ -118,8 +262,18 @@ window.MARCO = {
 </section>
 </div>
 <script>
-// La escena de cierre es del marco: entra al empezar el beat de cierre y queda hasta el final.
 (() => {
+  // El tono es del marco: claro por defecto, oscuro en los beats de tensión o de mito; cambia en el corte, sin saltos.
+  const tokens = getComputedStyle(document.documentElement);
+  const light = { "--bg": tokens.getPropertyValue("--canvas").trim(), "--fg": tokens.getPropertyValue("--mid").trim() };
+  const dark = { "--bg": light["--fg"], "--fg": light["--bg"] };
+  let tone = light;
+  for (const beat of DATA.beats) {
+    const next = beat.role === "tension" || beat.role === "mito" ? dark : light;
+    if (next !== tone) TIMELINE.fromTo("#root", { ...tone }, { ...next, duration: 0.6, ease: "power2.inOut", immediateRender: false }, beat.start);
+    tone = next;
+  }
+  // La escena de cierre es del marco: entra al empezar el beat de cierre y queda hasta el final.
   const closing = DATA.beats[DATA.beats.length - 1];
   if (closing) {
     writeText(document.getElementById("closing-text"), closing.text);
