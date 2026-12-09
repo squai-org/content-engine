@@ -1,8 +1,8 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import { type Beat, type Edit, FONT_HOSTS, type Slide } from './domain.ts';
+import { type Beat, type Box, CAPTION_BAND, type Edit, FONT_HOSTS, SAFE_ZONE, type Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -38,9 +38,17 @@ export type CompositionJob = {
   footage?: string;
   signal?: AbortSignal;
 };
+/** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
+export type FrameInstant = { element: string; at: number };
+/** Una cara detectada en un frame, en px del lienzo: su caja y sus puntos (ojos, nariz, boca, orejas). */
+export type Face = { box: Box; points: { x: number; y: number }[] };
+/** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
+export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 export type MediaTools = {
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
+  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden. */
+  frames: (video: string, instants: FrameInstant[], folder: string, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
 /**
  * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
@@ -189,6 +197,49 @@ async function withBrowser<T>(
   } finally {
     await browser.close();
   }
+}
+
+/**
+ * La página de un frame marcado: la imagen a 1080×1920 con la zona segura sombreada, la franja de
+ * subtítulos y una cuadrícula cada 100 px rotulada encima, para que el agente dé coordenadas.
+ */
+export function markedFrameHtml(image: string): string {
+  const { left, right, top, bottom } = SAFE_ZONE;
+  const grid: string[] = [];
+  for (let x = 100; x < 1080; x += 100) {
+    grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="1920"/>`, `<text x="${x + 4}" y="22">${x}</text>`);
+  }
+  for (let y = 100; y < 1920; y += 100) {
+    grid.push(`<line x1="0" y1="${y}" x2="1080" y2="${y}"/>`, `<text x="4" y="${y - 6}">${y}</text>`);
+  }
+  const shade = 'fill="rgba(255,0,80,0.4)"';
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
+img,svg{position:absolute;inset:0;width:1080px;height:1920px}
+svg line{stroke:rgba(255,255,255,0.55);stroke-width:2}
+svg text{fill:#fff;font:bold 22px sans-serif;paint-order:stroke;stroke:#000;stroke-width:4px}
+</style></head><body><img src="${image}"><svg viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="1080" height="${top}" ${shade}/>
+<rect x="0" y="${bottom}" width="1080" height="${1920 - bottom}" ${shade}/>
+<rect x="0" y="${top}" width="${left}" height="${bottom - top}" ${shade}/>
+<rect x="${right}" y="${top}" width="${1080 - right}" height="${bottom - top}" ${shade}/>
+<rect x="${left}" y="${CAPTION_BAND.top}" width="${right - left}" height="${CAPTION_BAND.bottom - CAPTION_BAND.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
+<text x="${left + 12}" y="${CAPTION_BAND.top + 34}">SUBTÍTULOS</text>
+${grid.join('\n')}
+</svg></body></html>`;
+}
+
+/** Marca cada frame (`source`, imagen del video) y lo guarda como JPG en `path`. */
+export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[]): Promise<void> {
+  return withBrowser(executablePath, async (browser) => {
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+    for (const frame of frames) {
+      const image = `data:image/png;base64,${readFileSync(frame.source).toString('base64')}`;
+      await page.setContent(markedFrameHtml(image), { waitUntil: 'load' });
+      mkdirSync(dirname(frame.path), { recursive: true });
+      await page.screenshot({ path: frame.path, type: 'jpeg', quality: 85 });
+    }
+  });
 }
 
 type Timelines = { __timelines?: Record<string, { duration?: () => number; seek: (time: number) => void } | undefined> };

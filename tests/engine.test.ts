@@ -792,8 +792,9 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     { hook: '¿Qué es un [[agente]]?' },
     { hook: 'Agentes, [[sin humo]]', learning: 'El hook no pregunta.' },
   ];
-  const { ctx, compositions } = setup(async ({ prompt }) => {
-    prompts.push(prompt);
+  const { ctx, compositions } = setup(async (input) => {
+    if (placing(input)) return placed;
+    prompts.push(input.prompt);
     return {
       copy: 'Un agente decide solo.',
       rules: [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }],
@@ -851,6 +852,8 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     'Transcribiendo el audio',
     'Transcripción lista',
     'La edición incumple reglas',
+    'Ubicando los textos',
+    'Ubicación',
     'Renderizando video',
     'Propuesta lista',
   ]);
@@ -878,6 +881,186 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.match(preview.slides[0], /"captions":\[/);
   assert.match(preview.slides[0], /data-media-start="0"/);
   assert.doesNotMatch(preview.slides[0], /id="progress"/);
+});
+
+/** El plan de edición de los tests de ubicación: título, una etiqueta, un zoom y una nota. */
+const footagePlan = {
+  copy: 'Un agente decide solo.',
+  rules: [],
+  cta_word: 'LISTA',
+  template: 'video-hyperframes.html',
+  script: '',
+  trim: { start: 0.5, end: 15 },
+  fixes: [],
+  emphasis: [],
+  hook: 'Un agente [[decide]] solo',
+  cta: 'Inscríbete',
+  moments: [
+    { word: 8, seconds: 2, kind: 'keyword', text: 'IA' },
+    { word: 10, seconds: 2, kind: 'zoom', text: '' },
+    { word: 12, seconds: 2, kind: 'note', text: 'Ojo aquí' },
+  ],
+};
+const titleBox = { x: 120, y: 300, w: 840, h: 240 };
+const tagBox = { x: 600, y: 700, w: 360, h: 140 };
+const noteBox = { x: 100, y: 900, w: 400, h: 160 };
+const placed = {
+  seen: true,
+  boxes: [
+    { element: 'titulo', ...titleBox },
+    { element: 'momento-1', ...tagBox },
+    { element: 'momento-3', ...noteBox },
+  ],
+  problems: '',
+};
+const placing = (input: ExecutorInput) => 'boxes' in ((input.schema as { properties?: object }).properties ?? {});
+
+/** Un reel con video grabado producido; `place` responde el paso de ubicación. */
+async function recordedReel(place: (input: ExecutorInput) => unknown) {
+  const prompts: string[] = [];
+  const placements: ExecutorInput[] = [];
+  const env = setup(async (input) => {
+    prompts.push(input.prompt);
+    if (!placing(input)) return footagePlan;
+    placements.push(input);
+    return place(input);
+  });
+  const instants: { element: string; at: number }[][] = [];
+  const media = env.ctx.media;
+  const original = media.frames;
+  media.frames = async (video, wanted, folder, signal) => {
+    instants.push(wanted);
+    return original(video, wanted, folder, signal);
+  };
+  const app = createApp(env.ctx);
+  const headers = { cookie: await login(app) };
+  const item = env.ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
+  await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
+  await env.ctx.queue.work();
+  return { ...env, app, headers, item, prompts, placements, instants };
+}
+
+const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string) =>
+  ctx.store.listEvents(id).filter((event) => event.kind === kind).map((event) => event.detail);
+
+test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus rectángulos llegan a la composición y a la versión', async () => {
+  const { ctx, item, placements, instants, compositions } = await recordedReel(() => placed);
+  assert.equal(placements.length, 1);
+  assert.deepEqual(instants, [[
+    { element: 'titulo', at: 0.5 },
+    { element: 'titulo', at: 2 },
+    { element: 'titulo', at: 3.5 },
+    { element: 'momento-1', at: 9 },
+    { element: 'momento-1', at: 10 },
+    { element: 'momento-1', at: 11 },
+    { element: 'momento-3', at: 13 },
+    { element: 'momento-3', at: 14 },
+    { element: 'momento-3', at: 15 },
+  ]]);
+  const [input] = placements;
+  const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
+  assert.equal(frames.length, 9);
+  assert.ok(frames.every((frame) => input.dirs?.includes(dirname(frame))));
+  assert.match(input.prompt, /`titulo`[^\n]*Un agente \[\[decide\]\] solo/);
+  assert.match(input.prompt, /`momento-1`[^\n]*IA/);
+  assert.match(input.prompt, /`momento-3`[^\n]*Ojo aquí/);
+  assert.doesNotMatch(input.prompt, /`momento-2`/);
+
+  const [job] = compositions;
+  assert.deepEqual(job.data.edit?.hook_box, titleBox);
+  assert.deepEqual(job.data.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  const produced = ctx.store.getItem(item.id);
+  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  assert.deepEqual(produced?.spec?.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  assert.equal(eventsOf(ctx, item.id, 'ubicacion').length, 1);
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
+});
+
+test('ubicación del reel grabado: un rectángulo fuera de la zona segura, en los subtítulos o chico se reintenta con el motivo', async () => {
+  const wrong = {
+    ...placed,
+    boxes: [
+      { element: 'titulo', ...titleBox, x: 40 },
+      { element: 'momento-1', ...tagBox, y: 1100 },
+      { element: 'momento-3', ...noteBox, w: 200 },
+    ],
+  };
+  const answers = [wrong, placed];
+  const { ctx, item, placements, compositions } = await recordedReel(() => answers.shift());
+  assert.equal(placements.length, 2);
+  assert.match(placements[1].prompt, /`titulo` sale de la zona segura/);
+  assert.match(placements[1].prompt, /`momento-1` toca la franja de subtítulos/);
+  assert.match(placements[1].prompt, /`momento-3` mide 200×160: el mínimo es 300×110/);
+  assert.deepEqual(compositions[0].data.edit?.hook_box, titleBox);
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
+});
+
+test('ubicación del reel grabado: si los rectángulos siguen inválidos, quedan las posiciones fijas y el aviso', async () => {
+  const wrong = { ...placed, boxes: [{ element: 'titulo', ...titleBox, h: 100 }] };
+  const { ctx, item, placements, compositions } = await recordedReel(() => wrong);
+  assert.equal(placements.length, 2);
+  assert.equal(compositions.length, 1);
+  assert.equal(compositions[0].data.edit?.hook_box, undefined);
+  assert.ok(compositions[0].data.edit?.moments.every((moment) => !moment.box));
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.equal(ctx.store.getItem(item.id)?.spec?.edit?.hook_box, undefined);
+  const [warning] = eventsOf(ctx, item.id, 'aviso');
+  assert.match(warning, /^Ubicación pendiente: los rectángulos incumplen reglas/);
+  assert.match(warning, /Falta el rectángulo de `momento-1`/);
+  assert.deepEqual(eventsOf(ctx, item.id, 'ubicacion'), []);
+});
+
+test('ubicación del reel grabado: si el agente no vio los frames, quedan las posiciones fijas y el aviso', async () => {
+  const { ctx, item, placements, compositions } = await recordedReel(() => ({ seen: false, boxes: [], problems: '' }));
+  assert.equal(placements.length, 1);
+  assert.equal(compositions[0].data.edit?.hook_box, undefined);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), [
+    'Ubicación pendiente: el agente no pudo ver los frames; los textos quedan en sus posiciones fijas.',
+  ]);
+});
+
+test('ubicación del reel grabado: si fallan los frames, el reel sigue con las posiciones fijas y el aviso', async () => {
+  const { ctx, item, placements, compositions, app, headers } = await recordedReel(() => placed);
+  ctx.media.frames = async () => {
+    throw new Error('ffmpeg cerrado');
+  };
+  await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status: 'ajustes', notes: 'Cambia el hook.' }),
+  });
+  await ctx.queue.work();
+  assert.equal(placements.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.equal(compositions[1].data.edit?.hook_box, undefined);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), [
+    'Ubicación pendiente: falló el paso de ubicación; los textos quedan en sus posiciones fijas.',
+  ]);
+});
+
+test('ubicación del reel grabado: una revisión pedida por la persona vuelve a sacar frames y a ubicar', async () => {
+  const moved = { x: 140, y: 320, w: 800, h: 220 };
+  const answers = [placed, { ...placed, boxes: [{ element: 'titulo', ...moved }, ...placed.boxes.slice(1)] }];
+  const { ctx, item, placements, instants, compositions, app, headers, prompts } = await recordedReel(() => answers.shift());
+  await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status: 'ajustes', notes: 'Cambia el hook.' }),
+  });
+  await ctx.queue.work();
+  // El revisor ve la edición actual sin rectángulos: los vuelve a poner el paso de ubicación.
+  const revising = prompts.find((prompt) => prompt.includes('Edición actual:')) ?? '';
+  assert.match(revising, /"hook": "Un agente \[\[decide\]\] solo"/);
+  assert.doesNotMatch(revising, /hook_box|"box"/);
+  assert.equal(instants.length, 2);
+  assert.equal(placements.length, 2);
+  assert.deepEqual(compositions[1].data.edit?.hook_box, moved);
+  const revised = ctx.store.getItem(item.id);
+  assert.equal(revised?.iteration, 2);
+  assert.deepEqual(revised?.spec?.edit?.hook_box, moved);
+  assert.equal(eventsOf(ctx, item.id, 'ubicacion').length, 2);
 });
 
 test('POST /api/items y el planner aceptan y descartan las mismas piezas', async () => {

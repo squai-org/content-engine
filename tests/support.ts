@@ -151,6 +151,9 @@ export function setup(
     media: {
       normalize: async () => 20,
       transcribe: async () => transcript,
+      // Los frames marcados, donde el motor los dejaría, sin caras.
+      frames: async (_video, instants, folder) =>
+        instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
     },
     instagram,
     monitor: createMonitor(config, store),

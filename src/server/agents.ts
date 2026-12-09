@@ -1,4 +1,6 @@
-import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
@@ -12,7 +14,9 @@ import {
   asksText,
   type Beat,
   BEAT_ROLES,
+  boxViolations,
   buildEdit,
+  CAPTION_BAND,
   compositionViolations,
   conversionsSummary,
   CTA_WORD_WINDOW,
@@ -28,6 +32,7 @@ import {
   type Item,
   type Job,
   localClock,
+  MIN_BOX,
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeGuion,
@@ -38,6 +43,11 @@ import {
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
   percent,
+  type Placeable,
+  placeables,
+  type PlacedBox,
+  placedBoxes,
+  placementInstants,
   performanceOf,
   planViolations,
   hasBackdrop,
@@ -48,6 +58,7 @@ import {
   proposalViolations,
   rankedLine,
   type RegenerationTarget,
+  SAFE_ZONE,
   SLIDE_ALIGNS,
   type Slide,
   type SlideAlign,
@@ -56,6 +67,7 @@ import {
   templateNeed,
   type Transcript,
   unrequestedBeatChanges,
+  withBoxes,
   unrequestedSlideChanges,
   type Usage,
   withRegenerated,
@@ -65,7 +77,7 @@ import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
-import { type CompositionData, compositionData, CompositionErrors } from './render.ts';
+import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
 
@@ -642,7 +654,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
-    `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...item.spec?.edit }, null, 2)}`,
+    `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recentCtaWords(ctx, item)),
@@ -1119,7 +1131,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     failure: 'La edición incumple reglas',
     review: editReview(ctx, item, transcript, recentCtaWords(ctx, item)),
   });
-  const plan = normalizePlan(output, transcript);
+  const plan = await placed(run, item, video, transcript, normalizePlan(output, transcript));
 
   const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
   const footage = { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) };
@@ -1135,6 +1147,103 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     run.signal,
   );
   return { updated, output };
+}
+
+/** Lo que responde el paso de ubicación: si vio los frames y un rectángulo libre por texto. */
+type Placement = { seen: boolean; boxes: PlacedBox[]; problems: string };
+
+const PLACEMENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    seen: { type: 'boolean' },
+    boxes: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          element: { type: 'string' },
+          x: { type: 'integer' },
+          y: { type: 'integer' },
+          w: { type: 'integer' },
+          h: { type: 'integer' },
+        },
+        required: ['element', 'x', 'y', 'w', 'h'],
+        additionalProperties: false,
+      },
+    },
+    problems: { type: 'string' },
+  },
+  required: ['seen', 'boxes', 'problems'],
+  additionalProperties: false,
+};
+
+const PLACEABLE_KINDS: Record<Placeable['kind'], string> = { hook: 'título', keyword: 'etiqueta', note: 'nota a mano' };
+
+function placementPrompt(ctx: Context, agent: string, item: Item, elements: Placeable[], frames: MarkedFrame[]): string {
+  const list = elements.map((element) => {
+    const min = MIN_BOX[element.kind];
+    const own = frames.filter((frame) => frame.element === element.element);
+    return [
+      `- \`${element.element}\` (${PLACEABLE_KINDS[element.kind]}, mínimo ${min.w}×${min.h}): ${element.text}`,
+      ...own.map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
+    ].join('\n');
+  });
+  return [
+    contextBrief(ctx, agent, item),
+    'Ubica los textos de este reel grabado sobre el video. Aplica tus skills y las de este mensaje.',
+    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). Cada frame es un JPG de 1080×1920 con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
+    `Textos:\n${list.join('\n')}`,
+    [
+      'Para cada texto devuelve en `boxes` un rectángulo `{element, x, y, w, h}` en px del lienzo, libre en sus 3 frames:',
+      `- Dentro de la zona segura: x ≥ ${SAFE_ZONE.left}, x + w ≤ ${SAFE_ZONE.right}, y ≥ ${SAFE_ZONE.top}, y + h ≤ ${SAFE_ZONE.bottom}.`,
+      `- Sin tocar la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
+      '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
+      '- Sin tapar la cara de la persona: evita ojos, nariz y boca; si no hay espacio libre, prefiere frente o borde. Nunca quites un texto.',
+    ].join('\n'),
+    'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
+    'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * El paso de ubicación: el motor de footage saca 3 frames marcados por texto, el agente los mira y
+ * devuelve un rectángulo libre por texto, que se valida con reintento. Devuelve el plan con los
+ * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
+ * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
+ */
+async function placed(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan): Promise<EditPlan> {
+  const { ctx } = run;
+  const elements = placeables(transcript, plan);
+  const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
+  const pend = (reason: string) => {
+    log(run, 'step', 'Ubicación pendiente', reason);
+    ctx.store.addEvent(item.id, 'aviso', `Ubicación pendiente: ${reason}; los textos quedan en sus posiciones fijas.`);
+    return withBoxes(plan);
+  };
+  try {
+    log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
+    const frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), placementInstants(elements), folder, run.signal);
+    const { answers, problems } = await askChecked<Placement>(run, {
+      prompt: placementPrompt(ctx, run.job.agent, item, elements, frames),
+      schema: PLACEMENT_SCHEMA,
+      dirs: [folder],
+      failure: 'La ubicación incumple reglas',
+      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes)) : []),
+    });
+    const output = answers[answers.length - 1];
+    if (output?.seen !== true) return pend('el agente no pudo ver los frames');
+    if (problems.length) return pend(`los rectángulos incumplen reglas (${problems.join(' ')})`);
+    const detail = `${elements.length} textos ubicados según el video.${output.problems ? ` ${output.problems}` : ''}`;
+    log(run, 'step', 'Ubicación', detail);
+    ctx.store.addEvent(item.id, 'ubicacion', detail);
+    return withBoxes(plan, placedBoxes(output.boxes));
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    ctx.log.error('ubicacion.error', `No se ubicaron los textos: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    return pend('falló el paso de ubicación');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 function withHtml(ctx: Context, info: TemplateInfo): Template {
