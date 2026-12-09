@@ -270,6 +270,69 @@ test(
   },
 );
 
+test(
+  'un reel con un personaje que entra, inclina la cabeza y cambia de cara y de pose renderiza en el marco',
+  { skip: shell ? false : 'no hay headless shell de playwright' },
+  async () => {
+    const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
+    const composition = [
+      '<peep id="sofi" character="sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa preocupacion alegria"',
+      ' style="position:absolute;left:240px;top:260px;width:600px;height:1600px"></peep>',
+      '<script>',
+      'const { peep, beats } = MARCO;',
+      'peep.enter("#sofi", 0, "bounce");',
+      'peep.face("#sofi", "preocupacion", beats[1].start);',
+      'peep.pose("#sofi", "pie-brazos-cruzados-1", beats[1].start, { fade: 0.3 });',
+      'peep.tilt("#sofi", 12, beats[2].start);',
+      'peep.face("#sofi", "alegria", beats[3].start);',
+      'peep.pose("#sofi", "pie-senala-1", beats[3].start);',
+      '</script>',
+    ].join('');
+    const engines = ports();
+    await render(engines, template(marco), { service: 'Grow', beats, composition, cta_word: 'AGENTE' }, files);
+    const [job] = engines.composed;
+    const html = localGsap(buildCompositionHtml(marco, '', job.data, job.composition), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+    const browser = await chromium.launch({ executablePath: shell });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.route(/^https?:/, (route) => route.abort());
+      await page.setContent(html);
+      assert.deepEqual(errors, []);
+      const at = (time: number) =>
+        page.evaluate((seconds) => {
+          const scope = window as unknown as { __timelines: Record<string, { seek(t: number): void }>; gsap: { getProperty(el: Element, key: string): number } };
+          scope.__timelines.main.seek(seconds);
+          const shown = (selector: string, key: string) =>
+            [...document.querySelectorAll<HTMLElement | SVGElement>(selector)]
+              .filter((element) => getComputedStyle(element).visibility === 'visible' && Number(getComputedStyle(element).opacity) > 0.5)
+              .map((element) => element.dataset[key]);
+          const sofi = document.getElementById('sofi')!;
+          const box = sofi.getBoundingClientRect();
+          return {
+            faces: shown('#sofi .peep-face', 'face'),
+            poses: shown('#sofi .peep-pose', 'pose'),
+            tilt: Math.round(scope.gsap.getProperty(sofi.querySelector('.peep-head')!, 'rotation')),
+            opacity: Number(getComputedStyle(sofi).opacity),
+            painted: box.width > 0 && box.height > 0,
+          };
+        }, time);
+      const middle = (index: number) => job.data.beats[index].start + job.data.beats[index].seconds / 2;
+      assert.deepEqual(await at(middle(0)), { faces: ['sorpresa'], poses: ['pie-senala-1'], tilt: 0, opacity: 1, painted: true });
+      assert.deepEqual(await at(middle(1)), { faces: ['preocupacion'], poses: ['pie-brazos-cruzados-1'], tilt: 0, opacity: 1, painted: true });
+      assert.deepEqual(await at(middle(2)), { faces: ['preocupacion'], poses: ['pie-brazos-cruzados-1'], tilt: 8, opacity: 1, painted: true });
+      assert.deepEqual(await at(middle(3)), { faces: ['alegria'], poses: ['pie-senala-1'], tilt: 8, opacity: 1, painted: true });
+      // Volver atrás en el timeline deja al personaje como estaba: el render puede buscar cualquier frame.
+      assert.equal((await at(0)).opacity, 0);
+      assert.deepEqual(await at(middle(0)), { faces: ['sorpresa'], poses: ['pie-senala-1'], tilt: 0, opacity: 1, painted: true });
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);
+
 /** Abre el marco con `composition` sobre el guion concepto, sin red y con la política del render; `at` mueve el timeline y lee la página. */
 async function openMarco(composition: string) {
   const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
@@ -424,7 +487,7 @@ test(
     try {
       const marco = await at(0, () => Object.keys((window as unknown as { MARCO: object }).MARCO));
       const helpers = ['reveal', 'swap', 'morph', 'circle', 'push', 'count', 'draw'];
-      assert.deepEqual(marco, ['timeline', 'beats', 'duration', 'service', 'write', ...helpers]);
+      assert.deepEqual(marco, ['timeline', 'beats', 'duration', 'service', 'write', 'peep', ...helpers]);
       for (const name of marco) assert.ok(skill.includes(`MARCO.${name}`), `la skill describe MARCO.${name}`);
       for (const name of helpers) assert.ok(sample.includes(`MARCO.${name}(`), `el ejemplo usa MARCO.${name}`);
       // El ejemplo dorado de la skill es el mismo reel de ejemplo que se ve en Plantillas.

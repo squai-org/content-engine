@@ -63,6 +63,7 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
+import { characterCatalog, compositionCharacterProblems, guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
@@ -481,6 +482,15 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
   ].join(' ');
 }
 
+/** Los personajes que puede declarar el guion de un reel animado: el servidor valida que existan. */
+function guionCharacterBrief(item: Item): string {
+  if (!animatesGuion(item)) return '';
+  return [
+    'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
+    characterCatalog(),
+  ].join('\n\n');
+}
+
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
@@ -488,6 +498,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
@@ -523,6 +534,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Propuesta actual:\n${currentProposal(item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
@@ -866,7 +878,10 @@ function proposalProblems(format: Format, output: Proposal, recent: string[], ph
   const slides = slidesOf(output);
   const problems = proposalViolations(format, output.copy ?? '', slides);
   if (photo) problems.push(...photoViolations(slides, photo.backdrop));
-  if (format === 'reel') problems.push(...guionViolations(normalizeGuion(output.guion)));
+  if (format === 'reel') {
+    const guion = normalizeGuion(output.guion);
+    problems.push(...guionViolations(guion), ...guionCharacterViolations(guion));
+  }
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
 }
@@ -1194,6 +1209,9 @@ const MARCO_BRIEF = [
   '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
   '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
   '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
+  '- Personajes: declara cada uno con `<peep character="sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" id="sofi"></peep>` (también `accessory`, `class`, `style`); el servidor lo reemplaza por un SVG en línea. Sus poses son todas del mismo tipo (pie, sentado o busto); la primera pose y la primera cara son las visibles al empezar. Grupos: `.peep-shape`, `.peep-body`, `.peep-pose[data-pose]`, `.peep-head`, `.peep-face[data-face]`, `.peep-accessory`.',
+  '- Muévelos con `MARCO.peep`: `tilt(el, grados, t)` inclina la cabeza en el cuello (±8° como máximo), `face(el, cara, t)` cambia la cara, `pose(el, pose, t, { fade })` cambia la pose con corte o fundido, `enter(el, t, "bounce" | "mask")` lo hace entrar. Las extremidades no se animan.',
+  '- Logos de herramientas: `<tool-logo name="claude"></tool-logo>` (solo referencia nominal, sin alterarlo).',
   '- Helpers de movimiento sobre el timeline, como dice tu skill: `MARCO.reveal`, `MARCO.swap`, `MARCO.morph`, `MARCO.circle`, `MARCO.push`, `MARCO.count` y `MARCO.draw`.',
   '- El tono es del marco: oscuro en los beats de tensión o de mito y claro en los demás. Pinta el fondo de cada beat con `var(--bg)` y su texto con `var(--fg)`.',
   '- Sin scripts externos, sin URLs, sin `fetch` ni `import`.',
@@ -1227,6 +1245,7 @@ function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData, co
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     MARCO_BRIEF,
+    characterCatalog(),
     adjustmentBrief(item),
     correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
@@ -1241,7 +1260,10 @@ async function animate(run: Run, item: Item, data: CompositionData, correction?:
     prompt: animatePrompt(run.ctx, item, data, correction),
     schema: ANIMATION_SCHEMA,
     failure,
-    check: (output) => compositionProblems(output?.composition),
+    check: (output) => {
+      const problems = compositionProblems(output?.composition);
+      return problems.length ? problems : compositionCharacterProblems(output.composition);
+    },
   });
   if (problems.length) throw new Error(`${failure}: ${problems.join(' ')}`);
   return answers[answers.length - 1].composition;

@@ -1,6 +1,7 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { type Beat, buildEdit, type Edit, normalizeGuion, type Slide } from './domain.ts';
 import { type Files, readBackdrop } from './media.ts';
+import { assembleCharacters } from './peeps.ts';
 import {
   buildCompositionHtml,
   buildSlideHtml,
@@ -52,7 +53,7 @@ function plan(engines: Engines, template: Template, content: Content, images: st
       return {
         engine: 'hyperframes',
         data: compositionData(content.service, content.beats, content.cta_word),
-        composition: content.composition,
+        composition: assembleCharacters(content.composition),
       };
     }
     const { duration, edit, start, path } = content.footage;
@@ -249,12 +250,12 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
 const SAMPLE_GUION = normalizeGuion({
   variant: 'concepto',
   beats: [
-    { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['Sofi sorprendida'] },
-    { role: 'tension', text: 'Le pides algo y solo te devuelve texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['Sofi confundida'] },
+    { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['sofi: sorpresa'] },
+    { role: 'tension', text: 'Le pides algo y solo te devuelve texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['sofi: preocupacion'] },
     { role: 'definicion', text: 'Un agente es un proceso que [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.' },
     { role: 'mecanismo', text: 'Mira el objetivo, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.' },
     { role: 'ejemplo', text: 'Ordena tu bandeja y agenda la reunión por ti', visual: 'Tarjetas de correo que se clasifican solas.' },
-    { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['Sofi feliz'] },
+    { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['sofi: alegria'] },
     { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', cta: 'Escribe AGENTE por mensaje' },
   ],
 }).beats;

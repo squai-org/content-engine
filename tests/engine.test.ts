@@ -31,7 +31,7 @@ import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -1974,6 +1974,88 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
   assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- reel: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
 });
 
+test('un personaje declarado en la composición llega ensamblado como SVG en línea con sus grupos', async () => {
+  const peep = '<peep id="sofi" character="Sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" class="hero"></peep>';
+  const prompts: Record<string, string> = {};
+  const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+    prompts[agent] = prompt;
+    return agent === 'animador' ? { composition: `<section class="beat">${peep}</section>` } : reelProposal;
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  for (const agent of ['productor', 'animador']) {
+    assert.match(prompts[agent], /Catálogo de personajes/, agent);
+    assert.match(prompts[agent], /`sofi` \(Sofi\)/, agent);
+    assert.match(prompts[agent], /`sorpresa`: /, agent);
+    assert.match(prompts[agent], /`pie-senala-1`: /, agent);
+  }
+  assert.match(prompts.animador, /<peep character=/);
+  assert.match(prompts.animador, /MARCO\.peep/);
+  const html = compositions[0].composition ?? '';
+  assert.doesNotMatch(html, /<peep/);
+  assert.match(html, /<svg class="peep hero" id="sofi" data-peep="Sofi" data-type="pie"/);
+  for (const group of ['peep-shape', 'peep-body', 'peep-head', 'peep-hair']) assert.match(html, new RegExp(`class="${group}"`), group);
+  assert.match(html, /class="peep-head" data-neck="\d+ \d+"/);
+  assert.match(html, /class="peep-pose" data-pose="pie-senala-1" transform="translate\(-121 634\)">/);
+  assert.match(html, /class="peep-pose" data-pose="pie-brazos-cruzados-1" transform="translate\(-121 634\)" style="visibility:hidden;opacity:0">/);
+  assert.match(html, /class="peep-face" data-face="sorpresa" transform="translate\(159 186\)">/);
+  assert.match(html, /class="peep-face" data-face="alegria" transform="translate\(159 186\)" style="visibility:hidden;opacity:0">/);
+  // Sofi no trae accesorio (Nico sí, ver el test siguiente). La línea va en --mid, sin el negro de origen.
+  assert.doesNotMatch(html, /data-accessory=/);
+  assert.match(html, /fill="currentColor"/);
+  assert.doesNotMatch(html, /#000000/);
+  // La versión guarda la composición tal como la escribió el animador, sin el SVG ensamblado.
+  assert.equal(ctx.store.getItem(item.id)?.spec?.composition, `<section class="beat">${peep}</section>`);
+});
+
+test('un personaje, pose, cara o accesorio inexistente en la composición se rechaza con el motivo y se reintenta', async () => {
+  const prompts: string[] = [];
+  const answers = [
+    '<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>',
+    '<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>',
+  ];
+  const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+    if (agent !== 'animador') return reelProposal;
+    prompts.push(prompt);
+    return { composition: answers[prompts.length - 1] };
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.equal(prompts.length, 2);
+  for (const reason of [
+    /No existe el personaje "lucas"\. Personajes de marca: sofi, tomas, nico\./,
+    /no existe la pose "pie-volar"/,
+    /no existe la cara "enfado"/,
+    /no existe el accesorio "sombrero"/,
+    /sus poses son todas del mismo tipo/,
+    /No existe el logo "copilot"/,
+  ]) assert.match(prompts[1], reason);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  const html = compositions[0].composition ?? '';
+  assert.match(html, /data-peep="nico" data-type="busto"/);
+  assert.match(html, /data-accessory="lentes"/);
+  assert.match(html, /<svg class="tool-logo" data-logo="claude"/);
+});
+
+test('un guion con un personaje, cara o pose inexistente se reintenta con el motivo', async () => {
+  const prompts: string[] = [];
+  const invalid = {
+    ...reelProposal,
+    guion: { ...guiones.concepto, beats: guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, characters: ['Leo', 'sofi: volando'] } : beat)) },
+  };
+  const { ctx } = setup(async ({ agent, prompt }) => {
+    if (agent === 'animador') return animation;
+    prompts.push(prompt);
+    return prompts.length === 1 ? invalid : reelProposal;
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"\. Personajes de marca: sofi, tomas, nico\./);
+  assert.match(prompts[1], /El beat 2 \(tension\): "volando" no es una cara ni una pose del catálogo/);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
 /** Un animador que numera cada composición que escribe, y anota los prompts que recibe. */
 function numberedAnimator(prompts: string[], answer: (input: ExecutorInput) => unknown = () => reelProposal) {
   return async (input: ExecutorInput) => {

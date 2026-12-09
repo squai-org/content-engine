@@ -37,7 +37,7 @@ Qué hace cada rol:
 - `text`: lo que se lee en pantalla, no lo que se narra. El gancho, máximo 5 palabras y nunca una pregunta retórica: afírmalo. Los demás beats, máximo 10 palabras. Una idea por beat: si no cabe, divídelo en dos beats del mismo rol.
 - Resalta con `[[ ]]` la palabra o frase corta que debe quedar si solo se lee eso. Máximo un resaltado por beat.
 - `visual`: la intención visual en una frase: qué se ve y qué se mueve para explicar el mensaje.
-- `characters`: los personajes que aparecen y su expresión o pose, según el mensaje (confundido en la tensión, sorprendido en la definición, feliz en el remate). Vacío si no aparece ninguno.
+- `characters`: los personajes que aparecen y su expresión o pose, según el mensaje (confundido en la tensión, sorprendido en la definición, feliz en el remate). Cada uno es un personaje de marca del catálogo, solo o con una cara o pose del catálogo: `sofi`, `sofi: preocupacion`, `nico: busto-laptop`. El servidor rechaza los que no existen. Vacío si no aparece ninguno.
 - `cta`: solo en el cierre, la llamada a la acción corta (por ejemplo "Escribe AGENTE por mensaje"); vacío en los demás. La palabra de CTA va en `cta_word`.
 - Sin emojis.
 

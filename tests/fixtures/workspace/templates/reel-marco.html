@@ -53,6 +53,50 @@ function writeText(element, text) {
   });
   return element;
 }
+/**
+ * Los personajes: la composición los declara con <peep> y el servidor los ensambla como SVG con sus grupos.
+ * Estos helpers los mueven sobre el timeline; las extremidades vienen dibujadas en cada pose y no se animan.
+ */
+const peepOf = (target) => {
+  const peep = typeof target === "string" ? document.querySelector(target) : target;
+  if (!peep || !peep.classList.contains("peep")) throw new Error(`No hay un personaje en ${target}`);
+  return peep;
+};
+/** Muestra solo la parte `name` de las de `selector` (caras o poses), con corte o con fundido de `fade` s. */
+function showOnly(peep, selector, key, name, at, fade) {
+  const parts = [...peep.querySelectorAll(selector)];
+  if (!parts.some((part) => part.dataset[key] === name)) throw new Error(`El personaje ${peep.dataset.peep} no declaró ${key === "face" ? "la cara" : "la pose"} "${name}"`);
+  parts.forEach((part) => {
+    const shown = { autoAlpha: part.dataset[key] === name ? 1 : 0 };
+    if (fade) TIMELINE.to(part, { ...shown, duration: fade, ease: "power1.inOut" }, at);
+    else TIMELINE.set(part, shown, at);
+  });
+  return TIMELINE;
+}
+const PEEP = {
+  /** Inclina la cabeza alrededor del cuello, hasta ±8°. */
+  tilt(target, degrees, at, duration = 0.4) {
+    const head = peepOf(target).querySelector(".peep-head");
+    const rotation = Math.max(-8, Math.min(8, degrees));
+    return TIMELINE.to(head, { rotation, svgOrigin: head.dataset.neck, duration, ease: "power2.inOut" }, at);
+  },
+  /** Cambia de cara: la nueva queda visible y las demás ocultas. */
+  face(target, name, at) {
+    return showOnly(peepOf(target), ".peep-face", "face", name, at, 0);
+  },
+  /** Cambia de pose con corte o, con `fade`, con fundido. */
+  pose(target, name, at, { fade = 0 } = {}) {
+    return showOnly(peepOf(target), ".peep-pose", "pose", name, at, fade);
+  },
+  /** Hace entrar al personaje con rebote o con una máscara que lo descubre de abajo hacia arriba. */
+  enter(target, at, how = "bounce") {
+    const peep = peepOf(target);
+    if (how === "mask") {
+      return TIMELINE.fromTo(peep, { clipPath: "inset(100% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.6, ease: "power3.out" }, at);
+    }
+    return TIMELINE.fromTo(peep, { y: 160, scale: 0.85, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.7, ease: "back.out(1.8)" }, at);
+  },
+};
 // Helpers de movimiento: cada uno anima sobre TIMELINE desde el segundo `at` y devuelve TIMELINE.
 // Reciben un elemento o un selector CSS; `options` cambia la duración (`duration`) y la curva (`ease`).
 const pick = (target) => (typeof target === "string" ? document.querySelector(target) : target);
@@ -191,6 +235,7 @@ window.MARCO = {
   duration: DATA.duration,
   service: SERVICE,
   write: writeText,
+  peep: PEEP,
   reveal,
   swap,
   morph,
