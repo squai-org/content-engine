@@ -793,7 +793,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     { hook: 'Agentes, [[sin humo]]', learning: 'El hook no pregunta.' },
   ];
   const { ctx, compositions } = setup(async (input) => {
-    if (placing(input)) return placed;
+    if (placing(input) || footageLooking(input)) return placed;
     prompts.push(input.prompt);
     return {
       copy: 'Un agente decide solo.',
@@ -855,6 +855,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     'Ubicando los textos',
     'Ubicación',
     'Renderizando video',
+    'Revisión visual',
     'Propuesta lista',
   ]);
 
@@ -913,7 +914,10 @@ const placed = {
   ],
   problems: '',
 };
-const placing = (input: ExecutorInput) => 'boxes' in ((input.schema as { properties?: object }).properties ?? {});
+const schemaKeys = (input: ExecutorInput) => (input.schema as { properties?: object }).properties ?? {};
+/** El paso de ubicación pide rectángulos; el pase visual del reel grabado, además, un aprendizaje. */
+const placing = (input: ExecutorInput) => 'boxes' in schemaKeys(input) && !('learning' in schemaKeys(input));
+const footageLooking = (input: ExecutorInput) => 'boxes' in schemaKeys(input) && 'learning' in schemaKeys(input);
 
 /** Una cara que el motor detecta, con sus puntos en el orden de BlazeFace: ojos, nariz, boca, orejas. */
 type FaceAt = { box: { x: number; y: number; w: number; h: number }; points: { x: number; y: number }[] };
@@ -921,20 +925,29 @@ type FaceAt = { box: { x: number; y: number; w: number; h: number }; points: { x
 /**
  * Un reel con video grabado producido; `place` responde el paso de ubicación y `faces`, las caras
  * que el motor de footage detecta en cada frame (ninguna si no se da) y `keepVisible` llena «qué no tapar».
+ * `look` responde el pase visual sobre el render (por defecto, vio los frames y no cambia nada) y
+ * `ports`, el render simulado.
  */
 async function recordedReel(
   place: (input: ExecutorInput) => unknown,
   faces: (instant: { element: string; at: number }) => FaceAt[] = () => [],
   keepVisible = '',
+  look: (input: ExecutorInput) => unknown = () => ({ seen: true, boxes: [], problems: '', learning: '' }),
+  ports: Parameters<typeof setup>[2] = {},
 ) {
   const prompts: string[] = [];
   const placements: ExecutorInput[] = [];
+  const looks: ExecutorInput[] = [];
   const env = setup(async (input) => {
     prompts.push(input.prompt);
+    if (footageLooking(input)) {
+      looks.push(input);
+      return look(input);
+    }
     if (!placing(input)) return footagePlan;
     placements.push(input);
     return place(input);
-  });
+  }, {}, ports);
   const instants: { element: string; at: number }[][] = [];
   const media = env.ctx.media;
   const original = media.frames;
@@ -950,7 +963,7 @@ async function recordedReel(
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
   await env.ctx.queue.work();
-  return { ...env, app, headers, item, prompts, placements, instants };
+  return { ...env, app, headers, item, prompts, placements, looks, instants };
 }
 
 const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string) =>
@@ -959,7 +972,7 @@ const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string
 test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus rectángulos llegan a la composición y a la versión', async () => {
   const { ctx, item, placements, instants, compositions } = await recordedReel(() => placed);
   assert.equal(placements.length, 1);
-  assert.deepEqual(instants, [[
+  assert.deepEqual(instants[0], [
     { element: 'titulo', at: 0.5 },
     { element: 'titulo', at: 2 },
     { element: 'titulo', at: 3.5 },
@@ -969,7 +982,7 @@ test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus re
     { element: 'momento-3', at: 13 },
     { element: 'momento-3', at: 14 },
     { element: 'momento-3', at: 15 },
-  ]]);
+  ]);
   const [input] = placements;
   const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
   assert.equal(frames.length, 9);
@@ -1098,7 +1111,7 @@ test('ubicación del reel grabado: si fallan los frames, el reel sigue con las p
   assert.equal(compositions.length, 2);
   assert.equal(compositions[1].data.edit?.hook_box, undefined);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), [
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso').filter((detail) => detail.startsWith('Ubicación')), [
     'Ubicación pendiente: falló el paso de ubicación; los textos quedan en sus posiciones fijas.',
   ]);
 });
@@ -1117,7 +1130,8 @@ test('ubicación del reel grabado: una revisión pedida por la persona vuelve a 
   const revising = prompts.find((prompt) => prompt.includes('Edición actual:')) ?? '';
   assert.match(revising, /"hook": "Un agente \[\[decide\]\] solo"/);
   assert.doesNotMatch(revising, /hook_box|"box"/);
-  assert.equal(instants.length, 2);
+  // Cada producción saca frames del material y del render.
+  assert.equal(instants.length, 4);
   assert.equal(placements.length, 2);
   assert.deepEqual(compositions[1].data.edit?.hook_box, moved);
   const revised = ctx.store.getItem(item.id);
@@ -1165,6 +1179,163 @@ test('qué no tapar: vacío, el paso de ubicación solo protege la cara', async 
   const { placements } = await recordedReel(() => placed);
   assert.doesNotMatch(placements[0].prompt, /Además de la cara/);
   assert.doesNotMatch(placements[0].prompt, /no tapes:/);
+});
+
+/** Lo que responde el pase visual del reel grabado. */
+const footageLooked = (answer: object = {}) => ({ seen: true, boxes: [], problems: '', learning: '', ...answer });
+const movedTitle = { x: 120, y: 320, w: 840, h: 260 };
+const correctedBoxes = [{ element: 'titulo', ...movedTitle }, ...placed.boxes.slice(1)];
+const visualEvents = (ctx: ReturnType<typeof setup>['ctx'], id: string) =>
+  ctx.store
+    .listEvents(id)
+    .filter((event) => event.kind === 'revision-visual' || (event.kind === 'aviso' && /Revisión visual/.test(event.detail)));
+
+test('pase visual del reel grabado: corre una vez, mira los frames del render y «qué no tapar» y, si todo está bien, no renderiza más', async () => {
+  const { ctx, item, looks, instants, compositions } = await recordedReel(() => placed, undefined, 'la taza');
+  assert.equal(looks.length, 1);
+  assert.equal(compositions.length, 1);
+  // Los frames del render, en el tiempo del video cortado: el corte empieza en 0.5 s del material.
+  assert.equal(instants.length, 2);
+  assert.deepEqual(instants[1], instants[0].map(({ element, at }) => ({ element, at: Math.round((at - 0.5) * 100) / 100 })));
+  const [input] = looks;
+  const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
+  assert.equal(frames.length, 9);
+  assert.ok(frames.every((frame) => input.dirs?.includes(dirname(frame))));
+  assert.match(input.prompt, /Read/);
+  assert.match(input.prompt, /`titulo`[^\n]*Un agente \[\[decide\]\] solo/);
+  assert.match(input.prompt, /"x":120,"y":300,"w":840,"h":240/);
+  assert.match(input.prompt, /Además de la cara, no tapes: la taza\./);
+  assert.match(input.prompt, /no cambias los textos ni los tiempos/i);
+  const produced = ctx.store.getItem(item.id);
+  assert.equal(produced?.status, 'revision');
+  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  const [event] = visualEvents(ctx, item.id);
+  assert.equal(event.kind, 'revision-visual');
+  assert.match(event.detail, /quedan igual/i);
+});
+
+test('pase visual del reel grabado: devolver los mismos rectángulos no renderiza de nuevo', async () => {
+  const { ctx, item, compositions } = await recordedReel(() => placed, undefined, '', () => footageLooked({ boxes: placed.boxes }));
+  assert.equal(compositions.length, 1);
+  assert.match(visualEvents(ctx, item.id)[0].detail, /quedan igual/i);
+});
+
+test('pase visual del reel grabado: una corrección válida se renderiza exactamente una vez más y queda en la versión', async () => {
+  const { ctx, item, looks, compositions } = await recordedReel(
+    () => placed,
+    undefined,
+    '',
+    () => footageLooked({ boxes: correctedBoxes, problems: 'El título desborda su rectángulo.' }),
+  );
+  assert.equal(looks.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.deepEqual(compositions[0].data.edit?.hook_box, titleBox);
+  assert.deepEqual(compositions[1].data.edit?.hook_box, movedTitle);
+  assert.deepEqual(compositions[1].data.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  // Los textos y los tiempos no cambian: solo los rectángulos.
+  assert.equal(compositions[1].data.edit?.hook, compositions[0].data.edit?.hook);
+  assert.deepEqual(
+    compositions[1].data.edit?.moments.map(({ start, text }) => [start, text]),
+    compositions[0].data.edit?.moments.map(({ start, text }) => [start, text]),
+  );
+  assert.notEqual(compositions[1].path, compositions[0].path);
+  const produced = ctx.store.getItem(item.id);
+  assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
+  assert.deepEqual(produced?.spec?.edit?.hook_box, movedTitle);
+  const [event] = visualEvents(ctx, item.id);
+  assert.equal(event.kind, 'revision-visual');
+  assert.match(event.detail, /El título desborda su rectángulo\./);
+  assert.match(event.detail, /corregid/i);
+});
+
+test('pase visual del reel grabado: si no vio los frames queda el primer render con el aviso', async () => {
+  const { ctx, item, compositions } = await recordedReel(() => placed, undefined, '', () => footageLooked({ seen: false, boxes: correctedBoxes }));
+  assert.equal(compositions.length, 1);
+  const produced = ctx.store.getItem(item.id);
+  assert.equal(produced?.status, 'revision');
+  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  const [event] = visualEvents(ctx, item.id);
+  assert.equal(event.kind, 'aviso');
+  assert.match(event.detail, /Revisión visual pendiente: el agente no pudo ver los frames/);
+});
+
+test('pase visual del reel grabado: una corrección inválida se reintenta con el motivo y, si sigue inválida, queda el primer render con el aviso', async () => {
+  const wrong = footageLooked({ boxes: [{ element: 'titulo', ...movedTitle, y: 1100 }, ...placed.boxes.slice(1)] });
+  const { ctx, item, looks, compositions } = await recordedReel(() => placed, undefined, '', () => wrong);
+  assert.equal(looks.length, 2);
+  assert.match(looks[1].prompt, /`titulo` toca la franja de subtítulos/);
+  assert.equal(compositions.length, 1);
+  assert.deepEqual(ctx.store.getItem(item.id)?.spec?.edit?.hook_box, titleBox);
+  const [event] = visualEvents(ctx, item.id);
+  assert.equal(event.kind, 'aviso');
+  assert.match(event.detail, /Revisión visual pendiente: .*incumplen reglas/);
+});
+
+test('pase visual del reel grabado: una corrección sobre los ojos de una cara en los frames del render se rechaza', async () => {
+  // A mitad del título en el render (1.5 s) la cara baja 140 px: sus ojos (y 560) caen en el rectángulo corregido, no en el original.
+  const lowered = { ...face, points: face.points.map((point) => ({ ...point, y: point.y + 140 })) };
+  const answers = [footageLooked({ boxes: correctedBoxes }), footageLooked({ boxes: placed.boxes })];
+  const { looks, compositions } = await recordedReel(
+    () => placed,
+    (instant) => (instant.element === 'titulo' && instant.at === 1.5 ? [lowered] : []),
+    '',
+    () => answers.shift(),
+  );
+  assert.equal(looks.length, 2);
+  assert.match(looks[1].prompt, /`titulo` tapa ojos/);
+  assert.equal(compositions.length, 1);
+});
+
+test('pase visual del reel grabado: si el segundo render se cae, queda el primer render intacto con el aviso y nunca hay más de dos renders', async () => {
+  let renders = 0;
+  const { ctx, item, compositions } = await recordedReel(
+    () => placed,
+    undefined,
+    '',
+    () => footageLooked({ boxes: correctedBoxes }),
+    {
+      compose: async (job) => {
+        if (++renders === 2) throw new Error('ffmpeg terminó con código 1');
+        return { frames: job.frames };
+      },
+    },
+  );
+  assert.equal(compositions.length, 2);
+  const produced = ctx.store.getItem(item.id);
+  assert.equal(produced?.status, 'revision');
+  assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
+  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  assert.match(visualEvents(ctx, item.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
+});
+
+test('pase visual del reel grabado: si el pase falla, el reel sigue con el primer render y el aviso', async () => {
+  const { ctx, item, compositions } = await recordedReel(() => placed, undefined, '', () => {
+    throw new Error('sin cuota');
+  });
+  assert.equal(compositions.length, 1);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.match(visualEvents(ctx, item.id)[0].detail, /Revisión visual pendiente: falló el pase del agente/);
+});
+
+test('pase visual del reel grabado: un error generalizable queda como aprendizaje pendiente de formato reel', async () => {
+  const learning = 'Las etiquetas largas desbordan su rectángulo: dales más ancho.';
+  const { ctx, item } = await recordedReel(() => placed, undefined, '', () => footageLooked({ boxes: correctedBoxes, learning }));
+  const [pending] = ctx.store.listLearnings('pendiente');
+  assert.equal(pending.text, learning);
+  assert.deepEqual(pending.scope, { kind: 'formato', value: 'reel' });
+  assert.equal(pending.item_id, item.id);
+});
+
+test('pase visual del reel grabado: una revisión pedida por la persona vuelve a pasar por el pase visual', async () => {
+  const { ctx, item, looks, app, headers } = await recordedReel(() => placed);
+  await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ status: 'ajustes', notes: 'Cambia el hook.' }),
+  });
+  await ctx.queue.work();
+  assert.equal(looks.length, 2);
+  assert.equal(ctx.store.listEvents(item.id).filter((event) => event.kind === 'revision-visual').length, 2);
 });
 
 test('POST /api/items y el planner aceptan y descartan las mismas piezas', async () => {
