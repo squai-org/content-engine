@@ -13,13 +13,13 @@
 html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--canvas); }
 #root { --bg: #F4F6FF; --fg: #0A0C1A; position: relative; width: 1080px; height: 1920px; overflow: hidden; color: var(--fg); font-family: var(--body); background: var(--bg); }
 #stage { position: absolute; inset: 0; overflow: hidden; }
-.mark { position: relative; display: inline-block; padding: 0 0.16em; margin: 0 -0.06em; white-space: nowrap; color: var(--mid); }
+/* El resaltado parte línea como el resto del texto: nunca se sale del lienzo; cada línea lleva su fondo. */
+.mark { padding: 0 0.16em; margin: 0 -0.06em; border-radius: 0.3em; color: var(--mid); background: var(--hl); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .mask { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: 0.12em; margin-bottom: -0.12em; }
 .mask > * { display: inline-block; }
 .swap { display: inline-grid; overflow: hidden; vertical-align: bottom; }
 .swap > * { grid-area: 1 / 1; }
 .ghost { position: absolute; z-index: 5; visibility: hidden; }
-.mark::before { content: ''; position: absolute; inset: 0.08em 0 0.02em; z-index: -1; border-radius: 0.3em; background: var(--hl); }
 #closing { position: absolute; inset: 0; z-index: 10; display: flex; flex-direction: column; justify-content: center; gap: 56px; padding: 0 90px; background: var(--main); color: var(--mid); visibility: hidden; }
 #closing .logo-card { align-self: flex-start; padding: 28px 40px; border-radius: 48px; background: var(--canvas); }
 #logo { display: block; width: 420px; height: auto; }

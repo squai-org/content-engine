@@ -903,10 +903,16 @@ export function ctaWordViolations(word: string, recent: string[]): string[] {
   return [];
 }
 
-/** El ritmo de lectura en pantalla: 2,5 palabras por segundo, por las palabras largas del español. */
-const WORDS_PER_SECOND = 2.5;
-const MIN_BEAT_SECONDS = 1.5;
-const MIN_CLOSING_SECONDS = 3;
+/**
+ * El ritmo de lectura en pantalla: 2 palabras por segundo, más lento que un subtítulo (unas 2,8 en
+ * español a 17 caracteres por segundo), porque el texto compite con la ilustración y quien mira no lo
+ * espera; es el ritmo de los subtítulos infantiles (13 caracteres por segundo).
+ */
+const WORDS_PER_SECOND = 2;
+/** Lo que tarda el texto en entrar y en que el ojo lo encuentre, antes de poder leerlo. */
+const ENTRY_SECONDS = 1;
+const MIN_BEAT_SECONDS = 2.5;
+const MIN_CLOSING_SECONDS = 5;
 const MAX_HOOK_BEAT_WORDS = 5;
 const MAX_BEAT_WORDS = 10;
 export const REEL_SECONDS = { min: 25, max: 35 };
@@ -916,11 +922,13 @@ const wordCount = (text: string): number => text.replace(/\[\[|\]\]/g, '').split
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /**
- * Los segundos de un beat: su texto a 2,5 palabras por segundo, mínimo 1,5 s; +1 s si muestra un
- * mecanismo o un personaje; el cierre, al menos 3 s.
+ * Los segundos de un beat: 1 s de entrada más su texto a 2 palabras por segundo, mínimo 2,5 s; +1 s si
+ * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA,
+ * y dura al menos 5 s.
  */
-export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters'>): number {
-  const reading = Math.max(MIN_BEAT_SECONDS, wordCount(beat.text) / WORDS_PER_SECOND);
+export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>): number {
+  const words = wordCount(beat.text) + (beat.role === 'cierre' ? wordCount(beat.cta) + 1 : 0);
+  const reading = Math.max(MIN_BEAT_SECONDS, ENTRY_SECONDS + words / WORDS_PER_SECOND);
   const seconds = reading + (beat.role === 'mecanismo' || beat.characters.length ? 1 : 0);
   return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
 }

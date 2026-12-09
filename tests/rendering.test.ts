@@ -105,13 +105,13 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
   assert.equal(job.height, 1350);
   assert.equal(job.data.service, 'One');
   assert.deepEqual(job.data.beats.map((beat) => beat.text), beats.map((beat) => beat.text));
-  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 3, 7, 11, 16, 20, 24]);
-  assert.equal(job.data.duration, 27);
+  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 4.5, 8.5, 12.5, 17.5, 21.5, 25.5]);
+  assert.equal(job.data.duration, 31.5);
   assert.equal(job.data.cta_word, 'AGENTE');
   assert.equal(job.composition, reel.composition);
   assert.deepEqual(steps, [
     'Renderizando láminas: 3 · prueba.html',
-    'Renderizando video: 7 beats · 27 s · prueba.html',
+    'Renderizando video: 7 beats · 32 s · prueba.html',
   ]);
 
   const aborted = new AbortController();
@@ -256,7 +256,7 @@ test(
           };
         }, time);
       assert.deepEqual(errors, []);
-      assert.equal(await page.evaluate(() => (window as unknown as { __timelines: Record<string, { duration(): number }> }).__timelines.main.duration()), 27);
+      assert.equal(await page.evaluate(() => (window as unknown as { __timelines: Record<string, { duration(): number }> }).__timelines.main.duration()), 31.5);
       const shown = beats.slice(0, -1);
       for (const [index, beat] of shown.entries()) {
         const state = await at(data.beats[index].start + beat.seconds / 2);
@@ -343,10 +343,10 @@ test(
 );
 
 /** Abre el marco con `composition` sobre el guion concepto, sin red y con la política del render; `at` mueve el timeline y lee la página. */
-async function openMarco(composition: string) {
+async function openMarco(composition: string, data = compositionData('One', beats, 'AGENTE')) {
   const marco = readFileSync(MARCO_PATH, 'utf8');
   const html = localGsap(
-    withoutNetwork(buildCompositionHtml(marco, '', compositionData('One', beats, 'AGENTE'), composition)),
+    withoutNetwork(buildCompositionHtml(marco, '', data, composition)),
     `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
   );
   const browser = await chromium.launch({ executablePath: shell });
@@ -365,7 +365,7 @@ async function openMarco(composition: string) {
 }
 
 test('el fondo pasa a oscuro en la tensión y vuelve a claro, con una transición continua', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
-  // Concepto: gancho 0-3, tensión 3-7, definición 7-11.
+  // Concepto: gancho 0-4,5, tensión 4,5-8,5, definición 8,5-12,5.
   const { browser, errors, at } = await openMarco('');
   try {
     const tone = () => {
@@ -375,15 +375,15 @@ test('el fondo pasa a oscuro en la tensión y vuelve a claro, con una transició
     const light = { background: 'rgb(244, 246, 255)', color: 'rgb(10, 12, 26)' };
     const dark = { background: 'rgb(10, 12, 26)', color: 'rgb(244, 246, 255)' };
     assert.deepEqual(await at(0, tone), light);
-    assert.deepEqual(await at(2.9, tone), light);
-    const entering = await at(3.3, tone);
+    assert.deepEqual(await at(4.4, tone), light);
+    const entering = await at(4.8, tone);
     assert.notDeepEqual(entering, light);
     assert.notDeepEqual(entering, dark);
-    assert.deepEqual(await at(5, tone), dark);
-    const leaving = await at(7.3, tone);
+    assert.deepEqual(await at(6.5, tone), dark);
+    const leaving = await at(8.8, tone);
     assert.notDeepEqual(leaving, light);
     assert.notDeepEqual(leaving, dark);
-    assert.deepEqual(await at(9, tone), light);
+    assert.deepEqual(await at(10.5, tone), light);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -516,13 +516,13 @@ test(
       for (const color of services.match(/#[0-9a-f]{6}/gi) ?? []) assert.ok(system.includes(color), `sistema-de-video trae ${color}`);
       assert.doesNotMatch(system, /palabra por palabra|40 s|Texto siempre Midnight|nada se mueve/i);
       // Tensión en oscuro dentro del ejemplo: el texto del beat se lee claro sobre fondo oscuro.
-      const tension = await at(5, () => {
+      const tension = await at(6.5, () => {
         const say = document.querySelector('#stage [data-beat="1"] .say') as Element;
         return [getComputedStyle(document.getElementById('root') as Element).backgroundColor, getComputedStyle(say).color];
       });
       assert.deepEqual(tension, ['rgb(10, 12, 26)', 'rgb(244, 246, 255)']);
       // En la tensión Sofi ya cambió de la sorpresa a la preocupación.
-      const face = await at(5, () =>
+      const face = await at(6.5, () =>
         [...document.querySelectorAll('#sofi-tension .peep-face')]
           .filter((part) => getComputedStyle(part).visibility !== 'hidden')
           .map((part) => (part as SVGElement).dataset.face),
@@ -572,7 +572,7 @@ test(
       const broken = await verifyComposition(shell, marcoPage('<script>boom();</script>'), job);
       assert.ok('errors' in broken && broken.errors.some((error) => /Error de JavaScript en la página: .*boom/.test(error)));
       const longer = await verifyComposition(shell, marcoPage('<script>MARCO.timeline.set({}, {}, 40);</script>'), job);
-      assert.deepEqual(longer, { errors: ['El timeline dura 40 s; el guion dura 27 s.'] });
+      assert.deepEqual(longer, { errors: ['El timeline dura 40 s; el guion dura 31.5 s.'] });
       const unregistered = await verifyComposition(shell, marcoPage('<script>delete window.__timelines.main;</script>'), job);
       assert.deepEqual(unregistered, { errors: ['El timeline main no está registrado en window.__timelines.'] });
     } finally {
@@ -673,3 +673,23 @@ test(
     }
   },
 );
+
+test('la escena de cierre no corta un resaltado largo: todo su texto queda dentro del lienzo', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  // El caso real: el nombre del curso resaltado no cabe en una línea a 104 px.
+  const closing = { ...beats[beats.length - 1], text: 'Practícalo en [[Fundamentos de IA Generativa]]', cta: 'Escribe IA por mensaje para inscribirte' };
+  const data = compositionData('Learn', [...beats.slice(0, -1), closing], 'IA');
+  const { browser, errors, at } = await openMarco('', data);
+  try {
+    const overflow = () =>
+      [...document.querySelectorAll('#closing *')]
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.width > 0 && (box.left < 0 || box.right > 1080);
+        })
+        .map((element) => `${element.id || element.className || element.tagName} ${Math.round(element.getBoundingClientRect().left)}–${Math.round(element.getBoundingClientRect().right)}`);
+    assert.deepEqual(await at(data.duration, overflow), []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});

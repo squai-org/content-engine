@@ -199,19 +199,19 @@ const beat = (role: BeatRole, count: number, extra: Record<string, unknown> = {}
 const cierre = beat('cierre', 5, { cta: 'Escribe AGENTE por mensaje' });
 
 /**
- * Guiones válidos de cada variante. El concepto dura 27 s: gancho 2 + 1 (personaje), tensión 4,
- * definición 4, mecanismo 4 + 1, ejemplo 4, remate 4 y cierre 3 (mínimo).
+ * Guiones válidos de cada variante. El concepto dura 31,5 s: gancho 3,5 + 1 (personaje), tensión 4,
+ * definición 4, mecanismo 4 + 1, ejemplo 4, remate 4 y cierre 6 (5 palabras, 4 de CTA y la palabra).
  */
 export const guiones = {
   concepto: {
     variant: 'concepto',
     beats: [
       beat('gancho', 5, { characters: ['sofi: sorpresa'] }),
-      beat('tension', 10),
-      beat('definicion', 10),
-      beat('mecanismo', 10),
-      beat('ejemplo', 10),
-      beat('remate', 10),
+      beat('tension', 6),
+      beat('definicion', 6),
+      beat('mecanismo', 6),
+      beat('ejemplo', 6),
+      beat('remate', 6),
       cierre,
     ],
   },
@@ -219,11 +219,11 @@ export const guiones = {
     variant: 'mito-verdad',
     beats: [
       beat('gancho', 5),
-      beat('mito', 10, { characters: ['nico: preocupacion'] }),
-      beat('verdad', 10),
-      beat('verdad', 10),
-      beat('ejemplo', 10),
-      beat('remate', 10),
+      beat('mito', 6, { characters: ['nico: preocupacion'] }),
+      beat('verdad', 6),
+      beat('verdad', 6),
+      beat('ejemplo', 6),
+      beat('remate', 6),
       cierre,
     ],
   },
@@ -231,11 +231,11 @@ export const guiones = {
     variant: 'antes-despues',
     beats: [
       beat('gancho', 5),
-      beat('antes', 10, { characters: ['sofi: agobio'] }),
-      beat('antes', 10),
-      beat('despues', 10),
-      beat('despues', 10),
-      beat('remate', 10),
+      beat('antes', 6, { characters: ['sofi: agobio'] }),
+      beat('antes', 6),
+      beat('despues', 6),
+      beat('despues', 6),
+      beat('remate', 6),
       cierre,
     ],
   },
