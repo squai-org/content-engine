@@ -229,7 +229,8 @@ test(
   { skip: shell ? false : 'no hay headless shell de playwright' },
   async () => {
     const marco = readFileSync(join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'reel-marco.html'), 'utf8');
-    const composition = readFileSync(join(import.meta.dirname, '..', 'src', 'server', 'reel-sample.html'), 'utf8');
+    // Como en el render: los personajes declarados llegan ensamblados.
+    const composition = assembleCharacters(readFileSync(join(import.meta.dirname, '..', 'src', 'server', 'reel-sample.html'), 'utf8'));
     const data = compositionData('One', beats, 'AGENTE');
     const html = localGsap(buildCompositionHtml(marco, '', data, composition), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
     const browser = await chromium.launch({ executablePath: shell });
