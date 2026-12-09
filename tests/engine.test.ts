@@ -1945,9 +1945,9 @@ test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decor
   assert.deepEqual(ctx.workspace.missingTemplates(), []);
 });
 
-test('una composición vacía se reintenta con el motivo y, si insiste, la pieza queda en error sin video', async () => {
+test('una composición vacía se reintenta con el motivo y, si insiste, la pieza queda en error sin video ni reintentos de la cola', async () => {
   const prompts: string[] = [];
-  const { ctx, compositions, clock } = setup(async ({ agent, prompt }) => {
+  const { ctx, compositions } = setup(async ({ agent, prompt }) => {
     if (agent !== 'animador') return reelProposal;
     prompts.push(prompt);
     return { composition: '  ' };
@@ -1956,13 +1956,10 @@ test('una composición vacía se reintenta con el motivo y, si insiste, la pieza
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /La composición está vacía/);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    clock.advance(3600000);
-    await ctx.queue.work();
-  }
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.match(failed?.error ?? '', /La composición incumple reglas: La composición está vacía/);
+  assert.equal(ctx.store.listJobs()[0].attempts, 1);
   assert.equal(compositions.length, 0);
 });
 
@@ -2103,7 +2100,8 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
     {},
     { compose: async (job) => (broken ? { errors: ['El timeline main no está registrado en window.__timelines.'] } : { frames: job.frames }) },
   );
-  // Primera producción: no hay versión que conservar, la pieza queda en error y se puede volver a producir.
+  // Primera producción: la pieza queda en error sin video, pero con su guion y la última composición,
+  // así la persona pide un ajuste concreto del movimiento (o la vuelve a producir).
   broken = true;
   const first = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   await ctx.queue.work();
@@ -2114,7 +2112,20 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   assert.equal(compositions.length, 3);
   assert.equal(ctx.store.listJobs()[0].status, 'failed');
   assert.equal(failed.assets.length, 0);
+  assert.deepEqual(failed.spec?.guion?.beats.map((beat) => beat.text), guiones.concepto.beats.map((beat) => beat.text));
+  assert.equal(failed.spec?.composition, '<section>intento 3</section>');
   assert.ok(lifecycle.allowed(failed).runs.includes('produce'));
+  // Sin video no se aprueba; sí se pasa a revisión para pedir el ajuste.
+  assert.deepEqual(lifecycle.allowed(failed).moves, ['idea', 'revision']);
+  broken = false;
+  lifecycle.edit(ctx, first.id, { status: 'revision' });
+  lifecycle.edit(ctx, first.id, { annotations: [{ target: 'general', text: 'Sin el contador del beat 2' }], status: 'ajustes' });
+  await ctx.queue.work();
+  const adjusted = ctx.store.getItem(first.id) as Item;
+  assert.equal(adjusted.status, 'revision');
+  assert.equal(adjusted.assets.length, 1);
+  assert.match(prompts[3], /Composición actual:\n<section>intento 3<\/section>/);
+  assert.match(prompts[3], /Sin el contador del beat 2/);
 
   // Con una versión que ya renderizó, el ajuste que falla deja la pieza en error con su video, y la persona pide otro ajuste.
   broken = false;
@@ -2184,15 +2195,11 @@ for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS
 }
 
 test('una composición que sigue con un script externo deja la pieza en error con el motivo y sin render', async () => {
-  const { ctx, compositions, clock } = setup(async ({ agent }) =>
+  const { ctx, compositions } = setup(async ({ agent }) =>
     agent === 'animador' ? { composition: '<script src="https://cdn.example.com/x.js"></script>' } : reelProposal,
   );
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   await ctx.queue.work();
-  for (let attempt = 0; attempt < 2; attempt++) {
-    clock.advance(3600000);
-    await ctx.queue.work();
-  }
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.match(failed?.error ?? '', /La composición incumple reglas: .*<script src>/);
@@ -2331,7 +2338,9 @@ test('pase visual del reel: una corrección válida se renderiza una vez más y 
   assert.equal(compositions.length, 2);
   assert.equal(compositions[0].composition, VALID_COMPOSITION);
   assert.equal(compositions[1].composition, CORRECTED);
-  assert.equal(compositions[1].path, compositions[0].path);
+  // La corrección va a su propio archivo: el primer render queda intacto hasta que la corrección sale bien.
+  assert.notEqual(compositions[1].path, compositions[0].path);
+  assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(item?.assets[0] ?? '?'));
   assert.equal(item?.spec?.composition, CORRECTED);
   const [event] = lookEvents(ctx, item!.id);
   assert.equal(event.kind, 'revision-visual');
@@ -2369,6 +2378,23 @@ test('pase visual del reel: si la corrección falla al verificarse, queda el pri
   assert.equal(item?.spec?.composition, VALID_COMPOSITION);
   assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
   assert.ok(!ctx.store.listEvents(item!.id).some((event) => event.kind === 'correccion'));
+});
+
+test('pase visual del reel: si el segundo render se cae por cualquier motivo, queda el primer render intacto con el aviso', async () => {
+  const { ctx, item, compositions } = await reelLook(
+    () => looked({ composition: CORRECTED }),
+    {
+      compose: async (job) => {
+        if (job.composition === CORRECTED) throw new Error('ffmpeg terminó con código 1');
+        return { frames: job.frames };
+      },
+    },
+  );
+  assert.equal(item?.status, 'revision');
+  assert.equal(compositions.length, 2);
+  assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(item?.assets[0] ?? '?'));
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
 });
 
 test('pase visual del reel: si el pase falla, el reel sigue con el primer render y el aviso', async () => {

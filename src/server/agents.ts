@@ -10,9 +10,10 @@ import {
   annotationUnit,
   appliedRules,
   asksText,
+  type Beat,
   BEAT_ROLES,
   buildEdit,
-  compositionProblems,
+  compositionViolations,
   conversionsSummary,
   CTA_WORD_WINDOW,
   ctaWordViolations,
@@ -63,7 +64,7 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
-import { characterCatalog, compositionCharacterProblems, guionCharacterViolations } from './characters.ts';
+import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo } from './workspace.ts';
@@ -577,13 +578,14 @@ function recomposed(item: Item, output: Revision): Revision {
   };
 }
 
-/**
- * La revisión de un reel animado. Si las anotaciones son solo visuales (las generales las clasifica el
- * revisor; una del copy, del guion o de un beat es de texto) el guion, el copy y la palabra de CTA son los actuales: el servidor toma del revisor solo
- * las reglas y el aprendizaje. Con una de texto o estructura, la respuesta tal cual.
- */
+/** Si las anotaciones son solo visuales: las generales las clasifica el revisor; una del copy, del guion o de un beat es de texto. */
 const askedVisual = (item: Item, output: Revision): boolean => !asksText(item.annotations) && output.scope === 'visual';
 
+/**
+ * La revisión de un reel animado. Si las anotaciones son solo visuales el guion, el copy y la palabra de
+ * CTA son los actuales: el servidor toma del revisor solo las reglas y el aprendizaje. Con una de texto o
+ * estructura, la respuesta tal cual.
+ */
 function guionScoped(item: Item, output: Revision): Revision {
   if (!askedVisual(item, output) || !item.spec?.guion) return output;
   return {
@@ -1177,20 +1179,66 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
   };
+  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord } : null;
   const draw = template && rerender
-    ? guion
-      ? animatedRender(run, item, template, spec, ctaWord)
+    ? reel
+      ? async (files: Files) => {
+          const animated = await animatedRender(reel, files);
+          spec.composition = animated.composition;
+          return animated.assets;
+        }
       : lookedRender(run, item, template, spec.slides)
     : undefined;
-  return lifecycle.recordVersion(ctx, item, { copy: proposal.copy, cta_word: ctaWord, spec, render: draw }, run.signal);
+  const version = { copy: proposal.copy, cta_word: ctaWord, spec };
+  try {
+    return await lifecycle.recordVersion(ctx, item, { ...version, render: draw }, run.signal);
+  } catch (error) {
+    // La primera producción de un reel que no se pudo renderizar guarda igual su guion y su última
+    // composición, sin video: la persona pide un ajuste concreto y el animador parte de ahí.
+    if (error instanceof UnrenderedComposition && item.iteration === 0 && !run.signal?.aborted) {
+      await lifecycle.recordVersion(ctx, item, { ...version, spec: { ...spec, composition: error.composition }, render: async () => [] });
+    }
+    throw error;
+  }
 }
 
 /** El agente que escribe la composición de un reel animado: corre dentro de la ejecución del productor o del revisor. */
 const ANIMATOR = 'animador';
 
-type Animation = { composition: string };
+/** Lo que responde el animador al escribir la composición. */
+type CompositionAnswer = { composition: string };
 
-const ANIMATION_SCHEMA = {
+/** Un reel animado que el animador compone y el servidor renderiza: la pieza, su marco, los beats del guion y la palabra de CTA. */
+type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string };
+
+/** El render de un reel animado junto con la composición con que se hizo. */
+type ComposedReel = Rendered & { composition: string };
+
+/** El reel no se pudo renderizar ni tras las correcciones automáticas; trae la última composición. */
+class UnrenderedComposition extends FinalError {
+  readonly composition: string;
+
+  constructor(message: string, composition: string) {
+    super(message);
+    this.composition = composition;
+  }
+}
+
+/** Las reglas de una composición del animador: las del HTML y, si las cumple, que sus personajes y logos existan. */
+function animatorViolations(composition: unknown): string[] {
+  const problems = compositionViolations(composition);
+  return problems.length ? problems : compositionCharacterViolations(composition as string);
+}
+
+const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.service, reel.beats, reel.ctaWord);
+
+/** Renderiza la composición del reel dentro de su marco, en `files`. */
+async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
+  const content = { service: reel.item.service, beats: reel.beats, composition, cta_word: reel.ctaWord };
+  return { ...(await rendered(reel.run, reel.template, content)(files)), composition };
+}
+
+const COMPOSITION_SCHEMA = {
   type: 'object',
   properties: { composition: { type: 'string' } },
   required: ['composition'],
@@ -1252,20 +1300,20 @@ function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData, co
   ].filter(Boolean).join('\n\n');
 }
 
-/** Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución falla con el motivo. */
-async function animate(run: Run, item: Item, data: CompositionData, correction?: Correction): Promise<string> {
+/**
+ * Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución
+ * falla de una vez con el motivo: reintentarla entera volvería a pagar al animador por lo mismo.
+ */
+async function animate(reel: ReelJob, correction?: Correction): Promise<string> {
   const failure = 'La composición incumple reglas';
-  const { answers, problems } = await askChecked<Animation>(run, {
+  const { answers, problems } = await askChecked<CompositionAnswer>(reel.run, {
     agent: ANIMATOR,
-    prompt: animatePrompt(run.ctx, item, data, correction),
-    schema: ANIMATION_SCHEMA,
+    prompt: animatePrompt(reel.run.ctx, reel.item, reelData(reel), correction),
+    schema: COMPOSITION_SCHEMA,
     failure,
-    check: (output) => {
-      const problems = compositionProblems(output?.composition);
-      return problems.length ? problems : compositionCharacterProblems(output.composition);
-    },
+    check: (output) => animatorViolations(output?.composition),
   });
-  if (problems.length) throw new Error(`${failure}: ${problems.join(' ')}`);
+  if (problems.length) throw new FinalError(`${failure}: ${problems.join(' ')}`);
   return answers[answers.length - 1].composition;
 }
 
@@ -1273,24 +1321,23 @@ async function animate(run: Run, item: Item, data: CompositionData, correction?:
  * El reel animado renderizado y verificado: el animador escribe la composición para los beats del guion
  * y el servidor la renderiza dentro del marco. Si el render encuentra errores técnicos, el animador los
  * recibe tal cual y corrige, hasta `MAX_CORRECTIONS` veces, cada una en el historial; si persisten, la
- * ejecución falla de una vez con el motivo. `spec` queda con la composición del render; devuelve sus
- * assets y el frame clave de cada beat.
+ * ejecución falla de una vez con el motivo y la última composición. Devuelve el render con su
+ * composición: sus assets y el frame clave de cada beat.
  */
-async function verifiedAnimation(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string, files: Files): Promise<Rendered> {
-  const beats = spec.guion?.beats ?? [];
-  const data = compositionData(item.service, beats, ctaWord);
+async function verifiedAnimation(reel: ReelJob, files: Files): Promise<ComposedReel> {
+  const { run, item } = reel;
   let correction: Correction | undefined;
   for (let corrections = 0; ; corrections += 1) {
-    const composition = await animate(run, item, data, correction);
-    spec.composition = composition;
+    const composition = await animate(reel, correction);
     try {
-      return await rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
+      return await renderReel(reel, composition, files);
     } catch (error) {
       if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
       const errors = error.errors.join(' ');
       if (corrections === MAX_CORRECTIONS) {
-        throw new FinalError(
-          `El reel no se pudo renderizar tras ${MAX_CORRECTIONS} correcciones automáticas: ${errors} Pide un ajuste concreto del movimiento o vuelve a producirlo.`,
+        throw new UnrenderedComposition(
+          `El reel no se pudo renderizar tras ${MAX_CORRECTIONS} correcciones automáticas: ${errors} Pasa la pieza a revisión y pide un ajuste concreto del movimiento, o vuelve a producirla.`,
+          composition,
         );
       }
       const detail = `Corrección automática ${corrections + 1} de ${MAX_CORRECTIONS}: ${errors}`;
@@ -1302,18 +1349,16 @@ async function verifiedAnimation(run: Run, item: Item, template: Template, spec:
 }
 
 /** El reel animado renderizado, verificado y, tras un pase visual sobre sus frames, corregido a lo más una vez. */
-function animatedRender(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string): (files: Files) => Promise<string[]> {
-  return assetsOf(async (files) => {
-    const first = await verifiedAnimation(run, item, template, spec, ctaWord, files);
-    return reelLook(run, item, template, spec, ctaWord, files, first);
-  });
+async function animatedRender(reel: ReelJob, files: Files): Promise<ComposedReel> {
+  return reelLook(reel, files, await verifiedAnimation(reel, files));
 }
 
-function reelLookPrompt(ctx: PromptContext, item: Item, spec: Spec, data: CompositionData, frames: string[]): string {
+function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): string {
+  const { beats } = reelData(reel);
   return [
-    contextBrief(ctx, ANIMATOR, item),
-    `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${data.beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
-    `Composición actual:\n${spec.composition}`,
+    contextBrief(reel.run.ctx, ANIMATOR, reel.item),
+    `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
+    `Composición actual:\n${composition}`,
     [
       'Repasa este checklist sobre lo que ves:',
       '1. ¿Hay texto desbordado, cortado o fuera del lienzo?',
@@ -1331,13 +1376,14 @@ function reelLookPrompt(ctx: PromptContext, item: Item, spec: Spec, data: Compos
 /**
  * El pase visual del reel: el animador mira los frames del render y, si corrige la composición, se
  * valida y se renderiza una sola vez más. Si no vio los frames, propuso una composición inválida o la
- * corrección no se pudo renderizar, el reel queda con el primer render y el aviso de revisión pendiente.
- * Un error generalizable queda como aprendizaje pendiente de reel. Nunca hay más de dos renders.
+ * corrección no se pudo renderizar (por cualquier motivo), el reel queda con el primer render y el aviso
+ * de revisión pendiente. La corrección se renderiza en sus propios archivos: el primer render no se toca
+ * hasta que ella sale bien. Un error generalizable queda como aprendizaje pendiente de reel. Nunca hay
+ * más de dos renders.
  */
-async function reelLook(run: Run, item: Item, template: Template, spec: Spec, ctaWord: string, files: Files, first: Rendered): Promise<Rendered> {
-  const beats = spec.guion?.beats ?? [];
-  const data = compositionData(item.service, beats, ctaWord);
-  const current = spec.composition ?? '';
+async function reelLook(reel: ReelJob, files: Files, first: ComposedReel): Promise<ComposedReel> {
+  const { run, item } = reel;
+  const current = first.composition;
   const pend = (reason: string) => {
     log(run, 'step', 'Revisión visual pendiente', reason);
     run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${reason}.`);
@@ -1347,14 +1393,13 @@ async function reelLook(run: Run, item: Item, template: Template, spec: Spec, ct
   try {
     const { answers, problems } = await askChecked<ReelLook>(run, {
       agent: ANIMATOR,
-      prompt: reelLookPrompt(run.ctx, item, spec, data, first.frames),
+      prompt: reelLookPrompt(reel, first),
       schema: REEL_LOOK_SCHEMA,
       dirs: first.frames.length ? [dirname(first.frames[0])] : [],
       failure: 'La revisión visual incumple reglas',
       check: (answer) => {
         if (answer.seen !== true || !answer.composition?.trim()) return [];
-        const problems = compositionProblems(answer.composition);
-        return problems.length ? problems : compositionCharacterProblems(answer.composition);
+        return animatorViolations(answer.composition);
       },
     });
     output = answers[answers.length - 1];
@@ -1374,17 +1419,17 @@ async function reelLook(run: Run, item: Item, template: Template, spec: Spec, ct
     run.ctx.store.addEvent(item.id, 'revision-visual', detail);
     return first;
   }
+  let second: ComposedReel;
   try {
-    const second = await rendered(run, template, { service: item.service, beats, composition, cta_word: ctaWord })(files);
-    spec.composition = composition;
-    const detail = `${output.problems} Composición corregida y renderizada de nuevo.`.trim();
-    log(run, 'step', 'Revisión visual', detail);
-    run.ctx.store.addEvent(item.id, 'revision-visual', detail);
-    return second;
+    second = await renderReel(reel, composition, files.retake());
   } catch (error) {
-    if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
+    if (run.signal?.aborted) throw error;
     return pend('la corrección no se pudo renderizar');
   }
+  const detail = `${output.problems} Composición corregida y renderizada de nuevo.`.trim();
+  log(run, 'step', 'Revisión visual', detail);
+  run.ctx.store.addEvent(item.id, 'revision-visual', detail);
+  return second;
 }
 
 /**

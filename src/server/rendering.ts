@@ -26,13 +26,13 @@ export type Template = TemplateInfo & { html: string };
 /** A recorded video already planned: its edit, where it starts and, in production, its file. */
 export type Footage = { duration: number; edit: Edit; start: number; path?: string };
 /** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
-export type Animation = { beats: Beat[]; composition: string; cta_word: string };
+export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: string };
 /**
  * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
  * sustituye a la foto de cada lámina.
  */
-export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | Animation | { footage: Footage });
+export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
 
 export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };

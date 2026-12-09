@@ -46,6 +46,7 @@ const files: Files = {
   images: (count) => Array.from({ length: count }, (_, index) => `p1/v2-${index + 1}.jpg`),
   frames: (count) => Array.from({ length: count }, (_, index) => `p1/v2-beat-${index + 1}.jpg`),
   path: (asset) => `/media/${asset}`,
+  retake: () => files,
 };
 
 function html(engine: string, formats: string, extra = ''): string {

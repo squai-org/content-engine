@@ -192,7 +192,7 @@ const characterNames = () => BRAND_CHARACTERS.map((entry) => entry.id).join(', '
  * Lo que un beat del guion dice de sus personajes: `sofi`, o `sofi: sorpresa` con una cara o una pose del
  * catálogo. Vacío si existe todo.
  */
-export function guionCharacterProblems(entry: string): string[] {
+function characterEntryViolations(entry: string): string[] {
   const [name, ...rest] = entry.split(':');
   const wanted = rest.join(':').trim();
   if (!brandCharacter(name)) return [`No existe el personaje "${name.trim()}". Personajes de marca: ${characterNames()}.`];
@@ -205,7 +205,7 @@ export function guionCharacterProblems(entry: string): string[] {
 /** Los personajes que declaran los beats del guion; vacío si existen todos. */
 export function guionCharacterViolations(guion: Guion): string[] {
   return guion.beats.flatMap((beat, index) =>
-    beat.characters.flatMap((entry) => guionCharacterProblems(entry).map((problem) => `El beat ${index + 1} (${beat.role}): ${problem}`)),
+    beat.characters.flatMap((entry) => characterEntryViolations(entry).map((problem) => `El beat ${index + 1} (${beat.role}): ${problem}`)),
   );
 }
 
@@ -230,7 +230,7 @@ export const peepTags = (composition: string): PeepTag[] => tags(composition, PE
 export const logoTags = (composition: string): LogoTag[] => tags(composition, LOGO_TAG);
 
 /** Una lista de nombres separados por espacios o comas. */
-export const names = (value = '') => value.split(/[\s,]+/).filter(Boolean);
+const idList = (value = '') => value.split(/[\s,]+/).filter(Boolean);
 /** Los atributos que no son del personaje: pasan tal cual al SVG (id, class, style, data-*). */
 export const PEEP_ATTRIBUTES = ['character', 'head', 'beard', 'poses', 'faces', 'accessory'];
 
@@ -255,13 +255,13 @@ export function resolvePeep({ attributes }: PeepTag): Peep | string[] {
   if (accessoryId && accessoryId !== 'ninguno' && !accessory) {
     problems.push(`${label}: no existe el accesorio "${accessoryId}". Accesorios: ${ACCESSORIES.map((entry) => entry.id).join(', ')}, o "ninguno".`);
   }
-  const poses = names(attributes.poses).map((id) => findPose(id) ?? id);
+  const poses = idList(attributes.poses).map((id) => findPose(id) ?? id);
   if (!poses.length) problems.push(`${label} necesita poses: al menos una pose del catálogo.`);
   for (const entry of poses) if (typeof entry === 'string') problems.push(`${label}: no existe la pose "${entry}".`);
   const known = poses.filter((entry): entry is Pose => typeof entry !== 'string');
   const types = new Set(known.map((entry) => entry.type));
   if (types.size > 1) problems.push(`${label}: sus poses son todas del mismo tipo (pie, sentado o busto); para cambiar de tipo usa otro <peep>.`);
-  const faces = names(attributes.faces).map((id) => findFace(id) ?? id);
+  const faces = idList(attributes.faces).map((id) => findFace(id) ?? id);
   if (!faces.length) problems.push(`${label} necesita faces: al menos una cara del catálogo.`);
   for (const entry of faces) if (typeof entry === 'string') problems.push(`${label}: no existe la cara "${entry}".`);
   if (problems.length || !head) return problems;
@@ -269,7 +269,7 @@ export function resolvePeep({ attributes }: PeepTag): Peep | string[] {
 }
 
 /** Las reglas de los personajes y logos que declara una composición; vacío si existen todos. */
-export function compositionCharacterProblems(composition: string): string[] {
+export function compositionCharacterViolations(composition: string): string[] {
   const peeps = peepTags(composition).flatMap((tag) => {
     const resolved = resolvePeep(tag);
     return Array.isArray(resolved) ? resolved : [];

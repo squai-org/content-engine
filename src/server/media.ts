@@ -26,6 +26,8 @@ export type Files = {
   /** El frame clave de cada beat de un reel animado: se queda junto al video hasta que se limpia la versión. */
   frames: (count: number) => string[];
   path: (asset: string) => string;
+  /** Otros archivos de la misma salida para rehacerla: lo de antes queda intacto hasta que se reemplaza. */
+  retake: () => Files;
 };
 
 type Words = Transcript['words'];
@@ -88,6 +90,7 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
     images: (count) => Array.from({ length: count }, (_, index) => `${prefix}-${index + 1}.jpg`),
     frames: (count) => Array.from({ length: count }, (_, index) => `${prefix}-beat-${index + 1}.jpg`),
     path,
+    retake: () => files(`${prefix}-b`),
   });
   const footage = (id: string) => `${id}/${FOOTAGE}.mp4`;
   const transcriptPath = (id: string) => path(`${id}/${FOOTAGE}.json`);
