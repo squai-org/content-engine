@@ -1977,7 +1977,8 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
 test('un personaje declarado en la composición llega ensamblado como SVG en línea con sus grupos', async () => {
   const peep = '<peep id="sofi" character="Sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" class="hero"></peep>';
   const prompts: Record<string, string> = {};
-  const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
+    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
     prompts[agent] = prompt;
     return agent === 'animador' ? { composition: `<section class="beat">${peep}</section>` } : reelProposal;
   });
@@ -2015,8 +2016,9 @@ test('un personaje, pose, cara o accesorio inexistente en la composición se rec
     '<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>',
     '<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>',
   ];
-  const { ctx, compositions } = setup(async ({ agent, prompt }) => {
+  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
     if (agent !== 'animador') return reelProposal;
+    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
     prompts.push(prompt);
     return { composition: answers[prompts.length - 1] };
   });

@@ -1351,7 +1351,11 @@ async function reelLook(run: Run, item: Item, template: Template, spec: Spec, ct
       schema: REEL_LOOK_SCHEMA,
       dirs: first.frames.length ? [dirname(first.frames[0])] : [],
       failure: 'La revisión visual incumple reglas',
-      check: (answer) => (answer.seen === true && answer.composition?.trim() ? compositionProblems(answer.composition) : []),
+      check: (answer) => {
+        if (answer.seen !== true || !answer.composition?.trim()) return [];
+        const problems = compositionProblems(answer.composition);
+        return problems.length ? problems : compositionCharacterProblems(answer.composition);
+      },
     });
     output = answers[answers.length - 1];
     if (output.seen !== true) return pend('el agente no pudo ver los frames');
