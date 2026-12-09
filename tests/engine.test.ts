@@ -21,6 +21,7 @@ import {
   performanceOf,
   proposalViolations,
 } from '../src/server/domain.ts';
+import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
@@ -2202,4 +2203,115 @@ test('un reel anota sus beats por número y rechaza uno que no existe', async ()
   );
   const saved = lifecycle.edit(ctx, item.id, { annotations: [{ target: 7, text: 'Cierre más claro' }] });
   assert.deepEqual(saved.annotations, [{ target: 7, text: 'Cierre más claro' }]);
+});
+
+/** El pase visual del animador: el que pide los frames de los beats con `seen` en su esquema. */
+const isReelLook = (input: ExecutorInput) => input.agent === 'animador' && isVisualPass(input);
+
+const CORRECTED = `${FONTS}<section data-beat="0" style="font-size: 60px">Corregida</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const looked = (answer: object = {}) => ({ seen: true, composition: '', problems: '', learning: '', ...answer });
+
+async function reelLook(look: (input: ExecutorInput) => object, ports: Parameters<typeof setup>[2] = {}) {
+  const passes: ExecutorInput[] = [];
+  const animations: string[] = [];
+  const { ctx, compositions } = setup(async (input) => {
+    if (input.agent === 'animador' && !isReelLook(input)) animations.push(input.prompt);
+    if (!isReelLook(input)) return input.agent === 'animador' ? { composition: VALID_COMPOSITION } : reelProposal;
+    passes.push(input);
+    return look(input);
+  }, {}, ports);
+  const created = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  return { ctx, item: ctx.store.getItem(created.id), passes, compositions, animations };
+}
+
+const lookEvents = (ctx: Parameters<typeof lifecycle.edit>[0], id: number) =>
+  ctx.store.listEvents(id).filter((event) => event.kind === 'revision-visual' || event.kind === 'aviso');
+
+test('pase visual del reel: corre una vez, mira la carpeta de los frames y, si todo está bien, no renderiza más', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked());
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 1);
+  assert.deepEqual(passes[0].dirs, [dirname(compositions[0].frames[0])]);
+  for (const frame of compositions[0].frames) assert.ok(passes[0].prompt.includes(frame));
+  assert.match(passes[0].prompt, /Read/);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /queda igual/i);
+});
+
+test('pase visual del reel: una corrección válida se renderiza una vez más y queda en la versión', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: CORRECTED, problems: 'El título desborda en el beat 3.' }));
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.equal(compositions[0].composition, VALID_COMPOSITION);
+  assert.equal(compositions[1].composition, CORRECTED);
+  assert.equal(compositions[1].path, compositions[0].path);
+  assert.equal(item?.spec?.composition, CORRECTED);
+  const [event] = lookEvents(ctx, item!.id);
+  assert.equal(event.kind, 'revision-visual');
+  assert.match(event.detail, /El título desborda en el beat 3\./);
+});
+
+test('pase visual del reel: si no vio los frames queda el primer render y el aviso de revisión pendiente', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ seen: false, composition: CORRECTED }));
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 2);
+  assert.equal(compositions.length, 1);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  const [event] = lookEvents(ctx, item!.id);
+  assert.equal(event.kind, 'aviso');
+  assert.match(event.detail, /Revisión visual pendiente: el agente no pudo ver los frames/);
+});
+
+test('pase visual del reel: una corrección inválida se reintenta una vez y, si sigue inválida, queda el primer render con el aviso', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: '<script src="https://cdn.example.com/x.js"></script>' }));
+  assert.equal(passes.length, 2);
+  assert.match(passes[1].prompt, /<script src>/);
+  assert.equal(compositions.length, 1);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: .*incumple reglas/);
+});
+
+test('pase visual del reel: si la corrección falla al verificarse, queda el primer render y nunca hay más de dos renders', async () => {
+  const { ctx, item, passes, compositions } = await reelLook(
+    () => looked({ composition: CORRECTED }),
+    { compose: async (job) => (job.composition === CORRECTED ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
+  );
+  assert.equal(item?.status, 'revision');
+  assert.equal(passes.length, 1);
+  assert.equal(compositions.length, 2);
+  assert.equal(item?.spec?.composition, VALID_COMPOSITION);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
+  assert.ok(!ctx.store.listEvents(item!.id).some((event) => event.kind === 'correccion'));
+});
+
+test('pase visual del reel: si el pase falla, el reel sigue con el primer render y el aviso', async () => {
+  const { ctx, item, compositions } = await reelLook(() => {
+    throw new Error('sin cuota');
+  });
+  assert.equal(item?.status, 'revision');
+  assert.equal(compositions.length, 1);
+  assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: falló el pase del agente/);
+});
+
+test('pase visual del reel: un error generalizable queda como aprendizaje pendiente de formato reel y, aprobado, llega al animador', async () => {
+  const learning = 'Los títulos de más de 6 palabras desbordan: bajar el tamaño del texto.';
+  let looks = 0;
+  const { ctx, item, animations } = await reelLook(() =>
+    ++looks === 1 ? looked({ composition: CORRECTED, problems: 'Desborda.', learning }) : looked(),
+  );
+  const [pending] = ctx.store.listLearnings('pendiente');
+  assert.equal(pending.text, learning);
+  assert.deepEqual(pending.scope, { kind: 'formato', value: 'reel' });
+  assert.equal(pending.item_id, item?.id);
+  assert.equal(item?.spec?.composition, CORRECTED);
+  // Nada se aplica sin aprobación: el animador de la siguiente pieza no lo ve hasta entonces.
+  lifecycle.create(ctx, { title: 'Otro reel', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.ok(!animations[1].includes(learning));
+  learnings.approve(ctx, pending.id, { scope: 'formato', value: 'reel' });
+  lifecycle.create(ctx, { title: 'Un tercer reel', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  assert.ok(animations[2].includes(learning));
 });
