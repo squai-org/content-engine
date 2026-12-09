@@ -87,6 +87,9 @@ export function fakeInstagram() {
 /** Lo que responde el animador al mirar los frames cuando todo está bien. */
 export const look = { seen: true, composition: '', problems: '', learning: '' };
 
+/** Lo que responde el editor al mirar los frames del reel grabado cuando todo está bien: no cambia rectángulos. */
+export const footageLook = { seen: true, boxes: [], problems: '', learning: '' };
+
 /** Lo que responde el animador: la composición de un reel, que va dentro del marco. */
 export const animation = {
   composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
@@ -131,8 +134,11 @@ export function setup(
       const answer = await executor(input);
       // Un executor que no atiende al animador recibe la composición de muestra: el reel sigue su camino.
       const animated = typeof (answer as { composition?: unknown } | null)?.composition === 'string';
-      const looking = 'seen' in ((input.schema as { properties?: object }).properties ?? {});
+      const properties = (input.schema as { properties?: object }).properties ?? {};
+      const looking = 'seen' in properties;
       const seen = typeof (answer as { seen?: unknown } | null)?.seen === 'boolean';
+      // El pase visual del reel grabado: sin respuesta propia, vio los frames y no corrige nada.
+      if (looking && 'boxes' in properties && 'learning' in properties && !seen) return footageLook;
       // El pase visual del animador: sin respuesta propia, vio los frames y no corrige nada.
       const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated ? answer : animation;
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.

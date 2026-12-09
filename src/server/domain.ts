@@ -1370,6 +1370,26 @@ export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): 
   };
 }
 
+/** Los rectángulos que ya lleva el plan, por elemento (`titulo`, `momento-N`): lo inverso de `withBoxes`. */
+export function planBoxes(plan: EditPlan): Map<string, Box> {
+  const boxes = new Map<string, Box>();
+  if (plan.hook_box) boxes.set('titulo', plan.hook_box);
+  plan.moments.forEach((moment, index) => {
+    if (moment.box) boxes.set(`momento-${index + 1}`, moment.box);
+  });
+  return boxes;
+}
+
+/** Si dos juegos de rectángulos ubican igual cada elemento. */
+export function sameBoxes(a: Map<string, Box>, b: Map<string, Box>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [element, box] of a) {
+    const other = b.get(element);
+    if (!other || other.x !== box.x || other.y !== box.y || other.w !== box.w || other.h !== box.h) return false;
+  }
+  return true;
+}
+
 export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
 }
