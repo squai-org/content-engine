@@ -1,12 +1,23 @@
 // Lo mínimo que el workspace necesita para funcionar. Se crea solo lo que falta: nunca se
 // sobrescribe ni se borra un archivo que ya existe. Lo demás (skills, templates, fichas y el
-// contenido de cada base) lo escribe cada quien desde Archivos.
+// contenido de cada base) lo escribe cada quien desde Archivos. El marco del reel animado y la skill
+// del animador van aquí porque sin ellos el reel animado no se puede hacer; viven en `initial/`.
 
-const agent = (name: string, description: string, maxTurns: number, body: string) => `---
+import { readFileSync } from 'node:fs';
+
+const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
+
+const agent = (
+  name: string,
+  description: string,
+  maxTurns: number,
+  body: string,
+  { tools = 'Read, Glob, Grep, Skill, WebSearch, WebFetch', model = 'claude-sonnet-5-5' } = {},
+) => `---
 name: ${name}
 description: ${description}
-tools: Read, Glob, Grep, Skill, WebSearch, WebFetch
-model: claude-sonnet-5-5
+tools: ${tools}
+model: ${model}
 maxTurns: ${maxTurns}
 effort: high
 ---
@@ -28,13 +39,20 @@ export const INITIAL_FILES: Record<string, string> = {
     'productor',
     'Convierte una idea de la parrilla en una propuesta con copy y pieza visual.',
     30,
-    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. Para un reel entregas el guion y las escenas. Si la pieza trae un video grabado, entregas el plan de edición sobre su transcripción.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
+    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. Para un reel animado entregas el guion en beats. Si la pieza trae un video grabado, entregas el plan de edición sobre su transcripción.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
   ),
   '.claude/agents/revisor.md': agent(
     'revisor',
     'Aplica las anotaciones del revisor humano a una propuesta existente.',
     20,
     'Eres el editor de la marca.\n\nRecibes una propuesta y las anotaciones de una persona. Cambias solo lo que piden las anotaciones y conservas el resto igual.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Si una anotación contradice las bases, gana la anotación.',
+  ),
+  '.claude/agents/animador.md': agent(
+    'animador',
+    'Escribe la composición de un reel animado (HTML, SVG y GSAP) dentro del marco, a partir del guion.',
+    30,
+    'Eres el animador de la marca.\n\nRecibes el guion de un reel animado con los segundos de cada beat y escribes su composición: el HTML, SVG y GSAP que van dentro del marco. Tu skill, el sistema de video y los aprendizajes aprobados del formato reel llegan en el mensaje.\n\nEl servidor es dueño del tiempo; tú, del movimiento. El marco pone el lienzo, los colores, las fuentes y la escena de cierre.\n\nDevuelves la composición en tu respuesta; no escribes archivos.',
+    { tools: 'Read, Glob, Grep, Skill', model: 'claude-opus-5-5' },
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
@@ -55,6 +73,10 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
 - reel: sistema-de-video.md
 - reel-grabado: sistema-de-video.md
+
+## animador
+
+- reel: sistema-de-video.md, aprendizajes.md, animador-reel
 `,
   'bases/estrategia.md': base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
   'bases/voz-y-tono.md': base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
@@ -62,4 +84,6 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
   'bases/research.md': base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
   'bases/sistema-de-diseno.md': base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
   'bases/sistema-de-video.md': base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+  'templates/reel-marco.html': initial('reel-marco.html'),
+  '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
 };

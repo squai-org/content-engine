@@ -5,7 +5,7 @@ Los colores y la tipografía de los templates genéricos se definen en `template
 Uso de cada template:
 
 - `carrusel-squai.html`: carruseles de marca. El color cambia con el servicio de la pieza (Grow teal, Learn gold, One periwinkle). Usa `title` con una sola palabra entre `[[ ]]`, `body` como apoyo, `note` como anotación a mano y `source` como fuente.
-- `reel-hyperframes.html`: reels animados, una escena por lámina. Las reglas de video están en `bases/sistema-de-video.md`.
+- `reel-marco.html`: el marco de los reels animados; el animador escribe la composición desde el guion. Las reglas de video están en `bases/sistema-de-video.md`.
 - `video-hyperframes.html`: reels sobre video grabado, con subtítulos y animaciones.
 - `editorial.html`: carruseles y posts con desarrollo.
 - `afirmacion.html`: post de una sola frase de choque.

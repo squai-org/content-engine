@@ -7,6 +7,7 @@ import {
   type Allowed,
   annotationLabel,
   annotationList,
+  annotationUnit,
   type Item,
   type ItemView,
   type Job,
@@ -143,9 +144,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
   const can = allowed(item);
-  const slides = item.spec?.slides.length ?? 0;
-  const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > slides);
-  if (missing) throw new LifecycleError(`La pieza no tiene lámina ${missing.target}.`, 400);
+  const unit = annotationUnit(item);
+  const parts = (unit === 'Beat' ? item.spec?.guion?.beats.length : item.spec?.slides.length) ?? 0;
+  const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
+  if (missing) throw new LifecycleError(`La pieza no tiene ${unit.toLowerCase()} ${missing.target}.`, 400);
   for (const key of changed(item, patch)) {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
@@ -161,7 +163,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       throw new LifecycleError(`No se puede pasar de ${item.status} a ${moved}.`, 409);
     }
     if (!can.moves.includes(moved)) {
-      throw new LifecycleError('La pieza todavía no tiene una versión.', 409);
+      const reason = item.iteration > 0 ? 'La pieza no tiene video ni imágenes que aprobar.' : 'La pieza todavía no tiene una versión.';
+      throw new LifecycleError(reason, 409);
     }
     if (moved === 'ajustes' && !(patch.annotations ?? item.annotations).length) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
@@ -185,7 +188,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
 export function allowed(item: Item): Allowed {
   const content = !CONTENT_LOCKED.includes(item.status);
   return {
-    moves: HUMAN_MOVES[item.status].filter((to) => to === 'idea' || item.iteration > 0),
+    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar.
+    moves: HUMAN_MOVES[item.status].filter(
+      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0)),
+    ),
     runs: (['produce', 'revise'] as const).filter((action) => RUNNABLE_FROM[action].includes(item.status)),
     content,
     format: content && item.iteration === 0,
@@ -257,7 +263,7 @@ export function runFinished(ctx: Context, job: Job): void {
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
-    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations));
+    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
   enter(ctx, item, 'revision');

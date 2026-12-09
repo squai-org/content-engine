@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, reelProposal, setup } from './support.ts';
 
 const BASES = [
   'aprendizajes.md',
@@ -24,7 +24,7 @@ async function harness() {
     if (input.agent === 'planner') return { items: [], research: '' };
     const reel = input.prompt.includes('"formato": "reel"');
     const answer = reel
-      ? { ...proposal, template: 'reel-hyperframes.html', slides: [0, 1, 2].map(() => proposal.slides[0]), script: 'Guion.' }
+      ? structuredClone(reelProposal)
       : structuredClone(proposal);
     return input.agent === 'revisor' ? { ...answer, learning: '' } : answer;
   });
@@ -78,7 +78,8 @@ test('el revisor y el planner reciben las bases de su manifiesto; el research se
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });
   await ctx.queue.work();
 
-  const [productor, revisor, planner] = inputs;
+  // El animador del reel recibe lo suyo: aquí cuentan el productor, el revisor y el planner.
+  const [productor, revisor, planner] = inputs.filter((input) => input.agent !== 'animador');
   assert.deepEqual([productor.agent, revisor.agent, planner.agent], ['productor', 'revisor', 'planner']);
   const reel = ['aprendizajes.md', 'estrategia.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md'];
   assert.deepEqual(received(productor.prompt), reel);

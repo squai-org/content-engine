@@ -62,8 +62,28 @@ Un evento del servidor (arranque, error de una ruta, reintento o fallo de la col
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
-La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos. En el guion de un reel animado, el beat con rol `gancho` es donde esa forma se realiza.
 _Avoid_: hook (en prosa), arquetipo
+
+**Guion**:
+Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (5 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 25 a 35 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
+_Avoid_: script, escenas, storyboard
+
+**Marco**:
+La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+_Avoid_: plantilla del reel (en prosa), template, layout
+
+**Composición**:
+El HTML, SVG y GSAP de un reel animado, escrito a medida para su guion: anima cada beat en su corte sobre el timeline del marco, y el servidor la inserta en el marco y la renderiza. Se guarda con la versión de la pieza.
+_Avoid_: animación (para la composición entera), escenas, HTML del reel
+
+**Personaje**:
+Una figura de Open Peeps (CC0) que aparece en un reel animado: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. Hay dos o tres **personajes de marca** que se repiten entre reels (Sofi, Tomás y Nico), con la cabeza y el pelo fijos. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
+_Avoid_: avatar, mascota, peep (en prosa), ilustración
+
+**Animador**:
+El agente que escribe la composición de un reel animado a partir del guion con los segundos de cada beat. Corre dentro de la producción o la revisión del reel, después del guion; recibe su skill, el sistema de video y los aprendizajes aprobados del formato reel, y devuelve la composición en su respuesta, sin herramientas de escritura.
+_Avoid_: diseñador, motion, productor (el productor escribe el guion)
 
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
@@ -82,7 +102,7 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:

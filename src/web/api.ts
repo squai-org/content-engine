@@ -42,6 +42,7 @@ export {
   DAY_MS,
   FORMATS,
   fromZonedInput,
+  guionText,
   hasBackdrop,
   hasRecordedVideo,
   interactionsOf,

@@ -9,6 +9,9 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES } from './initial-files.ts';
+
+/** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
+const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
   EFFORTS,
@@ -137,6 +140,8 @@ export type TemplateInfo = {
   footage: boolean;
   /** Si la plantilla lleva foto de fondo: su HTML tiene el placeholder de imagen. */
   photo: boolean;
+  /** Si la plantilla es un marco de reel animado: su HTML tiene el lugar de la composición. */
+  marco: boolean;
 };
 
 /** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
@@ -222,6 +227,7 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
     engine: engine && ENGINES.includes(engine) ? engine : 'nativo',
     footage: /<meta name="footage" content="si"/.test(html),
     photo: html.includes('{{image}}'),
+    marco: html.includes('{{composition}}'),
   };
 }
 
@@ -300,7 +306,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return meta ? { name, ...meta } : null;
   }
 
-  /** Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan foto. */
+  /**
+   * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
+   * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+   */
   function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
     return list('templates')
       .map(templateInfo)
@@ -310,7 +319,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           info?.footage === footage &&
           (!info?.photo || format === 'post') &&
           (!backdrop || info?.photo === true) &&
-          (format === 'reel') === (info?.engine === 'hyperframes'),
+          (format === 'reel') === (info?.engine === 'hyperframes') &&
+          (format !== 'reel' || info?.marco === !footage),
       );
   }
 
@@ -424,11 +434,12 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /**
      * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
-     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite.
+     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
+     * agente sin sección en el manifiesto (uno que llegó después, como el animador) recibe la inicial.
      * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
      */
     agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
-      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? {};
+      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
       const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
       const load = (kind: Kind, name: string): Named[] => {
         if (kind === 'bases' && name === LEARNINGS) {

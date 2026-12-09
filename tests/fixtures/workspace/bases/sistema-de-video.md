@@ -1,18 +1,18 @@
 # Sistema de video
 
-Reglas para los reels. El productor escribe las escenas y elige un template de reel; el servidor las anima y exporta el video.
+Reglas para los reels. El productor escribe el guion del reel animado; el servidor lo valida y calcula los segundos de cada beat; el animador escribe la composición, que el servidor inserta en el marco y exporta como video.
 
 ## Formato
 
 | Red | Tamaño | Duración | Archivo |
 | --- | --- | --- | --- |
-| Instagram Reels | 1080×1920, 9:16 | 15 a 40 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
+| Instagram Reels | 1080×1920, 9:16 | 25 a 35 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
 
 ## Templates
 
 | Template | Úsalo para |
 | --- | --- |
-| `reel-hyperframes.html` | Reels animados desde el guion, sin grabación |
+| `reel-marco.html` | El marco de los reels animados: lienzo, marca, timeline y escena de cierre. La composición del animador va dentro |
 | `video-hyperframes.html` | Reels sobre un video grabado, con subtítulos y animaciones |
 
 ## Zonas seguras
@@ -21,35 +21,44 @@ Reglas para los reels. El productor escribe las escenas y elige un template de r
 - Abajo: 460 px libres para el pie, los botones y la descripción.
 - Lados: 90 px.
 
-Todo el texto vive dentro de esa área. El template ya la respeta.
+Todo el texto vive dentro de esa área.
 
-## Estructura
+## Guion
 
-1. Escena 1, gancho: la tesis o la tensión en menos de 8 palabras. Debe entenderse en los primeros 3 segundos.
-2. Escenas intermedias: una idea por escena.
-3. Escena final: la llamada a la acción. El template agrega `squai.io`.
-
-Entre 3 y 9 escenas. La duración de cada una la calcula el servidor según la cantidad de palabras: entre 2,5 y 7 segundos.
-
-## Texto en pantalla
+El reel animado es un guion de beats con rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, remate, cierre, o sus variantes mito → verdad y antes → después). La estructura, las palabras por beat y la duración están en la skill video-reel; el servidor las valida.
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- `title`: máximo 7 palabras. Una sola palabra resaltada con `[[ ]]`, nunca una frase.
-- `body`: máximo 12 palabras. Opcional.
-- `note`: comentario a mano de máximo 6 palabras. Opcional, máximo en dos escenas.
+- El gancho se entiende completo en los primeros 3 segundos: máximo 5 palabras, sin pregunta retórica.
+- Máximo 10 palabras por beat y una idea por beat.
+- El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el marco agrega el logo, `squai.io`, `@heysquai` y la palabra de CTA. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.
+
+## Lenguaje visual
+
+El reel animado se ve como un producto que se explica: poco texto por momento, un fondo tranquilo y elementos que se mueven en función del mensaje. El marco es mínimo (sin fondo decorativo, barra de progreso ni handle fijo); todo lo que se mueve lo escribe el animador con los helpers del marco y la skill animador-reel.
+
+- **Forma.** Redondeada: la forma de marca lleva el radio de 31 %, las tarjetas y burbujas de 48 a 56 px y los chips van en píldora. Sin bordes rectos ni sombras difusas.
+- **Color.** Sigue el servicio de la pieza. Uno o dos colores de marca por beat sobre el fondo tranquilo.
+
+| Servicio | Principal | Suave | Resaltado |
+| --- | --- | --- | --- |
+| Grow | Teal `#44d4c8` | `#c8f1ec` | Gold `#f9c24d` |
+| Learn | Gold `#f9c24d` | `#ffe6a6` | Periwinkle `#8a8ef9` |
+| One | Periwinkle `#8a8ef9` | `#e4e6f7` | Teal `#44d4c8` |
+
+- **Tono.** Fondo claro (`#F4F6FF`) con texto Midnight (`#0A0C1A`) por defecto. En los beats de tensión o de mito el fondo pasa a Midnight y el texto a claro, y vuelve al claro en el primer beat que no es de tensión ni de mito; el marco hace el cambio en el corte, continuo. El cierre lleva el color del servicio.
+- **Tipografías.** Familjen Grotesk 700 para el texto de cada beat, de 96 a 120 px y hasta tres líneas. Atkinson Hyperlegible Next 400 y 600 para la interfaz (chips, tarjetas, mensajes), de 44 px o más. Sin letra manuscrita.
+- **Resaltado.** `[[ ]]` marca la idea central del beat con el color de resaltado del servicio; uno por beat.
+- **Íconos.** Solo cuando cargan un significado que una forma o la interfaz no pueden dar, y como máximo uno por reel. Línea Midnight, sin librerías de íconos ni emojis.
 
 ## Movimiento
 
-- Las palabras del título entran una por una, de abajo hacia arriba.
-- El resaltado se dibuja después del título.
-- La transición entre escenas dura menos de medio segundo y no tapa el texto. La barra superior marca el avance.
-- El movimiento acompaña la lectura: nada se mueve mientras el lector lee el cuerpo.
-- Primera y última escena llevan el color del servicio; las demás, fondo claro.
-
-## Color
-
-Sigue el servicio de la pieza: Grow teal, Learn gold, One periwinkle. Texto siempre Midnight.
+- Cada beat entra en su corte y algo cambia en pantalla cada 2 a 4 segundos. El movimiento explica el mensaje del beat.
+- Continuidad: ningún beat entra con un fundido genérico. Una forma se transforma en la siguiente escena, la cámara empuja hacia un elemento, un círculo abre el siguiente momento desde el elemento que lo provoca o el texto se revela con máscara línea por línea.
+- El gancho se lee completo y quieto desde el primer frame. El remate repite la composición del gancho.
+- Easing: entradas con `power3.out`, transiciones con `power3.inOut` y piezas que aparecen con un rebote corto (`back.out`). Entradas de 0,3 a 0,8 s; después el elemento queda quieto mientras se lee.
+- Interfaz animada pieza por pieza (tarjetas, chips, burbujas de chat, contadores, gráficos que se dibujan) cuando el mensaje muestra un mecanismo o un ejemplo.
+- El cierre lleva el color del servicio y dura al menos 3 segundos.
 
 ## Video grabado
 

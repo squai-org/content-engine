@@ -6,12 +6,12 @@ import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed } from '../src/server/db.ts';
-import { InputError, type Insights, type Item } from '../src/server/domain.ts';
+import { type BeatRole, InputError, type Insights, type Item } from '../src/server/domain.ts';
 import type { Instagram, Publication } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import type { CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
+import type { Composer, CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -84,10 +84,18 @@ export function fakeInstagram() {
   return Object.assign(state, account);
 }
 
+/** Lo que responde el animador al mirar los frames cuando todo está bien. */
+export const look = { seen: true, composition: '', problems: '', learning: '' };
+
+/** Lo que responde el animador: la composición de un reel, que va dentro del marco. */
+export const animation = {
+  composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
+};
+
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
-  ports: { photos?: Photos } = {},
+  ports: { photos?: Photos; compose?: Composer } = {},
 ) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
@@ -120,7 +128,13 @@ export function setup(
     store,
     workspace: fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept }),
     executor: async (input) => {
-      const result = await executor(input);
+      const answer = await executor(input);
+      // Un executor que no atiende al animador recibe la composición de muestra: el reel sigue su camino.
+      const animated = typeof (answer as { composition?: unknown } | null)?.composition === 'string';
+      const looking = 'seen' in ((input.schema as { properties?: object }).properties ?? {});
+      const seen = typeof (answer as { seen?: unknown } | null)?.seen === 'boolean';
+      // El pase visual del animador: sin respuesta propia, vio los frames y no corrige nada.
+      const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated ? answer : animation;
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
       const word = (result as { cta_word?: string } | null)?.cta_word;
       return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
@@ -128,8 +142,10 @@ export function setup(
     renderer: async (jobs) => {
       rendered.push(...jobs);
     },
+    // Por defecto el render sale bien: un frame clave por beat, donde el puerto los dejaría.
     compose: async (job) => {
       compositions.push(job);
+      return ports.compose ? ports.compose(job) : { frames: job.frames };
     },
     photos: ports.photos ?? (async () => PHOTO),
     media: {
@@ -164,3 +180,72 @@ export async function reach(
   if (status === 'revision') return ctx.store.getItem(pieza.id) as Item;
   return lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: scheduledAt });
 }
+
+/** Un texto de `count` palabras: "p1 p2 p3…"; con `[[ ]]` alrededor de la última si `mark`. */
+export function words(count: number, mark = false): string {
+  const list = Array.from({ length: count }, (_, index) => `p${index + 1}`);
+  if (mark) list[count - 1] = `[[${list[count - 1]}]]`;
+  return list.join(' ');
+}
+
+const beat = (role: BeatRole, count: number, extra: Record<string, unknown> = {}) => ({
+  role,
+  text: words(count, role === 'definicion'),
+  visual: `Intención visual de ${role}.`,
+  characters: [] as string[],
+  cta: '',
+  ...extra,
+});
+const cierre = beat('cierre', 5, { cta: 'Escribe AGENTE por mensaje' });
+
+/**
+ * Guiones válidos de cada variante. El concepto dura 27 s: gancho 2 + 1 (personaje), tensión 4,
+ * definición 4, mecanismo 4 + 1, ejemplo 4, remate 4 y cierre 3 (mínimo).
+ */
+export const guiones = {
+  concepto: {
+    variant: 'concepto',
+    beats: [
+      beat('gancho', 5, { characters: ['sofi: sorpresa'] }),
+      beat('tension', 10),
+      beat('definicion', 10),
+      beat('mecanismo', 10),
+      beat('ejemplo', 10),
+      beat('remate', 10),
+      cierre,
+    ],
+  },
+  'mito-verdad': {
+    variant: 'mito-verdad',
+    beats: [
+      beat('gancho', 5),
+      beat('mito', 10, { characters: ['nico: preocupacion'] }),
+      beat('verdad', 10),
+      beat('verdad', 10),
+      beat('ejemplo', 10),
+      beat('remate', 10),
+      cierre,
+    ],
+  },
+  'antes-despues': {
+    variant: 'antes-despues',
+    beats: [
+      beat('gancho', 5),
+      beat('antes', 10, { characters: ['sofi: agobio'] }),
+      beat('antes', 10),
+      beat('despues', 10),
+      beat('despues', 10),
+      beat('remate', 10),
+      cierre,
+    ],
+  },
+};
+
+/** La propuesta de un reel animado: el guion en lugar de las láminas. */
+export const reelProposal = {
+  copy: proposal.copy,
+  cta_word: proposal.cta_word,
+  template: 'reel-marco.html',
+  rules: [],
+  guion: guiones.concepto,
+};
