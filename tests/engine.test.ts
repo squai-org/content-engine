@@ -915,8 +915,17 @@ const placed = {
 };
 const placing = (input: ExecutorInput) => 'boxes' in ((input.schema as { properties?: object }).properties ?? {});
 
-/** Un reel con video grabado producido; `place` responde el paso de ubicación. */
-async function recordedReel(place: (input: ExecutorInput) => unknown) {
+/** Una cara que el motor detecta, con sus puntos en el orden de BlazeFace: ojos, nariz, boca, orejas. */
+type FaceAt = { box: { x: number; y: number; w: number; h: number }; points: { x: number; y: number }[] };
+
+/**
+ * Un reel con video grabado producido; `place` responde el paso de ubicación y `faces`, las caras
+ * que el motor de footage detecta en cada frame (ninguna si no se da).
+ */
+async function recordedReel(
+  place: (input: ExecutorInput) => unknown,
+  faces: (instant: { element: string; at: number }) => FaceAt[] = () => [],
+) {
   const prompts: string[] = [];
   const placements: ExecutorInput[] = [];
   const env = setup(async (input) => {
@@ -930,7 +939,7 @@ async function recordedReel(place: (input: ExecutorInput) => unknown) {
   const original = media.frames;
   media.frames = async (video, wanted, folder, signal) => {
     instants.push(wanted);
-    return original(video, wanted, folder, signal);
+    return (await original(video, wanted, folder, signal)).map((frame) => ({ ...frame, faces: faces(frame) }));
   };
   const app = createApp(env.ctx);
   const headers = { cookie: await login(app) };
@@ -993,6 +1002,56 @@ test('ubicación del reel grabado: un rectángulo fuera de la zona segura, en lo
   assert.match(placements[1].prompt, /`momento-3` mide 200×160: el mínimo es 300×110/);
   assert.deepEqual(compositions[0].data.edit?.hook_box, titleBox);
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
+});
+
+/** Una cara de frente a media altura: ojos en y 420, nariz en 520, boca en 620, orejas en 450. */
+const face: FaceAt = {
+  box: { x: 300, y: 250, w: 500, h: 500 },
+  points: [
+    { x: 450, y: 420 },
+    { x: 650, y: 420 },
+    { x: 550, y: 520 },
+    { x: 550, y: 620 },
+    { x: 320, y: 450 },
+    { x: 780, y: 450 },
+  ],
+};
+
+test('ubicación del reel grabado: un rectángulo sobre ojos, nariz o boca de una cara en cualquiera de sus 3 frames se reintenta con el motivo', async () => {
+  const lowered = { x: 120, y: 700, w: 840, h: 240 };
+  const answers = [placed, { ...placed, boxes: [{ element: 'titulo', ...lowered }, ...placed.boxes.slice(1)] }];
+  // La cara aparece solo en el frame de la mitad del título; la etiqueta y la nota quedan lejos.
+  const { ctx, item, placements, compositions } = await recordedReel(
+    () => answers.shift(),
+    (instant) => (instant.element === 'titulo' && instant.at === 2 ? [face] : []),
+  );
+  assert.match(placements[0].prompt, /evita la caja de la cara/i);
+  assert.match(placements[0].prompt, /frente o borde/);
+  assert.match(placements[0].prompt, /nunca quites un texto/i);
+  assert.equal(placements.length, 2);
+  assert.match(placements[1].prompt, /`titulo` tapa ojos y nariz de una cara en el frame de 2\.00 s/);
+  assert.doesNotMatch(placements[1].prompt, /`momento-\d` tapa/);
+  assert.deepEqual(compositions[0].data.edit?.hook_box, lowered);
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
+});
+
+test('ubicación del reel grabado: tocar la caja de la cara o las orejas no bloquea; la boca sí', async () => {
+  // A mitad de la etiqueta la cara baja: ojos en y 680, nariz en 780, boca en 880, oreja derecha en (320, 710).
+  const lower = { box: { ...face.box, y: 510 }, points: face.points.map((point) => ({ ...point, y: point.y + 260 })) };
+  const overMouth = { x: 400, y: 820, w: 300, h: 110 };
+  const overEar = { x: 90, y: 650, w: 300, h: 110 };
+  const answers = [
+    { ...placed, boxes: [placed.boxes[0], { element: 'momento-1', ...overMouth }, placed.boxes[2]] },
+    { ...placed, boxes: [placed.boxes[0], { element: 'momento-1', ...overEar }, placed.boxes[2]] },
+  ];
+  const { placements, compositions } = await recordedReel(
+    () => answers.shift(),
+    (instant) => (instant.at === 10 ? [lower] : []),
+  );
+  assert.equal(placements.length, 2);
+  assert.match(placements[1].prompt, /`momento-1` tapa boca de una cara en el frame de 10\.00 s/);
+  assert.doesNotMatch(placements[1].prompt, /`(titulo|momento-3)` tapa/);
+  assert.deepEqual(compositions[0].data.edit?.moments[0].box, overEar);
 });
 
 test('ubicación del reel grabado: si los rectángulos siguen inválidos, quedan las posiciones fijas y el aviso', async () => {
