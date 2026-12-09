@@ -67,12 +67,16 @@ export type EditPlan = {
   cta: string;
   moments: { word: number; seconds: number; kind: MomentKind; text: string }[];
 };
+/** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
+export type Box = { x: number; y: number; w: number; h: number };
+/** `hook_box` y el `box` de cada etiqueta o nota son opcionales: sin rectángulo la plantilla usa sus posiciones fijas. */
 export type Edit = {
   hook: string;
+  hook_box?: Box;
   cta: string;
   words: (Word & { strong: boolean })[];
   captions: { start: number; end: number; words: number[] }[];
-  moments: { start: number; seconds: number; kind: MomentKind; text: string }[];
+  moments: { start: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
 };
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
