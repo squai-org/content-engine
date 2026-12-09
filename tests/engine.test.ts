@@ -2426,3 +2426,32 @@ test('pase visual del reel: un error generalizable queda como aprendizaje pendie
   await ctx.queue.work();
   assert.ok(animations[2].includes(learning));
 });
+
+test('un workspace que ya existía recibe el marco y la skill del animador sin perder nada, y el animador tiene su contexto aunque el manifiesto no lo nombre', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prod-'));
+  // Así está producción: la plantilla vieja del reel, un manifiesto sin animador y bases propias.
+  const old = '<!-- reel viejo -->\n<html><head><meta name="formats" content="reel"></head><body>{{data}}</body></html>';
+  const manifest = '# Manifiesto\n\n## productor\n\n- todos: voz-y-tono.md\n- reel: sistema-de-video.md, video-reel\n';
+  mkdirSync(join(root, 'templates'), { recursive: true });
+  mkdirSync(join(root, 'contexto'), { recursive: true });
+  mkdirSync(join(root, 'bases'), { recursive: true });
+  writeFileSync(join(root, 'templates/reel-hyperframes.html'), old);
+  writeFileSync(join(root, 'contexto/manifiesto.md'), manifest);
+  writeFileSync(join(root, 'bases/sistema-de-video.md'), '# Sistema de video\n\nReglas propias del video.\n');
+  const created = ensureInitialFiles(root);
+  assert.ok(created.includes('templates/reel-marco.html'));
+  assert.ok(created.includes('.claude/skills/animador-reel/SKILL.md'));
+  assert.equal(readFileSync(join(root, 'templates/reel-hyperframes.html'), 'utf8'), old);
+  assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
+  assert.equal(readFileSync(join(root, 'bases/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
+
+  const workspace = createWorkspace(root);
+  assert.ok(workspace.templatesFor({ format: 'reel' }).some((template) => template.name === 'reel-marco.html'));
+  const context = workspace.agentContext('animador', 'reel', ['Un aprendizaje aprobado del reel.']);
+  assert.deepEqual(context.skills.map((skill) => skill.name), ['animador-reel']);
+  assert.deepEqual(context.bases.map((base) => base.name), ['sistema-de-video.md', 'aprendizajes.md']);
+  assert.match(context.bases[0].text, /Reglas propias del video/);
+  assert.match(context.bases[1].text, /Un aprendizaje aprobado del reel/);
+  // Lo que el manifiesto sí nombra manda: el productor recibe solo lo suyo.
+  assert.deepEqual(workspace.agentContext('productor', 'reel').bases.map((base) => base.name), ['voz-y-tono.md', 'sistema-de-video.md']);
+});
