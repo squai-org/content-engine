@@ -16,8 +16,6 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 #stage { position: absolute; inset: 0; transform-origin: 50% 38%; background: linear-gradient(160deg, #2b2f52, #0A0C1A); }
 #footage { position: absolute; inset: 0; width: 1080px; height: 1920px; object-fit: cover; }
 #shade { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(10, 12, 26, 0.55), rgba(10, 12, 26, 0) 24%, rgba(10, 12, 26, 0) 52%, rgba(10, 12, 26, 0.72) 82%); }
-#progress { position: absolute; left: 90px; right: 90px; top: 150px; height: 8px; border-radius: 4px; background: rgba(244, 246, 255, 0.3); overflow: hidden; }
-#progress i { display: block; width: 100%; height: 100%; background: var(--canvas); transform-origin: left; transform: scaleX(0); }
 #handle { position: absolute; left: 90px; top: 190px; font-family: var(--head); font-weight: 700; font-size: 40px; letter-spacing: -0.5px; text-shadow: 0 2px 12px rgba(10, 12, 26, 0.5); }
 #hook { position: absolute; left: 90px; right: 90px; top: 300px; font-family: var(--head); font-weight: 700; font-size: 112px; line-height: 1.08; letter-spacing: -0.03em; text-wrap: balance; text-shadow: 0 4px 30px rgba(10, 12, 26, 0.55); visibility: hidden; }
 .w { display: inline-block; }
@@ -30,6 +28,9 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .keyword { left: 90px; top: 620px; max-width: 820px; padding: 22px 44px; border-radius: 40px; background: var(--main); color: var(--mid); font-family: var(--head); font-weight: 700; font-size: 84px; line-height: 1.08; letter-spacing: -0.02em; box-shadow: 0 16px 50px rgba(10, 12, 26, 0.35); transform-origin: left bottom; }
 .keyword.right { left: auto; right: 90px; transform-origin: right bottom; }
 .note { right: 90px; top: 700px; max-width: 620px; font-family: var(--hand); font-size: 62px; line-height: 1.25; text-align: right; text-shadow: 0 2px 14px rgba(10, 12, 26, 0.7); transform-origin: right; }
+#hook.boxed { right: auto; display: flex; flex-direction: column; justify-content: center; }
+.slot { display: flex; align-items: center; }
+.slot > .fit { min-width: 0; max-width: 100%; }
 #cta { position: absolute; left: 60px; right: 60px; bottom: 480px; padding: 44px 50px; border-radius: 52px; background: var(--main); color: var(--mid); box-shadow: 0 20px 60px rgba(10, 12, 26, 0.4); visibility: hidden; }
 #cta b { display: block; font-family: var(--head); font-size: 76px; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
 #cta span { display: block; margin-top: 14px; font-family: var(--head); font-weight: 700; font-size: 46px; }
@@ -41,7 +42,6 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 <video id="footage" class="clip" src="{{footage}}" data-start="0" data-duration="{{duration}}" data-media-start="{{media_start}}" data-track-index="0" data-has-audio="true" playsinline></video>
 </div>
 <div id="shade"></div>
-<div id="progress"><i></i></div>
 <div id="handle">@heysquai</div>
 <h1 id="hook"></h1>
 <div id="cta"><b></b><span>squai.io</span></div>
@@ -71,22 +71,50 @@ const node = (tag, name, text) => {
 if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();
 
 const timeline = gsap.timeline({ paused: true });
-timeline.to("#progress i", { scaleX: 1, duration: total, ease: "none" }, 0);
+
+// Un rectángulo {x, y, w, h} en px del lienzo: el texto se alinea según el lado del lienzo donde cae
+// y la fuente baja hasta que cabe o llega al mínimo de su tipo; si aun así no cabe, desborda.
+const ALIGN = { left: "flex-start", center: "center", right: "flex-end" };
+const alignment = (box) => {
+  const middle = box.x + box.w / 2;
+  return middle < 440 ? "left" : middle > 640 ? "right" : "center";
+};
+const place = (element, box) => {
+  Object.assign(element.style, { left: `${box.x}px`, top: `${box.y}px`, right: "auto", width: `${box.w}px`, height: `${box.h}px`, maxWidth: "none" });
+};
+const shrink = (text, from, min, fits) => {
+  let size = from;
+  text.style.fontSize = `${size}px`;
+  while (size > min && !fits()) {
+    size = Math.max(min, size - 2);
+    text.style.fontSize = `${size}px`;
+  }
+};
+const fitsIn = (text, box) => () => text.offsetWidth <= box.w && text.offsetHeight <= box.h && text.scrollWidth <= text.clientWidth;
 
 const HOOK_SECONDS = Math.min(3, total / 3);
 if (edit.hook) {
   const hook = document.getElementById("hook");
+  const box = edit.hook_box;
+  const text = box ? node("div", "fit") : hook;
+  if (box) {
+    hook.classList.add("boxed");
+    place(hook, box);
+    hook.style.textAlign = alignment(box);
+    hook.append(text);
+  }
   edit.hook.split(/(\[\[.+?\]\])/).filter(Boolean).forEach((part) => {
     const marked = part.startsWith("[[");
-    const holder = marked ? node("span", "mark") : hook;
+    const holder = marked ? node("span", "mark") : text;
     (marked ? part.slice(2, -2) : part).split(/(\s+)/).forEach((word) => {
       if (word.trim()) holder.append(node("span", "w", word));
       else if (word) holder.append(" ");
     });
-    if (marked) hook.append(holder);
+    if (marked) text.append(holder);
   });
+  if (box) shrink(hook, 112, 64, fitsIn(text, box));
   let size = 112;
-  while (size > 64 && hook.scrollWidth > hook.clientWidth) {
+  while (!box && size > 64 && hook.scrollWidth > hook.clientWidth) {
     size -= 4;
     hook.style.fontSize = `${size}px`;
   }
@@ -131,9 +159,23 @@ edit.moments.forEach((moment) => {
     return;
   }
   const note = moment.kind === "note";
-  const box = node("div", `moment ${note ? "note" : `keyword${side % 2 ? " right" : ""}`}`, moment.text);
+  let box;
+  if (moment.box) {
+    const align = alignment(moment.box);
+    const text = node("div", `${note ? "note" : "keyword"} fit`, moment.text);
+    text.style.textAlign = align;
+    box = node("div", "moment slot");
+    place(box, moment.box);
+    box.style.justifyContent = ALIGN[align];
+    box.style.transformOrigin = `${align} center`;
+    box.append(text);
+    root.append(box);
+    shrink(text, note ? 62 : 84, note ? 40 : 48, fitsIn(text, moment.box));
+  } else {
+    box = node("div", `moment ${note ? "note" : `keyword${side % 2 ? " right" : ""}`}`, moment.text);
+    root.append(box);
+  }
   if (!note) side += 1;
-  root.append(box);
   const tilt = note ? -4 : side % 2 ? -3 : 3;
   timeline.set(box, { visibility: "visible" }, at);
   timeline.fromTo(box, { opacity: 0, scale: 0.4, rotation: tilt * 4 }, { opacity: 1, scale: 1, rotation: tilt, duration: 0.45, ease: "back.out(2)" }, at);

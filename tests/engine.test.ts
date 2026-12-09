@@ -877,6 +877,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(preview.footage, true);
   assert.match(preview.slides[0], /"captions":\[/);
   assert.match(preview.slides[0], /data-media-start="0"/);
+  assert.doesNotMatch(preview.slides[0], /id="progress"/);
 });
 
 test('POST /api/items y el planner aceptan y descartan las mismas piezas', async () => {
