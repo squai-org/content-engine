@@ -163,7 +163,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       throw new LifecycleError(`No se puede pasar de ${item.status} a ${moved}.`, 409);
     }
     if (!can.moves.includes(moved)) {
-      throw new LifecycleError('La pieza todavía no tiene una versión.', 409);
+      const reason = item.iteration > 0 ? 'La pieza no tiene video ni imágenes que aprobar.' : 'La pieza todavía no tiene una versión.';
+      throw new LifecycleError(reason, 409);
     }
     if (moved === 'ajustes' && !(patch.annotations ?? item.annotations).length) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
@@ -187,7 +188,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
 export function allowed(item: Item): Allowed {
   const content = !CONTENT_LOCKED.includes(item.status);
   return {
-    moves: HUMAN_MOVES[item.status].filter((to) => to === 'idea' || item.iteration > 0),
+    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar.
+    moves: HUMAN_MOVES[item.status].filter(
+      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0)),
+    ),
     runs: (['produce', 'revise'] as const).filter((action) => RUNNABLE_FROM[action].includes(item.status)),
     content,
     format: content && item.iteration === 0,

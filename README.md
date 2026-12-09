@@ -90,6 +90,8 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 | `{{image_position}}` | Qué parte de la foto se ve: `center` o `N% center`. |
 | `{{align}}` | De qué lado va el texto: `left`, `right` o `center`. |
 | `{{lang}}` | Idioma del HTML, siempre `es`. |
+| `{{data}}`, `{{duration}}` | Solo reels: los datos del reel en JSON y su duración en segundos (ver Reels). |
+| `{{composition}}` | Solo el marco del reel animado: la composición que escribe el animador. |
 
 ### Foto de fondo
 
@@ -103,7 +105,20 @@ Tras el primer render de una plantilla con foto, el agente mira la imagen (pase 
 
 Los reels se exportan con [HyperFrames](https://github.com/heygen-com/hyperframes): el template es un HTML con una línea de tiempo de GSAP registrada en `window.__timelines`, y HyperFrames la recorre cuadro a cuadro hasta un MP4 a 30 fps. Un template de reel lleva `<meta name="engine" content="hyperframes">`.
 
-Cada beat del guion es una escena. El template recibe en `{{data}}` el objeto `service`, `duration` y `scenes` (`role`, `text`, `visual`, `characters`, `cta`, `start`, `seconds`, y `title` con el mismo texto que `text`, para los templates que todavía lo leen), y la duración total en `{{duration}}`. Los segundos de cada beat los calcula el servidor: 2,5 palabras por segundo, mínimo 1,5 s, +1 s si es un mecanismo o lleva personaje y al menos 3 s el cierre.
+El reel animado se hace con un marco: la plantilla que lleva `{{composition}}`, donde va la composición que el animador escribe para el guion. El marco recibe en `{{data}}` el objeto `service`, `duration`, `beats` (cada beat del guion con `role`, `text`, `visual`, `characters`, `cta`, `start` y `seconds`) y `cta_word`, y la duración total en `{{duration}}`. Los segundos de cada beat los calcula el servidor: 2,5 palabras por segundo, mínimo 1,5 s, +1 s si es un mecanismo o lleva personaje y al menos 3 s el cierre. El reel con video grabado usa una plantilla sin `{{composition}}`: recibe `beats` vacío y además `footage` y `edit`.
+
+Antes del video, el servidor abre el marco con la composición en Chromium y verifica que no haya errores de JavaScript, que el timeline `main` exista y que dure lo que el guion; si falla, el animador corrige con el error exacto, hasta dos veces. Si sigue fallando en la primera producción, la pieza queda en error sin video pero con su guion y la última composición: se pasa a revisión y se pide un ajuste concreto del movimiento, o se vuelve a producir.
+
+#### Workspace que ya existía
+
+El marco (`templates/reel-marco.html`) y la skill del animador (`.claude/skills/animador-reel`) son archivos iniciales: un workspace que no los tiene los recibe al arrancar, sin tocar lo demás. Si el manifiesto no tiene sección `## animador`, el animador recibe la del manifiesto inicial (su skill, `sistema-de-video.md` y los aprendizajes aprobados del reel). La plantilla vieja `reel-hyperframes.html` queda en el workspace pero ya no se ofrece para el reel animado; se puede borrar desde Archivos.
+
+Estos archivos de un workspace existente traen reglas del reel anterior al marco y se actualizan a mano desde Archivos (los del workspace de pruebas, en `tests/fixtures/workspace`, sirven de referencia):
+
+- `bases/sistema-de-video.md`: colores del marco por servicio, tono oscuro en tensión y mito, sin «palabra por palabra», sin el tope de 40 s, sin «texto siempre Midnight».
+- `bases/estrategia.md`: el reel animado va sin voz en off y la oferta en la escena de cierre.
+- La skill `video-reel`: el guion en beats (variante, roles, personajes) en lugar de escenas.
+- La skill `estrategia-parrilla`: el reel animado sin voz y la oferta en el cierre.
 
 En Templates, la vista previa de un reel tiene controles de reproducción, y «Exportar muestra» genera un MP4 de prueba. El aviso del render aparece en toda la app.
 

@@ -100,7 +100,7 @@ function logoSvg(logo: Part, attributes: Record<string, string>): string {
 
 /**
  * La composición con sus personajes y logos ensamblados como SVG en línea. Un nombre que no existe es un
- * error: la composición ya pasó por `compositionProblems` antes de llegar aquí.
+ * error: la composición ya pasó por `compositionViolations` antes de llegar aquí.
  */
 export function assembleCharacters(composition: string): string {
   let index = 0;

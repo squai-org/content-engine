@@ -9,6 +9,9 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES } from './initial-files.ts';
+
+/** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
+const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
   EFFORTS,
@@ -431,11 +434,12 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /**
      * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
-     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite.
+     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
+     * agente sin sección en el manifiesto (uno que llegó después, como el animador) recibe la inicial.
      * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
      */
     agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
-      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? {};
+      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
       const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
       const load = (kind: Kind, name: string): Named[] => {
         if (kind === 'bases' && name === LEARNINGS) {

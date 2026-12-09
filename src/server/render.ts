@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import type { Beat, Edit, Slide } from './domain.ts';
+import { type Beat, type Edit, FONT_HOSTS, type Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -145,6 +145,8 @@ const NETWORK_POLICY = [
   'font-src https://fonts.gstatic.com data:',
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
+  // default-src no cubre los formularios: sin esto la composición podría enviar uno fuera.
+  "form-action 'none'",
 ].join('; ');
 
 export function withoutNetwork(html: string): string {
@@ -195,7 +197,8 @@ type Timelines = { __timelines?: Record<string, { duration?: () => number; seek:
  * Verifica en el navegador la página de un reel animado (el marco con su composición y GSAP incrustado)
  * antes de renderizar el video: sin errores de JavaScript, con el timeline `main` registrado y con la
  * duración del guion. Si cumple, deja en `job.frames` el frame clave de cada beat (su punto medio) y los
- * devuelve; si no, devuelve los errores técnicos tal cual. La red la cierra la página (`withoutNetwork`).
+ * devuelve; si no, devuelve los errores técnicos tal cual. La red la cierra la página (`withoutNetwork`)
+ * y, por si la política fallara, aquí el navegador además corta toda petición salvo las de las fuentes.
  */
 export function verifyComposition(
   executablePath: string | undefined,
@@ -206,6 +209,10 @@ export function verifyComposition(
     const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
+    await page.route('**', (route) => {
+      const { protocol, hostname } = new URL(route.request().url());
+      return protocol === 'https:' && FONT_HOSTS.has(hostname) ? route.continue() : route.abort();
+    });
     await load(page, html, 'domcontentloaded');
     const duration = await page.evaluate(() => {
       const timeline = (window as unknown as Timelines).__timelines?.main;

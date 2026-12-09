@@ -1,6 +1,11 @@
 // Lo mínimo que el workspace necesita para funcionar. Se crea solo lo que falta: nunca se
 // sobrescribe ni se borra un archivo que ya existe. Lo demás (skills, templates, fichas y el
-// contenido de cada base) lo escribe cada quien desde Archivos.
+// contenido de cada base) lo escribe cada quien desde Archivos. El marco del reel animado y la skill
+// del animador van aquí porque sin ellos el reel animado no se puede hacer; viven en `initial/`.
+
+import { readFileSync } from 'node:fs';
+
+const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
 const agent = (
   name: string,
@@ -79,4 +84,6 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
   'bases/research.md': base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
   'bases/sistema-de-diseno.md': base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
   'bases/sistema-de-video.md': base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+  'templates/reel-marco.html': initial('reel-marco.html'),
+  '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
 };

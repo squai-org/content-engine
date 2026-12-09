@@ -116,7 +116,7 @@ export type Spec = {
   composition?: string;
 };
 
-/** A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1. */
+/** A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la lámina N en las demás piezas, desde 1. */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
@@ -1038,7 +1038,8 @@ export function guionViolations(guion: Guion): string[] {
 }
 
 const MAX_COMPOSITION_BYTES = 200 * 1024;
-const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+/** Los únicos hosts a los que un reel animado puede pedir algo: las fuentes de Google. */
+export const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 /** Los espacios de nombres de SVG no piden nada a la red. */
 const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
 /** Lo que abre una conexión desde el código de la composición, con el motivo que se le da al animador. */
@@ -1056,7 +1057,7 @@ const FORBIDDEN_CODE: [RegExp, string][] = [
  * Las reglas de la composición que escribe el animador para el marco; vacío si sirve. Es HTML de un
  * agente: sin scripts externos, sin red (salvo las fuentes de Google) y de tamaño acotado.
  */
-export function compositionProblems(composition: unknown): string[] {
+export function compositionViolations(composition: unknown): string[] {
   if (typeof composition !== 'string' || !composition.trim()) {
     return ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
   }
@@ -1271,15 +1272,17 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
 }
 
 /** Qué cuenta un número de anotación: el beat del guion de un reel animado, o la lámina de las demás piezas. */
-export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): 'Beat' | 'Lámina' => (item.spec?.guion ? 'Beat' : 'Lámina');
+export type AnnotationUnit = 'Beat' | 'Lámina';
 
-export function annotationLabel(target: AnnotationTarget, unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): AnnotationUnit => (item.spec?.guion ? 'Beat' : 'Lámina');
+
+export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
   if (typeof target === 'number') return `${unit} ${target}`;
   return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
 }
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
-export function annotationList(annotations: Annotation[], unit: 'Beat' | 'Lámina' = 'Lámina'): string {
+export function annotationList(annotations: Annotation[], unit: AnnotationUnit = 'Lámina'): string {
   return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
 }
 
