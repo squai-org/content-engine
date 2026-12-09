@@ -1038,7 +1038,8 @@ export function guionViolations(guion: Guion): string[] {
 }
 
 const MAX_COMPOSITION_BYTES = 200 * 1024;
-const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
+/** Los únicos hosts a los que un reel animado puede pedir algo: las fuentes de Google. */
+export const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 /** Los espacios de nombres de SVG no piden nada a la red. */
 const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
 /** Lo que abre una conexión desde el código de la composición, con el motivo que se le da al animador. */
