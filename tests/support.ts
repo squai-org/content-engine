@@ -198,7 +198,7 @@ export const guiones = {
   concepto: {
     variant: 'concepto',
     beats: [
-      beat('gancho', 5, { characters: ['Sofi sorprendida'] }),
+      beat('gancho', 5, { characters: ['sofi: sorpresa'] }),
       beat('tension', 10),
       beat('definicion', 10),
       beat('mecanismo', 10),
@@ -211,7 +211,7 @@ export const guiones = {
     variant: 'mito-verdad',
     beats: [
       beat('gancho', 5),
-      beat('mito', 10, { characters: ['Leo confundido'] }),
+      beat('mito', 10, { characters: ['nico: preocupacion'] }),
       beat('verdad', 10),
       beat('verdad', 10),
       beat('ejemplo', 10),
@@ -223,7 +223,7 @@ export const guiones = {
     variant: 'antes-despues',
     beats: [
       beat('gancho', 5),
-      beat('antes', 10, { characters: ['Sofi cansada'] }),
+      beat('antes', 10, { characters: ['sofi: agobio'] }),
       beat('antes', 10),
       beat('despues', 10),
       beat('despues', 10),

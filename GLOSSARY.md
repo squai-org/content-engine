@@ -77,6 +77,10 @@ _Avoid_: plantilla del reel (en prosa), template, layout
 El HTML, SVG y GSAP de un reel animado, escrito a medida para su guion: anima cada beat en su corte sobre el timeline del marco, y el servidor la inserta en el marco y la renderiza. Se guarda con la versión de la pieza.
 _Avoid_: animación (para la composición entera), escenas, HTML del reel
 
+**Personaje**:
+Una figura de Open Peeps (CC0) que aparece en un reel animado: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. Hay dos o tres **personajes de marca** que se repiten entre reels (Sofi, Tomás y Nico), con la cabeza y el pelo fijos. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
+_Avoid_: avatar, mascota, peep (en prosa), ilustración
+
 **Animador**:
 El agente que escribe la composición de un reel animado a partir del guion con los segundos de cada beat. Corre dentro de la producción o la revisión del reel, después del guion; recibe su skill, el sistema de video y los aprendizajes aprobados del formato reel, y devuelve la composición en su respuesta, sin herramientas de escritura.
 _Avoid_: diseñador, motion, productor (el productor escribe el guion)
