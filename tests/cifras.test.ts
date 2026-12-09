@@ -115,8 +115,9 @@ test('un dato de la ficha con la vigencia vencida no respalda una cifra', async 
 
 test('la verificación cubre el plan de edición de un reel con video grabado', async () => {
   const prompts: string[] = [];
-  const { ctx } = setup(async ({ prompt }) => {
-    prompts.push(prompt);
+  const { ctx } = setup(async ({ prompt, schema }) => {
+    // Solo los prompts del plan de edición: el paso de ubicación no lleva cifras.
+    if (!('boxes' in ((schema as { properties?: object }).properties ?? {}))) prompts.push(prompt);
     return {
       copy: 'Tesis.',
       template: 'video-hyperframes.html',

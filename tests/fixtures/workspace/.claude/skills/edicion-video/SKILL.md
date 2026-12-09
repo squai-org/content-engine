@@ -5,7 +5,7 @@ description: Plan de edición de un reel a partir de un video grabado y su trans
 
 # Edición de video grabado
 
-Recibes la transcripción del video palabra por palabra, una por línea, con índice y segundo de inicio. Los índices de `fixes`, `emphasis` y `moments` son los de esa lista. No ves la imagen: decides con lo que se dice y cuándo se dice. El servidor corta, subtitula, anima y exporta.
+Recibes la transcripción del video palabra por palabra, una por línea, con índice y segundo de inicio. Los índices de `fixes`, `emphasis` y `moments` son los de esa lista. En el plan de edición no ves la imagen: decides con lo que se dice y cuándo se dice. El servidor corta, subtitula, anima y exporta.
 
 1. Sigue `bases/sistema-de-video.md`, sección Video grabado. Sus límites son obligatorios.
 2. Lee la transcripción completa antes de decidir. Ubica la tesis, los giros y el cierre.
@@ -24,3 +24,13 @@ Recibes la transcripción del video palabra por palabra, una por línea, con ín
 11. Sin emojis en `hook`, `moments` ni `cta`.
 
 El `copy` sigue la skill copy-instagram y no repite el guion: lo resume y lleva a la acción.
+
+## Paso de ubicación
+
+Después del plan, el servidor te muestra 3 frames de cada texto que va sobre el video (el título y cada `keyword` o `note`; los `zoom` no se ubican): al inicio, a la mitad y al final de su tiempo en pantalla. Cada frame es de 1080×1920 y lleva una cuadrícula cada 100 px rotulada, la zona segura sombreada y la franja de subtítulos marcada. Míralos con `Read` y devuelve un rectángulo `{x, y, w, h}` por texto, libre en los 3 frames.
+
+1. Dentro de la zona segura: x de 90 a 990, y de 290 a 1460.
+2. Fuera de la franja de subtítulos (y de 1150 a 1410).
+3. Tamaño mínimo: título 700×200; etiqueta y nota 300×110. Dale más espacio a un texto largo.
+4. No tapes la cara: nunca ojos, nariz ni boca. Si no hay espacio libre, ubica el texto sobre la frente o el borde de la cara. Nunca quites un texto.
+5. Si no pudiste ver los frames, dilo con `seen` en false. No inventes rectángulos.

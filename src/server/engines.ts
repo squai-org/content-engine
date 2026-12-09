@@ -14,6 +14,7 @@ import {
   type Photos,
   gsapPath,
   localGsap,
+  markFrames,
   verifyComposition,
   withoutNetwork,
   VIDEO_FPS,
@@ -129,6 +130,14 @@ function hyperframesCli(): string {
 const HYPERFRAMES_ENV = { HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_SKIP_SKILLS: '1' };
 const MAX_FOOTAGE_SECONDS = 180;
 
+/** El Chromium sin interfaz que usan HyperFrames y las marcas de los frames: el de la config o el de Playwright. */
+function headlessShell(config: Config): string | undefined {
+  return (
+    config.headlessShellPath ??
+    findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean))
+  );
+}
+
 export function mediaTools(config: Config): MediaTools {
   return {
     async normalize(source, target, signal) {
@@ -188,6 +197,39 @@ export function mediaTools(config: Config): MediaTools {
         rmSync(work, { recursive: true, force: true });
       }
     },
+
+    // ffmpeg saca cada frame del video ya normalizado (1080×1920); Chromium le dibuja las marcas.
+    async frames(video, instants, folder, signal) {
+      const raw = join(folder, 'crudos');
+      mkdirSync(raw, { recursive: true });
+      const frames = instants.map((instant, index) => ({
+        ...instant,
+        source: join(raw, `${index + 1}.png`),
+        path: join(folder, `${index + 1}-${instant.element}.jpg`),
+        faces: [],
+      }));
+      try {
+        const extract = (frame: (typeof frames)[number], at: number) =>
+          run(
+            config.ffmpegPath,
+            ['-y', '-loglevel', 'error', '-ss', String(at), '-i', video, '-frames:v', '1', '-vf', 'scale=1080:1920', frame.source],
+            { signal },
+          );
+        for (const frame of frames) {
+          let result = await extract(frame, frame.at);
+          // Un instante justo al final del video puede no tener frame: se toma el de medio segundo antes.
+          if (!existsSync(frame.source)) result = await extract(frame, Math.max(0, frame.at - 0.5));
+          if (result.code !== 0 || !existsSync(frame.source)) {
+            throw new Error(`No pude sacar el frame de ${frame.at} s: ${result.output.trim().slice(-400) || result.code}`);
+          }
+        }
+        await markFrames(headlessShell(config), frames);
+        signal?.throwIfAborted();
+      } finally {
+        rmSync(raw, { recursive: true, force: true });
+      }
+      return frames.map(({ source: _source, ...frame }) => frame);
+    },
   };
 }
 
@@ -212,12 +254,7 @@ async function ensureAudio(ffmpeg: string, path: string, signal?: AbortSignal): 
 
 export function videoComposer(config: Config, tokens: () => string): Composer {
   const cache = join(config.dataDir, 'cache');
-  const shell =
-    config.headlessShellPath ??
-    findHeadlessShell([
-      process.env.PLAYWRIGHT_BROWSERS_PATH ?? '',
-      join(homedir(), '.cache', 'ms-playwright'),
-    ].filter(Boolean));
+  const shell = headlessShell(config);
 
   async function hyperframes(job: CompositionJob): Promise<void> {
     const project = join(cache, 'hyperframes', randomUUID());
