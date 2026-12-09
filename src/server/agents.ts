@@ -1199,7 +1199,8 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
       `- Sin tocar la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
       '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
       '- Sin tapar la cara de la persona: evita ojos, nariz y boca; si no hay espacio libre, prefiere frente o borde. Nunca quites un texto.',
-    ].join('\n'),
+      item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
+    ].filter(Boolean).join('\n'),
     'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
     'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
   ].filter(Boolean).join('\n\n');

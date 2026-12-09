@@ -89,6 +89,10 @@ _Avoid_: diseñador, motion, productor (el productor escribe el guion)
 En un reel con video grabado, la segunda llamada del agente, después del plan de edición: el servidor saca del video 3 frames de cada texto (título, etiqueta o nota; los zoom no) al inicio, a la mitad y al final de su tiempo en pantalla, marcados con una cuadrícula cada 100 px, la zona segura y la franja de subtítulos, y el agente los mira y devuelve un **rectángulo** libre `{x, y, w, h}` por texto. El servidor valida que cada rectángulo esté dentro de la zona segura (90 px a los lados, 290 arriba, 460 abajo), fuera de la franja de subtítulos y con el tamaño mínimo (título 700×200; etiqueta y nota 300×110); si incumple, el agente reintenta con el motivo. Los rectángulos válidos quedan en el plan de edición de la versión y la plantilla encaja cada texto en el suyo. Si el agente no vio los frames, los rectángulos siguen inválidos o el paso falla, los textos quedan en las posiciones fijas de la plantilla y el historial lo avisa. Una revisión pedida por la persona repite el paso.
 _Avoid_: layout, posicionamiento, colocación
 
+**Qué no tapar**:
+Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la ventana de la pieza, junto a la subida del video, mientras su contenido sea editable. El **paso de ubicación** lo recibe en su prompt y el agente lo interpreta mirando los frames, sin detección automática. Vacío, solo se protegen los rostros y el prompt no menciona nada más.
+_Avoid_: zona protegida, objetos protegidos, máscara
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
 _Avoid_: segmento, perfil, público

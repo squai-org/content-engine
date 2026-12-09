@@ -155,6 +155,8 @@ export type Item = {
   error: string | null;
   first_comment: string;
   footage: string;
+  /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
+  keep_visible: string;
   created_at: string;
   updated_at: string;
 };
@@ -765,6 +767,7 @@ export type NewItem = {
   situation: string;
   scheduled_at: string | null;
   first_comment: string;
+  keep_visible: string;
 };
 
 export type NewItemResult =
@@ -809,6 +812,7 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
       situation: inTaxonomy(taxonomy.situations, text('situation')),
       scheduled_at,
       first_comment: text('first_comment'),
+      keep_visible: text('keep_visible').trim(),
     },
   };
 }
