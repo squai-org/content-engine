@@ -16,6 +16,7 @@ import {
   BEAT_ROLES,
   boxViolations,
   buildEdit,
+  CANVAS,
   CAPTION_BAND,
   compositionViolations,
   conversionsSummary,
@@ -1133,7 +1134,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     failure: 'La edición incumple reglas',
     review: editReview(ctx, item, transcript, recentCtaWords(ctx, item)),
   });
-  const placement = await placed(run, item, video, transcript, normalizePlan(output, transcript));
+  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
 
   const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
@@ -1191,20 +1192,29 @@ const PLACEMENT_SCHEMA = {
 
 const PLACEABLE_KINDS: Record<Placeable['kind'], string> = { hook: 'título', keyword: 'etiqueta', note: 'nota a mano' };
 
+/** Las marcas de cada frame que miran la ubicación y el pase visual del reel grabado. */
+const FRAME_MARKS = `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
+
+/** Los textos a ubicar con su tipo, su tamaño mínimo y sus frames; `extra` agrega líneas de cada texto antes de los frames. */
+function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (element: Placeable) => string[] = () => []): string {
+  return elements
+    .map((element) => {
+      const min = MIN_BOX[element.kind];
+      return [
+        `- \`${element.element}\` (${PLACEABLE_KINDS[element.kind]}, mínimo ${min.w}×${min.h}): ${element.text}`,
+        ...extra(element),
+        ...frames.filter((frame) => frame.element === element.element).map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
+      ].join('\n');
+    })
+    .join('\n');
+}
+
 function placementPrompt(ctx: Context, agent: string, item: Item, elements: Placeable[], frames: MarkedFrame[]): string {
-  const list = elements.map((element) => {
-    const min = MIN_BOX[element.kind];
-    const own = frames.filter((frame) => frame.element === element.element);
-    return [
-      `- \`${element.element}\` (${PLACEABLE_KINDS[element.kind]}, mínimo ${min.w}×${min.h}): ${element.text}`,
-      ...own.map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
-    ].join('\n');
-  });
   return [
     contextBrief(ctx, agent, item),
     'Ubica los textos de este reel grabado sobre el video. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). Cada frame es un JPG de 1080×1920 con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`,
-    `Textos:\n${list.join('\n')}`,
+    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). ${FRAME_MARKS}`,
+    `Textos:\n${elementList(elements, frames)}`,
     [
       'Para cada texto devuelve en `boxes` un rectángulo `{element, x, y, w, h}` en px del lienzo, libre en sus 3 frames:',
       ...boxRules(item),
@@ -1235,14 +1245,13 @@ type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]
  * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
  * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
  */
-async function placed(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan): Promise<PlacedPlan> {
+async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan): Promise<PlacedPlan> {
   const { ctx } = run;
   const elements = placeables(transcript, plan);
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
-    log(run, 'step', 'Ubicación pendiente', reason);
-    ctx.store.addEvent(item.id, 'aviso', `Ubicación pendiente: ${reason}; los textos quedan en sus posiciones fijas.`);
+    pending(run, item, 'Ubicación pendiente', reason, '; los textos quedan en sus posiciones fijas');
     return { plan: withBoxes(plan), elements, frames };
   };
   try {
@@ -1288,20 +1297,15 @@ const FOOTAGE_LOOK_SCHEMA = {
 
 function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements }: PlacedPlan, frames: MarkedFrame[]): string {
   const current = planBoxes(plan);
-  const list = elements.map((element) => {
-    const min = MIN_BOX[element.kind];
-    const box = current.get(element.element);
-    return [
-      `- \`${element.element}\` (${PLACEABLE_KINDS[element.kind]}, mínimo ${min.w}×${min.h}): ${element.text}`,
-      `  - Rectángulo actual: ${box ? JSON.stringify(box) : 'ninguno (posición fija de la plantilla)'}`,
-      ...frames.filter((frame) => frame.element === element.element).map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
-    ].join('\n');
-  });
+  const box = (element: Placeable) => {
+    const own = current.get(element.element);
+    return [`  - Rectángulo actual: ${own ? JSON.stringify(own) : 'ninguno (posición fija de la plantilla)'}`];
+  };
   return [
     contextBrief(ctx, agent, item),
     'Revisión visual del reel grabado ya renderizado. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). Cada frame es un JPG de 1080×1920 con las mismas marcas de la ubicación: cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}), la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}) y cada cara detectada con su caja en verde, ojos, nariz y boca en rojo y orejas en azul.`,
-    `Textos:\n${list.join('\n')}`,
+    `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${FRAME_MARKS}`,
+    `Textos:\n${elementList(elements, frames, box)}`,
     [
       'Repasa este checklist sobre lo que ves:',
       '1. ¿Algún texto tapa una cara u otra cosa que no se debe tapar?',
@@ -1336,60 +1340,105 @@ async function footageLook(
   const { ctx } = run;
   const { plan, elements } = placement;
   const first = { assets: (await draw(plan)(files)).assets, plan };
+  return visualPass<FootageLook, typeof first>(run, item, first, {
+    ask: async () => {
+      const folder = join(ctx.config.dataDir, 'cache', 'revision-visual', randomUUID());
+      try {
+        // Los textos en el tiempo del video final, que empieza en el corte.
+        const instants = placementInstants(elements).map(({ element, at }) => ({ element, at: Math.round((at - plan.trim.start) * 100) / 100 }));
+        const frames = await ctx.media.frames(files.path(first.assets[0]), instants, folder, run.signal);
+        const faces = [...placement.frames, ...frames];
+        return await askChecked<FootageLook>(run, {
+          prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
+          schema: FOOTAGE_LOOK_SCHEMA,
+          dirs: [folder],
+          failure: 'La revisión visual incumple reglas',
+          check: (answer) => {
+            if (answer?.seen !== true || !Array.isArray(answer.boxes) || !answer.boxes.length) return [];
+            return boxViolations(elements, placedBoxes(answer.boxes), faces);
+          },
+        });
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    },
+    invalid: (problems) => `los rectángulos corregidos incumplen reglas (${problems.join(' ')})`,
+    redraw: (output) => {
+      // Solo cuentan los rectángulos de textos que existen: el resto se descarta.
+      const boxes = placedBoxes(output.boxes);
+      const corrected = withBoxes(plan, boxes);
+      if (!boxes.size || sameBoxes(planBoxes(corrected), planBoxes(plan))) return null;
+      return async () => ({ assets: (await draw(corrected)(files.retake())).assets, plan: corrected });
+    },
+    unchanged: 'Los rectángulos quedan igual.',
+    redrawn: 'Rectángulos corregidos y renderizados de nuevo.',
+  });
+}
+
+/** Lo que responde un agente al mirar los frames de un render: si los vio, lo que vio mal y qué aprendió. */
+type RenderLook = { seen: boolean; problems: string; learning: string };
+
+/**
+ * Lo común al pase visual de un reel, animado o grabado, sobre su primer render: el agente mira frames
+ * del render (`ask`, con su validación y reintento) y, si su respuesta cambia algo (`redraw`), se
+ * renderiza una sola vez más, en sus propios archivos. Si no vio los frames, la corrección sigue
+ * inválida, el pase falla o el segundo render se cae, queda `first` con el aviso de revisión pendiente.
+ * Un error generalizable queda como aprendizaje pendiente de formato. Nunca hay más de dos renders.
+ */
+async function visualPass<A extends RenderLook, R>(
+  run: Run,
+  item: Item,
+  first: R,
+  pass: {
+    ask: () => Promise<{ answers: A[]; problems: string[] }>;
+    /** El motivo del aviso cuando la corrección sigue inválida tras el reintento. */
+    invalid: (problems: string[]) => string;
+    /** El segundo render si la respuesta cambia algo; null si todo queda igual. */
+    redraw: (output: A) => (() => Promise<R>) | null;
+    /** Lo que queda en el historial cuando nada cambia y cuando la corrección se renderizó. */
+    unchanged: string;
+    redrawn: string;
+  },
+): Promise<R> {
+  const { ctx } = run;
   const pend = (reason: string) => {
-    log(run, 'step', 'Revisión visual pendiente', reason);
-    ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${reason}.`);
+    pending(run, item, 'Revisión visual pendiente', reason);
     return first;
   };
-  const folder = join(ctx.config.dataDir, 'cache', 'revision-visual', randomUUID());
-  let output: FootageLook;
+  const done = (detail: string, result: R) => {
+    log(run, 'step', 'Revisión visual', detail);
+    ctx.store.addEvent(item.id, 'revision-visual', detail);
+    return result;
+  };
+  let output: A;
   try {
-    // Los textos en el tiempo del video final, que empieza en el corte.
-    const instants = placementInstants(elements).map(({ element, at }) => ({ element, at: Math.round((at - plan.trim.start) * 100) / 100 }));
-    const frames = await ctx.media.frames(files.path(first.assets[0]), instants, folder, run.signal);
-    const faces = [...placement.frames, ...frames];
-    const { answers, problems } = await askChecked<FootageLook>(run, {
-      prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
-      schema: FOOTAGE_LOOK_SCHEMA,
-      dirs: [folder],
-      failure: 'La revisión visual incumple reglas',
-      check: (answer) => {
-        if (answer?.seen !== true || !Array.isArray(answer.boxes) || !answer.boxes.length) return [];
-        return boxViolations(elements, placedBoxes(answer.boxes), faces);
-      },
-    });
+    const { answers, problems } = await pass.ask();
     output = answers[answers.length - 1];
     if (output?.seen !== true) return pend('el agente no pudo ver los frames');
-    if (problems.length) return pend(`los rectángulos corregidos incumplen reglas (${problems.join(' ')})`);
+    if (problems.length) return pend(pass.invalid(problems));
   } catch (error) {
     if (run.signal?.aborted) throw error;
     ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
     return pend('falló el pase del agente');
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
   }
   const learning = learnings.propose(ctx, item, output.learning ?? '', 'formato');
   if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
-  // Solo cuentan los rectángulos de textos que existen: el resto se descarta.
-  const boxes = placedBoxes(output.boxes);
-  const corrected = withBoxes(plan, boxes);
-  if (!boxes.size || sameBoxes(planBoxes(corrected), planBoxes(plan))) {
-    const detail = 'Los rectángulos quedan igual.';
-    log(run, 'step', 'Revisión visual', detail);
-    ctx.store.addEvent(item.id, 'revision-visual', detail);
-    return first;
-  }
-  let second: Rendered;
+  const redraw = pass.redraw(output);
+  if (!redraw) return done(pass.unchanged, first);
+  let second: R;
   try {
-    second = await draw(corrected)(files.retake());
+    second = await redraw();
   } catch (error) {
     if (run.signal?.aborted) throw error;
     return pend('la corrección no se pudo renderizar');
   }
-  const detail = `${output.problems} Rectángulos corregidos y renderizados de nuevo.`.trim();
-  log(run, 'step', 'Revisión visual', detail);
-  ctx.store.addEvent(item.id, 'revision-visual', detail);
-  return { assets: second.assets, plan: corrected };
+  return done(`${output.problems} ${pass.redrawn}`.trim(), second);
+}
+
+/** Deja en el log del trabajo y como aviso en el historial que un paso quedó pendiente: `${step}: ${reason}${then}.` */
+function pending(run: Run, item: Item, step: string, reason: string, then = ''): void {
+  log(run, 'step', step, reason);
+  run.ctx.store.addEvent(item.id, 'aviso', `${step}: ${reason}${then}.`);
 }
 
 function withHtml(ctx: Context, info: TemplateInfo): Template {
@@ -1634,52 +1683,27 @@ function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): s
 async function reelLook(reel: ReelJob, files: Files, first: ComposedReel): Promise<ComposedReel> {
   const { run, item } = reel;
   const current = first.composition;
-  const pend = (reason: string) => {
-    log(run, 'step', 'Revisión visual pendiente', reason);
-    run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${reason}.`);
-    return first;
-  };
-  let output: ReelLook;
-  try {
-    const { answers, problems } = await askChecked<ReelLook>(run, {
-      agent: ANIMATOR,
-      prompt: reelLookPrompt(reel, first),
-      schema: REEL_LOOK_SCHEMA,
-      dirs: first.frames.length ? [dirname(first.frames[0])] : [],
-      failure: 'La revisión visual incumple reglas',
-      check: (answer) => {
-        if (answer.seen !== true || !answer.composition?.trim()) return [];
-        return animatorViolations(answer.composition);
-      },
-    });
-    output = answers[answers.length - 1];
-    if (output.seen !== true) return pend('el agente no pudo ver los frames');
-    if (problems.length) return pend('el agente propuso una composición que incumple reglas');
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    run.ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
-    return pend('falló el pase del agente');
-  }
-  const learning = learnings.propose(run.ctx, item, output.learning ?? '', 'formato');
-  if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
-  const composition = output.composition?.trim() ? output.composition : current;
-  if (composition === current) {
-    const detail = 'La composición queda igual.';
-    log(run, 'step', 'Revisión visual', detail);
-    run.ctx.store.addEvent(item.id, 'revision-visual', detail);
-    return first;
-  }
-  let second: ComposedReel;
-  try {
-    second = await renderReel(reel, composition, files.retake());
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    return pend('la corrección no se pudo renderizar');
-  }
-  const detail = `${output.problems} Composición corregida y renderizada de nuevo.`.trim();
-  log(run, 'step', 'Revisión visual', detail);
-  run.ctx.store.addEvent(item.id, 'revision-visual', detail);
-  return second;
+  return visualPass<ReelLook, ComposedReel>(run, item, first, {
+    ask: () =>
+      askChecked<ReelLook>(run, {
+        agent: ANIMATOR,
+        prompt: reelLookPrompt(reel, first),
+        schema: REEL_LOOK_SCHEMA,
+        dirs: first.frames.length ? [dirname(first.frames[0])] : [],
+        failure: 'La revisión visual incumple reglas',
+        check: (answer) => {
+          if (answer.seen !== true || !answer.composition?.trim()) return [];
+          return animatorViolations(answer.composition);
+        },
+      }),
+    invalid: () => 'el agente propuso una composición que incumple reglas',
+    redraw: (output) => {
+      const composition = output.composition?.trim() ? output.composition : current;
+      return composition === current ? null : () => renderReel(reel, composition, files.retake());
+    },
+    unchanged: 'La composición queda igual.',
+    redrawn: 'Composición corregida y renderizada de nuevo.',
+  });
 }
 
 /**
@@ -1725,7 +1749,7 @@ function lookPrompt(slide: Slide, image: string): string {
  */
 async function look(run: Run, item: Item, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
   const proposed = (output: Look): Slide => ({ ...slide, align: output.align, position: output.position });
-  let pending: string;
+  let reason: string;
   try {
     const { answers, problems } = await askChecked<Look>(run, {
       prompt: lookPrompt(slide, image),
@@ -1745,14 +1769,13 @@ async function look(run: Run, item: Item, slide: Slide, image: string): Promise<
       log(run, 'step', 'Revisión visual', `${output.problems} Nueva composición: ${align}, ${position}.`.trim());
       return { align, position };
     }
-    pending = output.seen === true ? 'el agente propuso una composición que incumple reglas' : 'el agente no pudo ver el render';
+    reason = output.seen === true ? 'el agente propuso una composición que incumple reglas' : 'el agente no pudo ver el render';
   } catch (error) {
     if (run.signal?.aborted) throw error;
     run.ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
-    pending = 'falló el pase del agente';
+    reason = 'falló el pase del agente';
   }
-  log(run, 'step', 'Revisión visual pendiente', pending);
-  run.ctx.store.addEvent(item.id, 'aviso', `Revisión visual pendiente: ${pending}.`);
+  pending(run, item, 'Revisión visual pendiente', reason);
   return null;
 }
 

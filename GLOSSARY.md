@@ -93,6 +93,10 @@ _Avoid_: layout, posicionamiento, colocación
 Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la ventana de la pieza, junto a la subida del video, mientras su contenido sea editable. El **paso de ubicación** lo recibe en su prompt y el agente lo interpreta mirando los frames, sin detección automática. Vacío, solo se protegen los rostros y el prompt no menciona nada más.
 _Avoid_: zona protegida, objetos protegidos, máscara
 
+**Revisión visual**:
+El pase en que el agente mira el primer render de la pieza y puede corregirlo una sola vez. En el post con foto de fondo mira el render y solo cambia la alineación y la posición; en el reel animado el animador mira el frame clave de cada beat y puede devolver la composición corregida; en el reel con video grabado el agente mira 3 frames marcados del render por texto (las mismas marcas del **paso de ubicación**) con un checklist (caras y lo de **qué no tapar**, desbordes, subtítulos, legibilidad) y solo puede cambiar rectángulos, que se validan con las caras del material y del render. Si cambia algo, se renderiza una sola vez más. Si el agente no vio el render, la corrección sigue inválida o el pase falla (o, en un reel, el segundo render se cae), queda el primer render y el aviso "Revisión visual pendiente". En los reels el resultado queda en el historial como evento `revision-visual` y un error generalizable, como aprendizaje pendiente de formato.
+_Avoid_: control de calidad, QA, verificación visual
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
 _Avoid_: segmento, perfil, público

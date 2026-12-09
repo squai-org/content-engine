@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, SAFE_ZONE, type Slide } from './domain.ts';
+import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -39,9 +39,7 @@ export type CompositionJob = {
   footage?: string;
   signal?: AbortSignal;
 };
-/** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
-export type FrameInstant = { element: string; at: number };
-export type { Face };
+export type { Face, FrameInstant };
 /** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
 export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 export type MediaTools = {

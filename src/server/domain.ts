@@ -1265,11 +1265,16 @@ export function placeables(transcript: Transcript, plan: EditPlan): Placeable[] 
   return [hook, ...moments];
 }
 
+/** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
+export type FrameInstant = { element: string; at: number };
+
 /** Los 3 instantes que se miran de cada texto: inicio, mitad y final de su tiempo en pantalla. */
-export function placementInstants(elements: Placeable[]): { element: string; at: number }[] {
+export function placementInstants(elements: Placeable[]): FrameInstant[] {
   return elements.flatMap(({ element, from, to }) => [from, round((from + to) / 2), to].map((at) => ({ element, at })));
 }
 
+/** El lienzo del reel, en px. */
+export const CANVAS = { width: 1080, height: 1920 };
 /** La zona segura del reel y la franja de subtítulos, en px del lienzo 1080×1920. */
 export const SAFE_ZONE = { left: 90, right: 990, top: 290, bottom: 1460 };
 export const CAPTION_BAND = { top: 1150, bottom: 1410 };
@@ -1288,7 +1293,7 @@ export type PlacedBox = Box & { element: string };
  */
 export type Face = { box: Box; points: { x: number; y: number }[] };
 /** Las caras de un frame del texto `element`, tomado en el segundo `at` del video. */
-export type FacesAt = { element: string; at: number; faces: Face[] };
+export type FacesAt = FrameInstant & { faces: Face[] };
 /** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
 const GUARDED_POINTS: [number[], string][] = [
   [[0, 1], 'ojos'],
