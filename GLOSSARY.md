@@ -70,7 +70,7 @@ Lo que escribe el productor para un reel animado, en lugar de láminas: una vari
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:
