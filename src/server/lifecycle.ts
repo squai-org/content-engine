@@ -4,7 +4,6 @@ import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
   type ChannelCopy,
-  channelId,
   DAY_MS,
   type Allowed,
   type Channel,
@@ -125,7 +124,6 @@ function queueRun(
 
 export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): Item {
   let item = ctx.store.createItem(input, channels);
-  if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
   if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);
   return ctx.store.getItem(item.id) as Item;
@@ -345,10 +343,6 @@ function publicationDone(ctx: Context, item: Item, publication: Publication, res
     permalink: result.permalink,
     error: null,
   });
-  // La analítica cruza la pieza con Instagram por el permalink de su canal dueño.
-  if (publication.profile_id === item.profile_id && publication.network === 'instagram') {
-    ctx.store.updateItem(item.id, { permalink: result.permalink });
-  }
   ctx.store.addEvent(item.id, 'publicada', about(ctx, item, publication, result.permalink ?? result.id));
   if (result.warning) {
     ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, result.warning));
@@ -539,10 +533,7 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   return item;
 }
 
-/**
- * Guarda el copy y el primer comentario de la pieza en un canal. Los del Instagram del dueño siguen siendo
- * también los de la pieza mientras ella guarde copy.
- */
+/** Guarda el copy y el primer comentario de la pieza en un canal. */
 export function editPublication(
   ctx: Context,
   id: string,
@@ -552,9 +543,8 @@ export function editPublication(
 ): Item {
   const item = channelsEditable(ctx, id);
   publicationOf(ctx, id, profile, network);
-  if (profile === item.profile_id && network === 'instagram') return ctx.store.updateItem(id, text);
   ctx.store.updatePublication(id, profile, network, text);
-  return ctx.store.getItem(id) as Item;
+  return item;
 }
 
 /** Al arrancar el servidor, deja cada pieza en un estado del que puede salir. */
@@ -626,11 +616,7 @@ export async function recordVersion(
   let updated: Item;
   try {
     signal?.throwIfAborted();
-    // Mientras la pieza conserve su copy, es el de la publicación de Instagram de su dueño.
-    const own = version.copies.find(({ channel }) => channel === channelId({ profile_id: item.profile_id, network: 'instagram' })) ?? version.copies[0];
     updated = ctx.store.updateItem(item.id, {
-      copy: own?.copy ?? '',
-      first_comment: own?.first_comment ?? item.first_comment,
       cta_word: version.cta_word,
       spec: version.spec,
       assets,

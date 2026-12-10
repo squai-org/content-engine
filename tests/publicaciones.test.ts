@@ -9,6 +9,9 @@ import { createStore } from '../src/server/db.ts';
 import type { Item } from '../src/server/domain.ts';
 import { activate, login, proposal, reach, setup } from './support.ts';
 
+/** Lo que la pieza guardaba antes de tener publicaciones. */
+const LEGACY = ['copy', 'first_comment', 'permalink', 'network'];
+
 /** La app con sesión y un atajo para llamar la API. */
 async function api(ctx: ReturnType<typeof setup>['ctx']) {
   const app = createApp(ctx);
@@ -51,18 +54,21 @@ test('publicaciones: las ideas del planner nacen de squai con su publicación en
   );
 });
 
-test('publicaciones: el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram', async () => {
+test('publicaciones: el copy y el primer comentario viven en las publicaciones, no en la pieza', async () => {
   const { ctx } = setup(async () => proposal);
   const call = await api(ctx);
   const item = await reach(ctx, 'revision');
-  assert.equal(item.copy, proposal.copies[0].copy);
   assert.equal(ctx.store.listPublications(item.id)[0].copy, proposal.copies[0].copy);
+  for (const field of LEGACY) assert.equal(field in item, false, field);
 
-  const edited = await call(`/items/${item.id}`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
+  // La pieza ya no acepta copy ni primer comentario: se escriben en la publicación.
+  await call(`/items/${item.id}`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
+  assert.equal(ctx.store.listPublications(item.id)[0].copy, proposal.copies[0].copy);
+  const edited = await call(`/items/${item.id}/publications/squai/instagram`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
   assert.equal(edited.status, 200);
   const [publication] = ctx.store.listPublications(item.id);
   assert.deepEqual([publication.copy, publication.first_comment], ['Copy a mano', 'Comenta GUIA']);
-  assert.deepEqual([edited.body.copy, edited.body.first_comment], ['Copy a mano', 'Comenta GUIA']);
+  for (const field of LEGACY) assert.equal(field in edited.body, false, field);
 
   await call(`/items/${item.id}`, 'DELETE');
   assert.deepEqual(ctx.store.listPublications(item.id), []);
@@ -99,14 +105,40 @@ test('publicaciones: las piezas de antes quedan de squai con su publicación en 
     for (const id of ['salio', 'pendiente'] as const) {
       const item = store.getItem(id) as Item;
       assert.equal(item.profile_id, 'squai');
-      assert.equal(item.copy, expected[id][0].copy);
-      assert.equal(item.first_comment, expected[id][0].first_comment);
-      assert.equal(item.permalink, expected[id][0].permalink);
+      for (const field of LEGACY) assert.equal(field in item, false, field);
       assert.deepEqual(
         store.listPublications(id).map(({ profile_id, network, copy, first_comment, status, permalink }) => ({ profile_id, network, copy, first_comment, status, permalink })),
         expected[id],
       );
     }
     assert.deepEqual(store.listEvents('salio').map((event) => event.kind), ['publicada', 'creada']);
+  }
+});
+
+test('publicaciones: la pieza de la transición suelta su copy, primer comentario, permalink y red sin perder lo publicado', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-contract-')), 'content.db');
+  // Una base de la transición: la pieza ya tiene dueño y publicación, y todavía guarda su copy reflejado.
+  createStore(path);
+  const old = new DatabaseSync(path);
+  for (const [column, ddl] of [['network', "TEXT NOT NULL DEFAULT 'instagram'"], ['copy', "TEXT NOT NULL DEFAULT ''"], ['permalink', 'TEXT'], ['first_comment', "TEXT NOT NULL DEFAULT ''"]]) {
+    old.exec(`ALTER TABLE items ADD COLUMN ${column} ${ddl}`);
+  }
+  old.exec(`
+    INSERT INTO items (id, profile_id, title, status, copy, first_comment, permalink, created_at, updated_at) VALUES
+      ('salio', 'squai', 'Ya salió', 'publicada', 'Copy publicado', 'Comenta GUIA', 'https://instagram.com/p/abc', '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z');
+    INSERT INTO publications (item_id, profile_id, network, copy, first_comment, status, permalink, created_at, updated_at) VALUES
+      ('salio', 'squai', 'instagram', 'Copy publicado', 'Comenta GUIA', 'publicada', 'https://instagram.com/p/abc', '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z');
+  `);
+  old.close();
+
+  for (let start = 0; start < 2; start++) {
+    const store = createStore(path);
+    const item = store.getItem('salio') as Item;
+    assert.equal(item.title, 'Ya salió');
+    for (const field of LEGACY) assert.equal(field in item, false, field);
+    assert.deepEqual(
+      store.listPublications('salio').map(({ copy, first_comment, status, permalink }) => ({ copy, first_comment, status, permalink })),
+      [{ copy: 'Copy publicado', first_comment: 'Comenta GUIA', status: 'publicada', permalink: 'https://instagram.com/p/abc' }],
+    );
   }
 });

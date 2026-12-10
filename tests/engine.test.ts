@@ -127,7 +127,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   assert.equal(await ctx.queue.work(), true);
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'revision');
-  assert.equal(item?.copy, 'Copy ajustado.');
+  assert.equal(ctx.store.listPublications(id)[0].copy, 'Copy ajustado.');
   assert.equal(item?.iteration, 2);
   assert.deepEqual(item?.annotations, []);
   assert.match(prompts[1], /Quita revolución/);
@@ -154,7 +154,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   await lifecycle.publishDue(ctx);
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'publicada');
-  assert.equal(item?.permalink, 'https://instagram.com/p/x');
+  assert.equal(ctx.store.listPublications(id)[0].permalink, 'https://instagram.com/p/x');
   assert.equal(published[0].mediaUrls[0], `https://ce.test/media/${id}/v2-1.jpg`);
 });
 
@@ -291,7 +291,7 @@ test('api: estado, conexión y analítica de instagram', async () => {
   assert.equal(await status(), true);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
     ...instagram.stats,
-    performance: performanceOf([], [], ctx.now()),
+    performance: performanceOf([], [], [], ctx.now()),
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
@@ -1641,6 +1641,7 @@ test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompon
     // En ajustes sin ejecución en cola ni en curso la foto también se cambia.
     if (from === 'ajustes') ctx.store.setStatus(item.id, 'ajustes', null);
     const before = ctx.store.getItem(item.id) as NonNullable<ReturnType<typeof ctx.store.getItem>>;
+    const [copyBefore] = ctx.store.listPublications(item.id);
     assert.equal(before.status, from);
 
     const response = await upload(item.id, 'nueva.png');
@@ -1655,7 +1656,7 @@ test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompon
     assert.equal(after?.status, 'revision', from);
     assert.equal(after?.iteration, before.iteration + 1);
     assert.deepEqual(after?.annotations, []);
-    assert.equal(after?.copy, before.copy);
+    assert.equal(ctx.store.listPublications(item.id)[0].copy, copyBefore.copy);
     assert.equal(after?.cta_word, before.cta_word);
     const [was, now] = [before.spec?.slides[0], after?.spec?.slides[0]];
     assert.deepEqual([now?.title, now?.body, now?.note], [was?.title, was?.body, was?.note]);

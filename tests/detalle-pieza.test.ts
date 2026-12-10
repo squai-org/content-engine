@@ -109,7 +109,6 @@ test('detalle: editar copy y primer comentario por canal se guarda en su publica
       ['Hola desde Ana', 'Comenta ANA'],
     ],
   );
-  assert.equal(ctx.store.getItem(item.id)?.copy, 'Copy de squai');
 });
 
 test('detalle: los canales y su copy no cambian con la pieza bloqueada', async () => {

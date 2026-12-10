@@ -146,19 +146,15 @@ export type Item = {
   cta_word: string;
   /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
   conversions: number | null;
-  network: string;
   /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
   profile_id: string;
   scheduled_at: string | null;
   status: Status;
-  copy: string;
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
   iteration: number;
-  permalink: string | null;
   error: string | null;
-  first_comment: string;
   footage: string;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
@@ -379,15 +375,22 @@ function rateOf(savesShares: number, reach: number): number {
 }
 
 /**
- * Cruza las piezas con las métricas de Instagram por permalink y calcula el rendimiento de las
+ * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
  * publicadas en los últimos `PERFORMANCE_DAYS` días: las mejores y peores por (guardados +
  * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
  * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
  * cuenta en los agregados pero no entra al ranking.
  */
-export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
+export function performanceOf(
+  items: Item[],
+  links: PublishedLink[],
+  media: MediaInsight[],
+  now: Date,
+  days = PERFORMANCE_DAYS,
+): Performance {
   const since = now.getTime() - days * DAY_MS;
-  const metricsOf = (item: Item) => media.find((entry) => item.permalink && entry.permalink === item.permalink);
+  const metricsOf = (item: Item) =>
+    media.find((entry) => links.some((link) => link.item_id === item.id && link.permalink === entry.permalink));
   const published = items.flatMap((item) => {
     const metrics = metricsOf(item);
     return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
@@ -651,6 +654,9 @@ export type Publication = {
   created_at: string;
   updated_at: string;
 };
+
+/** Dónde quedó publicada una pieza en un canal. */
+export type PublishedLink = { item_id: string; permalink: string };
 
 /** Un canal activo de la pieza tal como lo muestra la parrilla: de quién es, su cuenta y cómo va su publicación. */
 export type ItemChannel = {

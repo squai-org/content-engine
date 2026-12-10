@@ -38,7 +38,7 @@ export async function weeklyReport(ctx: Pick<Context, 'store' | 'workspace' | 'n
   const from = new Date(Date.parse(`${to}T00:00:00Z`) - REPORT_DAYS * DAY_MS).toISOString().slice(0, 10);
   const channel = channels.brand(ctx);
   const body = channel
-    ? reportText(performanceOf(ctx.store.listItems(), (await channels.insights(ctx, channel)).media, ctx.now(), REPORT_DAYS))
+    ? reportText(performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), (await channels.insights(ctx, channel)).media, ctx.now(), REPORT_DAYS))
     : '> La cuenta de Instagram no está conectada: no hay métricas de la semana. Conéctala en la pestaña Canales del perfil Squai.';
   ctx.workspace.write('informes', `${to}.md`, `# Informe semanal\n\nSemana del ${from} al ${to}.\n\n${body}\n`, 'informe');
 }

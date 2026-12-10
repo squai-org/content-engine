@@ -4,7 +4,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
-import { type Annotation, DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Slide, SQUAI, type Transcript } from './domain.ts';
+import {
+  type Annotation,
+  DEFAULT_TAXONOMY,
+  type Format,
+  type Item,
+  normalizeNewItem,
+  type Publication,
+  type Slide,
+  SQUAI,
+  type Transcript,
+} from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
 /**
@@ -77,25 +87,41 @@ function itemOf(fixture: Fixture): Item {
     throw new Error(`Fixture ${fixture.id}: el revisor necesita proposal y annotations, y no admite video grabado.`);
   }
   const proposal = revising ? fixture.proposal : undefined;
-  const at = '2026-01-01T00:00:00.000Z';
+  const { first_comment: _, ...seed } = input.item;
   return {
-    ...input.item,
+    ...seed,
     id: fixture.id,
-    network: 'instagram',
     profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
-    copy: proposal?.copy ?? '',
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
     annotations: revising ? (fixture.annotations ?? []) : [],
     cta_word: proposal?.cta_word ?? '',
     conversions: null,
     iteration: 0,
-    permalink: null,
     error: null,
     footage: fixture.transcript ? 'video.mp4' : '',
-    created_at: at,
-    updated_at: at,
+    created_at: AT,
+    updated_at: AT,
+  };
+}
+
+const AT = '2026-01-01T00:00:00.000Z';
+
+/** La pieza sale en el Instagram de squai; el revisor parte del copy de la propuesta actual. */
+function publicationOf(fixture: Fixture): Publication {
+  return {
+    item_id: fixture.id,
+    profile_id: SQUAI.id,
+    network: 'instagram',
+    copy: fixture.agent === 'revisor' ? (fixture.proposal?.copy ?? '') : '',
+    first_comment: '',
+    status: 'programada',
+    permalink: null,
+    error: null,
+    attempts: 0,
+    created_at: AT,
+    updated_at: AT,
   };
 }
 
@@ -116,10 +142,15 @@ export async function runRegression(options: {
   now?: () => Date;
 }): Promise<RegressionRun> {
   const { label, fixtures, workspace, run, store, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
-  const ctx: PromptContext = { workspace, config: { timezone }, now, store };
   const pieces: PieceResult[] = [];
   for (const fixture of fixtures) {
     const item = itemOf(fixture);
+    const ctx: PromptContext = {
+      workspace,
+      config: { timezone },
+      now,
+      store: { listLearnings: store?.listLearnings ?? (() => []), listPublications: () => [publicationOf(fixture)] },
+    };
     const agent = fixture.agent ?? 'productor';
     const request =
       agent === 'revisor'
