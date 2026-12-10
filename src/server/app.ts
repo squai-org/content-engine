@@ -30,6 +30,7 @@ import {
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as profiles from './profiles.ts';
 import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
@@ -107,7 +108,8 @@ export function createApp(ctx: Context): Hono {
     if (error instanceof HTTPException) return error.getResponse();
     if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
     if (error instanceof learnings.LearningError) return c.json({ error: error.message, ...error.details }, error.code);
-    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
+    if (error instanceof InputError) return c.json({ error: error.message }, error.code);
+    if (error instanceof SyntaxError) return c.json({ error: error.message }, 400);
     const route = `${c.req.method} ${c.req.path}`;
     ctx.log.error('http.error', `${route}: ${error.message}`, {
       request_id: c.get('requestId'),
@@ -424,16 +426,39 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, updated));
   });
 
+  app.get('/api/profiles', (c) => c.json(store.listProfiles()));
+
+  app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
+
+  app.get('/api/profiles/:id', (c) => {
+    const profile = store.getProfile(c.req.param('id'));
+    return profile ? c.json(profile) : c.json({ error: 'No existe ese perfil.' }, 404);
+  });
+
+  /**
+   * El tipo de archivo de la ruta y los archivos del perfil de `?perfil=` (el de la marca si no viene),
+   * o null si el tipo no existe. Un perfil de persona no ofrece servicios.
+   */
+  const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
+    const kind = c.req.param('kind') ?? '';
+    if (!isKind(kind)) return null;
+    const profile = store.getProfile(c.req.query('perfil') ?? SQUAI.id);
+    if (!profile) throw new InputError('No existe ese perfil.', 404);
+    if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
+    return { kind, files: workspace.files(profile.id) };
+  };
+  const NO_KIND = { error: 'Tipo inválido.' };
+
   app.get('/api/files/:kind', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    return c.json(workspace.list(kind));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(scope.files.list(scope.kind));
   });
 
   app.get('/api/files/:kind/:name', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    const content = workspace.read(kind, c.req.param('name'));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    const content = scope.files.read(scope.kind, c.req.param('name'));
     if (content === null) return c.json({ error: 'No existe.' }, 404);
     return c.json({ name: c.req.param('name'), content });
   });
@@ -444,55 +469,55 @@ export function createApp(ctx: Context): Hono {
   };
 
   app.put('/api/files/:kind/:name', async (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
     const body = (await c.req.json()) as { content?: string };
-    workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
+    scope.files.write(scope.kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
   });
 
   app.get('/api/files/:kind/:name/versions', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    return c.json(workspace.versions(kind, c.req.param('name')));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(scope.files.versions(scope.kind, c.req.param('name')));
   });
 
   app.get('/api/files/:kind/:name/versions/:id', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    const found = workspace.version(kind, c.req.param('name'), Number(c.req.param('id')));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    const found = scope.files.version(scope.kind, c.req.param('name'), Number(c.req.param('id')));
     return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.get('/api/files/:kind/:name/diff', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
     const name = c.req.param('name');
-    const from = workspace.version(kind, name, Number(c.req.query('from')));
-    const to = workspace.version(kind, name, Number(c.req.query('to')));
+    const from = scope.files.version(scope.kind, name, Number(c.req.query('from')));
+    const to = scope.files.version(scope.kind, name, Number(c.req.query('to')));
     if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
     return c.json(diffLines(from.content, to.content));
   });
 
   app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
-    return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
+    return scope.files.restore(scope.kind, c.req.param('name'), Number(c.req.param('id')))
       ? c.json({ ok: true })
       : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.delete('/api/files/:kind/:name', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
     // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
-    if (kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
+    if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');
     }
-    workspace.remove(kind, c.req.param('name'));
+    scope.files.remove(scope.kind, c.req.param('name'));
     return c.json({ ok: true });
   });
 

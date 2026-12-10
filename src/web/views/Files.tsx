@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api.ts';
+import { api, inProfile } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
-/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. */
-type Props = { kind: string; title: string; extension: string; initial?: string };
+/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `perfil`: de quién son; sin él, de la marca. */
+type Props = { kind: string; title: string; extension: string; initial?: string; perfil?: string };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -67,7 +67,8 @@ const META_LABEL: Record<string, string> = {
   skills: 'Skills',
 };
 
-export function useFiles(kind: string) {
+export function useFiles(kind: string, perfil?: string) {
+  const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, perfil), [kind, perfil]);
   const [names, setNames] = useState<string[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [content, setContent] = useState('');
@@ -76,19 +77,19 @@ export function useFiles(kind: string) {
 
   const open = useCallback(
     async (name: string) => {
-      const file = await api<{ content: string }>(`/files/${kind}/${name}`);
+      const file = await api<{ content: string }>(at(name));
       setCurrent(name);
       setContent(file.content);
       setSaved(file.content);
     },
-    [kind],
+    [at],
   );
 
   const loadList = useCallback(async () => {
-    const list = await api<string[]>(`/files/${kind}`);
+    const list = await api<string[]>(at());
     setNames(list);
     return list;
-  }, [kind]);
+  }, [at]);
 
   async function guard(action: () => Promise<void>) {
     setError('');
@@ -118,7 +119,7 @@ export function useFiles(kind: string) {
     reload: () => guard(async () => (current ? open(current) : undefined)),
     save: () =>
       guard(async () => {
-        await api(`/files/${kind}/${current}`, 'PUT', { content });
+        await api(at(current ?? ''), 'PUT', { content });
         setSaved(content);
       }),
     create: (extension: string, initial = '') =>
@@ -127,22 +128,22 @@ export function useFiles(kind: string) {
         if (!typed) return;
         const base = typed.trim().toLowerCase();
         const name = extension && !base.includes('.') ? `${base}${extension}` : base;
-        await api(`/files/${kind}/${name}`, 'PUT', { content: initial });
+        await api(at(name), 'PUT', { content: initial });
         await loadList();
         await open(name);
       }),
     remove: () =>
       guard(async () => {
         if (!current || !window.confirm(`¿Eliminar ${current}?`)) return;
-        await api(`/files/${kind}/${current}`, 'DELETE');
+        await api(at(current), 'DELETE');
         close();
         await loadList();
       }),
   };
 }
 
-export function Files({ kind, title, extension, initial }: Props) {
-  const files = useFiles(kind);
+export function Files({ kind, title, extension, initial, perfil }: Props) {
+  const files = useFiles(kind, perfil);
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
@@ -157,7 +158,7 @@ export function Files({ kind, title, extension, initial }: Props) {
       const first = initial && list.includes(initial) ? initial : list[0];
       if (first) open(first);
     });
-  }, [kind]);
+  }, [kind, perfil]);
 
   function changeZoom(step: number) {
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + step) * 100) / 100));
@@ -344,6 +345,7 @@ export function Files({ kind, title, extension, initial }: Props) {
         <History
           kind={kind}
           name={files.current}
+          perfil={perfil}
           dirty={files.dirty}
           onClose={() => setHistory(false)}
           onRestored={files.reload}

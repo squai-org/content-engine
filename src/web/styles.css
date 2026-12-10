@@ -1062,6 +1062,17 @@ a:focus-visible {
   background: var(--fill-strong);
 }
 
+.profile-avatar {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  object-fit: cover;
+  background: var(--fill-strong);
+  color: var(--text-secondary);
+}
+
 .card-body {
   display: flex;
   flex-direction: column;

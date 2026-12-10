@@ -28,6 +28,7 @@ export type {
   RankedPiece,
   Planning,
   Profile,
+  ProfileType,
   ServerSample,
   ServerSnapshot,
   Slide,
@@ -126,6 +127,11 @@ export class ApiError extends Error {
     this.status = status;
     this.data = data;
   }
+}
+
+/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de la marca. */
+export function inProfile(path: string, perfil?: string): string {
+  return perfil ? `${path}${path.includes('?') ? '&' : '?'}perfil=${encodeURIComponent(perfil)}` : path;
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
