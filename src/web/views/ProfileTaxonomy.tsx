@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type Planning, type Profile, type Taxonomy, WEEKDAYS } from '../api.ts';
+import { api, type Planning, type ProfileIdentity, type Taxonomy, WEEKDAYS } from '../api.ts';
 import { Icon, TokenInput } from '../ui.tsx';
 
-type Props = { profile: Profile; onSaved?: () => void };
+type Props = { profile: ProfileIdentity; onSaved?: () => void };
 
 const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string }[] = [
   { key: 'pillars', label: 'Pilares', hint: 'Temas de los que habla el perfil', tone: 'purple' },

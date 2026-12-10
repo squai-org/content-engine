@@ -590,12 +590,34 @@ export type ServerSnapshot = {
   history: ServerSample[];
 };
 
-/** Lo que devuelve GET /api/connections sobre la cuenta de Instagram. */
-export type ConnectionInfo = {
+/** Las redes donde un perfil puede tener canal. */
+export const NETWORKS = ['instagram'] as const;
+export type Network = (typeof NETWORKS)[number];
+export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram' };
+export function isNetwork(value: string): value is Network {
+  return (NETWORKS as readonly string[]).includes(value);
+}
+
+/** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
+export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+/** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
+export type Channel = Account & { id: number; profile: string; network: Network };
+
+/** El canal tiene token y no venció: se puede publicar y leer su analítica. */
+export function isConnected(channel: Pick<Channel, 'token' | 'expiresAt'>, now: Date): boolean {
+  return channel.token !== '' && (channel.expiresAt === null || channel.expiresAt > now.getTime());
+}
+
+/** Lo que devuelve GET /api/profiles/:id/channels por cada red: si se puede conectar y cómo está el canal. */
+export type ChannelInfo = {
+  network: Network;
+  /** El servidor tiene la app de la red para conectar cuentas. */
   configured: boolean;
   redirectUri: string;
   connected: boolean;
+  /** La cuenta del canal; null si el perfil nunca conectó esa red. */
   username: string | null;
+  avatar: string;
   expiresAt: number | null;
 };
 
@@ -650,9 +672,14 @@ export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 export const PROFILE_TYPES = ['empresa', 'persona'] as const;
 export type ProfileType = (typeof PROFILE_TYPES)[number];
 /** Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<id>/`. */
-export type Profile = { id: string; name: string; type: ProfileType; avatar: string };
+export type ProfileIdentity = { id: string; name: string; type: ProfileType };
+/**
+ * Un perfil con lo que sale de sus canales: la foto es el avatar del primer canal conectado ('' sin
+ * canales) y está activo si tiene al menos un canal conectado.
+ */
+export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
-export const SQUAI: Profile = { id: 'squai', name: 'Squai', type: 'empresa', avatar: '' };
+export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 /** Carpeta del workspace con la configuración de cada perfil. */
 export const PROFILES_DIR = 'bases/perfiles';
 /** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */

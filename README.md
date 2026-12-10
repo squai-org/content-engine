@@ -69,10 +69,10 @@ El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arran
 La cuenta debe ser Empresa o Creador. Usa Unified Login de Meta; no requiere página de Facebook.
 
 1. En developers.facebook.com crea una app con el caso de uso Instagram API.
-2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra la sección Conexiones.
+2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra la pestaña Canales de cualquier perfil.
 3. En App roles, Roles, agrega la cuenta como Instagram Tester y acepta la invitación desde Instagram.
 4. En el servidor define `IG_APP_ID` y `IG_APP_SECRET` (App settings, Basic) e `IG_CONFIG_ID` (Configuration ID). Reinicia.
-5. En Conexiones, pulsa Conectar.
+5. En Perfiles, abre el perfil, ve a la pestaña Canales y pulsa Conectar. Cada perfil conecta su propia cuenta.
 
 Si Meta no asigna ninguna cuenta, edita la misma configuración en Facebook Login for Business, Configurations, agrega `business_management` y vuelve a conectar.
 

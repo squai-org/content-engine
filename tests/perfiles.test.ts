@@ -136,7 +136,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {
   const { ctx } = setup(async () => proposal);
-  assert.deepEqual(ctx.store.listProfiles(), [{ id: 'squai', name: 'Squai', type: 'empresa', avatar: '' }]);
+  assert.deepEqual(ctx.store.listProfiles(), [{ id: 'squai', name: 'Squai', type: 'empresa', avatar: '', active: false }]);
 });
 
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {

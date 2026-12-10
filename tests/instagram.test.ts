@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import type { Insights } from '../src/server/domain.ts';
-import { CONNECTION_KEY, graphInstagram } from '../src/server/instagram.ts';
+import * as channels from '../src/server/channels.ts';
+import type { Channel, ChannelInfo } from '../src/server/domain.ts';
+import { createStore } from '../src/server/db.ts';
+import { graphInstagram } from '../src/server/instagram.ts';
+import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup } from './support.ts';
 
 const ENV = { IG_USER_ID: '99', IG_ACCESS_TOKEN: 'tok', IG_GRAPH_URL: 'https://graph.test' };
@@ -11,17 +14,18 @@ const offline = (async () => {
   throw new Error('sin red');
 }) as typeof fetch;
 
-/** La cuenta de Instagram sobre la Graph API, con `fetch` falso. */
+/** Instagram sobre la Graph API, con `fetch` falso; `channel` es el canal de squai (el de IG_USER_ID en ENV). */
 function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
   const { ctx, clock } = setup(async () => proposal, env);
-  ctx.instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
-  return { ctx, clock, instagram: ctx.instagram };
+  const instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
+  ctx.networks.instagram = instagram;
+  return { ctx, clock, instagram, channel: () => channels.brand(ctx) as Channel };
 }
 
 test('publica un carrusel en la graph api', async () => {
   const calls: string[] = [];
   let next = 0;
-  const { instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+  const { instagram, channel } = graph((async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     const body = init?.body ? String(init.body) : '';
     calls.push(`${init?.method ?? 'GET'} ${url.split('?')[0]} ${body}`);
@@ -30,7 +34,7 @@ test('publica un carrusel en la graph api', async () => {
     next += 1;
     return Response.json({ id: `c${next}` });
   }) as typeof fetch);
-  const result = await instagram.publish({
+  const result = await instagram.publish(channel(), {
     format: 'carrusel',
     caption: 'Hola',
     mediaUrls: ['https://a/1.jpg', 'https://a/2.jpg'],
@@ -46,24 +50,24 @@ test('publica un carrusel en la graph api', async () => {
 });
 
 test('un error de la graph api llega con su mensaje', async () => {
-  const { instagram } = graph((async () =>
+  const { instagram, channel } = graph((async () =>
     Response.json({ error: { message: 'Token inválido' } }, { status: 400 })) as typeof fetch);
   await assert.rejects(
-    instagram.publish({ format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] }),
+    instagram.publish(channel(), { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] }),
     /^Error: Instagram: Token inválido$/,
   );
 });
 
 test('el primer comentario que falla queda como aviso', async () => {
   const calls: string[] = [];
-  const { instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+  const { instagram, channel } = graph((async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     calls.push(`${init?.method ?? 'GET'} ${url.split('?')[0]} ${init?.body ? String(init.body) : ''}`);
     if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
     if (url.includes('/comments')) return Response.json({ error: { message: 'Sin permiso' } }, { status: 400 });
     return Response.json({ id: 'm1', permalink: 'https://instagram.com/p/z' });
   }) as typeof fetch);
-  const result = await instagram.publish({
+  const result = await instagram.publish(channel(), {
     format: 'post',
     caption: 'Hola',
     mediaUrls: ['https://a/1.jpg'],
@@ -96,8 +100,8 @@ function insightsFetch(calls: string[] = []) {
 }
 
 test('la analítica tolera la falta de permisos', async () => {
-  const { instagram } = graph(insightsFetch());
-  const insights = await instagram.insights();
+  const { instagram, channel } = graph(insightsFetch());
+  const insights = await instagram.insights(channel());
   assert.equal(insights.followers, 1200);
   assert.equal(insights.media[0].reach, 320);
   assert.equal(insights.media[0].saved, 7);
@@ -108,27 +112,32 @@ test('la analítica tolera la falta de permisos', async () => {
 
 test('la analítica se guarda 15 minutos, se refresca a pedido y se olvida al desconectar', async () => {
   const calls: string[] = [];
-  const { ctx, clock, instagram } = graph(insightsFetch(calls));
-  const first = await instagram.insights();
+  const { ctx, clock, channel } = graph(insightsFetch(calls));
+  const first = await channels.insights(ctx, channel());
   assert.equal(first.fetchedAt, ctx.now().getTime());
   const perFetch = calls.length;
   clock.advance(14 * 60 * 1000);
-  assert.deepEqual(await instagram.insights(), first);
+  assert.deepEqual(await channels.insights(ctx, channel()), first);
   assert.equal(calls.length, perFetch);
-  await instagram.insights(true);
+  await channels.insights(ctx, channel(), true);
   assert.equal(calls.length, perFetch * 2);
   clock.advance(16 * 60 * 1000);
-  await instagram.insights();
+  await channels.insights(ctx, channel());
   assert.equal(calls.length, perFetch * 3);
-  assert.equal(ctx.store.getSetting<Insights | null>('insights', null)?.fetchedAt, ctx.now().getTime());
-  instagram.disconnect();
-  assert.equal(ctx.store.getSetting('insights', null), null);
+
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  await app.request('/api/profiles/squai/channels/instagram', { method: 'DELETE', headers });
+  assert.equal((await app.request('/api/insights', { headers })).status, 409);
+  ctx.store.saveChannel('squai', 'instagram', { accountId: '99', username: '', avatar: '', token: 'tok', expiresAt: null });
+  await channels.insights(ctx, channel());
+  assert.equal(calls.length, perFetch * 4);
 });
 
-test('conexión de instagram con unified login', async () => {
+test('conexión de instagram con unified login desde la pestaña canales del perfil', async () => {
   const calls: string[] = [];
-  let assigned: unknown[] = [{ id: '178', username: 'heysquai' }];
-  const { ctx, instagram } = graph(
+  let assigned: unknown[] = [{ id: '178', username: 'heysquai', profile_picture_url: 'https://cdn.test/squai.jpg' }];
+  const { ctx } = graph(
     (async (input: string | URL | Request) => {
       const url = String(input);
       calls.push(url);
@@ -140,10 +149,22 @@ test('conexión de instagram con unified login', async () => {
   );
   const app = createApp(ctx);
   const session = await login(app);
-  assert.equal(instagram.ready(), false);
+  const channelsOf = async () =>
+    (await (await app.request('/api/profiles/squai/channels', { headers: { cookie: session } })).json()) as ChannelInfo[];
+  assert.deepEqual(await channelsOf(), [
+    {
+      network: 'instagram',
+      configured: true,
+      redirectUri: 'https://ce.test/api/connections/instagram/callback',
+      connected: false,
+      username: null,
+      avatar: '',
+      expiresAt: null,
+    },
+  ]);
 
   async function start() {
-    const response = await app.request('/api/connections/instagram/start', {
+    const response = await app.request('/api/profiles/squai/channels/instagram/start', {
       method: 'POST',
       headers: { cookie: session },
     });
@@ -173,32 +194,26 @@ test('conexión de instagram con unified login', async () => {
   const ok = await app.request(`/api/connections/instagram/callback?code=abc&state=${state}`, {
     headers,
   });
-  assert.equal(ok.headers.get('location'), '/?conexion=ok');
-  assert.equal(instagram.ready(), true);
-  assert.deepEqual(ctx.store.getSetting(CONNECTION_KEY, null), {
-    userId: '178',
-    username: 'heysquai',
-    token: 'sistema',
-    expiresAt: null,
-  });
+  assert.equal(ok.headers.get('location'), '/?conexion=ok&perfil=squai');
+  assert.deepEqual(await channelsOf(), [
+    {
+      network: 'instagram',
+      configured: true,
+      redirectUri: 'https://ce.test/api/connections/instagram/callback',
+      connected: true,
+      username: 'heysquai',
+      avatar: 'https://cdn.test/squai.jpg',
+      expiresAt: null,
+    },
+  ]);
   assert.match(calls[0], /^https:\/\/graph\.facebook\.com\/v26\.0\/oauth\/access_token\?/);
   assert.match(calls[0], /client_secret=sec1/);
   assert.match(calls[0], /code=abc/);
   assert.match(calls[1], /debug_token\?input_token=sistema&access_token=app1%7Csec1/);
   assert.match(calls[2], /me\/assigned_instagram_accounts\?fields=id%2Cusername/);
-  const connections = await app.request('/api/connections', { headers: { cookie: session } });
-  assert.deepEqual(await connections.json(), {
-    instagram: {
-      configured: true,
-      redirectUri: 'https://ce.test/api/connections/instagram/callback',
-      connected: true,
-      username: 'heysquai',
-      expiresAt: null,
-    },
-  });
 
-  await app.request('/api/connections/instagram', { method: 'DELETE', headers: { cookie: session } });
-  assert.equal(instagram.ready(), false);
+  await app.request('/api/profiles/squai/channels/instagram', { method: 'DELETE', headers: { cookie: session } });
+  assert.equal((await channelsOf())[0].connected, false);
 
   assigned = [];
   const retry = await start();
@@ -207,13 +222,13 @@ test('conexión de instagram con unified login', async () => {
     { headers: retry.headers },
   );
   assert.match(decodeURIComponent(empty.headers.get('location') ?? ''), /business_management/);
-  assert.equal(instagram.ready(), false);
+  assert.equal((await channelsOf())[0].connected, false);
 });
 
 test('sin app de meta no se puede iniciar la conexión', async () => {
   const { ctx } = graph(offline, {});
   const app = createApp(ctx);
-  const response = await app.request('/api/connections/instagram/start', {
+  const response = await app.request('/api/profiles/squai/channels/instagram/start', {
     method: 'POST',
     headers: { cookie: await login(app) },
   });
@@ -226,30 +241,29 @@ test('sin app de meta no se puede iniciar la conexión', async () => {
 
 test('la conexión guardada manda sobre el servidor y vence con el reloj', async () => {
   const posts: string[] = [];
-  const { ctx, clock, instagram } = graph((async (input: string | URL | Request, init?: RequestInit) => {
+  const { ctx, clock } = setup(async () => proposal, ENV);
+  // Una base de antes de los canales: la conexión guardada en settings, además de las credenciales del servidor.
+  const store = createStore(':memory:', ctx.now);
+  const expiresAt = ctx.now().getTime() + 60_000;
+  store.setSetting('instagram', { userId: '178', username: 'heysquai', token: 'sistema', expiresAt });
+  const { queue: _, ...parts } = ctx;
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'POST') posts.push(`${url} ${String(init.body)}`);
     if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
     return Response.json({ id: 'm1' });
-  }) as typeof fetch);
-  const post = { format: 'post' as const, caption: 'Hola', mediaUrls: ['https://a/1.jpg'] };
-  assert.equal(instagram.ready(), true);
-  await instagram.publish(post);
-  assert.match(posts[0], /^https:\/\/graph\.test\/99\/media .*access_token=tok/);
+  }) as typeof fetch;
+  const restarted = createContext({ ...parts, store, networks: { instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
-  const expiresAt = ctx.now().getTime() + 60_000;
-  ctx.store.setSetting(CONNECTION_KEY, { userId: '178', username: 'heysquai', token: 'sistema', expiresAt });
-  posts.length = 0;
-  await instagram.publish(post);
+  const channel = channels.brand(restarted) as Channel;
+  await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
-  assert.equal(instagram.connection().expiresAt, expiresAt);
-  assert.equal(instagram.ready(), true);
+  assert.equal(channel.expiresAt, expiresAt);
   clock.advance(60_000);
-  assert.equal(instagram.ready(), false);
-  assert.equal(instagram.connection().connected, false);
+  assert.equal(channels.brand(restarted), null);
 });
 
-test('sin conexión ni credenciales del servidor no está lista', () => {
-  const { instagram } = graph(offline, {});
-  assert.equal(instagram.ready(), false);
+test('sin conexión ni credenciales del servidor no hay canal de instagram', () => {
+  const { ctx } = graph(offline, {});
+  assert.equal(channels.brand(ctx), null);
 });

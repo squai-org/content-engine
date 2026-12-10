@@ -1,0 +1,27 @@
+import type { Account, Channel, Format, Insights } from './domain.ts';
+
+export type Publication = {
+  format: Format;
+  caption: string;
+  mediaUrls: string[];
+  firstComment?: string;
+};
+export type Published = { id: string; permalink: string | null; warning?: string };
+
+/**
+ * Seam de una red social: cómo se conecta una cuenta, cómo se publica en un canal y de dónde sale su
+ * analítica. No guarda nada: la cuenta conectada vive en el canal. En producción el adapter de la API
+ * de la red (graphInstagram); en tests una red en memoria.
+ */
+export type NetworkClient = {
+  /** El servidor tiene la app de la red: se pueden conectar cuentas. */
+  configured(): boolean;
+  /** A dónde vuelve la red después de autorizar. */
+  redirectUri(): string;
+  /** URL de la red para conectar una cuenta. Falla si el servidor no tiene la app de la red. */
+  authorizeUrl(state: string): string;
+  /** Completa la autorización con el código que devolvió la red y entrega la cuenta conectada. */
+  connect(code: string): Promise<Account>;
+  publish(channel: Channel, publication: Publication): Promise<Published>;
+  insights(channel: Channel): Promise<Insights>;
+};

@@ -34,7 +34,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
 
   const created = await call<Profile>('/profiles', 'POST', { name: 'José Rico', type: 'persona' });
   assert.equal(created.status, 201);
-  assert.deepEqual(created.data, { id: 'jose-rico', name: 'José Rico', type: 'persona', avatar: '' });
+  assert.deepEqual(created.data, { id: 'jose-rico', name: 'José Rico', type: 'persona', avatar: '', active: false });
 
   const listed = await call<Profile[]>('/profiles');
   assert.deepEqual(listed.data.map((profile) => profile.id), ['jose-rico', 'squai']);

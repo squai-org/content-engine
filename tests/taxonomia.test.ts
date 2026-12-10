@@ -33,7 +33,7 @@ test('perfiles: la taxonomía y la planificación de siempre son las de squai, s
 
 test('perfiles: un perfil nuevo define su taxonomía y su planificación sin tocar las de squai', async () => {
   const { ctx } = setup(async () => proposal);
-  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa', avatar: '' });
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
   const { call, get } = await api(ctx);
   const squai = { taxonomy: await get<Taxonomy>('/profiles/squai/taxonomy'), planning: await get<Planning>('/profiles/squai/planning') };
 
@@ -61,7 +61,7 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
 
 test('perfiles: una persona no tiene servicios en su taxonomía', async () => {
   const { ctx } = setup(async () => proposal);
-  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona', avatar: '' });
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
   const { call, get } = await api(ctx);
   const saved = await call('/profiles/ana/taxonomy', 'PUT', { pillars: ['Liderazgo'], services: ['Mentoría'] });
   assert.deepEqual(saved.body.services, []);
@@ -91,7 +91,7 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
 
 test('perfiles: gancho y situación de una pieza de squai se validan con la taxonomía de squai', async () => {
   const { ctx } = setup(async () => proposal);
-  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa', avatar: '' });
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
   const { call } = await api(ctx);
   await call('/profiles/acme/taxonomy', 'PUT', { hooks: ['Mito roto'], situations: ['Bodega llena'] });
   const foreign = await call('/items', 'POST', { title: 'Ajena', hook: 'Mito roto', situation: 'Bodega llena' });

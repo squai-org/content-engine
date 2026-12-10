@@ -19,8 +19,7 @@ export function create(ctx: Pick<Context, 'store' | 'workspace'>, input: unknown
   const id = slug(trimmed);
   if (!id) throw new InputError('El nombre necesita al menos una letra o un número.');
   if (ctx.store.getProfile(id)) throw new InputError('Ya existe un perfil con ese nombre.', 409);
-  const profile: Profile = { id, name: trimmed, type: type as ProfileType, avatar: '' };
   ctx.workspace.createProfile(id, source as string | undefined);
-  ctx.store.createProfile(profile);
-  return profile;
+  ctx.store.createProfile({ id, name: trimmed, type: type as ProfileType });
+  return ctx.store.getProfile(id) as Profile;
 }

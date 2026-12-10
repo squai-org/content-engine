@@ -22,8 +22,9 @@ import {
   type Status,
   templateNeed,
 } from './domain.ts';
-import type { Published } from './instagram.ts';
+import * as channels from './channels.ts';
 import { type Files, mediaFolder } from './media.ts';
+import type { Published } from './networks.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
@@ -312,11 +313,12 @@ function publishFailed(ctx: Context, item: Item, error: string): void {
 }
 
 /**
- * Publica en la Cuenta de Instagram las piezas aprobadas cuya fecha llegó. La que venció hace
- * más de 24 horas pasa a error sin publicarse. Sin cuenta lista no toca nada.
+ * Publica en el Instagram de la marca las piezas aprobadas cuya fecha llegó. La que venció hace
+ * más de 24 horas pasa a error sin publicarse. Sin canal conectado no toca nada.
  */
 export async function publishDue(ctx: Context): Promise<void> {
-  if (!ctx.instagram.ready()) return;
+  const channel = channels.brand(ctx);
+  if (!channel) return;
   const now = ctx.now();
   for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
     if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
@@ -325,7 +327,7 @@ export async function publishDue(ctx: Context): Promise<void> {
     }
     const publishing = enter(ctx, item, 'publicando');
     try {
-      const result = await ctx.instagram.publish({
+      const result = await ctx.networks.instagram.publish(channel, {
         format: publishing.format,
         caption: publishing.copy,
         firstComment: publishing.first_comment,
