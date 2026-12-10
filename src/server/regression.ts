@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
-import { type Annotation, DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Slide, type Transcript } from './domain.ts';
+import { type Annotation, DEFAULT_TAXONOMY, type Format, type Item, normalizeNewItem, type Slide, SQUAI, type Transcript } from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
 /**
@@ -82,6 +82,7 @@ function itemOf(fixture: Fixture): Item {
     ...input.item,
     id: fixture.id,
     network: 'instagram',
+    profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
     copy: proposal?.copy ?? '',
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,

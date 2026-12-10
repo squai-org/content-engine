@@ -144,6 +144,8 @@ export type Item = {
   /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
   conversions: number | null;
   network: string;
+  /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
+  profile_id: string;
   scheduled_at: string | null;
   status: Status;
   copy: string;
@@ -602,6 +604,24 @@ export function isNetwork(value: string): value is Network {
 export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
+
+/** Estados de una publicación, independientes del estado de la pieza. */
+export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
+export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+/** El envío de una pieza a un canal (el perfil en la red), con su propio copy, primer comentario y estado. */
+export type Publication = {
+  item_id: string;
+  profile_id: string;
+  network: Network;
+  copy: string;
+  first_comment: string;
+  status: PublicationStatus;
+  permalink: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+};
 
 /** El canal tiene token y no venció: se puede publicar y leer su analítica. */
 export function isConnected(channel: Pick<Channel, 'token' | 'expiresAt'>, now: Date): boolean {

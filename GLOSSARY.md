@@ -61,6 +61,14 @@ _Avoid_: imagen de fondo, fondo, background
 Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Hoy las piezas se publican en el Instagram de Squai, y de ahí sale la analítica.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
+**Perfil dueño**:
+El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno; hoy todas son de Squai.
+_Avoid_: dueño de la cuenta, autor
+
+**Publicación**:
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. Hoy cada pieza tiene una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
+_Avoid_: post, envío (para la pieza completa)
+
 **Registro**:
 Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)

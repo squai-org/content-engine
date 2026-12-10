@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
 import { type Account, type Channel, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
-import type { NetworkClient, Publication, Published } from './networks.ts';
+import type { NetworkClient, PublishRequest, Published } from './networks.ts';
 
 /** Donde la versión anterior guardaba la conexión de Instagram, antes de los canales. */
 export const LEGACY_CONNECTION_KEY = 'instagram';
@@ -67,7 +67,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
     return isVideo(url) ? { video_url: url } : { image_url: url };
   }
 
-  async function publish(channel: Channel, publication: Publication): Promise<Published> {
+  async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
     const [first] = publication.mediaUrls;
     if (!first) throw new Error('La pieza no tiene archivos para publicar.');
     let creationId: string;
