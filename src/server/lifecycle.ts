@@ -7,6 +7,7 @@ import {
   channelId,
   DAY_MS,
   type Allowed,
+  type Channel,
   type ChannelKey,
   annotationLabel,
   annotationList,
@@ -35,7 +36,7 @@ import {
 } from './domain.ts';
 import * as channels from './channels.ts';
 import { type Files, mediaFolder } from './media.ts';
-import type { Published } from './networks.ts';
+import { ChannelDisconnected, type Published } from './networks.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
@@ -223,13 +224,26 @@ export function allowed(item: Item): Allowed {
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
+export function view(ctx: Pick<Context, 'workspace' | 'store'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
   const can = allowed(item);
+  const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
+    owner: name(item.profile_id),
+    active_channels: ctx.store.listPublications(item.id).map((publication) => {
+      const channel = ctx.store.getChannel(publication.profile_id, publication.network);
+      return {
+        profile_id: publication.profile_id,
+        profile_name: name(publication.profile_id),
+        network: publication.network,
+        username: channel?.username ?? '',
+        avatar: channel?.avatar ?? '',
+        status: publication.status,
+      };
+    }),
   };
 }
 
@@ -352,9 +366,18 @@ function publicationFailed(ctx: Context, item: Item, publication: Publication, e
   ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { status: 'error', error });
 }
 
+/** El canal de la publicación no está conectado: queda esperando reconexión, con un aviso la primera vez. */
+function publicationWaiting(ctx: Context, item: Item, publication: Publication): void {
+  ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { status: 'esperando-reconexion' });
+  if (publication.status === 'esperando-reconexion') return;
+  const text = `El canal ${where(ctx, publication)} está desconectado: la publicación espera a que se reconecte.`;
+  ctx.log.error(`${publication.network}.reconexion`, `"${item.title}": ${text}`, { item_id: item.id });
+  ctx.store.addEvent(item.id, 'aviso', text);
+}
+
 /**
  * La pieza sigue a sus publicaciones: publicada cuando todas lo están, en error si alguna falló. Si alguna
- * sigue programada porque su canal no está conectado, la pieza vuelve a aprobada para salir cuando se pueda.
+ * espera reconexión, la pieza vuelve a aprobada para salir cuando su canal se reconecte.
  */
 function settle(ctx: Context, item: Item): void {
   const publications = ctx.store.listPublications(item.id);
@@ -371,16 +394,20 @@ function settle(ctx: Context, item: Item): void {
 
 /**
  * Publica las piezas aprobadas cuya fecha llegó: en cada canal conectado donde la publicación sigue
- * programada, con el copy y el primer comentario de esa publicación. La que venció hace más de 24 horas
- * pasa a error sin publicarse. Una publicación cuyo canal no está conectado queda como está.
+ * programada o esperando reconexión, con el copy y el primer comentario de esa publicación. La que venció
+ * hace más de 24 horas pasa a error sin publicarse. Si el canal está desconectado, o la red dice que su
+ * token ya no sirve, la publicación queda esperando reconexión y los demás canales siguen su curso.
  */
 export async function publishDue(ctx: Context): Promise<void> {
   const now = ctx.now();
   for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
-    const due = ctx.store.listPublications(item.id).flatMap((publication) => {
-      const channel = publication.status === 'programada' ? channels.connected(ctx, publication.profile_id, publication.network) : null;
-      return channel ? [{ publication, channel }] : [];
-    });
+    const due: { publication: Publication; channel: Channel }[] = [];
+    for (const publication of ctx.store.listPublications(item.id)) {
+      if (publication.status !== 'programada' && publication.status !== 'esperando-reconexion') continue;
+      const channel = channels.connected(ctx, publication.profile_id, publication.network);
+      if (channel) due.push({ publication, channel });
+      else publicationWaiting(ctx, item, publication);
+    }
     if (!due.length) continue;
     const stale = now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS;
     const publishing = stale ? item : enter(ctx, item, 'publicando');
@@ -402,7 +429,12 @@ export async function publishDue(ctx: Context): Promise<void> {
         });
         publicationDone(ctx, publishing, publication, result);
       } catch (error) {
-        publicationFailed(ctx, publishing, publication, message(error));
+        if (error instanceof ChannelDisconnected) {
+          ctx.store.disconnectChannel(publication.profile_id, publication.network);
+          publicationWaiting(ctx, publishing, publication);
+        } else {
+          publicationFailed(ctx, publishing, publication, message(error));
+        }
       }
     }
     const current = ctx.store.getItem(item.id);

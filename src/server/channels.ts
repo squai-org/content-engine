@@ -23,6 +23,7 @@ export function infos(ctx: Deps, profile: string): ChannelInfo[] {
       username: channel ? channel.username : null,
       avatar: channel?.avatar ?? '',
       expiresAt: channel?.expiresAt ?? null,
+      waiting: ctx.store.countPublications(profile, network, 'esperando-reconexion'),
     };
   });
 }

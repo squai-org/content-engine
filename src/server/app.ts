@@ -25,6 +25,7 @@ import {
   NETWORK_LABEL,
   type LogQuery,
   isPieceAction,
+  inGrid,
   isNetwork,
   isRegenerationTarget,
   normalizeAnnotations,
@@ -333,6 +334,8 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/items', (c) => {
     const status = c.req.query('status');
+    const network = c.req.query('network') ?? '';
+    const filter = { profile: c.req.query('profile') || undefined, network: isNetwork(network) ? network : undefined };
     return c.json(
       store
         .listItems({
@@ -340,7 +343,8 @@ export function createApp(ctx: Context): Hono {
           to: c.req.query('to'),
           status: isStatus(status) ? status : undefined,
         })
-        .map((item) => lifecycle.view(ctx, item)),
+        .map((item) => lifecycle.view(ctx, item))
+        .filter((item) => inGrid(item, filter)),
     );
   });
 

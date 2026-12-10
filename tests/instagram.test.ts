@@ -5,8 +5,9 @@ import * as channels from '../src/server/channels.ts';
 import type { Channel, ChannelInfo } from '../src/server/domain.ts';
 import { createStore } from '../src/server/db.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
 import { createContext } from '../src/server/wiring.ts';
-import { login, proposal, setup } from './support.ts';
+import { login, proposal, reach, setup } from './support.ts';
 
 const ENV = { IG_USER_ID: '99', IG_ACCESS_TOKEN: 'tok', IG_GRAPH_URL: 'https://graph.test' };
 
@@ -56,6 +57,20 @@ test('un error de la graph api llega con su mensaje', async () => {
     instagram.publish(channel(), { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] }),
     /^Error: Instagram: Token inválido$/,
   );
+});
+
+test('un token que meta rechaza deja la publicación esperando reconexión y el canal por reconectar', async () => {
+  const { ctx, clock } = graph((async () =>
+    Response.json(
+      { error: { message: 'Error validating access token: the user has changed the password.', type: 'OAuthException', code: 190 } },
+      { status: 400 },
+    )) as typeof fetch);
+  const item = await reach(ctx, 'aprobada');
+  clock.advance(86400000 + 60000);
+  await lifecycle.publishDue(ctx);
+  assert.equal(ctx.store.listPublications(item.id)[0].status, 'esperando-reconexion');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'aprobada');
+  assert.equal(channels.infos(ctx, 'squai')[0].connected, false);
 });
 
 test('el primer comentario que falla queda como aviso', async () => {
@@ -160,6 +175,7 @@ test('conexión de instagram con unified login desde la pestaña canales del per
       username: null,
       avatar: '',
       expiresAt: null,
+      waiting: 0,
     },
   ]);
 
@@ -204,6 +220,7 @@ test('conexión de instagram con unified login desde la pestaña canales del per
       username: 'heysquai',
       avatar: 'https://cdn.test/squai.jpg',
       expiresAt: null,
+      waiting: 0,
     },
   ]);
   assert.match(calls[0], /^https:\/\/graph\.facebook\.com\/v26\.0\/oauth\/access_token\?/);

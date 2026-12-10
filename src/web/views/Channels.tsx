@@ -89,6 +89,14 @@ export function Channels({ profile, notice, onChanged }: Props) {
           ))}
         </div>
       </div>
+      {channels
+        ?.filter((channel) => channel.waiting > 0)
+        .map((channel) => (
+          <p key={channel.network} className="banner warning">
+            {channel.waiting === 1 ? '1 publicación espera' : `${channel.waiting} publicaciones esperan`} a que se reconecte{' '}
+            {NETWORK_LABEL[channel.network]}. Al reconectar salen; las que lleven más de 24 horas de atraso pasan a error.
+          </p>
+        ))}
       {instagram && !instagram.configured && (
         <p className="banner">
           Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para activar el botón.

@@ -25,6 +25,7 @@ import {
   type Planning,
   type Profile,
   type Publication,
+  type PublicationStatus,
   type ProfileIdentity,
   type RegenerationTarget,
   SQUAI,
@@ -528,6 +529,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     listPublications,
+
+    /** Cuántas publicaciones del canal están en el estado. */
+    countPublications(profile: string, network: Network, status: PublicationStatus): number {
+      const row = db
+        .prepare('SELECT COUNT(*) AS total FROM publications WHERE profile_id = ? AND network = ? AND status = ?')
+        .get(profile, network, status) as { total: number };
+      return row.total;
+    },
 
     /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */
     addPublication(itemId: string, profile: string, network: Network, text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {}): void {

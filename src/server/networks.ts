@@ -25,3 +25,6 @@ export type NetworkClient = {
   publish(channel: Channel, publication: PublishRequest): Promise<Published>;
   insights(channel: Channel): Promise<Insights>;
 };
+
+/** La red rechazó el token del canal (vencido o revocado): hay que reconectarlo para seguir publicando. */
+export class ChannelDisconnected extends Error {}
