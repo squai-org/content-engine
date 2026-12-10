@@ -512,7 +512,14 @@ export type AppStatus = {
 };
 
 /** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
-export class InputError extends Error {}
+/** Un pedido inválido (400), sobre algo que no existe (404) o que choca con lo que ya existe (409). */
+export class InputError extends Error {
+  readonly code: 400 | 404 | 409;
+  constructor(message: string, code: 400 | 404 | 409 = 400) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /**
  * Las únicas herramientas que puede usar un agente: leer, buscar y la web. El contenido de la web
@@ -620,7 +627,8 @@ export type Learning = {
 
 /**
  * Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer
- * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil.
+ * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil;
+ * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
  */
 export type VersionOrigin =
   | 'archivos'
@@ -631,9 +639,12 @@ export type VersionOrigin =
   | 'informe'
   | 'restauracion'
   | 'previa'
-  | 'migracion';
+  | 'migracion'
+  | 'copia';
+/** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
+export type VersionSource = { profile: string; version?: number };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
-export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
+export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number; source?: VersionSource };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 
 export const PROFILE_TYPES = ['empresa', 'persona'] as const;
@@ -647,6 +658,14 @@ export const PROFILES_DIR = 'bases/perfiles';
 /** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */
 export function profileDir(id: string): string {
   return `${PROFILES_DIR}/${id}`;
+}
+
+/** Un texto como nombre de archivo o carpeta: "José Rico" → "jose-rico"; vacío si no queda nada. */
+export function slug(text: string): string {
+  return withoutAccents(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }
 
 export const DEFAULT_PLANNING: Planning = {

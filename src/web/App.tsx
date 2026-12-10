@@ -7,6 +7,7 @@ import { Calendar } from './views/Calendar.tsx';
 import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
 import { Learnings } from './views/Learnings.tsx';
+import { Profiles } from './views/Profiles.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
@@ -19,6 +20,7 @@ type View =
   | 'revision'
   | 'aprendizajes'
   | 'analitica'
+  | 'perfiles'
   | 'bases'
   | 'servicios'
   | 'research'
@@ -48,6 +50,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
   {
     group: 'Biblioteca',
     entries: [
+      { id: 'perfiles', label: 'Perfiles', icon: 'users', tone: 'teal' },
       { id: 'bases', label: 'Documentos', icon: 'doc', tone: 'orange' },
       { id: 'servicios', label: 'Fichas de servicio', icon: 'doc', tone: 'green' },
       { id: 'research', label: 'Research semanal', icon: 'doc', tone: 'blue' },
@@ -251,6 +254,14 @@ export function App() {
         {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
         {view === 'aprendizajes' && <Learnings taxonomy={status.taxonomy} onOpen={open} />}
         {view === 'analitica' && <Analytics connected={status.instagram} />}
+        {view === 'perfiles' && (
+          <Profiles
+            taxonomy={status.taxonomy}
+            sampling={notices.some((notice) => notice.busy)}
+            onSample={renderSample}
+            onOpenItem={open}
+          />
+        )}
         {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" initial={file} />}
         {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} />}
         {view === 'research' && <Files kind="research" title="Research semanal" extension=".md" initial={file} />}

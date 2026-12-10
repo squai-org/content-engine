@@ -31,6 +31,23 @@ const base = (title: string, purpose: string) => `# ${title}\n\n${purpose}\n`;
 /** La carpeta del perfil de la marca. */
 const squai = profileDir(SQUAI.id);
 
+/**
+ * Los archivos mínimos de un perfil, empresa o persona: lo demás (estrategia, que es opcional,
+ * fichas de servicio, taxonomía y templates propios) lo escribe cada quien. Ruta relativa → contenido.
+ */
+export function profileFiles(id: string): Record<string, string> {
+  const dir = profileDir(id);
+  return {
+    [`${dir}/ficha.md`]: base('Ficha', 'Quién es el perfil: voz propia, temas, credenciales reales y lo que nunca dice.'),
+    [`${dir}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla el perfil: personalidad, vocabulario y tono según el momento del lector.'),
+    [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
+    [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
+    [`${dir}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
+    [`${dir}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+    [`${dir}/templates/reel-marco.html`]: initial('reel-marco.html'),
+  };
+}
+
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
   '.claude/agents/planner.md': agent(
@@ -83,12 +100,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - reel: sistema-de-video.md, aprendizajes.md, animador-reel
 `,
   [`${squai}/estrategia.md`]: base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
-  [`${squai}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
-  [`${squai}/icp.md`]: base('Cliente ideal', 'A quién le habla la marca, qué vive y qué le preocupa.'),
-  [`${squai}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-  [`${squai}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
-  [`${squai}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
-  [`${squai}/templates/reel-marco.html`]: initial('reel-marco.html'),
+  ...profileFiles(SQUAI.id),
   '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
   'redes/instagram.md': `# Instagram
 

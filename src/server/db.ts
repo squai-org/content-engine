@@ -755,6 +755,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return (db.prepare('SELECT id, name, type, avatar FROM profiles ORDER BY name').all() as Row[]).map((row) => ({ ...row }) as Profile);
     },
 
+    getProfile(id: string): Profile | null {
+      const row = db.prepare('SELECT id, name, type, avatar FROM profiles WHERE id = ?').get(id) as Row | undefined;
+      return row ? ({ ...row } as Profile) : null;
+    },
+
+    createProfile(profile: Profile): void {
+      db.prepare('INSERT INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(profile.id, profile.name, profile.type, profile.avatar);
+    },
+
     getPlanning(): Planning {
       return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>('planning', {}) };
     },
