@@ -19,6 +19,8 @@ import {
   isFormat,
   isStatus,
   isTime,
+  type Item,
+  type ItemView,
   LOG_LEVELS,
   NETWORK_LABEL,
   type LogQuery,
@@ -28,6 +30,7 @@ import {
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
+  type Publication,
   SQUAI,
   weekStart,
 } from './domain.ts';
@@ -351,17 +354,39 @@ export function createApp(ctx: Context): Hono {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     return c.json({
-      ...lifecycle.view(ctx, item),
+      ...withChannels(item),
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
-      publications: store.listPublications(item.id),
-    });
+    } satisfies ItemView);
   });
 
-  app.post('/api/items/:id/publications/:profile/:network/retry', (c) => {
-    const item = lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c));
-    return c.json({ ...lifecycle.view(ctx, item), publications: store.listPublications(item.id) });
+  /** La pieza con sus publicaciones y los canales que puede activar. */
+  function withChannels(item: Item): ItemView {
+    return { ...lifecycle.view(ctx, item), publications: store.listPublications(item.id), channels: lifecycle.channelOptions(ctx, item) };
+  }
+
+  const PUBLICATION = '/api/items/:id/publications/:profile/:network';
+
+  app.post(`${PUBLICATION}/retry`, (c) =>
+    c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.put(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.activateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.delete(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.deactivateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.patch(PUBLICATION, async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {};
+    for (const field of ['copy', 'first_comment'] as const) {
+      if (typeof body[field] === 'string') text[field] = body[field] as string;
+    }
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text)));
   });
 
   app.patch('/api/items/:id', async (c) => {

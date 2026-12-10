@@ -287,6 +287,10 @@ export type ItemView = Item & {
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
   cost?: Usage;
+  /** Las publicaciones de la pieza, una por canal activo. */
+  publications?: Publication[];
+  /** Los canales donde la pieza puede salir, activos o no. */
+  channels?: ChannelOption[];
 };
 
 export type MediaInsight = {
@@ -700,6 +704,30 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
+
+/**
+ * Si una pieza del perfil `owner` puede salir por un canal de `profile`: los del propio perfil y, si la
+ * pieza es de una empresa, los de las personas (amplificación).
+ */
+export function canPublishAs(owner: ProfileIdentity, profile: ProfileIdentity): boolean {
+  return owner.id === profile.id || (owner.type === 'empresa' && profile.type === 'persona');
+}
+
+/** La red admite el formato: una story solo sale en Instagram. */
+export function formatFits(format: Format, network: Network): boolean {
+  return format !== 'story' || network === 'instagram';
+}
+
+/** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
+export type ChannelOption = {
+  profile: string;
+  profile_name: string;
+  network: Network;
+  username: string;
+  avatar: string;
+  connected: boolean;
+};
+
 /** Carpeta del workspace con la configuración de cada perfil. */
 export const PROFILES_DIR = 'bases/perfiles';
 /** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */
