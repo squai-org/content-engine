@@ -198,6 +198,8 @@ const ZERO_USAGE: Usage = {
 };
 /** Mientras dure la transición a publicaciones, el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram. */
 const MIRRORED = ['copy', 'first_comment'] as const;
+const PUBLICATION_COLUMNS = ['status', 'permalink', 'error', 'attempts'] as const;
+export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
 const LOG_RETENTION_MS = 30 * DAY_MS;
@@ -315,6 +317,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai; la clave vieja queda intacta.
   db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
   const now = () => clock().toISOString();
+
+  /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
+  function listPublications(itemId: string): Publication[] {
+    return db
+      .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
+      .all(itemId) as unknown as Publication[];
+  }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
   function listChannels(profile?: string): Channel[] {
@@ -509,11 +518,24 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       );
     },
 
-    /** Las publicaciones de la pieza, una por canal. */
-    listPublications(itemId: string): Publication[] {
-      return db
-        .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, profile_id, network')
-        .all(itemId) as unknown as Publication[];
+    listPublications,
+
+    /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */
+    addPublication(itemId: string, profile: string, network: Network, text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {}): void {
+      const at = now();
+      db.prepare(
+        `INSERT INTO publications (item_id, profile_id, network, copy, first_comment, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
+    },
+
+    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
+      const columns = PUBLICATION_COLUMNS.filter((column) => column in patch);
+      db.prepare(
+        `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
+         WHERE item_id = ? AND profile_id = ? AND network = ?`,
+      ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
+      return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 
     listEvents(itemId: string): ItemEvent[] {
