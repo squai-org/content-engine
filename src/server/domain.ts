@@ -605,6 +605,17 @@ export type Account = { accountId: string; username: string; avatar: string; tok
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
 
+/** Qué canal: el perfil y la red. */
+export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+
+/**
+ * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
+ * de empresa también los de personas, para amplificarla.
+ */
+export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channelOwner: Pick<ProfileIdentity, 'id' | 'type'>): boolean {
+  return channelOwner.id === owner.id || (owner.type === 'empresa' && channelOwner.type === 'persona');
+}
+
 /** Estados de una publicación, independientes del estado de la pieza. */
 export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];

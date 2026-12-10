@@ -5,6 +5,7 @@ import {
   type Action,
   type Annotation,
   type Channel,
+  type ChannelKey,
   DAY_MS,
   DEFAULT_PLANNING,
   type Hook,
@@ -33,8 +34,8 @@ import {
 } from './domain.ts';
 
 
-/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto. */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem>;
+/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string };
 
 type Row = Record<string, unknown>;
 
@@ -390,14 +391,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    createItem(input: ItemSeed): Item {
+    /** Guarda la pieza con una publicación por canal; sin canales, solo el Instagram de su perfil dueño. */
+    createItem(input: ItemSeed, channels?: ChannelKey[]): Item {
       const id = randomUUID();
       const at = now();
+      const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
+        owner,
         input.title,
         input.message ?? '',
         input.pillar ?? '',
@@ -411,9 +415,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         at,
         at,
       );
-      db.prepare(
-        "INSERT INTO publications (item_id, profile_id, network, created_at, updated_at) SELECT id, profile_id, 'instagram', ?, ? FROM items WHERE id = ?",
-      ).run(at, at, id);
+      const publish = db.prepare('INSERT INTO publications (item_id, profile_id, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
+      for (const channel of channels ?? [{ profile: owner, network: 'instagram' }]) publish.run(id, channel.profile, channel.network, at, at);
       addEvent(id, 'creada');
       return getItem(id) as Item;
     },

@@ -5,6 +5,7 @@ import {
   type Action,
   DAY_MS,
   type Allowed,
+  type ChannelKey,
   annotationLabel,
   annotationList,
   annotationUnit,
@@ -111,8 +112,8 @@ function queueRun(
   return job;
 }
 
-export function create(ctx: Context, input: ItemSeed): Item {
-  let item = ctx.store.createItem(input);
+export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): Item {
+  let item = ctx.store.createItem(input, channels);
   if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
   if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);

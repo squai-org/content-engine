@@ -85,6 +85,11 @@ export function fakeInstagram(store: Store, now: () => Date) {
   return Object.assign(state, network);
 }
 
+/** Conecta el Instagram de squai: queda activo y se le pueden crear piezas a mano. */
+export function activate(ctx: Pick<Context, 'store'>) {
+  ctx.store.saveChannel(SQUAI.id, 'instagram', FAKE_ACCOUNT);
+}
+
 /** Lo que responde el animador al mirar los frames cuando todo está bien. */
 export const look = { seen: true, composition: '', problems: '', learning: '' };
 
