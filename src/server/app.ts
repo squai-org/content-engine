@@ -539,14 +539,18 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
-  app.get('/api/aprendizajes', (c) =>
-    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
-  );
-
-  app.patch('/api/aprendizajes/:id', async (c) => {
-    const body = (await c.req.json()) as { text?: unknown };
-    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
+  app.get('/api/aprendizajes', (c) => {
+    const profile = c.req.query('profile');
+    if (profile !== undefined && !store.getProfile(profile)) return c.json({ error: 'Perfil no encontrado.' }, 404);
+    const all = store.listLearnings();
+    const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
+    return c.json({ learnings: listed, limit: config.learningsLimit });
   });
+
+  app.patch('/api/aprendizajes/:id', async (c) =>
+    c.json(learnings.edit(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Change)),
+  );
 
   app.post('/api/aprendizajes/:id/aprobar', async (c) =>
     c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),

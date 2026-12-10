@@ -655,6 +655,8 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
+  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
+  profiles: string[];
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
