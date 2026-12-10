@@ -25,6 +25,7 @@ import {
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
+  SQUAI,
   weekStart,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
@@ -154,7 +155,14 @@ export function createApp(ctx: Context): Hono {
     } satisfies AppStatus),
   );
 
-  app.put('/api/planning', async (c) => {
+  /** El perfil de la ruta, o 404 si no existe. */
+  function profileOf(c: Request) {
+    const profile = store.getProfile(c.req.param('id') ?? '');
+    if (!profile) throw new HTTPException(404, { res: Response.json({ error: 'Perfil no encontrado.' }, { status: 404 }) });
+    return profile;
+  }
+
+  async function savePlanning(c: Request, profile: string) {
     const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
     const pieces = Math.min(MAX_PIECES, Math.max(1, Math.round(Number(body.pieces) || 1)));
     const slots = (Array.isArray(body.slots) ? body.slots : [])
@@ -164,9 +172,32 @@ export function createApp(ctx: Context): Hono {
       }))
       .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
-    store.setSetting('planning', { pieces, slots });
-    return c.json(store.getPlanning());
-  });
+    store.setPlanning(profile, { pieces, slots });
+    return c.json(store.getPlanning(profile));
+  }
+
+  async function saveTaxonomy(c: Request, profile = SQUAI) {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const clean = (value: unknown) =>
+      Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
+    const taxonomy = {
+      pillars: clean(body.pillars),
+      services: clean(body.services),
+      funnel: clean(body.funnel),
+      ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
+    };
+    return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
+  }
+
+  // Las rutas sin perfil son las de squai, el perfil de la marca.
+  app.put('/api/planning', (c) => savePlanning(c, SQUAI.id));
+  app.put('/api/taxonomy', (c) => saveTaxonomy(c));
+  app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
+  app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
+  app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
+  app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
     const taken = store
@@ -275,22 +306,6 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/connections/instagram', (c) => {
     instagram.disconnect();
     return c.json({ ok: true });
-  });
-
-  app.put('/api/taxonomy', async (c) => {
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const clean = (value: unknown) =>
-      Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
-    const taxonomy = {
-      pillars: clean(body.pillars),
-      services: clean(body.services),
-      funnel: clean(body.funnel),
-      ctas: clean(body.ctas),
-      hooks: clean(body.hooks),
-      situations: clean(body.situations),
-    };
-    workspace.setTaxonomy(taxonomy, 'archivos');
-    return c.json(taxonomy);
   });
 
   app.get('/api/items', (c) => {

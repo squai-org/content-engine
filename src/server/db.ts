@@ -136,6 +136,11 @@ CREATE TABLE IF NOT EXISTS learnings (
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
 const LEGACY_LEARNINGS_IMPORTED = 'aprendizajes.importados';
 
+/** La clave en settings de la planificación de un perfil. */
+function planningKey(profile: string): string {
+  return `planning:${profile}`;
+}
+
 /** Tope de lo que se guarda de cada evento; el prompt trae las bases y skills del perfil y debe caber entero. */
 const MAX_EVENT_BODY = 40000;
 
@@ -261,6 +266,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
   addColumn(db, 'jobs', 'target', '');
   db.prepare('INSERT OR IGNORE INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type, SQUAI.avatar);
+  // La planificación que la versión anterior guardaba para todo pasa a ser la de squai; la clave vieja queda intacta.
+  db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -755,8 +762,22 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return (db.prepare('SELECT id, name, type, avatar FROM profiles ORDER BY name').all() as Row[]).map((row) => ({ ...row }) as Profile);
     },
 
-    getPlanning(): Planning {
-      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>('planning', {}) };
+    getProfile(id: string): Profile | null {
+      const row = db.prepare('SELECT id, name, type, avatar FROM profiles WHERE id = ?').get(id) as Row | undefined;
+      return row ? ({ ...row } as Profile) : null;
+    },
+
+    createProfile(profile: Profile): void {
+      db.prepare('INSERT INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(profile.id, profile.name, profile.type, profile.avatar);
+    },
+
+    /** Cuántas piezas y en qué horarios planifica el perfil; lo que no guardó toma el valor por defecto. */
+    getPlanning(profile = SQUAI.id): Planning {
+      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
+    },
+
+    setPlanning(profile: string, planning: Planning): void {
+      setSetting(planningKey(profile), planning);
     },
 
     close(): void {
