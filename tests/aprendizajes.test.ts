@@ -10,7 +10,7 @@ import { createStore } from '../src/server/db.ts';
 import { forTarget } from '../src/server/learnings.ts';
 import { createContext } from '../src/server/wiring.ts';
 import type { Learning } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 /**
  * App con un revisor falso que propone `learning` (y su alcance) en cada ajuste. Guarda los
@@ -28,7 +28,8 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
   const call = (path: string, method = 'GET', body?: unknown) =>
     app.request(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const produce = async (format = 'carrusel', service = 'Grow') => {
-    const created = await call('/items', 'POST', { title: `Pieza ${format}`, format, service });
+    activate(ctx);
+    const created = await call('/items', 'POST', { profile_id: 'squai', title: `Pieza ${format}`, format, service });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();
     return id;

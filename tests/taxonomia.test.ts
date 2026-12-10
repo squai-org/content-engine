@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 /** La app con sesión y atajos para leer y escribir por la API. */
 async function api(ctx: ReturnType<typeof setup>['ctx']) {
@@ -92,10 +92,11 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
 test('perfiles: gancho y situación de una pieza de squai se validan con la taxonomía de squai', async () => {
   const { ctx } = setup(async () => proposal);
   ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
+  activate(ctx);
   const { call } = await api(ctx);
   await call('/profiles/acme/taxonomy', 'PUT', { hooks: ['Mito roto'], situations: ['Bodega llena'] });
-  const foreign = await call('/items', 'POST', { title: 'Ajena', hook: 'Mito roto', situation: 'Bodega llena' });
+  const foreign = await call('/items', 'POST', { profile_id: 'squai', title: 'Ajena', hook: 'Mito roto', situation: 'Bodega llena' });
   assert.deepEqual([foreign.body.hook, foreign.body.situation], ['', '']);
-  const own = await call('/items', 'POST', { title: 'Propia', hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' });
+  const own = await call('/items', 'POST', { profile_id: 'squai', title: 'Propia', hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' });
   assert.deepEqual([own.body.hook, own.body.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
 });

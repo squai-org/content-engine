@@ -6,6 +6,7 @@ export type {
   AnnotationTarget,
   AppStatus,
   ChannelInfo,
+  ChannelKey,
   DiffLine,
   FileVersion,
   Format,
@@ -41,6 +42,7 @@ export type {
   VersionOrigin,
 } from '../server/domain.ts';
 export {
+  canActivate,
   conversionsSummary,
   currentFigures,
   DAY_MS,

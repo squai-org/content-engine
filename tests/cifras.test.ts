@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ItemEvent } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 type Answer = Record<string, unknown>;
 
@@ -18,10 +18,11 @@ async function scenario(answers: Answer[], idea: Answer = {}) {
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const produce = async () => {
+    activate(ctx);
     const created = await app.request('/api/items', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ title: 'Delegar bien', format: 'carrusel', service: 'Grow', ...idea }),
+      body: JSON.stringify({ profile_id: 'squai', title: 'Delegar bien', format: 'carrusel', service: 'Grow', ...idea }),
     });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();

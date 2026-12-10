@@ -62,11 +62,15 @@ Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el 
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Perfil dueño**:
-El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno; hoy todas son de Squai.
+El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner hoy son de Squai.
 _Avoid_: dueño de la cuenta, autor
 
+**Amplificación**:
+Una pieza de empresa activada también en canales de personas (los fundadores), para que la difundan. Una pieza personal solo se publica en los canales de su persona.
+_Avoid_: repost, compartir
+
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; la pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Hoy cada pieza nace con una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; la pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. La del Instagram del perfil dueño refleja el copy y el primer comentario de la pieza.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:

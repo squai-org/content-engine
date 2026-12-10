@@ -342,9 +342,12 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json(), workspace.taxonomy());
+    const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
+    const owner = profiles.owner(ctx, body?.profile_id);
+    const channels = profiles.channels(ctx, owner, body?.channels);
+    const input = normalizeNewItem(body, workspace.taxonomy(owner));
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
   app.get('/api/items/:id', (c) => {

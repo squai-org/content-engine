@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { currentFigures, type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
-import { login, proposal, setup, slide } from './support.ts';
+import { activate, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
   ...proposal,
@@ -24,10 +24,11 @@ async function inReview(executor: Executor) {
   const { ctx } = setupResult;
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
