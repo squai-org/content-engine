@@ -9,6 +9,10 @@ import {
   annotationLabel,
   annotationList,
   annotationUnit,
+  canActivate,
+  type ChannelOption,
+  formatFits,
+  isConnected,
   type Item,
   type ItemView,
   type Job,
@@ -421,6 +425,100 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     ctx.store.addEvent(id, 'estado', 'error → aprobada');
     enter(ctx, item, 'aprobada');
   }
+  return ctx.store.getItem(id) as Item;
+}
+
+/**
+ * Los canales donde la pieza puede salir: los del perfil dueño y, si es de una empresa, los de las personas,
+ * en las redes que admiten su formato. Primero los del dueño.
+ */
+export function channelOptions(ctx: Context, item: Item): ChannelOption[] {
+  const owner = ctx.store.getProfile(item.profile_id);
+  if (!owner) return [];
+  const profiles = ctx.store
+    .listProfiles()
+    .filter((profile) => canActivate(owner, profile))
+    .sort((a, b) => Number(b.id === owner.id) - Number(a.id === owner.id));
+  return profiles.flatMap((profile) =>
+    ctx.store
+      .listChannels(profile.id)
+      .filter((channel) => formatFits(item.format, channel.network))
+      .map((channel) => ({
+        profile: profile.id,
+        profile_name: profile.name,
+        network: channel.network,
+        username: channel.username,
+        avatar: channel.avatar,
+        connected: isConnected(channel, ctx.now()),
+      })),
+  );
+}
+
+/** La pieza cuyos canales se cambian: existe y su estado deja editar el contenido. */
+function channelsEditable(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!allowed(item).content) throw new LifecycleError(`La pieza está en ${item.status}; no se cambian sus canales.`, 409);
+  return item;
+}
+
+function publicationOf(ctx: Context, id: string, profile: string, network: Network): Publication {
+  const publication = ctx.store
+    .listPublications(id)
+    .find((entry) => entry.profile_id === profile && entry.network === network);
+  if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
+  return publication;
+}
+
+/** Activa la pieza en un canal conectado donde puede salir: queda una publicación vacía para su copy. */
+export function activateChannel(ctx: Context, id: string, profile: string, network: Network): Item {
+  const item = channelsEditable(ctx, id);
+  if (ctx.store.listPublications(id).some((entry) => entry.profile_id === profile && entry.network === network)) return item;
+  const owner = ctx.store.getProfile(item.profile_id);
+  const target = ctx.store.getProfile(profile);
+  if (!owner || !target) throw new LifecycleError('Perfil no encontrado.', 404);
+  if (!canActivate(owner, target)) {
+    throw new LifecycleError(`Una pieza de ${owner.name} no sale en los canales de ${target.name}.`, 409);
+  }
+  if (!formatFits(item.format, network)) {
+    throw new LifecycleError(`Una ${item.format} no sale en ${NETWORK_LABEL[network]}.`, 409);
+  }
+  if (!channels.connected(ctx, profile, network)) {
+    throw new LifecycleError(`${target.name} no tiene ${NETWORK_LABEL[network]} conectado.`, 409);
+  }
+  ctx.store.addPublication(id, profile, network);
+  ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
+  return item;
+}
+
+/** Desactiva la pieza en un canal donde todavía no salió; siempre le queda al menos uno. */
+export function deactivateChannel(ctx: Context, id: string, profile: string, network: Network): Item {
+  const item = channelsEditable(ctx, id);
+  const publication = publicationOf(ctx, id, profile, network);
+  if (publication.status === 'publicada' || publication.status === 'publicando') {
+    throw new LifecycleError('La pieza ya salió en ese canal.', 409);
+  }
+  if (ctx.store.listPublications(id).length === 1) throw new LifecycleError('La pieza necesita al menos un canal.', 409);
+  ctx.store.removePublication(id, profile, network);
+  ctx.store.addEvent(id, 'canal', `Ya no sale en ${where(ctx, publication)}`);
+  return item;
+}
+
+/**
+ * Guarda el copy y el primer comentario de la pieza en un canal. Los del Instagram del dueño siguen siendo
+ * también los de la pieza mientras ella guarde copy.
+ */
+export function editPublication(
+  ctx: Context,
+  id: string,
+  profile: string,
+  network: Network,
+  text: Partial<Pick<Publication, 'copy' | 'first_comment'>>,
+): Item {
+  const item = channelsEditable(ctx, id);
+  publicationOf(ctx, id, profile, network);
+  if (profile === item.profile_id && network === 'instagram') return ctx.store.updateItem(id, text);
+  ctx.store.updatePublication(id, profile, network, text);
   return ctx.store.getItem(id) as Item;
 }
 

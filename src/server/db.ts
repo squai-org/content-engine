@@ -199,7 +199,7 @@ const ZERO_USAGE: Usage = {
 };
 /** Mientras dure la transición a publicaciones, el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram. */
 const MIRRORED = ['copy', 'first_comment'] as const;
-const PUBLICATION_COLUMNS = ['status', 'permalink', 'error', 'attempts'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -536,6 +536,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         `INSERT INTO publications (item_id, profile_id, network, copy, first_comment, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
+    },
+
+    /** Desactiva la pieza en el canal: su publicación se borra. */
+    removePublication(itemId: string, profile: string, network: Network): void {
+      db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
 
     updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {

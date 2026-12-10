@@ -3,6 +3,7 @@ import {
   type Annotation,
   type AnnotationTarget,
   api,
+  type ChannelOption,
   currentFigures,
   FORMAT_LABEL,
   FORMATS,
@@ -15,6 +16,9 @@ import {
   isVideo,
   type ItemView,
   MAX_CAPTION,
+  NETWORK_LABEL,
+  type Publication,
+  type PublicationStatus,
   STATUS_LABEL,
   type Status,
   type Taxonomy,
@@ -24,7 +28,7 @@ import {
   usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
-import { Icon, Modal } from '../ui.tsx';
+import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
@@ -56,9 +60,7 @@ type Fields = {
   hook: string;
   situation: string;
   scheduled_at: string;
-  copy: string;
   notes: Notes;
-  first_comment: string;
   keep_visible: string;
   conversions: string;
 };
@@ -88,6 +90,29 @@ function baseLink(path: string): { kind: 'bases' | 'servicios'; name: string } |
   return match ? { kind: match[1] ? 'servicios' : 'bases', name: match[2] } : null;
 }
 
+/** El copy y el primer comentario de cada canal activo, por `perfil/red`. */
+type Texts = Record<string, Pick<Publication, 'copy' | 'first_comment'>>;
+
+const channelKey = (profile: string, network: string) => `${profile}/${network}`;
+const keyOf = (publication: Publication) => channelKey(publication.profile_id, publication.network);
+
+function textsOf(item: ItemView | null): Texts {
+  return Object.fromEntries(
+    (item?.publications ?? []).map((publication) => [
+      keyOf(publication),
+      { copy: publication.copy, first_comment: publication.first_comment },
+    ]),
+  );
+}
+
+const PUBLICATION_LABEL: Record<PublicationStatus, string> = {
+  programada: 'Programada',
+  publicando: 'Publicando',
+  publicada: 'Publicada',
+  'esperando-reconexion': 'Esperando reconexión',
+  error: 'Error',
+};
+
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
@@ -103,9 +128,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
-    copy: item?.copy ?? '',
     notes: notesOf(item?.annotations ?? []),
-    first_comment: item?.first_comment ?? '',
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
   };
@@ -125,6 +148,8 @@ export function ItemModal({
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
+  const [texts, setTexts] = useState<Texts>({});
+  const [tab, setTab] = useState('');
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
   /** Al crear: el perfil dueño elegido, sus canales y su taxonomía. */
@@ -140,7 +165,10 @@ export function ItemModal({
     if (!itemId) return;
     const loaded = await api<ItemView>(`/items/${itemId}`);
     setItem(loaded);
-    if (!dirtyRef.current) setFields(fieldsOf(loaded, null, timezone));
+    if (!dirtyRef.current) {
+      setFields(fieldsOf(loaded, null, timezone));
+      setTexts(textsOf(loaded));
+    }
   }, [itemId, timezone]);
 
   useEffect(() => {
@@ -152,6 +180,28 @@ export function ItemModal({
   function set<K extends keyof Fields>(key: K, value: Fields[K]) {
     setFields((current) => ({ ...current, [key]: value }));
     setDirty(true);
+  }
+
+  function setText(key: string, field: keyof Texts[string], value: string) {
+    setTexts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
+    setDirty(true);
+  }
+
+  const publicationPath = (profile: string, network: string) => `/items/${itemId}/publications/${profile}/${network}`;
+
+  /** Guarda el copy y el primer comentario de los canales que cambiaron. */
+  async function saveTexts() {
+    for (const publication of item?.publications ?? []) {
+      const text = texts[keyOf(publication)];
+      if (!text || (text.copy === publication.copy && text.first_comment === publication.first_comment)) continue;
+      await api(publicationPath(publication.profile_id, publication.network), 'PATCH', text);
+    }
+  }
+
+  /** Guarda todo lo editado: primero los canales, después la pieza (y su cambio de estado, si lo hay). */
+  async function persist(status?: Status) {
+    await saveTexts();
+    await api(`/items/${itemId}`, 'PATCH', status ? { ...payload(), status } : payload());
   }
 
   async function run(action: () => Promise<unknown>) {
@@ -189,32 +239,44 @@ export function ItemModal({
     }
   }
 
-  const save = (status?: Status) =>
-    run(() => api(`/items/${itemId}`, 'PATCH', status ? { ...payload(), status } : payload()));
+  const save = (status?: Status) => run(() => persist(status));
 
   const produce = () =>
     run(async () => {
-      if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
+      if (dirty) await persist();
       await api(`/items/${itemId}/run`, 'POST', { action: 'produce' });
     });
 
   /** Regenera solo esa parte con el revisor, con la anotación que tenga escrita. */
   const regenerate = (target: AnnotationTarget) =>
     run(async () => {
-      if (dirty) await api(`/items/${itemId}`, 'PATCH', payload());
+      if (dirty) await persist();
       await api(`/items/${itemId}/regenerate`, 'POST', { target });
     });
 
   const publishNow = () => {
-    if (!window.confirm('¿Publicar esta pieza ahora en Instagram?')) return;
-    run(() =>
-      api(`/items/${itemId}`, 'PATCH', {
+    if (!window.confirm('¿Publicar esta pieza ahora en sus canales?')) return;
+    run(async () => {
+      await saveTexts();
+      await api(`/items/${itemId}`, 'PATCH', {
         ...payload(),
         scheduled_at: new Date().toISOString(),
         status: 'aprobada',
-      }),
-    );
+      });
+    });
   };
+
+  /** Activa o desactiva la pieza en el canal, guardando antes lo editado para no perderlo. */
+  const toggleChannel = (option: ChannelOption, on: boolean) => {
+    run(async () => {
+      if (dirty) await persist();
+      await api(publicationPath(option.profile, option.network), on ? 'PUT' : 'DELETE');
+    });
+    if (on) setTab(channelKey(option.profile, option.network));
+  };
+
+  const retryPublication = (publication: Publication) =>
+    run(() => api(`${publicationPath(publication.profile_id, publication.network)}/retry`, 'POST'));
 
   async function nextSlot() {
     setError('');
@@ -249,6 +311,13 @@ export function ItemModal({
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && item.iteration > 0;
   const guion = item?.spec ? guionText(item.spec) : '';
+  const publications = item?.publications ?? [];
+  const channelName = (profile: string, network: Publication['network']) => {
+    const name = item?.channels?.find((option) => option.profile === profile)?.profile_name ?? profile;
+    return `${name} · ${NETWORK_LABEL[network]}`;
+  };
+  const shown = publications.find((publication) => keyOf(publication) === tab) ?? publications[0];
+  const shownText = shown ? (texts[keyOf(shown)] ?? { copy: shown.copy, first_comment: shown.first_comment }) : null;
   /** Las partes de la pieza que la persona puede anotar en la revisión. */
   const targets: [AnnotationTarget, string, string][] = [
     ['general', 'General', 'Qué debe cambiar en toda la pieza'],
@@ -533,17 +602,90 @@ export function ItemModal({
             </label>
           )}
 
-          {produced && (
-            <label className="field">
-              <span>Copy</span>
-              <textarea
-                rows={8}
-                value={fields.copy}
-                disabled={locked}
-                onChange={(event) => set('copy', event.target.value)}
-              />
-              <small className="muted">{fields.copy.length} / {MAX_CAPTION}</small>
-            </label>
+          {item && (
+            <section className="field" aria-label="Canales">
+              <span>Canales</span>
+              <div className="group">
+                {(item.channels ?? []).map((option) => {
+                  const publication = publications.find(
+                    (entry) => entry.profile_id === option.profile && entry.network === option.network,
+                  );
+                  const out = publication?.status === 'publicada' || publication?.status === 'publicando';
+                  const fixed = publication ? out || publications.length === 1 : !option.connected;
+                  return (
+                    <div key={channelKey(option.profile, option.network)} className="row">
+                      <b>{channelName(option.profile, option.network)}</b>
+                      {option.username && <small className="muted">@{option.username}</small>}
+                      {!option.connected && <small className="muted">Desconectado</small>}
+                      <div className="spacer" />
+                      <label className="switch" title={publication && publications.length === 1 ? 'La pieza necesita al menos un canal.' : undefined}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(publication)}
+                          disabled={locked || fixed}
+                          onChange={(event) => toggleChannel(option, event.target.checked)}
+                        />
+                        <span />
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {shown && shownText && (
+            <section className="field" aria-label="Publicación por canal">
+              {publications.length > 1 && (
+                <Segmented
+                  value={keyOf(shown)}
+                  options={publications.map((publication) => ({
+                    value: keyOf(publication),
+                    label: channelName(publication.profile_id, publication.network),
+                  }))}
+                  onChange={setTab}
+                />
+              )}
+              <p className="muted">
+                {PUBLICATION_LABEL[shown.status]}
+                {shown.error && `: ${shown.error}`}
+              </p>
+              <label className="field">
+                <span>Copy</span>
+                <textarea
+                  rows={8}
+                  value={shownText.copy}
+                  disabled={locked}
+                  onChange={(event) => setText(keyOf(shown), 'copy', event.target.value)}
+                />
+                <small className="muted">
+                  {shownText.copy.length} / {MAX_CAPTION}
+                </small>
+              </label>
+              {item?.format !== 'story' && (
+                <label className="field">
+                  <span>Primer comentario</span>
+                  <textarea
+                    rows={2}
+                    placeholder="Opcional. Se publica como comentario al salir la pieza, por ejemplo los hashtags."
+                    value={shownText.first_comment}
+                    disabled={locked}
+                    onChange={(event) => setText(keyOf(shown), 'first_comment', event.target.value)}
+                  />
+                </label>
+              )}
+              {shown.permalink && (
+                <a className="link" href={shown.permalink} target="_blank" rel="noreferrer">
+                  Ver en {NETWORK_LABEL[shown.network]}
+                </a>
+              )}
+              {shown.status === 'error' && (
+                <button type="button" onClick={() => retryPublication(shown)}>
+                  <Icon name="refresh" size={12} />
+                  Reintentar
+                </button>
+              )}
+            </section>
           )}
 
           {item?.cta_word && (
@@ -589,18 +731,6 @@ export function ItemModal({
             </label>
           )}
 
-          {produced && item.format !== 'story' && (
-            <label className="field">
-              <span>Primer comentario</span>
-              <textarea
-                rows={2}
-                placeholder="Opcional. Se publica como comentario al salir la pieza, por ejemplo los hashtags."
-                value={fields.first_comment}
-                disabled={locked}
-                onChange={(event) => set('first_comment', event.target.value)}
-              />
-            </label>
-          )}
 
           {can?.moves.includes('ajustes') && (
             <div className="field">
@@ -635,11 +765,6 @@ export function ItemModal({
             </div>
           )}
 
-          {item?.permalink && (
-            <a className="link" href={item.permalink} target="_blank" rel="noreferrer">
-              Ver en Instagram
-            </a>
-          )}
 
           {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
