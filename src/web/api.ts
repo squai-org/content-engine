@@ -31,6 +31,7 @@ export type {
   PerformanceGroup,
   RankedPiece,
   Planning,
+  PlannerProfiles,
   Network,
   Profile,
   ProfileIdentity,
