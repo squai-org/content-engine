@@ -48,12 +48,13 @@ const FAKE_ACCOUNT = { accountId: '1', username: 'heysquai', avatar: '', token: 
 
 /**
  * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta, y
- * `failure`, `warning` y `stats` se cambian desde el test. Guarda lo publicado en `published` y en qué
- * canal en `channels`.
+ * `failure`, `warning` y `stats` se cambian desde el test; `failures[perfil]` hace fallar solo el canal de
+ * ese perfil. Guarda lo publicado en `published` y en qué canal en `channels`.
  */
 export function fakeInstagram(store: Store, now: () => Date) {
   const state = {
     failure: null as string | null,
+    failures: {} as Record<string, string>,
     warning: undefined as string | undefined,
     stats: insights,
     published: [] as PublishRequest[],
@@ -75,7 +76,8 @@ export function fakeInstagram(store: Store, now: () => Date) {
     },
     connect: async () => FAKE_ACCOUNT,
     publish: async (channel, publication) => {
-      if (state.failure) throw new Error(state.failure);
+      const failure = state.failure ?? state.failures[channel.profile];
+      if (failure) throw new Error(failure);
       state.published.push(publication);
       state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
