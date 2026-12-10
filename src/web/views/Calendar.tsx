@@ -1,5 +1,18 @@
 import { type DragEvent, useMemo, useState } from 'react';
-import { api, DAY_MS, FORMAT_LABEL, type ItemView, localClock, STATUS_LABEL, zonedToUtc } from '../api.ts';
+import {
+  api,
+  DAY_MS,
+  FORMAT_LABEL,
+  type GridFilter,
+  inGrid,
+  type ItemChannel,
+  type ItemView,
+  localClock,
+  NETWORK_LABEL,
+  type Network,
+  STATUS_LABEL,
+  zonedToUtc,
+} from '../api.ts';
 import { Icon, Segmented, Thumb } from '../ui.tsx';
 
 type Mode = 'mes' | 'semana';
@@ -13,6 +26,29 @@ type Props = {
 };
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const WAITING = 'esperando-reconexion';
+
+function channelKey(channel: Pick<ItemChannel, 'profile_id' | 'network'>): string {
+  return `${channel.profile_id}/${channel.network}`;
+}
+
+function channelLabel(channel: ItemChannel): string {
+  return `${channel.profile_name} en ${NETWORK_LABEL[channel.network]}`;
+}
+
+/** Los perfiles y canales que aparecen en las piezas: las opciones del filtro. */
+function filterOptions(items: ItemView[]) {
+  const profiles = new Map<string, string>();
+  const channels = new Map<string, ItemChannel>();
+  for (const item of items) {
+    profiles.set(item.profile_id, item.owner);
+    for (const channel of item.channels) {
+      profiles.set(channel.profile_id, channel.profile_name);
+      channels.set(channelKey(channel), channel);
+    }
+  }
+  return { profiles: [...profiles], channels: [...channels.values()] };
+}
 const DEFAULT_TIME = '12:00';
 
 function startOfWeek(date: Date): Date {
@@ -46,7 +82,21 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   const [mode, setMode] = useState<Mode>('mes');
   const [cursor, setCursor] = useState(() => today(timezone));
   const [target, setTarget] = useState<string | null>(null);
+  const [profile, setProfile] = useState('');
+  const [channel, setChannel] = useState('');
   const todayKey = dayKey(today(timezone));
+  const options = useMemo(() => filterOptions(items), [items]);
+  const shown = useMemo(() => {
+    const [owner, network] = channel.split('/');
+    const filter: GridFilter = channel ? { profile: owner, network: network as Network } : { profile: profile || undefined };
+    return items.filter((item) => inGrid(item, filter));
+  }, [items, profile, channel]);
+  // Los canales con publicaciones esperando reconexión, con cuántas: el aviso para reconectarlos a tiempo.
+  const waiting = new Map<string, { channel: ItemChannel; count: number }>();
+  for (const entry of items.flatMap((item) => item.channels).filter((entry) => entry.status === WAITING)) {
+    const current = waiting.get(channelKey(entry));
+    waiting.set(channelKey(entry), { channel: entry, count: (current?.count ?? 0) + 1 });
+  }
 
   const days = useMemo(() => {
     if (mode === 'semana') {
@@ -62,15 +112,15 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
 
   const byDay = useMemo(() => {
     const map = new Map<string, ItemView[]>();
-    for (const item of items) {
+    for (const item of shown) {
       if (!item.scheduled_at) continue;
       const key = localClock(new Date(item.scheduled_at), timezone).date;
       map.set(key, [...(map.get(key) ?? []), item]);
     }
     return map;
-  }, [items, timezone]);
+  }, [shown, timezone]);
 
-  const unscheduled = items.filter((item) => !item.scheduled_at);
+  const unscheduled = shown.filter((item) => !item.scheduled_at);
 
   function move(step: number) {
     const next = new Date(cursor);
@@ -122,11 +172,42 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
             <Icon name="right" size={14} />
           </button>
         </div>
+        <select
+          aria-label="Filtrar por perfil"
+          value={profile}
+          onChange={(event) => {
+            setProfile(event.target.value);
+            setChannel('');
+          }}
+        >
+          <option value="">Todos los perfiles</option>
+          {options.profiles.map(([id, name]) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Filtrar por canal" value={channel} onChange={(event) => setChannel(event.target.value)}>
+          <option value="">Todos los canales</option>
+          {options.channels
+            .filter((entry) => !profile || entry.profile_id === profile)
+            .map((entry) => (
+              <option key={channelKey(entry)} value={channelKey(entry)}>
+                {channelLabel(entry)}
+              </option>
+            ))}
+        </select>
         <button type="button" className="primary" onClick={() => onCreate(null)}>
           <Icon name="plus" size={14} />
           Nueva idea
         </button>
       </header>
+      {[...waiting.values()].map(({ channel: entry, count }) => (
+        <p key={channelKey(entry)} className="banner warning flush">
+          {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.
+          Reconéctalo en Perfiles: lo que lleve más de 24 horas de atraso pasa a error.
+        </p>
+      ))}
       {unscheduled.length > 0 && (
         <div className="tray">
           <span className="tray-label">Sin fecha</span>
@@ -203,7 +284,27 @@ function Chip({
           {item.scheduled_at && localClock(new Date(item.scheduled_at), timezone).time}
           {large && ` · ${FORMAT_LABEL[item.format]} · ${STATUS_LABEL[item.status]}`}
         </span>
+        <span className="chip-channels">
+          <span className="chip-owner">{item.owner}</span>
+          {item.channels.map((channel) => (
+            <ChannelAvatar key={channelKey(channel)} channel={channel} />
+          ))}
+        </span>
       </span>
     </button>
+  );
+}
+
+/** El avatar del canal (o la inicial del perfil); marcado si su publicación espera reconexión. */
+function ChannelAvatar({ channel }: { channel: ItemChannel }) {
+  const waiting = channel.status === WAITING;
+  const title = `${channelLabel(channel)}${waiting ? ' · esperando reconexión' : ''}`;
+  const className = `chip-avatar${waiting ? ' waiting' : ''}`;
+  return channel.avatar ? (
+    <img className={className} src={channel.avatar} alt={title} title={title} />
+  ) : (
+    <span className={className} title={title}>
+      {channel.profile_name.charAt(0).toUpperCase()}
+    </span>
   );
 }

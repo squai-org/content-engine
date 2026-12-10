@@ -66,7 +66,7 @@ El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tie
 _Avoid_: dueño de la cuenta, autor
 
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; la pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Hoy cada pieza nace con una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Hoy cada pieza nace con una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
