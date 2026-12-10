@@ -70,7 +70,7 @@ Una pieza de empresa activada también en canales de personas (los fundadores), 
 _Avoid_: repost, compartir
 
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner tienen una sola, en el Instagram de su perfil dueño. La del Instagram del perfil dueño refleja el copy y el primer comentario de la pieza.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; la pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. La del Instagram del perfil dueño refleja el copy y el primer comentario de la pieza.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:

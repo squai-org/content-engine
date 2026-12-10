@@ -358,7 +358,13 @@ export function createApp(ctx: Context): Hono {
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
+      publications: store.listPublications(item.id),
     });
+  });
+
+  app.post('/api/items/:id/publications/:profile/:network/retry', (c) => {
+    const item = lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c));
+    return c.json({ ...lifecycle.view(ctx, item), publications: store.listPublications(item.id) });
   });
 
   app.patch('/api/items/:id', async (c) => {
