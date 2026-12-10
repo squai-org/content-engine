@@ -178,6 +178,7 @@ const ITEM_COLUMNS = [
   'permalink',
   'first_comment',
   'footage',
+  'keep_visible',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -234,6 +235,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(SCHEMA);
   addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversions', 'INTEGER');
   // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.

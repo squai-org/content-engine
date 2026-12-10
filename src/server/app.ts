@@ -62,6 +62,7 @@ const TEXT_FIELDS = [
   'cta',
   'copy',
   'first_comment',
+  'keep_visible',
 ] as const;
 const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];

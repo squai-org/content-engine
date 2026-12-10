@@ -85,6 +85,18 @@ _Avoid_: avatar, mascota, peep (en prosa), ilustración
 El agente que escribe la composición de un reel animado a partir del guion con los segundos de cada beat. Corre dentro de la producción o la revisión del reel, después del guion; recibe su skill, el sistema de video y los aprendizajes aprobados del formato reel, y devuelve la composición en su respuesta, sin herramientas de escritura.
 _Avoid_: diseñador, motion, productor (el productor escribe el guion)
 
+**Paso de ubicación**:
+En un reel con video grabado, la segunda llamada del agente, después del plan de edición: el servidor saca del video 3 frames de cada texto (título, etiqueta o nota; los zoom no) al inicio, a la mitad y al final de su tiempo en pantalla, marcados con una cuadrícula cada 100 px, la zona segura, la franja de subtítulos y la caja y los 6 puntos (ojos, nariz, boca, orejas) de cada cara que detecta MediaPipe, y el agente los mira y devuelve un **rectángulo** libre `{x, y, w, h}` por texto. El servidor valida que cada rectángulo esté dentro de la zona segura (90 px a los lados, 290 arriba, 460 abajo), fuera de la franja de subtítulos con el tamaño mínimo (título 700×200; etiqueta y nota 300×110) y sin ningún punto de ojos, nariz ni boca de una cara en ninguno de sus 3 frames (un frame sin caras solo exige márgenes y tamaño); si incumple, el agente reintenta con el motivo. Los rectángulos válidos quedan en el plan de edición de la versión y la plantilla encaja cada texto en el suyo. Si el agente no vio los frames, los rectángulos siguen inválidos o el paso falla, los textos quedan en las posiciones fijas de la plantilla y el historial lo avisa. Una revisión pedida por la persona repite el paso.
+_Avoid_: layout, posicionamiento, colocación
+
+**Qué no tapar**:
+Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la ventana de la pieza, junto a la subida del video, mientras su contenido sea editable. El **paso de ubicación** lo recibe en su prompt y el agente lo interpreta mirando los frames, sin detección automática. Vacío, solo se protegen los rostros y el prompt no menciona nada más.
+_Avoid_: zona protegida, objetos protegidos, máscara
+
+**Revisión visual**:
+El pase en que el agente mira el primer render de la pieza y puede corregirlo una sola vez. En el post con foto de fondo mira el render y solo cambia la alineación y la posición; en el reel animado el animador mira el frame clave de cada beat y puede devolver la composición corregida; en el reel con video grabado el agente mira 3 frames marcados del render por texto (las mismas marcas del **paso de ubicación**) con un checklist (caras y lo de **qué no tapar**, desbordes, subtítulos, legibilidad) y solo puede cambiar rectángulos, que se validan con las caras del material y del render. Si cambia algo, se renderiza una sola vez más. Si el agente no vio el render, la corrección sigue inválida o el pase falla (o, en un reel, el segundo render se cae), queda el primer render y el aviso "Revisión visual pendiente". En los reels el resultado queda en el historial como evento `revision-visual` y un error generalizable, como aprendizaje pendiente de formato.
+_Avoid_: control de calidad, QA, verificación visual
+
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
 _Avoid_: segmento, perfil, público

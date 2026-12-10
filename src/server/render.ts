@@ -1,8 +1,9 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import { type Beat, type Edit, FONT_HOSTS, type Slide } from './domain.ts';
+import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -38,9 +39,14 @@ export type CompositionJob = {
   footage?: string;
   signal?: AbortSignal;
 };
+export type { Face, FrameInstant };
+/** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
+export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 export type MediaTools = {
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
+  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden. */
+  frames: (video: string, instants: FrameInstant[], folder: string, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
 /**
  * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
@@ -189,6 +195,146 @@ async function withBrowser<T>(
   } finally {
     await browser.close();
   }
+}
+
+/** Ojos, nariz y boca (los que ningún rectángulo puede tapar) van en rojo; las orejas, en azul. */
+function faceMarks(faces: Face[]): string {
+  return faces
+    .map(({ box, points }) =>
+      [
+        `<rect x="${box.x}" y="${box.y}" width="${box.w}" height="${box.h}" fill="none" stroke="#00e05a" stroke-width="5"/>`,
+        ...points.map(
+          (point, index) =>
+            `<circle cx="${point.x}" cy="${point.y}" r="11" fill="${index < 4 ? '#ff1f1f' : '#1f8bff'}" stroke="#fff" stroke-width="3"/>`,
+        ),
+      ].join('\n'),
+    )
+    .join('\n');
+}
+
+/**
+ * La página de un frame marcado: la imagen a 1080×1920 con la zona segura sombreada, la franja de
+ * subtítulos, la caja y los puntos de cada cara y una cuadrícula cada 100 px rotulada encima, para
+ * que el agente dé coordenadas.
+ */
+export function markedFrameHtml(image: string, faces: Face[] = []): string {
+  const { left, right, top, bottom } = SAFE_ZONE;
+  const grid: string[] = [];
+  for (let x = 100; x < 1080; x += 100) {
+    grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="1920"/>`, `<text x="${x + 4}" y="22">${x}</text>`);
+  }
+  for (let y = 100; y < 1920; y += 100) {
+    grid.push(`<line x1="0" y1="${y}" x2="1080" y2="${y}"/>`, `<text x="4" y="${y - 6}">${y}</text>`);
+  }
+  const shade = 'fill="rgba(255,0,80,0.4)"';
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
+img,svg{position:absolute;inset:0;width:1080px;height:1920px}
+svg line{stroke:rgba(255,255,255,0.55);stroke-width:2}
+svg text{fill:#fff;font:bold 22px sans-serif;paint-order:stroke;stroke:#000;stroke-width:4px}
+</style></head><body><img src="${image}"><svg viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+<rect x="0" y="0" width="1080" height="${top}" ${shade}/>
+<rect x="0" y="${bottom}" width="1080" height="${1920 - bottom}" ${shade}/>
+<rect x="0" y="${top}" width="${left}" height="${bottom - top}" ${shade}/>
+<rect x="${right}" y="${top}" width="${1080 - right}" height="${bottom - top}" ${shade}/>
+<rect x="${left}" y="${CAPTION_BAND.top}" width="${right - left}" height="${CAPTION_BAND.bottom - CAPTION_BAND.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
+<text x="${left + 12}" y="${CAPTION_BAND.top + 34}">SUBTÍTULOS</text>
+${faceMarks(faces)}
+${grid.join('\n')}
+</svg></body></html>`;
+}
+
+/** El origen ficticio desde donde la página de detección carga MediaPipe; todo se sirve del disco. */
+const DETECTOR_ORIGIN = 'http://rostros.local';
+
+/**
+ * Lo que sirve la página de detección de rostros: MediaPipe Tasks Vision y su WASM, instalados desde
+ * npm, y el modelo BlazeFace short-range, guardado en `assets/mediapipe`. Nada sale a la red.
+ */
+function detectorFiles(): Record<string, { path: string; type: string }> {
+  const vision = dirname(createRequire(import.meta.url).resolve('@mediapipe/tasks-vision'));
+  const model = fileURLToPath(new URL('../../assets/mediapipe/blaze_face_short_range.tflite', import.meta.url));
+  return {
+    '/': { path: '', type: 'text/html' },
+    '/vision_bundle.mjs': { path: join(vision, 'vision_bundle.mjs'), type: 'text/javascript' },
+    '/wasm/vision_wasm_internal.js': { path: join(vision, 'wasm', 'vision_wasm_internal.js'), type: 'text/javascript' },
+    '/wasm/vision_wasm_internal.wasm': { path: join(vision, 'wasm', 'vision_wasm_internal.wasm'), type: 'application/wasm' },
+    '/blaze_face_short_range.tflite': { path: model, type: 'application/octet-stream' },
+  };
+}
+
+/** Abre en `page` el detector de rostros de MediaPipe (BlazeFace short-range, en CPU, sin red). */
+async function openFaceDetector(page: Page): Promise<void> {
+  const files = detectorFiles();
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    const file = url.origin === DETECTOR_ORIGIN ? files[url.pathname] : undefined;
+    if (!file) return route.abort();
+    return route.fulfill({
+      body: file.path ? readFileSync(file.path) : '<!doctype html><html><body></body></html>',
+      contentType: file.type,
+    });
+  });
+  await page.goto(`${DETECTOR_ORIGIN}/`);
+  await page.evaluate(async () => {
+    const { FaceDetector, FilesetResolver } = await import(`${location.origin}/vision_bundle.mjs`);
+    const fileset = await FilesetResolver.forVisionTasks(`${location.origin}/wasm`);
+    (window as unknown as { detector: unknown }).detector = await FaceDetector.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: `${location.origin}/blaze_face_short_range.tflite`, delegate: 'CPU' },
+      runningMode: 'IMAGE',
+    });
+  });
+}
+
+/**
+ * Las caras de una imagen (data URL) en px de la imagen: caja y 6 puntos (ojos, nariz, boca, orejas).
+ * Corre en la página que abrió `openFaceDetector`.
+ */
+function detectFaces(page: Page, image: string): Promise<Face[]> {
+  return page.evaluate(async (source) => {
+    type Detection = {
+      boundingBox?: { originX: number; originY: number; width: number; height: number };
+      keypoints: { x: number; y: number }[];
+    };
+    const detector = (window as unknown as { detector: { detect: (image: HTMLImageElement) => { detections: Detection[] } } })
+      .detector;
+    const img = new Image();
+    img.src = source;
+    await img.decode();
+    const { naturalWidth: width, naturalHeight: height } = img;
+    return detector.detect(img).detections.flatMap(({ boundingBox: box, keypoints }) =>
+      box
+        ? [
+            {
+              box: { x: Math.round(box.originX), y: Math.round(box.originY), w: Math.round(box.width), h: Math.round(box.height) },
+              points: keypoints.map((point) => ({ x: Math.round(point.x * width), y: Math.round(point.y * height) })),
+            },
+          ]
+        : [],
+    );
+  }, image);
+}
+
+/**
+ * Detecta las caras de cada frame (`source`, imagen del video a 1080×1920) con MediaPipe, lo marca y
+ * lo guarda como JPG en `path`. Devuelve las caras de cada frame, en el mismo orden.
+ */
+export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[]): Promise<Face[][]> {
+  return withBrowser(executablePath, async (browser) => {
+    const detecting = await browser.newPage();
+    await openFaceDetector(detecting);
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
+    const found: Face[][] = [];
+    for (const frame of frames) {
+      const image = `data:image/png;base64,${readFileSync(frame.source).toString('base64')}`;
+      const faces = await detectFaces(detecting, image);
+      await page.setContent(markedFrameHtml(image, faces), { waitUntil: 'load' });
+      mkdirSync(dirname(frame.path), { recursive: true });
+      await page.screenshot({ path: frame.path, type: 'jpeg', quality: 85 });
+      found.push(faces);
+    }
+    return found;
+  });
 }
 
 type Timelines = { __timelines?: Record<string, { duration?: () => number; seek: (time: number) => void } | undefined> };

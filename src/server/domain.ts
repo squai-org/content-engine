@@ -59,20 +59,26 @@ export type Slide = {
 export type Word = { text: string; start: number; end: number };
 export type MomentKind = 'keyword' | 'zoom' | 'note';
 export const MOMENT_KINDS: MomentKind[] = ['keyword', 'zoom', 'note'];
+/** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
+export type Box = { x: number; y: number; w: number; h: number };
+/** `hook_box` y el `box` de cada etiqueta o nota los pone el paso de ubicación; sin ellos, posiciones fijas. */
 export type EditPlan = {
   trim: { start: number; end: number };
   fixes: { from: number; to: number; text: string }[];
   emphasis: number[];
   hook: string;
+  hook_box?: Box;
   cta: string;
-  moments: { word: number; seconds: number; kind: MomentKind; text: string }[];
+  moments: { word: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
 };
+/** `hook_box` y el `box` de cada etiqueta o nota son opcionales: sin rectángulo la plantilla usa sus posiciones fijas. */
 export type Edit = {
   hook: string;
+  hook_box?: Box;
   cta: string;
   words: (Word & { strong: boolean })[];
   captions: { start: number; end: number; words: number[] }[];
-  moments: { start: number; seconds: number; kind: MomentKind; text: string }[];
+  moments: { start: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
 };
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
@@ -149,6 +155,8 @@ export type Item = {
   error: string | null;
   first_comment: string;
   footage: string;
+  /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
+  keep_visible: string;
   created_at: string;
   updated_at: string;
 };
@@ -759,6 +767,7 @@ export type NewItem = {
   situation: string;
   scheduled_at: string | null;
   first_comment: string;
+  keep_visible: string;
 };
 
 export type NewItemResult =
@@ -803,6 +812,7 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
       situation: inTaxonomy(taxonomy.situations, text('situation')),
       scheduled_at,
       first_comment: text('first_comment'),
+      keep_visible: text('keep_visible').trim(),
     },
   };
 }
@@ -1143,7 +1153,8 @@ export function planViolations(plan: EditPlan, copy: string): string[] {
   return problems;
 }
 
-export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: number; edit: Edit } {
+/** Las palabras del video con las correcciones aplicadas, cada una con el índice de la palabra original. */
+function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { strong: boolean; origin: number })[] {
   const fixed = new Map<number, EditPlan['fixes'][number]>();
   for (const fix of plan.fixes) fixed.set(fix.from, fix);
   const strong = new Set(plan.emphasis);
@@ -1171,6 +1182,23 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
     });
     index = fix.to;
   }
+  return all;
+}
+
+/** Cada moment del plan con su inicio en el video editado (desde el corte), en orden; fuera del corte no queda. */
+function timedMoments(all: (Word & { origin: number })[], plan: EditPlan) {
+  const { start, end } = plan.trim;
+  return plan.moments
+    .map((moment, index) => {
+      const word = all.find((entry) => entry.origin >= moment.word) ?? all[all.length - 1];
+      return { ...moment, index, start: round((word?.start ?? start) - start) };
+    })
+    .filter((moment) => moment.start >= 0 && moment.start < end - start)
+    .sort((a, b) => a.start - b.start);
+}
+
+export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: number; edit: Edit } {
+  const all = fixedWords(transcript, plan);
   const { start, end } = plan.trim;
   const kept = all.filter((word) => word.start >= start - 0.05 && word.end <= end + 0.05);
   const words = kept.map((word) => ({
@@ -1199,14 +1227,172 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
     const next = captions[index + 1];
     if (next && next.start - caption.end < 0.6) caption.end = next.start;
   });
-  const moments = plan.moments
-    .map((moment) => {
-      const word = all.find((entry) => entry.origin >= moment.word) ?? all[all.length - 1];
-      return { start: round((word?.start ?? start) - start), seconds: moment.seconds, kind: moment.kind, text: moment.text };
-    })
-    .filter((moment) => moment.start >= 0 && moment.start < end - start)
-    .sort((a, b) => a.start - b.start);
-  return { duration: round(end - start), edit: { hook: plan.hook, cta: plan.cta, words, captions, moments } };
+  const moments = timedMoments(all, plan).map(({ start, seconds, kind, text, box }) => ({
+    start,
+    seconds,
+    kind,
+    text,
+    ...(box ? { box } : {}),
+  }));
+  return {
+    duration: round(end - start),
+    edit: { hook: plan.hook, ...(plan.hook_box ? { hook_box: plan.hook_box } : {}), cta: plan.cta, words, captions, moments },
+  };
+}
+
+/** Lo que dura el título en pantalla al abrir el video. */
+export const HOOK_SECONDS = 3;
+/**
+ * Un texto del reel grabado que se ubica según el video: el título (`titulo`) o una etiqueta o nota
+ * (`momento-N`, el moment N del plan, desde 1). `from` y `to`, su tiempo en pantalla en segundos del
+ * video subido (antes del corte).
+ */
+export type Placeable = { element: string; kind: 'hook' | 'keyword' | 'note'; text: string; from: number; to: number };
+
+/** Los textos del plan que se ubican, en orden de aparición; los `zoom` no se ubican. */
+export function placeables(transcript: Transcript, plan: EditPlan): Placeable[] {
+  const { start, end } = plan.trim;
+  const hook: Placeable = { element: 'titulo', kind: 'hook', text: plan.hook, from: start, to: round(Math.min(end, start + HOOK_SECONDS)) };
+  const moments = timedMoments(fixedWords(transcript, plan), plan)
+    .filter((moment) => moment.kind !== 'zoom')
+    .map((moment): Placeable => ({
+      element: `momento-${moment.index + 1}`,
+      kind: moment.kind as 'keyword' | 'note',
+      text: moment.text,
+      from: round(start + moment.start),
+      to: round(Math.min(end, start + moment.start + moment.seconds)),
+    }));
+  return [hook, ...moments];
+}
+
+/** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
+export type FrameInstant = { element: string; at: number };
+
+/** Los 3 instantes que se miran de cada texto: inicio, mitad y final de su tiempo en pantalla. */
+export function placementInstants(elements: Placeable[]): FrameInstant[] {
+  return elements.flatMap(({ element, from, to }) => [from, round((from + to) / 2), to].map((at) => ({ element, at })));
+}
+
+/** El lienzo del reel, en px. */
+export const CANVAS = { width: 1080, height: 1920 };
+/** La zona segura del reel y la franja de subtítulos, en px del lienzo 1080×1920. */
+export const SAFE_ZONE = { left: 90, right: 990, top: 290, bottom: 1460 };
+export const CAPTION_BAND = { top: 1150, bottom: 1410 };
+/** El tamaño mínimo del rectángulo de cada tipo de texto. */
+export const MIN_BOX: Record<Placeable['kind'], { w: number; h: number }> = {
+  hook: { w: 700, h: 200 },
+  keyword: { w: 300, h: 110 },
+  note: { w: 300, h: 110 },
+};
+
+export type PlacedBox = Box & { element: string };
+
+/**
+ * Una cara detectada en un frame, en px del lienzo: su caja y sus 6 puntos en el orden de BlazeFace
+ * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
+ */
+export type Face = { box: Box; points: { x: number; y: number }[] };
+/** Las caras de un frame del texto `element`, tomado en el segundo `at` del video. */
+export type FacesAt = FrameInstant & { faces: Face[] };
+/** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
+const GUARDED_POINTS: [number[], string][] = [
+  [[0, 1], 'ojos'],
+  [[2], 'nariz'],
+  [[3], 'boca'],
+];
+
+/** Las partes protegidas de la cara (ojos, nariz, boca) que caen dentro del rectángulo. */
+function coveredParts(box: Box, face: Face): string[] {
+  const inside = (point: { x: number; y: number } | undefined) =>
+    !!point && point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
+  return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
+}
+
+function listed(parts: string[]): string {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
+}
+
+/** Los rectángulos de la respuesta, en enteros, por elemento; lo que no es un rectángulo se descarta. */
+export function placedBoxes(input: unknown): Map<string, Box> {
+  const boxes = new Map<string, Box>();
+  for (const entry of Array.isArray(input) ? (input as Partial<PlacedBox>[]) : []) {
+    const [x, y, w, h] = [entry?.x, entry?.y, entry?.w, entry?.h].map(Number);
+    if (typeof entry?.element !== 'string' || ![x, y, w, h].every(Number.isFinite)) continue;
+    boxes.set(entry.element, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
+  }
+  return boxes;
+}
+
+/**
+ * Lo que incumple cada rectángulo: zona segura, franja de subtítulos, tamaño mínimo y, en cada frame
+ * del texto (`frames`), ojos, nariz o boca de una cara detectada; vacío si sirven. Un frame sin caras
+ * solo deja las reglas de márgenes y tamaño.
+ */
+export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, frames: FacesAt[] = []): string[] {
+  const problems: string[] = [];
+  for (const { element, kind } of elements) {
+    const box = boxes.get(element);
+    if (!box) {
+      problems.push(`Falta el rectángulo de \`${element}\`.`);
+      continue;
+    }
+    const { x, y, w, h } = box;
+    if (x < SAFE_ZONE.left || x + w > SAFE_ZONE.right || y < SAFE_ZONE.top || y + h > SAFE_ZONE.bottom) {
+      problems.push(
+        `El rectángulo de \`${element}\` sale de la zona segura: x entre ${SAFE_ZONE.left} y ${SAFE_ZONE.right}, y entre ${SAFE_ZONE.top} y ${SAFE_ZONE.bottom}.`,
+      );
+    }
+    if (y < CAPTION_BAND.bottom && y + h > CAPTION_BAND.top) {
+      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`);
+    }
+    const min = MIN_BOX[kind];
+    if (w < min.w || h < min.h) {
+      problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
+    }
+    for (const frame of frames.filter((entry) => entry.element === element)) {
+      for (const face of frame.faces) {
+        const parts = coveredParts(box, face);
+        if (parts.length) {
+          problems.push(`El rectángulo de \`${element}\` tapa ${listed(parts)} de una cara en el frame de ${frame.at.toFixed(2)} s.`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+/** El plan con los rectángulos de cada texto ubicado; sin `boxes`, sin rectángulos (posiciones fijas). */
+export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): EditPlan {
+  const { hook_box: _hook, ...rest } = plan;
+  const hook = boxes.get('titulo');
+  return {
+    ...rest,
+    ...(hook ? { hook_box: hook } : {}),
+    moments: plan.moments.map(({ box: _box, ...moment }, index) => {
+      const box = boxes.get(`momento-${index + 1}`);
+      return box && moment.kind !== 'zoom' ? { ...moment, box } : moment;
+    }),
+  };
+}
+
+/** Los rectángulos que ya lleva el plan, por elemento (`titulo`, `momento-N`): lo inverso de `withBoxes`. */
+export function planBoxes(plan: EditPlan): Map<string, Box> {
+  const boxes = new Map<string, Box>();
+  if (plan.hook_box) boxes.set('titulo', plan.hook_box);
+  plan.moments.forEach((moment, index) => {
+    if (moment.box) boxes.set(`momento-${index + 1}`, moment.box);
+  });
+  return boxes;
+}
+
+/** Si dos juegos de rectángulos ubican igual cada elemento. */
+export function sameBoxes(a: Map<string, Box>, b: Map<string, Box>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [element, box] of a) {
+    const other = b.get(element);
+    if (!other || other.x !== box.x || other.y !== box.y || other.w !== box.w || other.h !== box.h) return false;
+  }
+  return true;
 }
 
 export function isVideo(asset: string): boolean {

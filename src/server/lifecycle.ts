@@ -113,6 +113,7 @@ function queueRun(
 export function create(ctx: Context, input: ItemSeed): Item {
   let item = ctx.store.createItem(input);
   if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
+  if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);
   return ctx.store.getItem(item.id) as Item;
 }
