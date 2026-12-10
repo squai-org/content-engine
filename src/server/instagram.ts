@@ -134,9 +134,9 @@ export function graphInstagram(deps: Deps): NetworkClient {
     const media: MediaInsight[] = [];
     for (const entry of (list.data as Payload[] | undefined) ?? []) {
       const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
-        const piece = store.listItems().find((item) => item.permalink && item.permalink === entry.permalink);
+        const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
         log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
-          ...(piece ? { item_id: piece.id } : {}),
+          ...(piece ? { item_id: piece.item_id } : {}),
           details: { media: String(entry.id) },
         });
         warning =

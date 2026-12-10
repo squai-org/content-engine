@@ -26,6 +26,7 @@ import {
   type Profile,
   type Publication,
   type PublicationStatus,
+  type PublishedLink,
   type ProfileIdentity,
   type RegenerationTarget,
   SQUAI,
@@ -51,16 +52,13 @@ CREATE TABLE IF NOT EXISTS items (
   service TEXT NOT NULL DEFAULT '',
   funnel TEXT NOT NULL DEFAULT '',
   cta TEXT NOT NULL DEFAULT '',
-  network TEXT NOT NULL DEFAULT 'instagram',
   scheduled_at TEXT,
   status TEXT NOT NULL DEFAULT 'idea',
-  copy TEXT NOT NULL DEFAULT '',
   spec TEXT,
   assets TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
   annotations TEXT NOT NULL DEFAULT '[]',
   iteration INTEGER NOT NULL DEFAULT 0,
-  permalink TEXT,
   error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -201,8 +199,6 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-/** Mientras dure la transición a publicaciones, el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram. */
-const MIRRORED = ['copy', 'first_comment'] as const;
 const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
@@ -224,13 +220,10 @@ const ITEM_COLUMNS = [
   'cta_word',
   'conversions',
   'scheduled_at',
-  'copy',
   'spec',
   'assets',
   'annotations',
   'iteration',
-  'permalink',
-  'first_comment',
   'footage',
   'keep_visible',
 ] as const;
@@ -275,8 +268,7 @@ function toHook(row: Row): Hook {
  * el siguiente arranque vuelve a migrar.
  */
 export function addColumn(db: DatabaseSync, table: string, name: string, ddl: string, backfill?: () => void): void {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
-  if (columns.some((column) => column.name === name)) return;
+  if (hasColumn(db, table, name)) return;
   db.exec('BEGIN');
   try {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`.trim());
@@ -288,10 +280,31 @@ export function addColumn(db: DatabaseSync, table: string, name: string, ddl: st
   }
 }
 
+function hasColumn(db: DatabaseSync, table: string, name: string): boolean {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Row[]).some((column) => column.name === name);
+}
+
+/** Quita las columnas que la tabla todavía tenga, todas en una sola transacción. */
+function dropColumns(db: DatabaseSync, table: string, names: string[]): void {
+  db.exec('BEGIN');
+  try {
+    for (const name of names) if (hasColumn(db, table, name)) db.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
+const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
+
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
-  addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
+  // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
+  const legacy = hasColumn(db, 'items', 'copy');
+  if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
@@ -310,6 +323,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
   // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
   addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
+    if (!legacy) return;
     db.prepare(
       `INSERT OR IGNORE INTO publications (item_id, profile_id, network, copy, first_comment, status, permalink, created_at, updated_at)
        SELECT id, profile_id, 'instagram', copy, first_comment,
@@ -318,6 +332,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
        FROM items`,
     ).run();
   });
+  // Con las publicaciones ya completas, la pieza suelta lo que ahora vive en ellas.
+  if (legacy) dropColumns(db, 'items', LEGACY_ITEM_COLUMNS);
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -410,7 +426,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    /** Guarda la pieza con una publicación por canal; sin canales, solo el Instagram de su perfil dueño. */
+    /** Guarda la pieza con una publicación por canal, cada una con el primer comentario pedido; sin canales, solo el Instagram de su perfil dueño. */
     createItem(input: ItemSeed, channels?: ChannelKey[]): Item {
       const id = randomUUID();
       const at = now();
@@ -434,8 +450,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         at,
         at,
       );
-      const publish = db.prepare('INSERT INTO publications (item_id, profile_id, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
-      for (const channel of channels ?? [{ profile: owner, network: 'instagram' }]) publish.run(id, channel.profile, channel.network, at, at);
+      const publish = db.prepare(
+        'INSERT INTO publications (item_id, profile_id, network, first_comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const channel of channels ?? [{ profile: owner, network: 'instagram' }]) {
+        publish.run(id, channel.profile, channel.network, input.first_comment ?? '', at, at);
+      }
       addEvent(id, 'creada');
       return getItem(id) as Item;
     },
@@ -501,13 +521,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       sets.push('updated_at = ?');
       params.push(now(), id);
       db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...params);
-      const mirrored = MIRRORED.filter((column) => column in patch);
-      if (mirrored.length) {
-        db.prepare(
-          `UPDATE publications SET ${mirrored.map((column) => `${column} = ?`).join(', ')}, updated_at = ?
-           WHERE item_id = ? AND network = 'instagram' AND profile_id = (SELECT profile_id FROM items WHERE id = ?)`,
-        ).run(...mirrored.map((column) => patch[column] as string), now(), id, id);
-      }
       return getItem(id) as Item;
     },
 
@@ -534,6 +547,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     listPublications,
 
     /** Cuántas publicaciones del canal están en el estado. */
+    /** El permalink de cada publicación que ya salió: con él la analítica reconoce la pieza en la red. */
+    listPermalinks(): PublishedLink[] {
+      return db.prepare('SELECT item_id, permalink FROM publications WHERE permalink IS NOT NULL').all() as PublishedLink[];
+    },
+
     countPublications(profile: string, network: Network, status: PublicationStatus): number {
       const row = db
         .prepare('SELECT COUNT(*) AS total FROM publications WHERE profile_id = ? AND network = ? AND status = ?')

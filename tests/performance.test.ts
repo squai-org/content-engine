@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { type InsightsView, type MediaInsight, performanceOf } from '../src/server/domain.ts';
+import { type InsightsView, type Item, type MediaInsight, performanceOf, type PublishedLink } from '../src/server/domain.ts';
 import { login, proposal, setup } from './support.ts';
 
 const NOW = new Date('2026-11-30T12:00:00Z');
@@ -25,22 +25,21 @@ const metrics = (
   ...values,
 });
 
-function pieces() {
+/** Las piezas guardadas y dónde quedó publicada cada una (las no publicadas, sin permalink). */
+function pieces(
+  rows: { title: string; format?: string; hook?: string; situation?: string; conversions?: number | null; published?: boolean }[],
+): { items: Item[]; links: PublishedLink[] } {
   const { ctx } = setup(async () => ({}));
-  return (
-    rows: { title: string; format?: string; hook?: string; situation?: string; conversions?: number | null; published?: boolean }[],
-  ) =>
-    rows.map(({ conversions = null, published = true, ...input }) => {
-      const created = ctx.store.createItem({ format: 'post', ...input } as Parameters<typeof ctx.store.createItem>[0]);
-      return ctx.store.updateItem(created.id, {
-        permalink: published ? `https://instagram.com/p/${input.title}` : null,
-        conversions,
-      });
-    });
+  const items = rows.map(({ conversions = null, published = true, ...input }) => {
+    const created = ctx.store.createItem({ format: 'post', ...input } as Parameters<typeof ctx.store.createItem>[0]);
+    if (published) ctx.store.updatePublication(created.id, 'squai', 'instagram', { permalink: `https://instagram.com/p/${input.title}` });
+    return ctx.store.updateItem(created.id, { conversions });
+  });
+  return { items, links: ctx.store.listPermalinks() };
 }
 
 test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agregados y conversiones de los últimos 28 días', () => {
-  const items = pieces()([
+  const { items, links } = pieces([
     { title: 'a', format: 'reel', hook: 'Creencia corregida', conversions: 3 },
     { title: 'b', hook: 'Creencia corregida', conversions: 0 },
     { title: 'c', hook: 'Situación vivida' },
@@ -66,7 +65,7 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
     metrics('https://instagram.com/p/vieja', { saved: 90, timestamp: '2026-10-01T12:00:00+0000' }),
     metrics('https://instagram.com/p/ajena', { saved: 90 }),
   ];
-  const performance = performanceOf(items, media, NOW);
+  const performance = performanceOf(items, links, media, NOW);
 
   assert.equal(performance.days, 28);
   assert.equal(performance.pieces, 8);
@@ -110,13 +109,13 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
 
 test('rendimiento reciente: sin aviso de muestra chica desde 10 piezas, y sin piezas no hay ranking', () => {
   const titles = Array.from({ length: 10 }, (_, index) => `p${index}`);
-  const items = pieces()(titles.map((title) => ({ title })));
-  const enough = performanceOf(items, titles.map((title) => metrics(`https://instagram.com/p/${title}`, {})), NOW);
+  const { items, links } = pieces(titles.map((title) => ({ title })));
+  const enough = performanceOf(items, links, titles.map((title) => metrics(`https://instagram.com/p/${title}`, {})), NOW);
   assert.equal(enough.pieces, 10);
   assert.equal(enough.warning, '');
   assert.equal(enough.best.length + enough.worst.length, 10);
 
-  const empty = performanceOf(items, [], NOW);
+  const empty = performanceOf(items, links, [], NOW);
   assert.equal(empty.pieces, 0);
   assert.deepEqual([empty.best, empty.worst, empty.groups.hook], [[], [], []]);
   assert.deepEqual(empty.conversions, { total: 0, pieces: 0 });
@@ -128,11 +127,11 @@ test('api: Analítica entrega el mismo rendimiento reciente que lee el planner',
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const item = ctx.store.createItem({ title: 'p', format: 'post', hook: 'Dato verificable de la ficha' });
-  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/x' });
+  ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/x' });
   instagram.connected = true;
   instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', { saved: 4, shares: 4, reach: 80 })] };
   const body = (await (await app.request('/api/insights?refresh=1', { headers })).json()) as InsightsView;
-  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), instagram.stats.media, NOW));
+  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW));
   assert.deepEqual(
     body.performance.best.map((piece) => [piece.title, piece.rate]),
     [['p', 0.1]],
@@ -163,7 +162,8 @@ function planner() {
 test('el prompt del planner trae el rendimiento reciente de la cuenta de Instagram', async () => {
   const { ctx, instagram, prompts } = planner();
   const published = ctx.store.createItem({ title: 'El error de copiar prompts', format: 'carrusel', hook: 'Situación vivida' });
-  ctx.store.updateItem(published.id, { permalink: 'https://instagram.com/p/top', conversions: 4 });
+  ctx.store.updatePublication(published.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/top' });
+  ctx.store.updateItem(published.id, { conversions: 4 });
   instagram.connected = true;
   instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/top', { saved: 20, shares: 5, reach: 100 })] };
   ctx.store.enqueue('plan', 'planner', null);

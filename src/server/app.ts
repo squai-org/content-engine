@@ -69,8 +69,6 @@ const TEXT_FIELDS = [
   'service',
   'funnel',
   'cta',
-  'copy',
-  'first_comment',
   'keep_visible',
 ] as const;
 const MAX_PIECES = 21;
@@ -238,7 +236,7 @@ export function createApp(ctx: Context): Hono {
     const channel = channels.brand(ctx);
     if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
   });
 
   app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
