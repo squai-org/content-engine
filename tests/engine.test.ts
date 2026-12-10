@@ -381,7 +381,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       ? { items: [], research: '# Research semanal: Instagram' }
       : { items: [planned], research: '' };
   });
-  ctx.store.setSetting('planning', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
+  ctx.store.setPlanning('squai', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
   const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);

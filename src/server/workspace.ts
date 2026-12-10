@@ -23,6 +23,7 @@ import {
   InputError,
   type MissingTemplate,
   needLabel,
+  type Profile,
   profileDir,
   SAFE_TOOLS,
   SQUAI,
@@ -52,7 +53,17 @@ const PROFILE_SKILLS = `${PROFILE}/skills`;
 const SKILLS = '.claude/skills';
 /** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana (ya movido al perfil). */
 const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
-const TAXONOMY = `${PROFILE}/taxonomia.json`;
+/** La taxonomía de un perfil: pilares, servicios, embudo, llamadas a la acción, ganchos y situaciones. */
+function taxonomyFile(profile: string): string {
+  return `${profileDir(profile)}/taxonomia.json`;
+}
+/** Con lo que arranca un perfil nuevo: nada; squai conserva la taxonomía de siempre. */
+const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
+
+/** Una persona no vende servicios: su taxonomía nunca los tiene. */
+function forProfile(profile: Profile, taxonomy: Taxonomy): Taxonomy {
+  return profile.type === 'persona' ? { ...taxonomy, services: [] } : taxonomy;
+}
 
 const SPECS: Record<Kind, KindSpec> = {
   bases: { dir: PROFILE, extensions: ['.md'] },
@@ -588,16 +599,20 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
-    taxonomy(): Taxonomy {
-      return { ...DEFAULT_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, TAXONOMY), {}) };
+    taxonomy(profile: Profile = SQUAI): Taxonomy {
+      const defaults = profile.id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
+      return forProfile(profile, { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
     },
 
-    hasTaxonomy(): boolean {
-      return existsSync(join(root, TAXONOMY));
+    hasTaxonomy(profile = SQUAI.id): boolean {
+      return existsSync(join(root, taxonomyFile(profile)));
     },
 
-    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin): void {
-      writeVersioned(root, TAXONOMY, `${JSON.stringify(taxonomy, null, 2)}\n`, origin, versioning);
+    /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */
+    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: Profile = SQUAI): Taxonomy {
+      const saved = forProfile(profile, taxonomy);
+      writeVersioned(root, taxonomyFile(profile.id), `${JSON.stringify(saved, null, 2)}\n`, origin, versioning);
+      return saved;
     },
   };
 }

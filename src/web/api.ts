@@ -27,6 +27,7 @@ export type {
   PerformanceGroup,
   RankedPiece,
   Planning,
+  Profile,
   ServerSample,
   ServerSnapshot,
   Slide,
@@ -52,6 +53,7 @@ export {
   logLine,
   MAX_CAPTION,
   PERFORMANCE_DIMENSIONS,
+  SQUAI,
   toZonedInput,
   zonedToUtc,
 } from '../server/domain.ts';

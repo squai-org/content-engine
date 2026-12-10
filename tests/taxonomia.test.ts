@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { createApp } from '../src/server/app.ts';
+import { createStore } from '../src/server/db.ts';
+import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
+import { login, proposal, setup } from './support.ts';
+
+/** La app con sesión y atajos para leer y escribir por la API. */
+async function api(ctx: ReturnType<typeof setup>['ctx']) {
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const call = async (path: string, method = 'GET', body?: unknown) => {
+    const res = await app.request(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  return { call, get: async <T>(path: string) => (await call(path)).body as T };
+}
+
+test('perfiles: la taxonomía y la planificación de siempre son las de squai, sin cambios', async () => {
+  const { ctx } = setup(async () => proposal);
+  const { get } = await api(ctx);
+  const status = await get<AppStatus>('/status');
+  const taxonomy = await get<Taxonomy>('/profiles/squai/taxonomy');
+  assert.deepEqual(taxonomy, status.taxonomy);
+  assert.deepEqual(taxonomy.services, ['One', 'Grow', 'Learn']);
+  assert.ok(taxonomy.hooks.includes('Creencia corregida'));
+  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), status.planning);
+  assert.equal((await get<Planning>('/profiles/squai/planning')).pieces, 4);
+});
+
+test('perfiles: un perfil nuevo define su taxonomía y su planificación sin tocar las de squai', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa', avatar: '' });
+  const { call, get } = await api(ctx);
+  const squai = { taxonomy: await get<Taxonomy>('/profiles/squai/taxonomy'), planning: await get<Planning>('/profiles/squai/planning') };
+
+  // Arranca sin taxonomía propia: no hereda los pilares de squai.
+  assert.deepEqual(await get<Taxonomy>('/profiles/acme/taxonomy'), {
+    pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [],
+  });
+  const taxonomy = { pillars: ['Logística'], services: ['Envíos'], funnel: ['TOFU'], ctas: ['Cotizar'], hooks: ['Mito roto'], situations: ['Bodega llena'] };
+  assert.deepEqual((await call('/profiles/acme/taxonomy', 'PUT', taxonomy)).body, taxonomy);
+  const planning = { pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
+  assert.deepEqual((await call('/profiles/acme/planning', 'PUT', planning)).body, planning);
+
+  assert.deepEqual(await get<Taxonomy>('/profiles/acme/taxonomy'), taxonomy);
+  assert.deepEqual(await get<Planning>('/profiles/acme/planning'), planning);
+  assert.deepEqual(await get<Taxonomy>('/profiles/squai/taxonomy'), squai.taxonomy);
+  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), squai.planning);
+  const status = await get<AppStatus>('/status');
+  assert.deepEqual([status.taxonomy, status.planning], [squai.taxonomy, squai.planning]);
+
+  // Las rutas de antes siguen escribiendo las de squai.
+  await call('/planning', 'PUT', { pieces: 6, slots: [] });
+  assert.equal((await get<Planning>('/profiles/squai/planning')).pieces, 6);
+  assert.equal((await get<Planning>('/profiles/acme/planning')).pieces, 2);
+});
+
+test('perfiles: una persona no tiene servicios en su taxonomía', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona', avatar: '' });
+  const { call, get } = await api(ctx);
+  const saved = await call('/profiles/ana/taxonomy', 'PUT', { pillars: ['Liderazgo'], services: ['Mentoría'] });
+  assert.deepEqual(saved.body.services, []);
+  assert.deepEqual(saved.body.pillars, ['Liderazgo']);
+  assert.deepEqual((await get<Taxonomy>('/profiles/ana/taxonomy')).services, []);
+});
+
+test('perfiles: un perfil que no existe responde 404', async () => {
+  const { ctx } = setup(async () => proposal);
+  const { call } = await api(ctx);
+  assert.equal((await call('/profiles/nadie/taxonomy')).status, 404);
+  assert.equal((await call('/profiles/nadie/planning', 'PUT', { pieces: 3 })).status, 404);
+});
+
+test('perfiles: la planificación guardada antes de los perfiles queda como la de squai', async () => {
+  const { ctx } = setup(async () => proposal);
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-')), 'content.db');
+  const before = createStore(path);
+  const saved = { pieces: 7, slots: [{ weekday: 6, time: '08:00' }] };
+  before.setSetting('planning', saved);
+  before.close();
+
+  const { get } = await api({ ...ctx, store: createStore(path) });
+  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), saved);
+  assert.deepEqual((await get<AppStatus>('/status')).planning, saved);
+});
+
+test('perfiles: gancho y situación de una pieza de squai se validan con la taxonomía de squai', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa', avatar: '' });
+  const { call } = await api(ctx);
+  await call('/profiles/acme/taxonomy', 'PUT', { hooks: ['Mito roto'], situations: ['Bodega llena'] });
+  const foreign = await call('/items', 'POST', { title: 'Ajena', hook: 'Mito roto', situation: 'Bodega llena' });
+  assert.deepEqual([foreign.body.hook, foreign.body.situation], ['', '']);
+  const own = await call('/items', 'POST', { title: 'Propia', hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' });
+  assert.deepEqual([own.body.hook, own.body.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
+});
