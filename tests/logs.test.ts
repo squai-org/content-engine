@@ -199,7 +199,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
     IG_GRAPH_URL: 'https://graph.test',
   });
   const item = ctx.store.createItem({ title: 'Publicada', format: 'post' });
-  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/mia' });
+  ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/mia' });
   const instagram = graphInstagram({
     ...ctx,
     fetch: (async (input: string | URL | Request) => {

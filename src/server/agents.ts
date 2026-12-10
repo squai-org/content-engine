@@ -467,7 +467,7 @@ function owner(ctx: Pick<Context, 'workspace'>, item: Item): ProfileFiles {
 /** Los canales activos de la pieza con su copy actual; sin publicaciones (el set de regresión), el Instagram del dueño. */
 function channelsOf(ctx: PromptContext, item: Item): ChannelCopy[] {
   const publications = ctx.store?.listPublications?.(item.id) ?? [];
-  if (!publications.length) return [{ channel: channelId({ profile_id: item.profile_id, network: 'instagram' }), copy: item.copy, first_comment: item.first_comment }];
+  if (!publications.length) return [{ channel: channelId({ profile_id: item.profile_id, network: 'instagram' }), copy: '', first_comment: '' }];
   return publications.map((publication) => ({ channel: channelId(publication), copy: publication.copy, first_comment: publication.first_comment }));
 }
 
@@ -817,7 +817,7 @@ async function performanceBrief(ctx: Context): Promise<string> {
     ctx.log.warn('planner.rendimiento', `No se leyó la analítica para el planner: ${message(error)}`);
     return none(`no se pudo leer la analítica (${message(error)})`);
   }
-  const performance = performanceOf(ctx.store.listItems(), insights.media, ctx.now());
+  const performance = performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), insights.media, ctx.now());
   if (!performance.pieces) return none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`);
   return performanceText(performance);
 }

@@ -26,7 +26,8 @@ const metrics = (slug: string, values: Partial<MediaInsight>): MediaInsight => (
 
 function published(ctx: ReturnType<typeof setup>['ctx'], title: string, conversions: number | null = null) {
   const item = ctx.store.createItem({ title, format: 'post' } as Parameters<typeof ctx.store.createItem>[0]);
-  ctx.store.updateItem(item.id, { permalink: `https://instagram.com/p/${title}`, conversions });
+  ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: `https://instagram.com/p/${title}` });
+  ctx.store.updateItem(item.id, { conversions });
 }
 
 async function runReport(ctx: ReturnType<typeof setup>['ctx'], clock: ReturnType<typeof setup>['clock']) {

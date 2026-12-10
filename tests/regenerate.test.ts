@@ -62,7 +62,7 @@ test('regenerar la lámina 2 cambia solo la lámina 2 y vuelve a renderizar', as
   const after = await read();
   assert.equal(after.status, 'revision');
   assert.equal(after.iteration, before.iteration + 1);
-  assert.equal(after.copy, before.copy);
+  assert.equal(after.publications?.[0].copy, before.publications?.[0].copy);
   assert.deepEqual(after.spec?.slides[0], before.spec?.slides[0]);
   assert.equal(after.spec?.slides[1].title, 'Nuevo 2');
   assert.deepEqual(after.spec?.slides[2], before.spec?.slides[2]);
@@ -79,7 +79,7 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
   await ctx.queue.work();
 
   const after = await read();
-  assert.equal(after.copy, 'Copy reescrito.');
+  assert.equal(after.publications?.[0].copy, 'Copy reescrito.');
   assert.deepEqual(after.spec, before.spec);
   assert.deepEqual(after.assets, before.assets);
   assert.equal(rendered.length, renders);
@@ -153,7 +153,7 @@ test('la parte regenerada pasa por las verificaciones de siempre', async () => {
 
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /Tu respuesta anterior incumplió estas reglas/);
-  assert.equal((await read()).copy, 'Copy reescrito.');
+  assert.equal((await read()).publications?.[0].copy, 'Copy reescrito.');
 });
 
 test('volver a correr una regeneración regenera la misma parte', async () => {
@@ -226,7 +226,7 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   await regenerate({ target: 'copy' });
   await ctx.queue.work();
   assert.equal(revisor.length, 1);
-  assert.equal((await read()).copy, 'Copy sin cifras.');
+  assert.equal((await read()).publications?.[0].copy, 'Copy sin cifras.');
   assert.equal(figures(await read()), '3 veces');
   assert.equal((await read()).events?.filter((event) => event.kind === 'cifras').length, 2);
 
