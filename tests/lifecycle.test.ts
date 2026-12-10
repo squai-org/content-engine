@@ -8,7 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { copies, login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
   const { ctx } = setup(async () => proposal);
@@ -224,7 +224,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
 
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
   const edit = {
-    copy: 'Un agente decide solo.',
+    copies: copies('Un agente decide solo.'),
     cta_word: 'LISTA',
     template: 'video-hyperframes.html',
     script: 'Guion corregido.',

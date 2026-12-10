@@ -3,6 +3,8 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  type ChannelCopy,
+  channelKey,
   DAY_MS,
   type Allowed,
   annotationLabel,
@@ -80,11 +82,11 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
+/** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
   const need = templateNeed(item);
-  if (ctx.workspace.templatesFor(need).length) return null;
-  return `Formato sin plantilla: no hay una plantilla para ${needLabel(need)}.`;
+  if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
+  return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -378,7 +380,8 @@ export function attach(ctx: Context, id: string, asset: string, append: boolean)
 }
 
 export type Version = {
-  copy: string;
+  /** Un copy y un primer comentario por canal activo de la pieza. */
+  copies: ChannelCopy[];
   cta_word: string;
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
@@ -402,7 +405,20 @@ export async function recordVersion(
   let updated: Item;
   try {
     signal?.throwIfAborted();
-    updated = ctx.store.updateItem(item.id, { copy: version.copy, cta_word: version.cta_word, spec: version.spec, assets, iteration });
+    // Mientras la pieza conserve su copy, es el de la publicación de Instagram de su dueño.
+    const own = version.copies.find(({ channel }) => channel === channelKey({ profile_id: item.profile_id, network: 'instagram' })) ?? version.copies[0];
+    updated = ctx.store.updateItem(item.id, {
+      copy: own?.copy ?? '',
+      first_comment: own?.first_comment ?? item.first_comment,
+      cta_word: version.cta_word,
+      spec: version.spec,
+      assets,
+      iteration,
+    });
+    for (const { channel, copy, first_comment } of version.copies) {
+      const [profile, network] = channel.split('/');
+      ctx.store.updatePublication(item.id, profile, network, { copy, first_comment });
+    }
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
     if (version.render) media.prune(item.id, item.assets);

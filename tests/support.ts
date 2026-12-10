@@ -27,8 +27,11 @@ export const transcript = 'Sabes qué es un agente Es un proceso con inteligenci
 
 export const PHOTO = 'data:image/jpeg;base64,QUJD';
 export const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
+/** El copy de una respuesta del productor, en el único canal de una pieza de siempre: el Instagram de squai. */
+export const copies = (copy: string, channel = 'squai/instagram') => [{ channel, copy, first_comment: '' }];
+
 export const proposal = {
-  copy: 'Tesis directa.\n\nLista de espera en el perfil.',
+  copies: copies('Tesis directa.\n\nLista de espera en el perfil.'),
   cta_word: 'LISTA',
   template: 'editorial.html',
   slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Qué hace Squai' }],
@@ -253,7 +256,7 @@ export const guiones = {
 
 /** La propuesta de un reel animado: el guion en lugar de las láminas. */
 export const reelProposal = {
-  copy: proposal.copy,
+  copies: proposal.copies,
   cta_word: proposal.cta_word,
   template: 'reel-marco.html',
   rules: [],

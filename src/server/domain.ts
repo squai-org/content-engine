@@ -122,8 +122,11 @@ export type Spec = {
   composition?: string;
 };
 
-/** A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la lámina N en las demás piezas, desde 1. */
-export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
+/**
+ * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
+ * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
+ */
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelKey;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
@@ -605,6 +608,13 @@ export type Account = { accountId: string; username: string; avatar: string; tok
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
 
+/** Cómo se nombra un canal en los prompts, las anotaciones y los copies: `perfil/red`. */
+export type ChannelKey = `${string}/${string}`;
+const CHANNEL_KEY = /^[a-z0-9-]+\/[a-z]+$/;
+export const channelKey = (channel: { profile_id: string; network: string }): ChannelKey => `${channel.profile_id}/${channel.network}`;
+/** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
+export type ChannelCopy = { channel: string; copy: string; first_comment: string };
+
 /** Estados de una publicación, independientes del estado de la pieza. */
 export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
@@ -913,6 +923,11 @@ export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
 export function proposalViolations(format: Format, copy: string, slides: Slide[]): string[] {
+  return [...copyViolations(copy), ...slideViolations(format, slides)];
+}
+
+/** Las reglas del copy de un canal; vacío si sirve. */
+export function copyViolations(copy: string): string[] {
   const problems: string[] = [];
   if (!copy.trim()) problems.push('El copy está vacío.');
   if (copy.length > MAX_CAPTION) problems.push(`El copy supera ${MAX_CAPTION} caracteres.`);
@@ -920,6 +935,12 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   if ((copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
     problems.push(`El copy supera ${MAX_HASHTAGS} hashtags.`);
   }
+  return problems;
+}
+
+/** Las reglas de la pieza visual: sin emojis, la cantidad de láminas del formato y un título por lámina. */
+export function slideViolations(format: Format, slides: Slide[]): string[] {
+  const problems: string[] = [];
   const visualText = slides
     .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
     .join(' ');
@@ -1228,8 +1249,9 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
   };
 }
 
-export function planViolations(plan: EditPlan, copy: string): string[] {
-  const problems = proposalViolations('reel', copy, [
+/** Las reglas del plan de edición de un reel grabado, sin su copy. */
+export function planViolations(plan: EditPlan): string[] {
+  const problems = slideViolations('reel', [
     { kicker: '', title: plan.hook || 'x', body: plan.cta },
     ...plan.moments.map((moment) => ({ kicker: '', title: moment.text || 'x', body: '' })),
     { kicker: '', title: 'x', body: '' },
@@ -1537,7 +1559,13 @@ export function diffLines(before: string, after: string): DiffLine[] {
 }
 
 function isAnnotationTarget(value: unknown): value is AnnotationTarget {
-  return value === 'general' || value === 'copy' || value === 'guion' || (Number.isInteger(value) && (value as number) >= 1);
+  return (
+    value === 'general' ||
+    value === 'copy' ||
+    value === 'guion' ||
+    (typeof value === 'string' && CHANNEL_KEY.test(value)) ||
+    (Number.isInteger(value) && (value as number) >= 1)
+  );
 }
 
 /**
@@ -1563,7 +1591,8 @@ export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): Anno
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
   if (typeof target === 'number') return `${unit} ${target}`;
-  return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+  if (target === 'general' || target === 'copy' || target === 'guion') return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+  return `Copy de ${target}`;
 }
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
@@ -1617,14 +1646,14 @@ export function isRegenerationTarget(value: unknown): value is RegenerationTarge
 /**
  * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
  * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
- * palabra de CTA va con el copy, que la pide en su cierre; una pieza sin palabra toma la nueva.
+ * palabra de CTA va con los copies, que la piden en su cierre; una pieza sin palabra toma la nueva.
  */
-export function withRegenerated<T extends { copy: string; cta_word: string; slides: Slide[] }>(
+export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: string; slides: Slide[] }>(
   current: T,
-  output: { copy: string; cta_word: string; slides: Slide[] },
+  output: { copies: ChannelCopy[]; cta_word: string; slides: Slide[] },
   target: RegenerationTarget,
 ): T {
-  if (target === 'copy') return { ...current, copy: output.copy, cta_word: output.cta_word };
+  if (target === 'copy') return { ...current, copies: output.copies, cta_word: output.cta_word };
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
   return { ...current, slides, cta_word: current.cta_word || output.cta_word };
 }

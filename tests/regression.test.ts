@@ -12,7 +12,7 @@ import {
   renderReport,
   runRegression,
 } from '../src/server/regression.ts';
-import { fixtureWorkspace, guiones, proposal, reelProposal, words } from './support.ts';
+import { copies, fixtureWorkspace, guiones, proposal, reelProposal, words } from './support.ts';
 
 const workspace = () => fixtureWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')));
 
@@ -30,7 +30,7 @@ const grabado: Fixture = {
 };
 
 const goodPlan = {
-  copy: 'Tesis directa.',
+  copies: copies('Tesis directa.'),
   cta_word: 'AGENTE',
   template: 'video-hyperframes.html',
   script: 'Hoy les cuento qué es un agente',
@@ -91,7 +91,7 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
 
 test('el reporte lista las reglas del código que incumple la propuesta', async () => {
   const tick = { now: 0 };
-  const bad = { ...proposal, copy: '', slides: [] };
+  const bad = { ...proposal, copies: copies(''), slides: [] };
   const longHook = guiones.concepto.beats.map((beat, index) => (index === 0 ? { ...beat, text: words(6) } : beat));
   const { run, seen } = fakeRun({ 'Qué delegar a un agente': bad, 'Qué es un agente': { ...reelProposal, guion: { variant: 'concepto', beats: longHook } } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, reel], workspace: workspace(), run, clock: () => tick.now });
@@ -146,7 +146,7 @@ test('el archivo de salida trae la respuesta de cada pieza para la revisión hum
 
 test('comparar dos corridas muestra por pieza la diferencia en incumplimientos y costo', async () => {
   const tick = { now: 0 };
-  const worse = { ...proposal, copy: '' };
+  const worse = { ...proposal, copies: copies('') };
   const before = await runRegression({
     label: 'antes',
     fixtures: [carrusel, post],
@@ -158,7 +158,7 @@ test('comparar dos corridas muestra por pieza la diferencia en incumplimientos y
     label: 'despues',
     fixtures: [carrusel, post],
     workspace: workspace(),
-    run: fakeRun({ 'Qué delegar a un agente': proposal, 'La IA no piensa por ti': { ...proposal, copy: '' , slides: [proposal.slides[0]] } }, tick, 0.07).run,
+    run: fakeRun({ 'Qué delegar a un agente': proposal, 'La IA no piensa por ti': { ...proposal, copies: copies(''), slides: [proposal.slides[0]] } }, tick, 0.07).run,
     clock: () => tick.now,
   });
   const text = compareRuns(before, after);
@@ -182,7 +182,7 @@ test('comparar marca las piezas que solo están en una corrida', async () => {
 
 test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
   const tick = { now: 0 };
-  const withFigure = { ...proposal, copy: 'Delegar bien ahorra un 37 % del tiempo.' };
+  const withFigure = { ...proposal, copies: copies('Delegar bien ahorra un 37 % del tiempo.') };
   const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, cta: 'Ahorra 8 horas' } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, grabado], workspace: workspace(), run, clock: () => tick.now });
   assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);
@@ -199,7 +199,7 @@ test('una fixture del revisor corre al revisor con la propuesta y las anotacione
     proposal: { copy: 'Copy actual.', cta_word: 'LISTA', template: 'editorial.html', slides: proposal.slides },
     annotations: [{ target: 'copy', text: 'Más directo.' }],
   };
-  const { run, seen } = fakeRun({ [carrusel.title]: { ...proposal, copy: 'Copy nuevo.', learning: '', learning_scope: 'global' } }, tick);
+  const { run, seen } = fakeRun({ [carrusel.title]: { ...proposal, copies: copies('Copy nuevo.'), learning: '', learning_scope: 'global' } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [revisor, carrusel], workspace: workspace(), run, clock: () => tick.now });
   assert.deepEqual(seen.map((input) => input.agent), ['revisor', 'productor']);
   assert.match(seen[0].prompt, /Aplica las anotaciones del revisor humano/);

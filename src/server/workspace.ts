@@ -514,34 +514,115 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
   }
 
-  /** Lo de la marca: hoy todo el contenido es del perfil squai. */
-  const { profileSkill, ...brand } = files(SQUAI.id);
-  const { list, read, write } = brand;
-
-  function templateInfo(name: string): TemplateInfo | null {
-    const html = read('templates', name);
-    if (!html || name.endsWith('.css')) return null;
-    const meta = templateMeta(html);
-    return meta ? { name, ...meta } : null;
-  }
-
   /**
-   * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
-   * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+   * Todo lo de un perfil: sus archivos, sus templates, sus fichas de servicio y lo que el manifiesto
+   * le da a cada agente, con los nombres de base resueltos en su carpeta. El manifiesto, los agentes y
+   * las skills genéricas son compartidos.
    */
-  function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
-    return list('templates')
-      .map(templateInfo)
-      .filter(
-        (info): info is TemplateInfo =>
-          (info?.formats.includes(format) ?? false) &&
-          info?.footage === footage &&
-          (!info?.photo || format === 'post') &&
-          (!backdrop || info?.photo === true) &&
-          (format === 'reel') === (info?.engine === 'hyperframes') &&
-          (format !== 'reel' || info?.marco === !footage),
+  function profile(id: string) {
+    const { profileSkill, ...own } = files(id);
+    const { list, read } = own;
+
+    function templateInfo(name: string): TemplateInfo | null {
+      const html = read('templates', name);
+      if (!html || name.endsWith('.css')) return null;
+      const meta = templateMeta(html);
+      return meta ? { name, ...meta } : null;
+    }
+
+    /**
+     * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
+     * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+     */
+    function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
+      return list('templates')
+        .map(templateInfo)
+        .filter(
+          (info): info is TemplateInfo =>
+            (info?.formats.includes(format) ?? false) &&
+            info?.footage === footage &&
+            (!info?.photo || format === 'post') &&
+            (!backdrop || info?.photo === true) &&
+            (format === 'reel') === (info?.engine === 'hyperframes') &&
+            (format !== 'reel' || info?.marco === !footage),
+        );
+    }
+
+    /**
+     * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+     * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+     */
+    function missingTemplates(): MissingTemplate[] {
+      return FORMATS.flatMap((format) =>
+        (format === 'reel' ? [false, true] : [false])
+          .filter((footage) => templatesFor({ format, footage }).length === 0)
+          .map((footage) => ({ format, footage })),
       );
+    }
+
+    return {
+      ...own,
+      templatesFor,
+      missingTemplates,
+
+      pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
+        const options = templatesFor(need);
+        const wanted = preferred.trim().split(/\s/)[0];
+        const match = options.find((option) => option.name === wanted) ?? options[0];
+        if (!match) throw new Error(`No hay template para el formato ${needLabel(need)}.`);
+        return match;
+      },
+
+      /** La ficha del servicio, o null si el servicio no tiene. */
+      serviceSheet(service: string): string | null {
+        const name = serviceSheetName(service);
+        return name ? read('servicios', name) : null;
+      },
+
+      /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
+      humanBases(): string[] {
+        return list('bases')
+          .filter((name) => !AGENT_BASES.includes(name))
+          .map((name) => read('bases', name) ?? '');
+      },
+
+      /**
+       * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
+       * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
+       * agente sin sección en el manifiesto (uno que llegó después, como el animador) recibe la inicial.
+       * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
+       */
+      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
+        const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
+        // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
+        // del perfil ya no están ahí, así que llegan en el mensaje.
+        const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
+        const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
+        const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
+        const load = (kind: Kind, name: string): Named[] => {
+          if (kind === 'bases' && name === LEARNINGS) {
+            const list = learnings.map((text) => `- ${text}`).join('\n');
+            return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
+          }
+          if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
+          const text = read(kind, name);
+          return text?.trim() ? [{ name, text: body(text) }] : [];
+        };
+        return {
+          bases: names.flatMap((name) => load('bases', name)),
+          skills: names.flatMap((name) => load('skills', name)),
+        };
+      },
+
+      tokens(): string {
+        return read('templates', 'tokens.css') ?? '';
+      },
+    };
   }
+
+  /** Lo de la marca: lo que no dice de qué perfil es, es de squai. */
+  const brand = profile(SQUAI.id);
+  const { list, read, write } = brand;
 
   /** El índice del histórico: apunta al último research y lista todos, del más nuevo al más viejo. */
   function writeResearchIndex(origin: VersionOrigin): void {
@@ -583,85 +664,19 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
   migrateResearch();
 
-  /**
-   * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
-   * dos veces: sin video grabado (animado desde el guion) y con video grabado.
-   */
-  function missingTemplates(): MissingTemplate[] {
-    return FORMATS.flatMap((format) =>
-      (format === 'reel' ? [false, true] : [false])
-        .filter((footage) => templatesFor({ format, footage }).length === 0)
-        .map((footage) => ({ format, footage })),
-    );
-  }
-
   return {
     root,
     ...brand,
     files,
+    profile,
     createProfile,
-    templatesFor,
     saveResearch,
     latestResearch,
-    missingTemplates,
-
-    pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
-      const options = templatesFor(need);
-      const wanted = preferred.trim().split(/\s/)[0];
-      const match = options.find((option) => option.name === wanted) ?? options[0];
-      if (!match) throw new Error(`No hay template para el formato ${needLabel(need)}.`);
-      return match;
-    },
-
-    /** La ficha del servicio, o null si el servicio no tiene. */
-    serviceSheet(service: string): string | null {
-      const name = serviceSheetName(service);
-      return name ? read('servicios', name) : null;
-    },
-
-    /** El texto de las bases que mantiene una persona: sin fichas de servicio, research (fuera de las bases) ni aprendizajes. */
-    humanBases(): string[] {
-      return list('bases')
-        .filter((name) => !AGENT_BASES.includes(name))
-        .map((name) => read('bases', name) ?? '');
-    },
-
-    /**
-     * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
-     * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
-     * agente sin sección en el manifiesto (uno que llegó después, como el animador) recibe la inicial.
-     * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
-     */
-    agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
-      const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
-      // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
-      // del perfil ya no están ahí, así que llegan en el mensaje.
-      const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
-      const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-      const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
-      const load = (kind: Kind, name: string): Named[] => {
-        if (kind === 'bases' && name === LEARNINGS) {
-          const list = learnings.map((text) => `- ${text}`).join('\n');
-          return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
-        }
-        if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
-        const text = read(kind, name);
-        return text?.trim() ? [{ name, text: body(text) }] : [];
-      };
-      return {
-        bases: names.flatMap((name) => load('bases', name)),
-        skills: names.flatMap((name) => load('skills', name)),
-      };
-    },
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
-    },
-
-    tokens(): string {
-      return read('templates', 'tokens.css') ?? '';
     },
 
     /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */

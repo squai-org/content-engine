@@ -66,7 +66,7 @@ El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tie
 _Avoid_: dueño de la cuenta, autor
 
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. Hoy cada pieza tiene una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. Una pieza tiene una por canal activo (por defecto, el Instagram de su perfil dueño). El productor escribe el copy y el primer comentario de cada una en la voz del perfil del canal, con su ficha y las reglas de su red; un primer comentario vacío conserva el que ya tenía. Mientras la pieza conserve su copy, es el de la publicación de Instagram de su dueño.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
@@ -130,7 +130,7 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -146,7 +146,7 @@ Lo que el planner investiga en la web para planificar una semana. Se guarda un a
 _Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
 
 **Reglas aplicadas**:
-La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
+La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base por su ruta en el perfil que corresponde (el dueño o el perfil del canal) y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
 _Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
 
 **Manifiesto de contexto**:

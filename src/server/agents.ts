@@ -14,6 +14,9 @@ import {
   appliedRules,
   asksText,
   type Beat,
+  type ChannelCopy,
+  channelKey,
+  copyViolations,
   BEAT_ROLES,
   boxViolations,
   buildEdit,
@@ -59,7 +62,7 @@ import {
   hasRecordedVideo,
   highlightViolations,
   photoViolations,
-  proposalViolations,
+  slideViolations,
   rankedLine,
   type RegenerationTarget,
   SAFE_ZONE,
@@ -85,7 +88,7 @@ import { weeklyReport } from './reports.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
-import type { TemplateInfo } from './workspace.ts';
+import type { TemplateInfo, Workspace } from './workspace.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -145,8 +148,19 @@ const RULES_SCHEMA = {
   },
 };
 
+/** Un copy y un primer comentario por canal activo de la pieza, cada canal por su id `perfil/red`. */
+const COPIES_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: { channel: { type: 'string' }, copy: { type: 'string' }, first_comment: { type: 'string' } },
+    required: ['channel', 'copy', 'first_comment'],
+    additionalProperties: false,
+  },
+};
+
 const PROPOSAL_PROPERTIES = {
-  copy: { type: 'string' },
+  copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
@@ -157,7 +171,7 @@ const PROPOSAL_PROPERTIES = {
 const PROPOSAL_SCHEMA = {
   type: 'object',
   properties: PROPOSAL_PROPERTIES,
-  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script'],
+  required: ['copies', 'rules', 'cta_word', 'template', 'slides', 'script'],
   additionalProperties: false,
 };
 
@@ -187,13 +201,13 @@ const GUION_SCHEMA = {
 };
 
 const REEL_PROPERTIES = {
-  copy: { type: 'string' },
+  copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
   guion: GUION_SCHEMA,
 };
-const REEL_REQUIRED = ['copy', 'rules', 'cta_word', 'template', 'guion'];
+const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'guion'];
 
 const REEL_SCHEMA = {
   type: 'object',
@@ -211,7 +225,7 @@ const LEARNING_PROPERTIES = {
 const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, ...LEARNING_PROPERTIES },
-  required: ['copy', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
+  required: ['copies', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
   additionalProperties: false,
 };
 
@@ -267,7 +281,7 @@ const REEL_LOOK_SCHEMA = {
 
 const INDEX = { type: 'integer', minimum: 0 };
 const EDIT_PROPERTIES = {
-  copy: { type: 'string' },
+  copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
@@ -305,7 +319,7 @@ const EDIT_PROPERTIES = {
     },
   },
 };
-const EDIT_REQUIRED = ['copy', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
+const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
 const EDIT_SCHEMA = {
   type: 'object',
   properties: EDIT_PROPERTIES,
@@ -361,10 +375,10 @@ const PLAN_SCHEMA = {
 };
 
 /** Una propuesta: con láminas o, en un reel animado, con guion (sin láminas ni `script`). */
-type Proposal = { copy: string; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
+type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
 type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning & { scope?: RevisionScope };
-type EditProposal = EditPlan & ProposedLearning & { copy: string; rules?: unknown; cta_word: string; template: string; script: string };
+type EditProposal = EditPlan & ProposedLearning & { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; script: string };
 type Plan = { items: Record<string, string>[]; research: string };
 
 function itemBrief(item: Item): string {
@@ -394,8 +408,8 @@ const SHEET_RULES =
 export type PromptContext = Pick<Context, 'workspace'> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
-  /** De donde salen los aprendizajes aprobados; el set de regresión no tiene. */
-  store?: Pick<Context['store'], 'listLearnings'>;
+  /** De donde salen los aprendizajes aprobados y los canales de la pieza; el set de regresión no tiene canales. */
+  store?: Pick<Context['store'], 'listLearnings'> & Partial<Pick<Context['store'], 'listPublications'>>;
 };
 
 /**
@@ -406,7 +420,7 @@ export type PromptContext = Pick<Context, 'workspace'> & {
  */
 function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null): string {
   const approved = ctx.store ? learnings.forItem(ctx.store, item) : [];
-  const { bases, skills } = ctx.workspace.agentContext(agent, item ? contextKey(item) : '', approved);
+  const { bases, skills } = (item ? owner(ctx, item) : ctx.workspace).agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
     'Contexto de la marca. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
@@ -426,9 +440,9 @@ function todayBrief(ctx: PromptContext): string {
 }
 
 /** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
-function sheetBrief(ctx: PromptContext, services: string[]): string {
+function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles = ctx.workspace): string {
   const sheets = services.map((service) => {
-    const sheet = service ? ctx.workspace.serviceSheet(service) : null;
+    const sheet = service ? profile.serviceSheet(service) : null;
     return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
   });
   return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
@@ -442,12 +456,71 @@ function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
 /** La carpeta del perfil de la marca en el workspace, para nombrar sus bases, templates y skills. */
 const PROFILE = profileDir(SQUAI.id);
 
-const RULES_BRIEF = `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio). Cada una lleva base, la ruta del archivo como ${PROFILE}/voz-y-tono.md o ${PROFILE}/servicios/<servicio>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
+/** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */
+type ProfileFiles = ReturnType<Workspace['profile']>;
+
+/** El perfil dueño de la pieza: su estrategia, sus bases, sus fichas de servicio y sus templates rigen la pieza. */
+function owner(ctx: Pick<Context, 'workspace'>, item: Item): ProfileFiles {
+  return ctx.workspace.profile(item.profile_id);
+}
+
+/** Los canales activos de la pieza con su copy actual; sin publicaciones (el set de regresión), el Instagram del dueño. */
+function channelsOf(ctx: PromptContext, item: Item): ChannelCopy[] {
+  const publications = ctx.store?.listPublications?.(item.id) ?? [];
+  if (!publications.length) return [{ channel: channelKey({ profile_id: item.profile_id, network: 'instagram' }), copy: item.copy, first_comment: item.first_comment }];
+  return publications.map((publication) => ({ channel: channelKey(publication), copy: publication.copy, first_comment: publication.first_comment }));
+}
+
+/**
+ * Los copies de la respuesta, uno por canal activo y en su orden: el que falta queda vacío (y lo rechaza
+ * la regla del copy). Un primer comentario vacío conserva el actual: el agente no borra el de una persona.
+ */
+function copiesFor(channels: ChannelCopy[], answer: unknown): ChannelCopy[] {
+  const answered = Array.isArray(answer) ? (answer as Partial<ChannelCopy>[]) : [];
+  return channels.map((current) => {
+    const found = answered.find((entry) => entry?.channel === current.channel);
+    const comment = String(found?.first_comment ?? '').trim();
+    return { channel: current.channel, copy: String(found?.copy ?? ''), first_comment: comment || current.first_comment };
+  });
+}
+
+/**
+ * Por cada canal activo, la ficha del perfil del canal, y las reglas de cada red, una vez: el productor
+ * escribe cada copy en la voz de ese perfil.
+ */
+function channelsBrief(ctx: PromptContext, item: Item): string {
+  const channels = channelsOf(ctx, item);
+  const blocks = channels.map(({ channel, first_comment }) => {
+    const [profile] = channel.split('/');
+    const sheet = ctx.workspace.profile(profile).read('bases', 'ficha.md');
+    return [
+      `<canal id="${channel}">`,
+      sheet?.trim() ? `<base nombre="${profileDir(profile)}/ficha.md">\n${sheet.trim()}\n</base>` : '',
+      first_comment ? `Primer comentario actual: ${first_comment}` : '',
+      '</canal>',
+    ].filter(Boolean).join('\n');
+  });
+  const networks = [...new Set(channels.map(({ channel }) => channel.split('/')[1]))].map((network) => {
+    const rules = ctx.workspace.read('redes', `${network}.md`);
+    return rules?.trim() ? `<red nombre="redes/${network}.md">\n${rules.trim()}\n</red>` : '';
+  });
+  return [
+    `Canales activos: ${channels.map(({ channel }) => channel).join(', ')}. En copies va un copy y un primer comentario por canal, con su id en channel: cada copy en la voz del perfil de ese canal (su ficha) y con las reglas de su red. El primer comentario es opcional; si el canal ya tiene uno, consérvalo salvo que lo mejores.`,
+    ...blocks,
+    ...networks,
+  ].filter(Boolean).join('\n\n');
+}
+
+/** Cómo informar las reglas aplicadas: cada base por su ruta en el perfil que corresponde (dueño o perfil del canal). */
+function rulesBrief(item: Item): string {
+  const dir = profileDir(item.profile_id);
+  return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, bases/perfiles/<perfil>/ficha.md (el perfil del canal) o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
+}
 
 function ctaBrief(item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
-    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${PROFILE}/voz-y-tono.md. El cierre del copy se la pide al lector.`,
+    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${profileDir(item.profile_id)}/voz-y-tono.md. El cierre de cada copy se la pide al lector.`,
     item.cta_word ? `- Esta pieza ya tiene la palabra ${item.cta_word}; consérvala salvo que las anotaciones pidan otra.` : '',
     recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
   ]
@@ -455,9 +528,10 @@ function ctaBrief(item: Item, recent: string[]): string {
     .join('\n');
 }
 
-function templatesBrief(ctx: Pick<Context, 'workspace'>, need: TemplateNeed): string {
-  const names = ctx.workspace.templatesFor(need).map((template) => template.name);
-  return names.length ? names.join(', ') : 'ninguno';
+/** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. */
+function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, need: TemplateNeed, what = 'para este formato'): string {
+  const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
+  return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
 
 /** La foto de fondo subida, en disco: el agente la mira con Read. */
@@ -480,7 +554,7 @@ const PHOTO_SEARCH_TOOLS = ['WebSearch', 'WebFetch'];
  */
 function photoSearchTools(run: Run, item: Item): string[] | undefined {
   const { tools } = run.ctx.workspace.agentSettings(run.job.agent);
-  const photo = run.ctx.workspace.templatesFor(templateNeed(item)).some((template) => template.photo);
+  const photo = owner(run.ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
   if (!tools.length || !photo || hasBackdrop(item) || PHOTO_SEARCH_TOOLS.every((tool) => tools.includes(tool))) return undefined;
   return [...tools, ...PHOTO_SEARCH_TOOLS.filter((tool) => !tools.includes(tool))];
 }
@@ -490,7 +564,7 @@ function photoSearchTools(run: Run, item: Item): string[] | undefined {
  * código, así que la instrucción también, y no depende de que el agente tenga la skill de foto.
  */
 function photoSearchBrief(ctx: PromptContext, item: Item): string {
-  if (hasBackdrop(item) || !ctx.workspace.templatesFor(templateNeed(item)).some((template) => template.photo)) return '';
+  if (hasBackdrop(item) || !owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo)) return '';
   return 'Si eliges una plantilla con foto, busca la foto en Pexels con WebSearch y WebFetch: en `photo` va una URL https://images.pexels.com/photos/<id>/... de una foto que apareció en los resultados, nunca vacía ni de otro sitio, y cada lámina lleva `align` y `position`.';
 }
 
@@ -515,21 +589,22 @@ function guionCharacterBrief(item: Item): string {
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
-    'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
+    'Crea la propuesta de esta pieza: un visual y un copy por canal. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service]),
-    `Templates disponibles en ${PROFILE}/templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    channelsBrief(ctx, item),
+    templatesBrief(ctx, item, templateNeed(item)),
     guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
-    RULES_BRIEF,
+    rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
 
 const ONLY_ANNOTATED = [
-  'Cambia solo los destinos anotados: el copy, las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
+  'Cambia solo los destinos anotados: el copy de todos los canales (Copy) o el de uno (Copy de perfil/red), las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
   'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
@@ -541,25 +616,26 @@ const REEL_REVISION_BRIEF = [
 ].join('\n');
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
-function currentProposal(item: Item): string {
+function currentProposal(ctx: PromptContext, item: Item): string {
   const { composition: _composition, ...spec } = item.spec ?? ({} as Spec);
-  return JSON.stringify({ copy: item.copy, ...spec }, null, 2);
+  return JSON.stringify({ copies: channelsOf(ctx, item), ...spec }, null, 2);
 }
 
 function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
-    'Aplica las anotaciones del revisor humano a esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
+    'Aplica las anotaciones del revisor humano a esta pieza: el visual y los copies de todos sus canales, en una sola revisión. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service]),
-    `Propuesta actual:\n${currentProposal(item)}`,
+    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    channelsBrief(ctx, item),
+    `Propuesta actual:\n${currentProposal(ctx, item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    `Templates disponibles en ${PROFILE}/templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    templatesBrief(ctx, item, templateNeed(item)),
     guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
-    RULES_BRIEF,
+    rulesBrief(item),
     ONLY_ANNOTATED,
     animatesGuion(item) ? REEL_REVISION_BRIEF : '',
     onlyRecompose(item.annotations) ? RECOMPOSE_BRIEF : '',
@@ -576,7 +652,7 @@ const RECOMPOSE_BRIEF =
  * del revisor, y solo si mueve el resaltado sin cambiar las palabras.
  * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
  */
-function recomposed(item: Item, output: Revision): Revision {
+function recomposed(item: Item, current: ChannelCopy[], output: Revision): Revision {
   const plain = (title: string) => title.replace(/\[\[|\]\]/g, '');
   const proposed = slidesOf(output);
   const slides = (item.spec?.slides ?? []).map((slide, index) => {
@@ -588,7 +664,7 @@ function recomposed(item: Item, output: Revision): Revision {
   });
   return {
     ...output,
-    copy: item.copy,
+    copies: current,
     cta_word: item.cta_word,
     template: item.spec?.template ?? output.template,
     script: item.spec?.script ?? '',
@@ -596,6 +672,16 @@ function recomposed(item: Item, output: Revision): Revision {
     slides,
     learning: '',
   };
+}
+
+/**
+ * Los copies de la revisión: el de cada canal cambia solo con una anotación general, una del copy o una
+ * de ese canal; los demás quedan como estaban, palabra por palabra.
+ */
+function channelScoped<T extends { copies: ChannelCopy[] }>(item: Item, current: ChannelCopy[], output: T): T {
+  const asked = (channel: string) => item.annotations.some(({ target }) => target === 'general' || target === 'copy' || target === channel);
+  const copies = output.copies.map((copy) => (asked(copy.channel) ? copy : (current.find((before) => before.channel === copy.channel) ?? copy)));
+  return { ...output, copies };
 }
 
 /** Si las anotaciones son solo visuales: las generales las clasifica el revisor; una del copy, del guion o de un beat es de texto. */
@@ -606,11 +692,11 @@ const askedVisual = (item: Item, output: Revision): boolean => !asksText(item.an
  * CTA son los actuales: el servidor toma del revisor solo las reglas y el aprendizaje. Con una de texto o
  * estructura, la respuesta tal cual.
  */
-function guionScoped(item: Item, output: Revision): Revision {
+function guionScoped(item: Item, current: ChannelCopy[], output: Revision): Revision {
   if (!askedVisual(item, output) || !item.spec?.guion) return output;
   return {
     ...output,
-    copy: item.copy,
+    copies: current,
     cta_word: item.cta_word,
     template: item.spec.template,
     rules: mergedRules(item.spec.rules, output.rules),
@@ -623,10 +709,11 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
   const annotations = item.annotations.filter((annotation) => annotation.target === target);
   return [
     contextBrief(ctx, agent, item),
-    `Regenera solo ${part} de esta pieza de Instagram: escribe una versión nueva y mejor. Aplica tus skills y las de este mensaje.`,
+    `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor. Aplica tus skills y las de este mensaje.`,
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service]),
-    `Propuesta actual:\n${JSON.stringify({ copy: item.copy, ...item.spec }, null, 2)}`,
+    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    channelsBrief(ctx, item),
+    `Propuesta actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), ...item.spec }, null, 2)}`,
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
@@ -644,13 +731,14 @@ function transcriptBrief(transcript: Transcript): string {
 function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
-    'Planifica la edición de este reel de Instagram a partir del video grabado. Aplica tus skills y las de este mensaje.',
+    'Planifica la edición de este reel a partir del video grabado, con un copy por canal. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service]),
+    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    channelsBrief(ctx, item),
     transcriptBrief(transcript),
-    `Templates disponibles en ${PROFILE}/templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
+    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
     ctaBrief(item, recent),
-    RULES_BRIEF,
+    rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
@@ -660,13 +748,14 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a la edición de este reel grabado. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service]),
+    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    channelsBrief(ctx, item),
     transcriptBrief(transcript),
-    `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
+    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en ${PROFILE}/templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
+    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
     ctaBrief(item, recentCtaWords(ctx, item)),
-    RULES_BRIEF,
+    rulesBrief(item),
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -899,7 +988,7 @@ function slidesOf(proposal: Proposal): Slide[] {
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
 function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { backdrop: boolean }): string[] {
   const slides = slidesOf(output);
-  const problems = proposalViolations(format, output.copy ?? '', slides);
+  const problems = [...copiesProblems(output.copies), ...slideViolations(format, slides)];
   if (photo) problems.push(...photoViolations(slides, photo.backdrop));
   if (format === 'reel') {
     const guion = normalizeGuion(output.guion);
@@ -909,10 +998,22 @@ function proposalProblems(format: Format, output: Proposal, recent: string[], ph
   return problems;
 }
 
+/** Las reglas del copy de cada canal; con más de un canal, cada problema dice de qué canal es. */
+function copiesProblems(copies: ChannelCopy[]): string[] {
+  return copies.flatMap(({ channel, copy }) => copyViolations(copy).map((problem) => (copies.length > 1 ? `${channel}: ${problem}` : problem)));
+}
+
+/** La respuesta con un copy por canal activo de la pieza, en su orden. */
+function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, item: Item): (output: T) => T {
+  const channels = channelsOf(ctx, item);
+  return (output) => ({ ...output, copies: copiesFor(channels, output.copies) });
+}
+
 /** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
 function editProblems(output: EditProposal, transcript: Transcript, recent: string[]): string[] {
   return [
-    ...planViolations(normalizePlan(output, transcript), output.copy ?? ''),
+    ...copiesProblems(output.copies),
+    ...planViolations(normalizePlan(output, transcript)),
     ...ctaWordViolations(output.cta_word ?? '', recent),
   ];
 }
@@ -923,9 +1024,10 @@ function editProblems(output: EditProposal, transcript: Transcript, recent: stri
  * el research semanal ni la idea de la pieza.
  */
 function figureSources(ctx: PromptContext, item: Item): string[] {
-  const sheet = item.service ? ctx.workspace.serviceSheet(item.service) : null;
+  const profile = owner(ctx, item);
+  const sheet = item.service ? profile.serviceSheet(item.service) : null;
   const today = localClock(ctx.now(), ctx.config.timezone).date;
-  return [sheet ? sheetBacking(sheet, today) : '', ...ctx.workspace.humanBases()];
+  return [sheet ? sheetBacking(sheet, today) : '', ...profile.humanBases()];
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
@@ -934,14 +1036,14 @@ function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figu
     .filter((slide) => !slide.source?.trim())
     .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
   const beats = output.guion ? normalizeGuion(output.guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
-  return unsupportedFigures([output.copy ?? '', output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
+  return unsupportedFigures([...output.copies.map((copy) => copy.copy), output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
 }
 
 /** Cifras sin respaldo de un plan de edición. Lo que dice la persona en el video grabado también las respalda. */
 function editFigures(ctx: PromptContext, item: Item, output: EditProposal, transcript: Transcript): Figure[] {
   const plan = normalizePlan(output, transcript);
   const texts = [
-    output.copy ?? '',
+    ...output.copies.map((copy) => copy.copy),
     output.script ?? '',
     plan.hook,
     plan.cta,
@@ -974,7 +1076,7 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
 /** Si la plantilla elegida lleva foto, la foto que respalda la lámina: la subida por la persona, si hay. */
 function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdrop: boolean } | undefined {
   const backdrop = hasBackdrop(item);
-  if (item.format !== 'post' || !ctx.workspace.pickTemplate(output.template ?? '', templateNeed(item)).photo) {
+  if (item.format !== 'post' || !owner(ctx, item).pickTemplate(output.template ?? '', templateNeed(item)).photo) {
     return undefined;
   }
   return { backdrop };
@@ -982,13 +1084,14 @@ function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdro
 
 /**
  * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
- * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento.
+ * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento. Por
+ * defecto, la respuesta con un copy por canal.
  */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   recentCtaWords: string[],
-  scope: (output: T) => T = (output) => output,
+  scope: (output: T) => T = withCopies(ctx, item),
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   return {
@@ -1001,15 +1104,18 @@ function proposalReview<T extends Proposal>(
   };
 }
 
+/** `scope` recorta la respuesta, ya con un copy por canal, a lo que se guarda. */
 function editReview(
   ctx: PromptContext,
   item: Item,
   transcript: Transcript,
   recentCtaWords: string[],
+  scope: (output: EditProposal) => EditProposal = (output) => output,
 ): Review<EditProposal> {
+  const copies = withCopies<EditProposal>(ctx, item);
   return {
-    rules: (output) => editProblems(output, transcript, recentCtaWords),
-    figures: (output) => editFigures(ctx, item, output, transcript),
+    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords),
+    figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
   };
 }
 
@@ -1094,16 +1200,17 @@ async function propose<T extends Proposal>(
   scope?: (output: T) => T,
   part?: (proposal: T) => T,
 ): Promise<T> {
-  scope ??= (output) => output;
+  const copies = withCopies<T>(run.ctx, item);
+  const scoped = (output: T) => (scope ? scope(copies(output)) : copies(output));
   const answer = await askVersion<T>(run, item, {
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scope, part),
+    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scoped, part),
     dirs: backdropDirs(run.ctx, item),
     tools: photoSearchTools(run, item),
   });
-  const output = scope(answer);
+  const output = scoped(answer);
   return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion) } : {}) };
 }
 
@@ -1134,19 +1241,22 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     ? editRevisePrompt(ctx, run.job.agent, item, transcript)
     : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
-  const output = await askVersion<EditProposal>(run, item, {
+  const current = channelsOf(ctx, item);
+  const scope = (output: EditProposal) => (revising ? channelScoped(item, current, output) : output);
+  const answer = await askVersion<EditProposal>(run, item, {
     prompt,
     schema,
     failure: 'La edición incumple reglas',
-    review: editReview(ctx, item, transcript, recentCtaWords(ctx, item)),
+    review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), scope),
   });
+  const output = scope(withCopies<EditProposal>(ctx, item)(answer));
   const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
 
-  const template = withHtml(ctx, ctx.workspace.pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
+  const template = withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
   const draw = (plan: EditPlan) =>
-    rendered(run, template, {
+    rendered(run, item, template, {
       service: item.service,
       footage: { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) },
     });
@@ -1154,7 +1264,7 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     ctx,
     item,
     {
-      copy: output.copy,
+      copies: output.copies,
       cta_word: normalizeCtaWord(output.cta_word),
       spec,
       render: async (files) => {
@@ -1447,20 +1557,23 @@ function pending(run: Run, item: Item, step: string, reason: string, then = ''):
   run.ctx.store.addEvent(item.id, 'aviso', `${step}: ${reason}${then}.`);
 }
 
-function withHtml(ctx: Context, info: TemplateInfo): Template {
-  return { ...info, html: ctx.workspace.read('templates', info.name) as string };
+function withHtml(profile: ProfileFiles, info: TemplateInfo): Template {
+  return { ...info, html: profile.read('templates', info.name) as string };
 }
 
 function renderOptions(run: Run): RenderOptions {
   return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
-/** El render de la versión, que deja su error en los registros: composición si la plantilla es de video, render si son láminas. */
-function rendered(run: Run, template: Template, content: Content): (files: Files) => Promise<Rendered> {
+/**
+ * El render de la versión con los tokens del perfil dueño, que deja su error en los registros:
+ * composición si la plantilla es de video, render si son láminas.
+ */
+function rendered(run: Run, item: Item, template: Template, content: Content): (files: Files) => Promise<Rendered> {
   const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
   return (files) =>
     logged(run, event, `No se renderizó con ${template.name}`, () =>
-      render(run.ctx, template, content, files, renderOptions(run)),
+      render({ ...run.ctx, workspace: owner(run.ctx, item) }, template, content, files, renderOptions(run)),
     );
 }
 
@@ -1472,7 +1585,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
   const { ctx } = run;
   const { guion } = proposal;
   const template = proposal.slides.length || guion?.beats.length
-    ? withHtml(ctx, ctx.workspace.pickTemplate(proposal.template, templateNeed(item)))
+    ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
   const ctaWord = normalizeCtaWord(proposal.cta_word);
   // El render puede cambiar la versión (la composición del animador, la de la foto del pase visual): se guarda como quedó.
@@ -1494,7 +1607,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
         }
       : lookedRender(run, item, template, spec.slides)
     : undefined;
-  const version = { copy: proposal.copy, cta_word: ctaWord, spec };
+  const version = { copies: proposal.copies, cta_word: ctaWord, spec };
   try {
     return await lifecycle.recordVersion(ctx, item, { ...version, render: draw }, run.signal);
   } catch (error) {
@@ -1540,7 +1653,7 @@ const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.s
 /** Renderiza la composición del reel dentro de su marco, en `files`. */
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
   const content = { service: reel.item.service, beats: reel.beats, composition, cta_word: reel.ctaWord };
-  return { ...(await rendered(reel.run, reel.template, content)(files)), composition };
+  return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
 }
 
 const COMPOSITION_SCHEMA = {
@@ -1717,7 +1830,7 @@ async function reelLook(reel: ReelJob, files: Files, first: ComposedReel): Promi
  * composición, se renderiza una sola vez más con ella; `slides` queda con la composición final.
  */
 function lookedRender(run: Run, item: Item, template: Template, slides: Slide[]): (files: Files) => Promise<string[]> {
-  const draw = rendered(run, template, {
+  const draw = rendered(run, item, template, {
     service: item.service,
     slides,
     ...(hasBackdrop(item) ? { backdrop: item.footage } : {}),
@@ -1806,11 +1919,11 @@ async function produce(run: Run): Promise<void> {
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
-/** Solo la parte regenerada de una propuesta: el copy o la lámina pedida. */
+/** Solo la parte regenerada de una propuesta: los copies o la lámina pedida. */
 function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
   return target === 'copy'
     ? { ...proposal, slides: [], script: '' }
-    : { ...proposal, copy: '', script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+    : { ...proposal, copies: [], script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
 }
 
 /** Las reglas aplicadas de la versión anterior y las nuevas que informa el agente, sin repetir. */
@@ -1822,7 +1935,7 @@ function mergedRules(previous: unknown, added: unknown): AppliedRule[] {
 /** Regenera solo `target` con el revisor; el resto de la propuesta y sus reglas aplicadas quedan tal cual. */
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
   const current: Proposal = {
-    copy: item.copy,
+    copies: channelsOf(run.ctx, item),
     rules: item.spec?.rules ?? [],
     cta_word: item.cta_word,
     template: item.spec?.template ?? '',
@@ -1836,7 +1949,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     regeneratePrompt(run.ctx, run.job.agent, item, target),
     proposalSchema(item),
     (output) => ({
-      ...withRegenerated(current, { copy: output.copy ?? '', cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
+      ...withRegenerated(current, { copies: output.copies, cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
     }),
     (proposal) => regeneratedPart(proposal, target),
@@ -1857,17 +1970,19 @@ async function revise(run: Run): Promise<void> {
     proposed = (await editFootage(run, item, true)).output;
   } else {
     // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
+    // El copy de un canal cambia solo si una anotación lo pide.
+    const current = channelsOf(ctx, item);
     const scope = animatesGuion(item)
-      ? (output: Revision) => guionScoped(item, output)
+      ? (output: Revision) => guionScoped(item, current, output)
       : onlyRecompose(item.annotations)
-        ? (output: Revision) => recomposed(item, output)
-        : undefined;
+        ? (output: Revision) => recomposed(item, current, output)
+        : (output: Revision) => output;
     const revision = await propose<Revision>(
       run,
       item,
       revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
       proposalSchema(item, true),
-      scope,
+      (output) => channelScoped(item, current, scope(output)),
     );
     if (animatesGuion(item)) {
       const visual = askedVisual(item, revision);

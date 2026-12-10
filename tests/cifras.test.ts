@@ -3,17 +3,17 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ItemEvent } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { copies, login, proposal, setup } from './support.ts';
 
 type Answer = Record<string, unknown>;
 
-/** Un productor falso que responde, en orden, cada respuesta de `answers` (la última se repite). */
+/** Un productor falso que responde, en orden, cada respuesta de `answers` (la última se repite); `copy` es el del único canal. */
 async function scenario(answers: Answer[], idea: Answer = {}) {
   const prompts: ExecutorInput[] = [];
   const { ctx, clock } = setup(async (input) => {
     prompts.push(input);
-    const answer = answers[Math.min(prompts.length - 1, answers.length - 1)];
-    return { ...structuredClone(proposal), ...answer };
+    const { copy, ...answer } = answers[Math.min(prompts.length - 1, answers.length - 1)];
+    return { ...structuredClone(proposal), ...answer, ...(typeof copy === 'string' ? { copies: copies(copy) } : {}) };
   });
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
@@ -119,7 +119,7 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
     // Solo los prompts del plan de edición: el paso de ubicación no lleva cifras.
     if (!('boxes' in ((schema as { properties?: object }).properties ?? {}))) prompts.push(prompt);
     return {
-      copy: 'Tesis.',
+      copies: copies('Tesis.'),
       template: 'video-hyperframes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
