@@ -126,7 +126,7 @@ export type Spec = {
  * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
  * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
-export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelKey;
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
@@ -608,10 +608,21 @@ export type Account = { accountId: string; username: string; avatar: string; tok
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
 
+/** Qué canal: el perfil y la red. */
+export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+
+/**
+ * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
+ * de empresa también los de personas, para amplificarla.
+ */
+export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channelOwner: Pick<ProfileIdentity, 'id' | 'type'>): boolean {
+  return channelOwner.id === owner.id || (owner.type === 'empresa' && channelOwner.type === 'persona');
+}
+
 /** Cómo se nombra un canal en los prompts, las anotaciones y los copies: `perfil/red`. */
-export type ChannelKey = `${string}/${string}`;
-const CHANNEL_KEY = /^[a-z0-9-]+\/[a-z]+$/;
-export const channelKey = (channel: { profile_id: string; network: string }): ChannelKey => `${channel.profile_id}/${channel.network}`;
+export type ChannelId = `${string}/${string}`;
+const CHANNEL_ID = /^[a-z0-9-]+\/[a-z]+$/;
+export const channelId = (channel: { profile_id: string; network: string }): ChannelId => `${channel.profile_id}/${channel.network}`;
 /** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
 export type ChannelCopy = { channel: string; copy: string; first_comment: string };
 
@@ -665,6 +676,8 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
+  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
+  profiles: string[];
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
@@ -1563,7 +1576,7 @@ function isAnnotationTarget(value: unknown): value is AnnotationTarget {
     value === 'general' ||
     value === 'copy' ||
     value === 'guion' ||
-    (typeof value === 'string' && CHANNEL_KEY.test(value)) ||
+    (typeof value === 'string' && CHANNEL_ID.test(value)) ||
     (Number.isInteger(value) && (value as number) >= 1)
   );
 }

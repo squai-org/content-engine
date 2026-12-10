@@ -15,7 +15,7 @@ import {
   asksText,
   type Beat,
   type ChannelCopy,
-  channelKey,
+  channelId,
   copyViolations,
   BEAT_ROLES,
   boxViolations,
@@ -414,12 +414,12 @@ export type PromptContext = Pick<Context, 'workspace'> & {
 
 /**
  * Las bases y skills que el manifiesto de contexto le da al agente para la pieza (por su formato o
- * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza, solo lo de `todos` y
- * los aprendizajes globales. Van al principio del prompt y en el orden del manifiesto, para
- * aprovechar la caché.
+ * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza (el planner, que planea
+ * para squai), solo lo de `todos` y los aprendizajes globales de squai. Van al principio del prompt
+ * y en el orden del manifiesto, para aprovechar la caché.
  */
 function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null): string {
-  const approved = ctx.store ? learnings.forItem(ctx.store, item) : [];
+  const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: SQUAI.id }) : [];
   const { bases, skills } = (item ? owner(ctx, item) : ctx.workspace).agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
@@ -467,8 +467,8 @@ function owner(ctx: Pick<Context, 'workspace'>, item: Item): ProfileFiles {
 /** Los canales activos de la pieza con su copy actual; sin publicaciones (el set de regresión), el Instagram del dueño. */
 function channelsOf(ctx: PromptContext, item: Item): ChannelCopy[] {
   const publications = ctx.store?.listPublications?.(item.id) ?? [];
-  if (!publications.length) return [{ channel: channelKey({ profile_id: item.profile_id, network: 'instagram' }), copy: item.copy, first_comment: item.first_comment }];
-  return publications.map((publication) => ({ channel: channelKey(publication), copy: publication.copy, first_comment: publication.first_comment }));
+  if (!publications.length) return [{ channel: channelId({ profile_id: item.profile_id, network: 'instagram' }), copy: item.copy, first_comment: item.first_comment }];
+  return publications.map((publication) => ({ channel: channelId(publication), copy: publication.copy, first_comment: publication.first_comment }));
 }
 
 /**

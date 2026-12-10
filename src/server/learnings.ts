@@ -11,6 +11,7 @@ import {
   type LearningStatus,
   withoutAccents,
 } from './domain.ts';
+import type { LearningPatch } from './db.ts';
 import { extractFigures } from './figures.ts';
 
 /** La base de antes, donde el revisor escribía los aprendizajes sin aprobación. */
@@ -36,11 +37,23 @@ function clean(text: unknown): string {
   return String(text ?? '').trim().replace(/\s+/g, ' ');
 }
 
-/** Si el aprendizaje aplica a la pieza; sin pieza (el planner), solo los globales. */
-export function applies(scope: LearningScope, item: Pick<Item, 'format' | 'service'> | null): boolean {
+/**
+ * A qué llega un aprendizaje: una pieza, o el perfil para el que planea el planner (sin formato ni
+ * servicio, así que solo le llegan los globales).
+ */
+export type Target = Pick<Item, 'profile_id'> & Partial<Pick<Item, 'format' | 'service'>>;
+
+/** Si el aprendizaje llega al perfil: no tiene perfiles (llega a todos) o el perfil es uno de ellos. */
+export function reaches(learning: Pick<Learning, 'profiles'>, profile: string): boolean {
+  return !learning.profiles.length || learning.profiles.includes(profile);
+}
+
+/** Si el aprendizaje aplica: llega al perfil de la pieza y su alcance la cubre. */
+export function applies(learning: Pick<Learning, 'scope' | 'profiles'>, target: Target): boolean {
+  if (!reaches(learning, target.profile_id)) return false;
+  const { scope } = learning;
   if (scope.kind === 'global') return true;
-  if (!item) return false;
-  return scope.kind === 'formato' ? scope.value === item.format : scope.value === item.service;
+  return scope.kind === 'formato' ? scope.value === target.format : scope.value === target.service;
 }
 
 /** Las palabras con contenido de un texto, sin tildes ni mayúsculas. */
@@ -74,18 +87,27 @@ export function suggestedScope(kind: unknown, item: Pick<Item, 'format' | 'servi
   return GLOBAL;
 }
 
-/** Deja pendiente lo que propone el revisor al aplicar ajustes; vacío no propone nada. */
+/**
+ * Deja pendiente lo que propone el revisor al aplicar ajustes, sugerido para el perfil de la pieza;
+ * vacío no propone nada.
+ */
 export function propose(ctx: Pick<Context, 'store'>, item: Item, text: string, scopeKind: unknown): Learning | null {
   const value = clean(text);
   if (!value) return null;
-  return ctx.store.addLearning({ text: value, scope: suggestedScope(scopeKind, item), status: 'pendiente', item_id: item.id });
+  return ctx.store.addLearning({
+    text: value,
+    scope: suggestedScope(scopeKind, item),
+    profiles: [item.profile_id],
+    status: 'pendiente',
+    item_id: item.id,
+  });
 }
 
-/** Los textos de los aprendizajes aprobados que aplican a la pieza, del más viejo al más nuevo. */
-export function forItem(store: Pick<Context['store'], 'listLearnings'>, item: Item | null): string[] {
+/** Los textos de los aprendizajes aprobados que aplican a la pieza o al perfil, del más viejo al más nuevo. */
+export function forTarget(store: Pick<Context['store'], 'listLearnings'>, target: Target): string[] {
   return store
     .listLearnings('aprobado')
-    .filter((learning) => applies(learning.scope, item))
+    .filter((learning) => applies(learning, target))
     .map((learning) => learning.text)
     .reverse();
 }
@@ -129,9 +151,20 @@ function scopeOf(ctx: Ctx, kind: unknown, value: unknown): LearningScope {
   );
 }
 
+/** Los perfiles a los que se restringe un aprendizaje: una lista de perfiles que existen, sin repetir. */
+function profilesOf(ctx: Pick<Context, 'store'>, value: unknown): string[] {
+  if (!Array.isArray(value)) throw new LearningError('Los perfiles van en una lista; vacía, el aprendizaje llega a todos.', 400);
+  const ids = [...new Set(value.map((id) => String(id)))];
+  const missing = ids.filter((id) => !ctx.store.getProfile(id));
+  if (missing.length) throw new LearningError(`No existe el perfil ${missing.join(', ')}.`, 400);
+  return ids;
+}
+
 export type Approval = {
   scope?: unknown;
   value?: unknown;
+  /** Los perfiles a los que se restringe; si falta, los sugeridos. Vacío, llega a todos. */
+  profiles?: unknown;
   /** El texto editado; si falta, el propuesto. Al fusionar, el texto que queda en el aprobado. */
   text?: unknown;
   /** Fusiona con este aprendizaje aprobado en vez de sumar uno. */
@@ -154,6 +187,7 @@ export function approve(ctx: Ctx, id: number, input: Approval): Learning {
   }
   const text = approvable(input.text ?? learning.text);
   const scope = scopeOf(ctx, input.scope, input.value);
+  const profiles = input.profiles === undefined ? learning.profiles : profilesOf(ctx, input.profiles);
   const active = ctx.store.listLearnings('aprobado');
   const duplicate = input.ignoreDuplicate ? undefined : active.find((other) => similar(other.text, text));
   if (duplicate) {
@@ -169,15 +203,25 @@ export function approve(ctx: Ctx, id: number, input: Approval): Learning {
       { reason: 'tope' },
     );
   }
-  return ctx.store.updateLearning(learning.id, { status: 'aprobado', text, scope });
+  return ctx.store.updateLearning(learning.id, { status: 'aprobado', text, scope, profiles });
 }
 
-/** Cambia el texto de un pendiente o de un aprobado; el de un aprobado tampoco admite cifras. */
-export function edit(ctx: Ctx, id: number, text: unknown): Learning {
+export type Change = { text?: unknown; profiles?: unknown };
+
+/**
+ * Cambia el texto o los perfiles de un pendiente o de un aprobado; el texto de un aprobado tampoco
+ * admite cifras.
+ */
+export function edit(ctx: Ctx, id: number, change: Change): Learning {
   const learning = find(ctx, id, ['pendiente', 'aprobado']);
-  const value = learning.status === 'aprobado' ? approvable(text) : clean(text);
-  if (!value) throw new LearningError('Escribe el aprendizaje.', 400);
-  return ctx.store.updateLearning(learning.id, { text: value });
+  const patch: LearningPatch = {};
+  if (change.text !== undefined) {
+    const value = learning.status === 'aprobado' ? approvable(change.text) : clean(change.text);
+    if (!value) throw new LearningError('Escribe el aprendizaje.', 400);
+    patch.text = value;
+  }
+  if (change.profiles !== undefined) patch.profiles = profilesOf(ctx, change.profiles);
+  return ctx.store.updateLearning(learning.id, patch);
 }
 
 export function discard(ctx: Ctx, id: number): Learning {

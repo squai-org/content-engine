@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { Item } from '../src/server/domain.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { activate, login, proposal, reach, setup } from './support.ts';
 
 /** La app con sesión y un atajo para llamar la API. */
 async function api(ctx: ReturnType<typeof setup>['ctx']) {
@@ -21,8 +21,9 @@ async function api(ctx: ReturnType<typeof setup>['ctx']) {
 
 test('publicaciones: una pieza creada a mano nace de squai con su publicación en Instagram', async () => {
   const { ctx } = setup(async () => proposal);
+  activate(ctx);
   const call = await api(ctx);
-  const created = await call('/items', 'POST', { title: 'A mano', format: 'post', first_comment: 'Link en bio' });
+  const created = await call('/items', 'POST', { profile_id: 'squai', title: 'A mano', format: 'post', first_comment: 'Link en bio' });
   assert.equal(created.status, 201);
   const item = created.body as Item;
   assert.equal(item.profile_id, 'squai');

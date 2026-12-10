@@ -5,6 +5,7 @@ import {
   type Action,
   type Annotation,
   type Channel,
+  type ChannelKey,
   DAY_MS,
   DEFAULT_PLANNING,
   type Hook,
@@ -33,11 +34,8 @@ import {
 } from './domain.ts';
 
 
-/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto. */
-/**
- * Una pieza nueva: sin perfil dueño es de squai, y sin canales se publica en el Instagram de su dueño.
- */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; channels?: Pick<Channel, 'profile' | 'network'>[] };
+/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string };
 
 type Row = Record<string, unknown>;
 
@@ -201,6 +199,8 @@ const ZERO_USAGE: Usage = {
 };
 /** Mientras dure la transición a publicaciones, el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram. */
 const MIRRORED = ['copy', 'first_comment'] as const;
+const PUBLICATION_COLUMNS = ['status', 'permalink', 'error', 'attempts', 'copy', 'first_comment'] as const;
+export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
 const LOG_RETENTION_MS = 30 * DAY_MS;
@@ -250,12 +250,16 @@ function toLog(row: Row): LogEntry {
 }
 
 function toLearning(row: Row): Learning {
-  const { scope, scope_value, ...rest } = row;
-  return { ...(rest as unknown as Learning), scope: { kind: scope, value: scope_value } as LearningScope };
+  const { scope, scope_value, profiles, ...rest } = row;
+  return {
+    ...(rest as unknown as Learning),
+    scope: { kind: scope, value: scope_value } as LearningScope,
+    profiles: JSON.parse(profiles as string) as string[],
+  };
 }
 
 /** Lo que se puede cambiar de un aprendizaje. */
-export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'promoted_to' | 'merged_into'>>;
+export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'profiles' | 'status' | 'promoted_to' | 'merged_into'>>;
 
 function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
@@ -297,6 +301,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     }
   });
   for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
+  // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
+  addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
   // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
   addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
@@ -318,6 +324,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai; la clave vieja queda intacta.
   db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
   const now = () => clock().toISOString();
+
+  /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
+  function listPublications(itemId: string): Publication[] {
+    return db
+      .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
+      .all(itemId) as unknown as Publication[];
+  }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
   function listChannels(profile?: string): Channel[] {
@@ -393,7 +406,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    createItem(input: ItemSeed): Item {
+    /** Guarda la pieza con una publicación por canal; sin canales, solo el Instagram de su perfil dueño. */
+    createItem(input: ItemSeed, channels?: ChannelKey[]): Item {
       const id = randomUUID();
       const owner = input.profile_id ?? SQUAI.id;
       const at = now();
@@ -416,10 +430,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         at,
         at,
       );
-      const insert = db.prepare('INSERT OR IGNORE INTO publications (item_id, profile_id, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
-      for (const channel of input.channels?.length ? input.channels : [{ profile: owner, network: 'instagram' }]) {
-        insert.run(id, channel.profile, channel.network, at, at);
-      }
+      const publish = db.prepare('INSERT INTO publications (item_id, profile_id, network, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
+      for (const channel of channels ?? [{ profile: owner, network: 'instagram' }]) publish.run(id, channel.profile, channel.network, at, at);
       addEvent(id, 'creada');
       return getItem(id) as Item;
     },
@@ -515,20 +527,24 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       );
     },
 
-    /** Cambia el copy o el primer comentario de la publicación de la pieza en un canal. */
-    updatePublication(itemId: string, profile: string, network: string, patch: Partial<Pick<Publication, 'copy' | 'first_comment'>>): void {
-      const columns = (['copy', 'first_comment'] as const).filter((column) => patch[column] !== undefined);
-      if (!columns.length) return;
+    listPublications,
+
+    /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */
+    addPublication(itemId: string, profile: string, network: Network, text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {}): void {
+      const at = now();
       db.prepare(
-        `UPDATE publications SET ${columns.map((column) => `${column} = ?`).join(', ')}, updated_at = ? WHERE item_id = ? AND profile_id = ? AND network = ?`,
-      ).run(...columns.map((column) => patch[column] as string), now(), itemId, profile, network);
+        `INSERT INTO publications (item_id, profile_id, network, copy, first_comment, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
     },
 
-    /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
-    listPublications(itemId: string): Publication[] {
-      return db
-        .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
-        .all(itemId) as unknown as Publication[];
+    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
+      const columns = PUBLICATION_COLUMNS.filter((column) => column in patch);
+      db.prepare(
+        `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
+         WHERE item_id = ? AND profile_id = ? AND network = ?`,
+      ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
+      return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 
     listEvents(itemId: string): ItemEvent[] {
@@ -810,13 +826,19 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
     },
 
-    addLearning(input: { text: string; scope: LearningScope; status: LearningStatus; item_id: string | null }): Learning {
+    addLearning(input: {
+      text: string;
+      scope: LearningScope;
+      profiles?: string[];
+      status: LearningStatus;
+      item_id: string | null;
+    }): Learning {
       const at = now();
       const { lastInsertRowid } = db
         .prepare(
-          'INSERT INTO learnings (text, scope, scope_value, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO learnings (text, scope, scope_value, profiles, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(input.text, input.scope.kind, input.scope.value, input.status, input.item_id, at, at);
+        .run(input.text, input.scope.kind, input.scope.value, JSON.stringify(input.profiles ?? []), input.status, input.item_id, at, at);
       return getLearning(Number(lastInsertRowid)) as Learning;
     },
 
@@ -834,8 +856,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     updateLearning(id: number, patch: LearningPatch): Learning {
-      const { scope, ...rest } = patch;
-      const fields: Record<string, unknown> = { ...rest, ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}) };
+      const { scope, profiles, ...rest } = patch;
+      const fields: Record<string, unknown> = {
+        ...rest,
+        ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}),
+        ...(profiles ? { profiles: JSON.stringify(profiles) } : {}),
+      };
       const columns = Object.keys(fields);
       db.prepare(`UPDATE learnings SET ${columns.map((column) => `${column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(
         ...(columns.map((column) => fields[column]) as (string | number | null)[]),

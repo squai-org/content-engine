@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 const SECTIONS = [
   '## Qué es',
@@ -58,10 +58,11 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
   clock.set('2026-12-04T15:00:00Z');
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Cohorte de enero', format: 'carrusel', service: 'Grow' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Cohorte de enero', format: 'carrusel', service: 'Grow' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
@@ -118,10 +119,11 @@ test('una pieza sin servicio o de un servicio sin ficha se produce igual, y un s
     body: JSON.stringify({ pillars: ['Anti-humo'], services: ['One', 'Grow', 'Learn', 'Squai Pro', 'Élite'], funnel: [], ctas: [] }),
   });
   const produce = async (service?: string) => {
+    activate(ctx);
     const created = await app.request('/api/items', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ title: `Pieza ${service ?? 'sin servicio'}`, format: 'carrusel', service }),
+      body: JSON.stringify({ profile_id: 'squai', title: `Pieza ${service ?? 'sin servicio'}`, format: 'carrusel', service }),
     });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();

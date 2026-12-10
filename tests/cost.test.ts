@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { LimitReachedError, type Usage, weekStart } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 const usage = (cost_usd: number, extra: Partial<Usage> = {}): Usage => ({
   cost_usd,
@@ -29,10 +29,11 @@ test('la ejecución guarda el costo y el uso que reporta el executor', async () 
   });
   const app = createApp(ctx);
   const cookie = await login(app);
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers: { cookie },
-    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
@@ -61,10 +62,11 @@ test('los intentos de una ejecución suman costo y tokens, también los reintent
   });
   const app = createApp(ctx);
   const cookie = await login(app);
+  activate(ctx);
   await app.request('/api/items', {
     method: 'POST',
     headers: { cookie },
-    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito', format: 'carrusel' }),
   });
   await ctx.queue.work();
   clock.advance(10 * 60000);
@@ -88,10 +90,11 @@ test('una ejecución fallida conserva su costo', async () => {
   });
   const app = createApp(ctx);
   const cookie = await login(app);
+  activate(ctx);
   await app.request('/api/items', {
     method: 'POST',
     headers: { cookie },
-    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito', format: 'carrusel' }),
   });
   for (let attempt = 0; attempt < 3; attempt += 1) {
     await ctx.queue.work();
@@ -111,10 +114,11 @@ test('un tope alcanzado falla la ejecución de una vez, con su mensaje y su cost
   });
   const app = createApp(ctx);
   const cookie = await login(app);
+  activate(ctx);
   await app.request('/api/items', {
     method: 'POST',
     headers: { cookie },
-    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito', format: 'carrusel' }),
   });
   await ctx.queue.work();
   const [job] = ctx.store.listJobs();
@@ -132,10 +136,11 @@ test('el acumulado de la pieza suma sus ejecuciones y el de la semana las de est
   const app = createApp(ctx);
   const cookie = await login(app);
   clock.set('2026-11-04T15:00:00Z'); // miércoles
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers: { cookie },
-    body: JSON.stringify({ title: 'Mito', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();

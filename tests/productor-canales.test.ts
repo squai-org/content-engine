@@ -9,6 +9,11 @@ import { login, proposal, setup } from './support.ts';
 
 const MARCA = 'squai/instagram';
 const JOSE = 'jose-rico/instagram';
+/** Una pieza de Squai amplificada en el Instagram de José. */
+const AMPLIFICADA = [
+  { profile: 'squai', network: 'instagram' as const },
+  { profile: 'jose-rico', network: 'instagram' as const },
+];
 
 /** Lo que responde el productor: el visual de siempre y un copy por canal. */
 const answer = (copies: Record<string, string>) => ({
@@ -38,11 +43,7 @@ test('una pieza con canales de dos perfiles recibe un copy por canal, cada uno c
   const item = lifecycle.create(ctx, {
     title: 'Amplificada',
     format: 'carrusel',
-    channels: [
-      { profile: 'squai', network: 'instagram' },
-      { profile: 'jose-rico', network: 'instagram' },
-    ],
-  });
+  }, AMPLIFICADA);
   await ctx.queue.work();
 
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
@@ -67,11 +68,7 @@ test('un ajuste dirigido a un canal solo cambia el copy de ese canal, en una sol
   const item = lifecycle.create(ctx, {
     title: 'Amplificada',
     format: 'carrusel',
-    channels: [
-      { profile: 'squai', network: 'instagram' },
-      { profile: 'jose-rico', network: 'instagram' },
-    ],
-  });
+  }, AMPLIFICADA);
   await ctx.queue.work();
 
   const patched = await app.request(`/api/items/${item.id}`, {
@@ -98,7 +95,7 @@ test('la pieza de un perfil sin el template del formato no avanza de idea y dice
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   // Squai tiene templates de carrusel; José no.
-  const item = lifecycle.create(ctx, { title: 'Personal', format: 'carrusel', profile_id: 'jose-rico', channels: [{ profile: 'jose-rico', network: 'instagram' }] });
+  const item = lifecycle.create(ctx, { title: 'Personal', format: 'carrusel', profile_id: 'jose-rico' }, [{ profile: 'jose-rico', network: 'instagram' }]);
   await ctx.queue.work();
 
   const view = (await (await app.request(`/api/items/${item.id}`, { headers })).json()) as ItemView & { events: ItemEvent[] };
@@ -122,11 +119,7 @@ test('las cifras se validan contra las bases del perfil dueño y la ficha del se
     title: 'Amplificada',
     format: 'carrusel',
     service: 'Grow',
-    channels: [
-      { profile: 'squai', network: 'instagram' },
-      { profile: 'jose-rico', network: 'instagram' },
-    ],
-  });
+  }, AMPLIFICADA);
   await ctx.queue.work();
 
   const productor = inputs.filter((input) => input.agent === 'productor');
