@@ -23,7 +23,7 @@ import {
   InputError,
   type MissingTemplate,
   needLabel,
-  type Profile,
+  type ProfileIdentity,
   profileDir,
   SAFE_TOOLS,
   SQUAI,
@@ -64,7 +64,7 @@ function taxonomyFile(profile: string): string {
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
 /** Una persona no vende servicios: su taxonomía nunca los tiene. */
-function forProfile(profile: Profile, taxonomy: Taxonomy): Taxonomy {
+function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
   return profile.type === 'persona' ? { ...taxonomy, services: [] } : taxonomy;
 }
 
@@ -665,7 +665,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
-    taxonomy(profile: Profile = SQUAI): Taxonomy {
+    taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
       const defaults = profile.id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
       return forProfile(profile, { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
     },
@@ -675,7 +675,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */
-    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: Profile = SQUAI): Taxonomy {
+    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: ProfileIdentity = SQUAI): Taxonomy {
       const saved = forProfile(profile, taxonomy);
       writeVersioned(root, taxonomyFile(profile.id), `${JSON.stringify(saved, null, 2)}\n`, origin, versioning);
       return saved;

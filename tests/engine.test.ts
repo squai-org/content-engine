@@ -293,11 +293,11 @@ test('api: estado, conexión y analítica de instagram', async () => {
     ...instagram.stats,
     performance: performanceOf([], [], ctx.now()),
   });
-  const connections = (await (await app.request('/api/connections', { headers })).json()) as {
-    instagram: { connected: boolean };
-  };
-  assert.equal(connections.instagram.connected, true);
-  await app.request('/api/connections/instagram', { method: 'DELETE', headers });
+  const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
+    connected: boolean;
+  }[];
+  assert.equal(channel.connected, true);
+  await app.request('/api/profiles/squai/channels/instagram', { method: 'DELETE', headers });
   assert.equal(await status(), false);
 });
 

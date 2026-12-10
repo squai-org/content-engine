@@ -1,6 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { ApiError, api, inProfile, type Profile, type ProfileType, type Taxonomy } from '../api.ts';
 import { Icon, Modal, Segmented } from '../ui.tsx';
+import { Channels } from './Channels.tsx';
 import { History } from './History.tsx';
 import { Learnings } from './Learnings.tsx';
 import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
@@ -13,12 +14,16 @@ type Props = {
   onOpenItem: (itemId: string) => void;
   /** Al guardar la taxonomía o la planificación de un perfil (la de squai es la que usa el resto de la app). */
   onTaxonomySaved?: () => void;
+  /** Al conectar o desconectar un canal (el Instagram de squai es el que publica y da la analítica). */
+  onChannelsChanged?: () => void;
+  /** De vuelta de conectar una cuenta: el perfil que se abre en su pestaña Canales y el error, si lo hubo. */
+  returned?: { profile: string; notice: string };
 };
-type Tab = 'ficha' | 'estrategia' | 'taxonomia' | 'templates' | 'aprendizajes';
+type Tab = 'ficha' | 'estrategia' | 'canales' | 'taxonomia' | 'templates' | 'aprendizajes';
 
 const TYPE_LABEL: Record<ProfileType, string> = { empresa: 'Empresa', persona: 'Persona' };
 
-/** La foto del perfil: un ícono genérico hasta que tenga canales con avatar. */
+/** La foto del perfil: el avatar de su primer canal conectado o un ícono genérico. */
 function Avatar({ profile }: { profile: Profile }) {
   return profile.avatar ? (
     <img className="profile-avatar" src={profile.avatar} alt="" />
@@ -169,11 +174,14 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
   );
 }
 
-/** Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, taxonomía, templates y aprendizajes. */
-export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomySaved }: Props) {
+/**
+ * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, taxonomía,
+ * templates y aprendizajes.
+ */
+export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [current, setCurrent] = useState<Profile | null>(null);
-  const [tab, setTab] = useState<Tab>('ficha');
+  const [tab, setTab] = useState<Tab>(returned ? 'canales' : 'ficha');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   /** Los servicios de la taxonomía del perfil abierto: los templates de muestra se hacen con ellos. */
@@ -181,11 +189,23 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
 
   const load = useCallback(() => {
     api<Profile[]>('/profiles')
-      .then(setProfiles)
+      .then((list) => {
+        setProfiles(list);
+        // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
+        setCurrent((open) => (open ? (list.find((profile) => profile.id === open.id) ?? open) : open));
+      })
       .catch((failure: Error) => setError(failure.message));
   }, []);
 
   useEffect(load, [load]);
+
+  const returnedProfile = returned?.profile;
+  useEffect(() => {
+    if (!returnedProfile) return;
+    api<Profile>(`/profiles/${returnedProfile}`)
+      .then(setCurrent)
+      .catch((failure: Error) => setError(failure.message));
+  }, [returnedProfile]);
 
   const loadServices = useCallback(() => {
     if (!current) return;
@@ -211,6 +231,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
             options={[
               { value: 'ficha', label: 'Ficha' },
               { value: 'estrategia', label: 'Estrategia' },
+              { value: 'canales', label: 'Canales' },
               { value: 'taxonomia', label: 'Taxonomía' },
               { value: 'templates', label: 'Templates' },
               { value: 'aprendizajes', label: 'Aprendizajes' },
@@ -221,6 +242,17 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
         {tab === 'ficha' && <ProfileDoc key={`${current.id}-ficha`} perfil={current.id} name="ficha.md" title="Ficha" />}
         {tab === 'estrategia' && (
           <ProfileDoc key={`${current.id}-estrategia`} perfil={current.id} name="estrategia.md" title="Estrategia" optional />
+        )}
+        {tab === 'canales' && (
+          <Channels
+            key={current.id}
+            profile={current}
+            notice={current.id === returnedProfile ? (returned?.notice ?? '') : ''}
+            onChanged={() => {
+              load();
+              onChannelsChanged?.();
+            }}
+          />
         )}
         {tab === 'taxonomia' && (
           <ProfileTaxonomy
@@ -273,7 +305,9 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
               <span className="card-body">
                 <b>{profile.name}</b>
                 <span className="muted">{TYPE_LABEL[profile.type]}</span>
-                <span className="pill">Sin canales</span>
+                <span className={`pill ${profile.active ? 'active' : ''}`}>
+                  {profile.active ? 'Activo' : 'Inactivo: sin canales conectados'}
+                </span>
               </span>
             </button>
           ))}

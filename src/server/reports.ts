@@ -1,3 +1,4 @@
+import * as channels from './channels.ts';
 import type { Context } from './context.ts';
 import { conversionsSummary, DAY_MS, localClock, percent, type Performance, performanceOf, type RankedPiece, rankedLine } from './domain.ts';
 
@@ -32,11 +33,12 @@ function reportText(performance: Performance): string {
  * día de generación. Sin cuenta de Instagram conectada deja el informe con el aviso en vez de fallar;
  * si la analítica no se puede leer, falla y la cola reintenta.
  */
-export async function weeklyReport(ctx: Pick<Context, 'store' | 'workspace' | 'instagram' | 'now' | 'config'>): Promise<void> {
+export async function weeklyReport(ctx: Pick<Context, 'store' | 'workspace' | 'networks' | 'now' | 'config'>): Promise<void> {
   const { date: to } = localClock(ctx.now(), ctx.config.timezone);
   const from = new Date(Date.parse(`${to}T00:00:00Z`) - REPORT_DAYS * DAY_MS).toISOString().slice(0, 10);
-  const body = ctx.instagram.ready()
-    ? reportText(performanceOf(ctx.store.listItems(), (await ctx.instagram.insights()).media, ctx.now(), REPORT_DAYS))
-    : '> La cuenta de Instagram no está conectada: no hay métricas de la semana. Conéctala en Conexiones.';
+  const channel = channels.brand(ctx);
+  const body = channel
+    ? reportText(performanceOf(ctx.store.listItems(), (await channels.insights(ctx, channel)).media, ctx.now(), REPORT_DAYS))
+    : '> La cuenta de Instagram no está conectada: no hay métricas de la semana. Conéctala en la pestaña Canales del perfil Squai.';
   ctx.workspace.write('informes', `${to}.md`, `# Informe semanal\n\nSemana del ${from} al ${to}.\n\n${body}\n`, 'informe');
 }

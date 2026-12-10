@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  type Account,
   type Action,
   type Annotation,
+  type Channel,
   DAY_MS,
   DEFAULT_PLANNING,
   type Hook,
@@ -16,9 +18,12 @@ import {
   type LogEntry,
   type LogLevel,
   type LogQuery,
+  isConnected,
+  type Network,
   type NewItem,
   type Planning,
   type Profile,
+  type ProfileIdentity,
   type RegenerationTarget,
   SQUAI,
   type Spec,
@@ -106,6 +111,18 @@ CREATE TABLE IF NOT EXISTS profiles (
   name TEXT NOT NULL,
   type TEXT NOT NULL CHECK (type IN ('empresa', 'persona')),
   avatar TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS channels (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id TEXT NOT NULL REFERENCES profiles (id),
+  network TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER,
+  created_at TEXT NOT NULL,
+  UNIQUE (profile_id, network)
 );
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -265,10 +282,40 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
   addColumn(db, 'jobs', 'target', '');
-  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type, SQUAI.avatar);
+  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type, '');
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai; la clave vieja queda intacta.
   db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
   const now = () => clock().toISOString();
+
+  /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
+  function listChannels(profile?: string): Channel[] {
+    const rows = (
+      profile === undefined
+        ? db.prepare('SELECT * FROM channels ORDER BY id').all()
+        : db.prepare('SELECT * FROM channels WHERE profile_id = ? ORDER BY id').all(profile)
+    ) as Row[];
+    return rows.map((row) => ({
+      id: Number(row.id),
+      profile: String(row.profile_id),
+      network: row.network as Network,
+      accountId: String(row.account_id),
+      username: String(row.username),
+      avatar: String(row.avatar),
+      token: String(row.token),
+      expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+    }));
+  }
+
+  function withChannels(row: Row): Profile {
+    const connected = listChannels(String(row.id)).filter((channel) => isConnected(channel, clock()));
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      type: row.type as Profile['type'],
+      avatar: connected[0]?.avatar ?? '',
+      active: connected.length > 0,
+    };
+  }
 
   function getItem(id: string): Item | null {
     const row = db.prepare('SELECT * FROM items WHERE id = ?').get(id) as Row | undefined;
@@ -758,17 +805,40 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return texts.length;
     },
 
+    /** Los perfiles por nombre, con la foto y el estado que salen de sus canales. */
     listProfiles(): Profile[] {
-      return (db.prepare('SELECT id, name, type, avatar FROM profiles ORDER BY name').all() as Row[]).map((row) => ({ ...row }) as Profile);
+      return (db.prepare('SELECT id, name, type FROM profiles ORDER BY name').all() as Row[]).map((row) => withChannels(row));
     },
 
     getProfile(id: string): Profile | null {
-      const row = db.prepare('SELECT id, name, type, avatar FROM profiles WHERE id = ?').get(id) as Row | undefined;
-      return row ? ({ ...row } as Profile) : null;
+      const row = db.prepare('SELECT id, name, type FROM profiles WHERE id = ?').get(id) as Row | undefined;
+      return row ? withChannels(row) : null;
     },
 
-    createProfile(profile: Profile): void {
-      db.prepare('INSERT INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(profile.id, profile.name, profile.type, profile.avatar);
+    createProfile(profile: ProfileIdentity): void {
+      db.prepare('INSERT INTO profiles (id, name, type) VALUES (?, ?, ?)').run(profile.id, profile.name, profile.type);
+    },
+
+    listChannels,
+
+    getChannel(profile: string, network: Network): Channel | null {
+      return listChannels(profile).find((channel) => channel.network === network) ?? null;
+    },
+
+    /** Guarda la cuenta que se conectó como el canal del perfil en esa red; reconectar la reemplaza. */
+    saveChannel(profile: string, network: Network, account: Account): Channel {
+      db.prepare(
+        `INSERT INTO channels (profile_id, network, account_id, username, avatar, token, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (profile_id, network) DO UPDATE SET account_id = excluded.account_id, username = excluded.username,
+           avatar = excluded.avatar, token = excluded.token, expires_at = excluded.expires_at`,
+      ).run(profile, network, account.accountId, account.username, account.avatar, account.token, account.expiresAt, now());
+      return listChannels(profile).find((channel) => channel.network === network) as Channel;
+    },
+
+    /** El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. */
+    disconnectChannel(profile: string, network: Network): void {
+      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
     },
 
     /** Cuántas piezas y en qué horarios planifica el perfil; lo que no guardó toma el valor por defecto. */

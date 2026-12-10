@@ -35,7 +35,7 @@ const ctx = createContext({
   compose: videoComposer(config, workspace.tokens),
   photos: downloadPhoto,
   media: mediaTools(config),
-  instagram: graphInstagram({ config, store, now, log }),
+  networks: { instagram: graphInstagram({ config, store, now, log }) },
   monitor: createMonitor(config, store),
   log,
 });

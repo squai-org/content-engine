@@ -1,10 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type ItemView, type Notice, Unauthorized } from './api.ts';
+import { type AppStatus, api, type ItemView, type Notice, SQUAI, Unauthorized } from './api.ts';
 import { Icon, Modal, Toasts } from './ui.tsx';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
-import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
 import { Learnings } from './views/Learnings.tsx';
 import { Profiles } from './views/Profiles.tsx';
@@ -31,7 +30,6 @@ type View =
   | 'redes'
   | 'cola'
   | 'automatizacion'
-  | 'conexiones'
   | 'servidor';
 export type Draft = { scheduled_at: string | null };
 
@@ -66,7 +64,6 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: 'cola', label: 'Cola', icon: 'activity', tone: 'green' },
       { id: 'automatizacion', label: 'Automatización', icon: 'bolt', tone: 'indigo' },
-      { id: 'conexiones', label: 'Conexiones', icon: 'link', tone: 'blue' },
       { id: 'servidor', label: 'Servidor', icon: 'server', tone: 'gray' },
     ],
   },
@@ -109,8 +106,16 @@ export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
-  const [view, setView] = useState<View>(returned.has('conexion') ? 'conexiones' : 'calendario');
-  const [notice] = useState(returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '');
+  const [view, setView] = useState<View>(returned.has('conexion') ? 'perfiles' : 'calendario');
+  // De vuelta de conectar una cuenta: se abre la pestaña Canales del perfil que la conectó.
+  const [connection] = useState(
+    returned.has('conexion')
+      ? {
+          profile: returned.get('perfil') ?? SQUAI.id,
+          notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
+        }
+      : undefined,
+  );
   const [items, setItems] = useState<ItemView[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -232,7 +237,7 @@ export function App() {
             ))}
           </div>
         ))}
-        <button type="button" className="sidebar-foot" onClick={() => setView('conexiones')}>
+        <button type="button" className="sidebar-foot" onClick={() => setView('perfiles')}>
           <span className={`dot ${status.instagram ? 'ok' : 'off'}`} />
           {status.instagram ? 'Instagram conectado' : 'Instagram sin conectar'}
         </button>
@@ -261,6 +266,8 @@ export function App() {
             onSample={renderSample}
             onOpenItem={open}
             onTaxonomySaved={boot}
+            onChannelsChanged={boot}
+            returned={connection}
           />
         )}
         {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" initial={file} />}
@@ -279,7 +286,6 @@ export function App() {
         {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" />}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
-        {view === 'conexiones' && <Connections notice={notice} onChanged={boot} />}
         {view === 'servidor' && <Server logs={logs} />}
       </main>
       <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />

@@ -39,7 +39,7 @@ _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la 
 
 **Perfil**:
 Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios); un perfil nuevo arranca con la taxonomía vacía y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
-_Avoid_: marca (para el perfil), cuenta, usuario
+_Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
@@ -57,9 +57,9 @@ _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto
 La foto sobre la que se compone un post con plantilla con foto. La busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
-**Cuenta de Instagram**:
-La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
-_Avoid_: conexión (para la cuenta completa), perfil, Meta
+**Canal**:
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Hoy las piezas se publican en el Instagram de Squai, y de ahí sale la analítica.
+_Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Registro**:
 Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.

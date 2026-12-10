@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
+import * as channels from './channels.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
@@ -718,10 +719,11 @@ function performanceText(performance: Performance): string {
 async function performanceBrief(ctx: Context): Promise<string> {
   const none = (why: string) =>
     `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases y la taxonomía.`;
-  if (!ctx.instagram.ready()) return none('la cuenta de Instagram no está conectada');
+  const channel = channels.brand(ctx);
+  if (!channel) return none('la cuenta de Instagram no está conectada');
   let insights: Insights;
   try {
-    insights = await ctx.instagram.insights();
+    insights = await channels.insights(ctx, channel);
   } catch (error) {
     ctx.log.warn('planner.rendimiento', `No se leyó la analítica para el planner: ${message(error)}`);
     return none(`no se pudo leer la analítica (${message(error)})`);

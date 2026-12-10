@@ -5,9 +5,9 @@ import type { Executor } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { createStore, type ItemSeed } from '../src/server/db.ts';
-import { type BeatRole, InputError, type Insights, type Item } from '../src/server/domain.ts';
-import type { Instagram, Publication } from '../src/server/instagram.ts';
+import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
+import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
+import type { NetworkClient, Publication } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -44,44 +44,45 @@ export const insights: Insights = {
   warning: '',
 };
 
+const FAKE_ACCOUNT = { accountId: '1', username: 'heysquai', avatar: '', token: 'tok', expiresAt: null };
+
 /**
- * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure`, `warning` y `stats` se
- * cambian desde el test. Guarda lo publicado en `published`.
+ * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta, y
+ * `failure`, `warning` y `stats` se cambian desde el test. Guarda lo publicado en `published` y en qué
+ * canal en `channels`.
  */
-export function fakeInstagram() {
+export function fakeInstagram(store: Store, now: () => Date) {
   const state = {
-    connected: false,
     failure: null as string | null,
     warning: undefined as string | undefined,
     stats: insights,
     published: [] as Publication[],
+    channels: [] as Channel[],
+    get connected(): boolean {
+      const channel = store.getChannel(SQUAI.id, 'instagram');
+      return Boolean(channel && isConnected(channel, now()));
+    },
+    set connected(value: boolean) {
+      if (value) store.saveChannel(SQUAI.id, 'instagram', FAKE_ACCOUNT);
+      else store.disconnectChannel(SQUAI.id, 'instagram');
+    },
   };
-  const account: Instagram = {
-    ready: () => state.connected,
-    connection: () => ({
-      configured: false,
-      redirectUri: '',
-      connected: state.connected,
-      username: null,
-      expiresAt: null,
-    }),
+  const network: NetworkClient = {
+    configured: () => false,
+    redirectUri: () => '',
     authorizeUrl: () => {
       throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
     },
-    connect: async () => {
-      state.connected = true;
-    },
-    disconnect: () => {
-      state.connected = false;
-    },
-    publish: async (publication) => {
+    connect: async () => FAKE_ACCOUNT,
+    publish: async (channel, publication) => {
       if (state.failure) throw new Error(state.failure);
       state.published.push(publication);
+      state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
     },
     insights: async () => state.stats,
   };
-  return Object.assign(state, account);
+  return Object.assign(state, network);
 }
 
 /** Lo que responde el animador al mirar los frames cuando todo está bien. */
@@ -103,7 +104,6 @@ export function setup(
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
-  const instagram = fakeInstagram();
   const compositions: CompositionJob[] = [];
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
@@ -124,6 +124,7 @@ export function setup(
   };
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
+  const instagram = fakeInstagram(store, now);
   const output: string[] = [];
   const ctx = createContext({
     now,
@@ -161,7 +162,7 @@ export function setup(
       frames: async (_video, instants, folder) =>
         instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
     },
-    instagram,
+    networks: { instagram },
     monitor: createMonitor(config, store),
     log: createLogger(store, (line) => output.push(line)),
   });

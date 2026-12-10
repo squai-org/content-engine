@@ -6,6 +6,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
+import * as channels from './channels.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -19,8 +20,10 @@ import {
   isStatus,
   isTime,
   LOG_LEVELS,
+  NETWORK_LABEL,
   type LogQuery,
   isPieceAction,
+  isNetwork,
   isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
@@ -97,7 +100,7 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
 }
 
 export function createApp(ctx: Context): Hono {
-  const { config, store, workspace, instagram } = ctx;
+  const { config, store, workspace } = ctx;
   const media = mediaFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
@@ -149,7 +152,7 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: instagram.ready(),
+      instagram: Boolean(channels.brand(ctx)),
       timezone: config.timezone,
       taxonomy: workspace.taxonomy(),
       planning: store.getPlanning(),
@@ -228,8 +231,9 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/insights', async (c) => {
-    if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    const insights = await instagram.insights(c.req.query('refresh') === '1');
+    const channel = channels.brand(ctx);
+    if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
+    const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
     return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
   });
 
@@ -271,12 +275,22 @@ export function createApp(ctx: Context): Hono {
     }
   });
 
-  app.get('/api/connections', (c) => c.json({ instagram: instagram.connection() }));
+  /** La red de la ruta, o 404 si no existe. */
+  function networkOf(c: Request) {
+    const network = c.req.param('network') ?? '';
+    if (!isNetwork(network)) throw new HTTPException(404, { res: Response.json({ error: 'Red no encontrada.' }, { status: 404 }) });
+    return network;
+  }
 
-  app.post('/api/connections/instagram/start', async (c) => {
+  app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
+
+  // El estado viaja en una cookie firmada junto al perfil que conecta: el callback sabe a quién darle la cuenta.
+  app.post('/api/profiles/:id/channels/:network/start', async (c) => {
+    const profile = profileOf(c).id;
+    const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
-    const url = instagram.authorizeUrl(state);
-    await setSignedCookie(c, STATE_COOKIE, state, config.sessionSecret, {
+    const url = ctx.networks[network].authorizeUrl(state);
+    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
@@ -286,27 +300,31 @@ export function createApp(ctx: Context): Hono {
     return c.json({ url });
   });
 
-  app.get('/api/connections/instagram/callback', async (c) => {
-    const expected = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
+  // La ruta de vuelta es la que está registrada en la app de la red: no lleva el perfil.
+  app.get('/api/connections/:network/callback', async (c) => {
+    const network = networkOf(c);
+    const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const fail = (reason: string) => c.redirect(`/?conexion=error&motivo=${encodeURIComponent(reason)}`);
+    const [expected, profile = ''] = signed ? signed.split(':') : [];
+    const back = (query: string) => c.redirect(`/?${query}${profile ? `&perfil=${encodeURIComponent(profile)}` : ''}`);
+    const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
     const code = c.req.query('code');
-    if (!expected || c.req.query('state') !== expected || !code) {
+    if (!expected || c.req.query('state') !== expected || !code || !store.getProfile(profile)) {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
-      await instagram.connect(code);
+      await channels.connect(ctx, profile, network, code);
     } catch (error) {
-      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
+      ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
-    return c.redirect('/?conexion=ok');
+    return back('conexion=ok');
   });
 
-  app.delete('/api/connections/instagram', (c) => {
-    instagram.disconnect();
+  app.delete('/api/profiles/:id/channels/:network', (c) => {
+    channels.disconnect(ctx, profileOf(c).id, networkOf(c));
     return c.json({ ok: true });
   });
 
