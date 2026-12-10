@@ -92,7 +92,7 @@ test('programador: la publicación con más de 24 horas de atraso pasa a error s
   await lifecycle.publishDue(ctx);
   assert.deepEqual(states(ctx, item.id), [
     ['squai', 'publicada'],
-    ['ana', 'programada'],
+    ['ana', 'esperando-reconexion'],
   ]);
   assert.equal(ctx.store.getItem(item.id)?.status, 'aprobada');
 

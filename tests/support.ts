@@ -7,7 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
-import type { NetworkClient, PublishRequest } from '../src/server/networks.ts';
+import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -49,12 +49,13 @@ const FAKE_ACCOUNT = { accountId: '1', username: 'heysquai', avatar: '', token: 
 /**
  * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta, y
  * `failure`, `warning` y `stats` se cambian desde el test; `failures[perfil]` hace fallar solo el canal de
- * ese perfil. Guarda lo publicado en `published` y en qué canal en `channels`.
+ * ese perfil y `revoked` lista los perfiles cuyo token la red rechaza. Guarda lo publicado en `published` y en qué canal en `channels`.
  */
 export function fakeInstagram(store: Store, now: () => Date) {
   const state = {
     failure: null as string | null,
     failures: {} as Record<string, string>,
+    revoked: [] as string[],
     warning: undefined as string | undefined,
     stats: insights,
     published: [] as PublishRequest[],
@@ -78,6 +79,7 @@ export function fakeInstagram(store: Store, now: () => Date) {
     publish: async (channel, publication) => {
       const failure = state.failure ?? state.failures[channel.profile];
       if (failure) throw new Error(failure);
+      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('Instagram: token revocado');
       state.published.push(publication);
       state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };

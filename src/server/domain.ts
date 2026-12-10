@@ -283,6 +283,10 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /** El nombre del perfil dueño. */
+  owner: string;
+  /** Dónde sale la pieza: un canal por publicación, con su estado. */
+  channels: ItemChannel[];
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
@@ -623,6 +627,26 @@ export type Publication = {
   updated_at: string;
 };
 
+/** Un canal activo de la pieza tal como lo muestra la parrilla: de quién es, su cuenta y cómo va su publicación. */
+export type ItemChannel = {
+  profile_id: string;
+  profile_name: string;
+  network: Network;
+  username: string;
+  avatar: string;
+  status: PublicationStatus;
+};
+
+/** Filtro de la parrilla: un perfil (sus piezas y las que salen en sus canales), una red, o un canal (ambos). */
+export type GridFilter = { profile?: string; network?: Network };
+
+export function inGrid(item: Pick<ItemView, 'profile_id' | 'channels'>, filter: GridFilter): boolean {
+  const { profile, network } = filter;
+  if (network) return item.channels.some((channel) => channel.network === network && (!profile || channel.profile_id === profile));
+  if (profile) return item.profile_id === profile || item.channels.some((channel) => channel.profile_id === profile);
+  return true;
+}
+
 /** El canal tiene token y no venció: se puede publicar y leer su analítica. */
 export function isConnected(channel: Pick<Channel, 'token' | 'expiresAt'>, now: Date): boolean {
   return channel.token !== '' && (channel.expiresAt === null || channel.expiresAt > now.getTime());
@@ -639,6 +663,8 @@ export type ChannelInfo = {
   username: string | null;
   avatar: string;
   expiresAt: number | null;
+  /** Publicaciones del canal esperando reconexión: salen al reconectarlo. */
+  waiting: number;
 };
 
 /**

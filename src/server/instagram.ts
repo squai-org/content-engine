@@ -2,7 +2,7 @@ import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
 import { type Account, type Channel, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
-import type { NetworkClient, PublishRequest, Published } from './networks.ts';
+import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 
 /** Donde la versión anterior guardaba la conexión de Instagram, antes de los canales. */
 export const LEGACY_CONNECTION_KEY = 'instagram';
@@ -23,15 +23,19 @@ export function graphInstagram(deps: Deps): NetworkClient {
   const { config, store, now, log } = deps;
   const request = deps.fetch ?? fetch;
 
-  /** El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. */
+  /**
+   * El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. Si Meta rechaza
+   * el token (código 190: vencido o revocado), el error dice que el canal se desconectó.
+   */
   async function graph(path: string, params: Record<string, string>, method: 'GET' | 'POST' = 'GET'): Promise<Payload> {
     const url = `${config.igGraphUrl}/${path}`;
     const query = new URLSearchParams(params);
     const response = method === 'GET' ? await request(`${url}?${query}`) : await request(url, { method, body: query });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok || body.error) {
-      const error = body.error as { message?: string } | string | undefined;
+      const error = body.error as { message?: string; code?: number } | string | undefined;
       const text = (typeof error === 'string' ? error : error?.message) ?? `HTTP ${response.status}`;
+      if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
       throw new Error(`Instagram: ${text}`);
     }
     return body;

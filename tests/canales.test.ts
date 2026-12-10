@@ -65,6 +65,7 @@ test('un workspace con instagram conectado arranca con ese canal en squai, conec
       username: 'heysquai',
       avatar: '',
       expiresAt: null,
+      waiting: 0,
     },
   ]);
   const item = await reach(restarted, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
