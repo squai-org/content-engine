@@ -609,6 +609,17 @@ export type Account = { accountId: string; username: string; avatar: string; tok
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
 
+/** Qué canal: el perfil y la red. */
+export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+
+/**
+ * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
+ * de empresa también los de personas, para amplificarla.
+ */
+export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channelOwner: Pick<ProfileIdentity, 'id' | 'type'>): boolean {
+  return channelOwner.id === owner.id || (owner.type === 'empresa' && channelOwner.type === 'persona');
+}
+
 /** Estados de una publicación, independientes del estado de la pieza. */
 export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
@@ -659,6 +670,8 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
+  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
+  profiles: string[];
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
@@ -704,14 +717,6 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
-
-/**
- * Si una pieza del perfil `owner` puede salir por un canal de `profile`: los del propio perfil y, si la
- * pieza es de una empresa, los de las personas (amplificación).
- */
-export function canPublishAs(owner: ProfileIdentity, profile: ProfileIdentity): boolean {
-  return owner.id === profile.id || (owner.type === 'empresa' && profile.type === 'persona');
-}
 
 /** La red admite el formato: una story solo sale en Instagram. */
 export function formatFits(format: Format, network: Network): boolean {

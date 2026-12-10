@@ -1,5 +1,16 @@
 import type { Context } from './context.ts';
-import { InputError, PROFILE_TYPES, type Profile, type ProfileType, slug } from './domain.ts';
+import {
+  canActivate,
+  type Channel,
+  type ChannelKey,
+  InputError,
+  isConnected,
+  isNetwork,
+  PROFILE_TYPES,
+  type Profile,
+  type ProfileType,
+  slug,
+} from './domain.ts';
 
 const MAX_NAME = 80;
 
@@ -22,4 +33,35 @@ export function create(ctx: Pick<Context, 'store' | 'workspace'>, input: unknown
   ctx.workspace.createProfile(id, source as string | undefined);
   ctx.store.createProfile({ id, name: trimmed, type: type as ProfileType });
   return ctx.store.getProfile(id) as Profile;
+}
+
+/** El perfil dueño de una pieza nueva: obligatorio, existente y activo (con algún canal donde publicarla). */
+export function owner(ctx: Pick<Context, 'store'>, id: unknown): Profile {
+  if (typeof id !== 'string' || !id.trim()) throw new InputError('Elige el perfil dueño de la pieza.');
+  const profile = ctx.store.getProfile(id.trim());
+  if (!profile) throw new InputError('No existe ese perfil.');
+  if (!profile.active) throw new InputError(`${profile.name} está inactivo: conecta un canal para crearle piezas.`);
+  return profile;
+}
+
+/**
+ * Los canales elegidos para una pieza nueva del perfil dueño: conectados y que la pieza puede activar.
+ * Sin elegir, son los canales conectados del perfil dueño.
+ */
+export function channels(ctx: Pick<Context, 'store' | 'now'>, owner: Profile, input: unknown): ChannelKey[] {
+  const connected = (channel: Channel | null): channel is Channel => channel !== null && isConnected(channel, ctx.now());
+  if (input === undefined || input === null) {
+    return ctx.store.listChannels(owner.id).filter(connected).map(({ profile, network }) => ({ profile, network }));
+  }
+  if (!Array.isArray(input) || input.length === 0) throw new InputError('Elige al menos un canal.');
+  const chosen = new Map<string, ChannelKey>();
+  for (const entry of input) {
+    const { profile, network } = (entry ?? {}) as Record<string, unknown>;
+    const channel = typeof profile === 'string' && typeof network === 'string' && isNetwork(network) ? ctx.store.getChannel(profile, network) : null;
+    if (!connected(channel)) throw new InputError('Ese canal no está conectado.');
+    const channelOwner = ctx.store.getProfile(channel.profile) as Profile;
+    if (!canActivate(owner, channelOwner)) throw new InputError(`${owner.name} no puede publicar en el canal de ${channelOwner.name}.`);
+    chosen.set(`${channel.profile}/${channel.network}`, { profile: channel.profile, network: channel.network });
+  }
+  return [...chosen.values()];
 }

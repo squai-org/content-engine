@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { ctaWordViolations } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { activate, login, proposal, reach, setup } from './support.ts';
 
 test('reglas de la palabra de CTA', () => {
   assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA']), []);
@@ -22,10 +22,11 @@ test('la propuesta del productor trae la palabra de CTA y la API la devuelve', a
   });
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id, cta_word, conversions } = (await created.json()) as Record<string, unknown>;
   assert.equal(cta_word, '');

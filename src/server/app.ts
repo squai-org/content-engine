@@ -345,9 +345,12 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json(), workspace.taxonomy());
+    const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
+    const owner = profiles.owner(ctx, body?.profile_id);
+    const channels = profiles.channels(ctx, owner, body?.channels);
+    const input = normalizeNewItem(body, workspace.taxonomy(owner));
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
@@ -570,14 +573,18 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
-  app.get('/api/aprendizajes', (c) =>
-    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
-  );
-
-  app.patch('/api/aprendizajes/:id', async (c) => {
-    const body = (await c.req.json()) as { text?: unknown };
-    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
+  app.get('/api/aprendizajes', (c) => {
+    const profile = c.req.query('profile');
+    if (profile !== undefined && !store.getProfile(profile)) return c.json({ error: 'Perfil no encontrado.' }, 404);
+    const all = store.listLearnings();
+    const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
+    return c.json({ learnings: listed, limit: config.learningsLimit });
   });
+
+  app.patch('/api/aprendizajes/:id', async (c) =>
+    c.json(learnings.edit(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Change)),
+  );
 
   app.post('/api/aprendizajes/:id/aprobar', async (c) =>
     c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
 
@@ -38,7 +38,8 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   const story = ctx.workspace.read('templates', 'story.html') as string;
   ctx.workspace.remove('templates', 'story.html');
 
-  const created = await send('POST', '/api/items', { title: 'Sin plantilla', format: 'story' });
+  activate(ctx);
+  const created = await send('POST', '/api/items', { profile_id: 'squai', title: 'Sin plantilla', format: 'story' });
   assert.equal(created.status, 201);
   const item = (await created.json()) as ItemView;
   assert.equal(item.status, 'idea');

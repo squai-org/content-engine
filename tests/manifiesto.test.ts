@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
-import { login, proposal, reelProposal, setup } from './support.ts';
+import { activate, login, proposal, reelProposal, setup } from './support.ts';
 
 const BASES = [
   'aprendizajes.md',
@@ -37,10 +37,11 @@ async function harness() {
   await put('bases', 'aprendizajes.md', '# Aprendizajes\n\n- Regla vieja sin aprobar.\n');
   ctx.store.addLearning({ text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });
   const produce = async (format: string) => {
+    activate(ctx);
     const created = await app.request('/api/items', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ title: `Pieza ${format}`, format, service: 'Grow' }),
+      body: JSON.stringify({ profile_id: 'squai', title: `Pieza ${format}`, format, service: 'Grow' }),
     });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();

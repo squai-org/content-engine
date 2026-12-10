@@ -31,6 +31,7 @@ import type { Draft } from '../App.tsx';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
+import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
 type Props = {
   itemId: string | null;
@@ -151,6 +152,9 @@ export function ItemModal({
   const [tab, setTab] = useState('');
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
+  /** Al crear: el perfil dueño elegido, sus canales y su taxonomía. */
+  const [owner, setOwner] = useState<OwnerChoice | null>(null);
+  const offered = itemId ? taxonomy : (owner?.taxonomy ?? taxonomy);
   const fileInput = useRef<HTMLInputElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -227,7 +231,8 @@ export function ItemModal({
   async function create() {
     setError('');
     try {
-      const created = await api<ItemView>('/items', 'POST', payload());
+      if (!owner) return;
+      const created = await api<ItemView>('/items', 'POST', { ...payload(), profile_id: owner.profile_id, channels: owner.channels });
       onCreated(created.id);
     } catch (failure) {
       setError((failure as Error).message);
@@ -448,6 +453,8 @@ export function ItemModal({
             </p>
           )}
 
+          {!itemId && <OwnerFields onChange={setOwner} />}
+
           <label className="field">
             <span>Idea</span>
             <input
@@ -520,12 +527,12 @@ export function ItemModal({
               </label>
             ))}
           </div>
-          {options('pillars', taxonomy.pillars)}
-          {options('services', taxonomy.services)}
-          {options('funnel', taxonomy.funnel)}
-          {options('ctas', taxonomy.ctas)}
-          {options('hooks', taxonomy.hooks)}
-          {options('situations', taxonomy.situations)}
+          {options('pillars', offered.pillars)}
+          {options('services', offered.services)}
+          {options('funnel', offered.funnel)}
+          {options('ctas', offered.ctas)}
+          {options('hooks', offered.hooks)}
+          {options('situations', offered.situations)}
 
           {item && can?.footage && (
             <div className="footage">
@@ -792,7 +799,7 @@ export function ItemModal({
             <button type="button" onClick={onClose}>
               Cancelar
             </button>
-            <button type="button" className="primary" onClick={create}>
+            <button type="button" className="primary" disabled={!owner} onClick={create}>
               Crear idea
             </button>
           </>

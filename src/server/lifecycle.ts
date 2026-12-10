@@ -5,10 +5,11 @@ import {
   type Action,
   DAY_MS,
   type Allowed,
+  type ChannelKey,
   annotationLabel,
   annotationList,
   annotationUnit,
-  canPublishAs,
+  canActivate,
   type ChannelOption,
   formatFits,
   isConnected,
@@ -118,8 +119,8 @@ function queueRun(
   return job;
 }
 
-export function create(ctx: Context, input: ItemSeed): Item {
-  let item = ctx.store.createItem(input);
+export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): Item {
+  let item = ctx.store.createItem(input, channels);
   if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
   if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);
@@ -436,7 +437,7 @@ export function channelOptions(ctx: Context, item: Item): ChannelOption[] {
   if (!owner) return [];
   const profiles = ctx.store
     .listProfiles()
-    .filter((profile) => canPublishAs(owner, profile))
+    .filter((profile) => canActivate(owner, profile))
     .sort((a, b) => Number(b.id === owner.id) - Number(a.id === owner.id));
   return profiles.flatMap((profile) =>
     ctx.store
@@ -476,7 +477,7 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   const owner = ctx.store.getProfile(item.profile_id);
   const target = ctx.store.getProfile(profile);
   if (!owner || !target) throw new LifecycleError('Perfil no encontrado.', 404);
-  if (!canPublishAs(owner, target)) {
+  if (!canActivate(owner, target)) {
     throw new LifecycleError(`Una pieza de ${owner.name} no sale en los canales de ${target.name}.`, 409);
   }
   if (!formatFits(item.format, network)) {
