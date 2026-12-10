@@ -49,7 +49,7 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   const { events } = await get<Detail>(`/api/items/${item.id}`);
   assert.deepEqual(
     events.filter((event) => event.kind === 'aviso').map((event) => event.detail),
-    ['Formato sin plantilla: no hay una plantilla para story.'],
+    ['Formato sin plantilla: el perfil squai no tiene una plantilla para story.'],
   );
 
   // Cuando aparece la plantilla, se produce a mano.

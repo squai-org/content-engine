@@ -31,7 +31,7 @@ import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -90,7 +90,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   const { ctx, rendered, published, instagram } = setup(async ({ prompt }) => {
     prompts.push(prompt);
     return prompt.includes('Anotaciones')
-      ? { ...proposal, copy: 'Copy ajustado.', learning: 'Evitar la palabra revolución.' }
+      ? { ...proposal, copies: copies('Copy ajustado.'), learning: 'Evitar la palabra revolución.' }
       : structuredClone(proposal);
   });
   instagram.connected = true;
@@ -162,7 +162,7 @@ test('reintenta con las reglas incumplidas y falla a error', async () => {
   const prompts: string[] = [];
   const { ctx, clock } = setup(async ({ prompt }) => {
     prompts.push(prompt);
-    return { ...proposal, copy: 'Uno 🙂 dos 🙂' };
+    return { ...proposal, copies: copies('Uno 🙂 dos 🙂') };
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await ctx.queue.work();
@@ -180,7 +180,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   const inputs: { prompt: string; schema: object }[] = [];
   const { ctx } = setup(async ({ prompt, schema }) => {
     inputs.push({ prompt, schema });
-    return inputs.length === 1 ? { ...proposal, copy: 'Uno 🙂 dos 🙂' } : structuredClone(proposal);
+    return inputs.length === 1 ? { ...proposal, copies: copies('Uno 🙂 dos 🙂') } : structuredClone(proposal);
   });
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await ctx.queue.work();
@@ -188,7 +188,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
   // Las bases del manifiesto abren el prompt, para aprovechar la caché.
   assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
-  assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza de Instagram.'));
+  assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza: un visual y un copy por canal.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
@@ -796,7 +796,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     if (placing(input) || footageLooking(input)) return placed;
     prompts.push(input.prompt);
     return {
-      copy: 'Un agente decide solo.',
+      copies: copies('Un agente decide solo.'),
       rules: [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }],
       cta_word: 'LISTA',
       template: 'video-hyperframes.html',
@@ -1614,7 +1614,7 @@ test('pase visual: nunca más de dos renders por producción, y no corre en post
 /** El revisor reescribe todo y propone otra composición: el servidor solo debe tomar alineación y posición. */
 const rewritten = {
   ...photoPost,
-  copy: 'Otro copy distinto',
+  copies: copies('Otro copy distinto'),
   slides: [
     { ...photoPost.slides[0], title: 'Otro [[título]]', body: 'Otro cuerpo.', note: 'otra nota', align: 'left', position: '30% center' },
   ],
@@ -2469,7 +2469,7 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
 
 /** El plan de edición de los tests de ubicación: título, una etiqueta, un zoom y una nota. */
 const footagePlan = {
-  copy: 'Un agente decide solo.',
+  copies: copies('Un agente decide solo.'),
   rules: [],
   cta_word: 'LISTA',
   template: 'video-hyperframes.html',

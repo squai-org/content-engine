@@ -8,7 +8,7 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { addColumn, createStore } from '../src/server/db.ts';
 import { type ItemView, unrequestedSlideChanges } from '../src/server/domain.ts';
-import { activate, login, proposal, setup, slide } from './support.ts';
+import { activate, copies, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
   ...proposal,
@@ -108,7 +108,7 @@ test('sin cambios fuera de lo anotado no hay aviso', async () => {
     calls += 1;
     const slides = structuredClone(fourSlides.slides);
     if (calls > 1) slides[1].title = 'Título nuevo';
-    return { ...fourSlides, slides, copy: calls > 1 ? 'Copy nuevo.' : fourSlides.copy };
+    return { ...fourSlides, slides, copies: calls > 1 ? copies('Copy nuevo.') : fourSlides.copies };
   });
   await patch({ status: 'ajustes', annotations: [{ target: 2, text: 'Otro título.' }] });
   await ctx.queue.work();

@@ -30,7 +30,7 @@ test('programador: con dos canales publica en cada uno con su copy y la pieza qu
   assert.deepEqual(
     instagram.published.map((sent, index) => [instagram.channels[index].profile, sent.caption, sent.firstComment]),
     [
-      ['squai', proposal.copy, ''],
+      ['squai', proposal.copies[0].copy, ''],
       ['ana', 'Copy de Ana', 'Comenta ANA'],
     ],
   );

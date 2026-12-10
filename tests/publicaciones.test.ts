@@ -55,8 +55,8 @@ test('publicaciones: el copy y el primer comentario de la pieza se reflejan en s
   const { ctx } = setup(async () => proposal);
   const call = await api(ctx);
   const item = await reach(ctx, 'revision');
-  assert.equal(item.copy, proposal.copy);
-  assert.equal(ctx.store.listPublications(item.id)[0].copy, proposal.copy);
+  assert.equal(item.copy, proposal.copies[0].copy);
+  assert.equal(ctx.store.listPublications(item.id)[0].copy, proposal.copies[0].copy);
 
   const edited = await call(`/items/${item.id}`, 'PATCH', { copy: 'Copy a mano', first_comment: 'Comenta GUIA' });
   assert.equal(edited.status, 200);
