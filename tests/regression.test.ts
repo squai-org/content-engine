@@ -217,7 +217,7 @@ test('una fixture del revisor corre al revisor con la propuesta y las anotacione
 test('con un store, los prompts del set de regresión llevan los aprendizajes aprobados', async () => {
   const tick = { now: 0 };
   const { run, seen } = fakeRun({}, tick);
-  const approved = { id: 1, text: 'Nunca abras con una pregunta retórica.', status: 'aprobado', scope: { kind: 'global', value: '' } };
+  const approved = { id: 1, text: 'Nunca abras con una pregunta retórica.', status: 'aprobado', scope: { kind: 'global', value: '' }, profiles: [] };
   const store = { listLearnings: () => [approved] } as unknown as Parameters<typeof runRegression>[0]['store'];
   await runRegression({ label: 'x', fixtures: [post], workspace: workspace(), run, store, clock: () => tick.now });
   assert.match(seen[0].prompt, /Nunca abras con una pregunta retórica\./);

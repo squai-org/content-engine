@@ -107,7 +107,7 @@ test('parrilla: cada pieza trae su perfil dueño y sus canales activos, y se fil
 
   const shared = (await list()).find((entry) => entry.id === item.id) as ItemView;
   assert.equal(shared.owner, 'Squai');
-  assert.deepEqual(shared.channels, [
+  assert.deepEqual(shared.active_channels, [
     { profile_id: 'squai', profile_name: 'Squai', network: 'instagram', username: 'heysquai', avatar: '', status: 'programada' },
     { profile_id: 'ana', profile_name: 'Ana', network: 'instagram', username: 'ana.funda', avatar: ANA.avatar, status: 'programada' },
   ]);

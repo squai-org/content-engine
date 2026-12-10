@@ -273,7 +273,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
             onSample={onSample}
           />
         )}
-        {tab === 'aprendizajes' && <Learnings taxonomy={taxonomy} onOpen={onOpenItem} />}
+        {tab === 'aprendizajes' && <Learnings key={current.id} taxonomy={taxonomy} onOpen={onOpenItem} profile={current.id} />}
       </section>
     );
   }

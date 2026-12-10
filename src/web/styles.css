@@ -2431,6 +2431,13 @@ a:focus-visible {
   gap: 8px;
 }
 
+.learning-profiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .learning-conflict {
   display: flex;
   flex-direction: column;

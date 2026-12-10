@@ -31,7 +31,7 @@ import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -101,7 +101,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   assert.equal(await ctx.queue.work(), true);
@@ -900,11 +900,12 @@ test('POST /api/items y el planner aceptan y descartan las mismas piezas', async
       .sort((a, b) => a.title.localeCompare(b.title));
 
   const web = setup(async () => proposal);
+  activate(web.ctx);
   const app = createApp(web.ctx);
   const headers = { cookie: await login(app) };
   const statuses: number[] = [];
   for (const idea of ideas) {
-    const response = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify(idea) });
+    const response = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify({ ...idea, profile_id: 'squai' }) });
     statuses.push(response.status);
   }
   assert.deepEqual(statuses, [400, 201, 400, 400, 201]);
@@ -929,6 +930,7 @@ test('POST /api/items y el planner aceptan y descartan las mismas piezas', async
 
 test('api: siguiente horario libre y taxonomía', async () => {
   const { ctx, clock } = setup(async () => proposal);
+  activate(ctx);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   clock.set('2026-11-16T12:00:00Z');
@@ -938,7 +940,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Ocupa el lunes', scheduled_at: '2026-11-16T17:00:00.000Z' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Ocupa el lunes', scheduled_at: '2026-11-16T17:00:00.000Z' }),
   });
   const { id } = (await created.json()) as { id: string };
   assert.equal(await next(), '2026-11-17T17:00:00.000Z');
@@ -1024,10 +1026,11 @@ test('gancho y situación: el planner y la creación manual aceptan y descartan 
   assert.match(properties, /"situation":\{"type":"string"\}/);
 
   const manual = setup(async () => proposal);
+  activate(manual.ctx);
   const app = createApp(manual.ctx);
   const headers = { cookie: await login(app) };
   for (const entry of ideas) {
-    const created = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify(entry) });
+    const created = await app.request('/api/items', { method: 'POST', headers, body: JSON.stringify({ ...entry, profile_id: 'squai' }) });
     assert.equal(created.status, 201);
   }
   assert.deepEqual(seen(manual.ctx.store.listItems()), expected);
@@ -1035,12 +1038,13 @@ test('gancho y situación: el planner y la creación manual aceptan y descartan 
 
 test('api: la pieza guarda y edita su gancho y su situación dentro de la taxonomía', async () => {
   const { ctx } = setup(async () => proposal);
+  activate(ctx);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Pieza', format: 'carrusel', hook: 'Situación vivida' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Pieza', format: 'carrusel', hook: 'Situación vivida' }),
   });
   const { id, hook, situation } = (await created.json()) as { id: string; hook: string; situation: string };
   assert.deepEqual([hook, situation], ['Situación vivida', '']);
@@ -2721,12 +2725,13 @@ test('ubicación del reel grabado: una revisión pedida por la persona vuelve a 
 
 test('qué no tapar: se guarda al crear la pieza por la API', async () => {
   const { ctx } = setup(async () => ({}));
+  activate(ctx);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Agentes', format: 'reel', keep_visible: ' la taza ' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Agentes', format: 'reel', keep_visible: ' la taza ' }),
   });
   const { id } = (await created.json()) as { id: string };
   assert.equal(ctx.store.getItem(id)?.keep_visible, 'la taza');

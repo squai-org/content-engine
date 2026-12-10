@@ -19,6 +19,8 @@ import {
   isFormat,
   isStatus,
   isTime,
+  type Item,
+  type ItemView,
   LOG_LEVELS,
   NETWORK_LABEL,
   type LogQuery,
@@ -29,6 +31,7 @@ import {
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
+  type Publication,
   SQUAI,
   weekStart,
 } from './domain.ts';
@@ -346,26 +349,51 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json(), workspace.taxonomy());
+    const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
+    const owner = profiles.owner(ctx, body?.profile_id);
+    const channels = profiles.channels(ctx, owner, body?.channels);
+    const input = normalizeNewItem(body, workspace.taxonomy(owner));
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     return c.json({
-      ...lifecycle.view(ctx, item),
+      ...withChannels(item),
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
-      publications: store.listPublications(item.id),
-    });
+    } satisfies ItemView);
   });
 
-  app.post('/api/items/:id/publications/:profile/:network/retry', (c) => {
-    const item = lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c));
-    return c.json({ ...lifecycle.view(ctx, item), publications: store.listPublications(item.id) });
+  /** La pieza con sus publicaciones y los canales que puede activar. */
+  function withChannels(item: Item): ItemView {
+    return { ...lifecycle.view(ctx, item), publications: store.listPublications(item.id), channels: lifecycle.channelOptions(ctx, item) };
+  }
+
+  const PUBLICATION = '/api/items/:id/publications/:profile/:network';
+
+  app.post(`${PUBLICATION}/retry`, (c) =>
+    c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.put(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.activateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.delete(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.deactivateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.patch(PUBLICATION, async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {};
+    for (const field of ['copy', 'first_comment'] as const) {
+      if (typeof body[field] === 'string') text[field] = body[field] as string;
+    }
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text)));
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -549,14 +577,18 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
-  app.get('/api/aprendizajes', (c) =>
-    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
-  );
-
-  app.patch('/api/aprendizajes/:id', async (c) => {
-    const body = (await c.req.json()) as { text?: unknown };
-    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
+  app.get('/api/aprendizajes', (c) => {
+    const profile = c.req.query('profile');
+    if (profile !== undefined && !store.getProfile(profile)) return c.json({ error: 'Perfil no encontrado.' }, 404);
+    const all = store.listLearnings();
+    const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
+    return c.json({ learnings: listed, limit: config.learningsLimit });
   });
+
+  app.patch('/api/aprendizajes/:id', async (c) =>
+    c.json(learnings.edit(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Change)),
+  );
 
   app.post('/api/aprendizajes/:id/aprobar', async (c) =>
     c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),

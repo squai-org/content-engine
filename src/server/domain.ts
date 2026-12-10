@@ -286,11 +286,15 @@ export type ItemView = Item & {
   /** El nombre del perfil dueño. */
   owner: string;
   /** Dónde sale la pieza: un canal por publicación, con su estado. */
-  channels: ItemChannel[];
+  active_channels: ItemChannel[];
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
   cost?: Usage;
+  /** Las publicaciones de la pieza, una por canal activo. */
+  publications?: Publication[];
+  /** Los canales donde la pieza puede salir, activos o no. */
+  channels?: ChannelOption[];
 };
 
 export type MediaInsight = {
@@ -609,6 +613,17 @@ export type Account = { accountId: string; username: string; avatar: string; tok
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
 export type Channel = Account & { id: number; profile: string; network: Network };
 
+/** Qué canal: el perfil y la red. */
+export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+
+/**
+ * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
+ * de empresa también los de personas, para amplificarla.
+ */
+export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channelOwner: Pick<ProfileIdentity, 'id' | 'type'>): boolean {
+  return channelOwner.id === owner.id || (owner.type === 'empresa' && channelOwner.type === 'persona');
+}
+
 /** Estados de una publicación, independientes del estado de la pieza. */
 export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
 export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
@@ -640,10 +655,11 @@ export type ItemChannel = {
 /** Filtro de la parrilla: un perfil (sus piezas y las que salen en sus canales), una red, o un canal (ambos). */
 export type GridFilter = { profile?: string; network?: Network };
 
-export function inGrid(item: Pick<ItemView, 'profile_id' | 'channels'>, filter: GridFilter): boolean {
+export function inGrid(item: Pick<ItemView, 'profile_id' | 'active_channels'>, filter: GridFilter): boolean {
   const { profile, network } = filter;
-  if (network) return item.channels.some((channel) => channel.network === network && (!profile || channel.profile_id === profile));
-  if (profile) return item.profile_id === profile || item.channels.some((channel) => channel.profile_id === profile);
+  const channels = item.active_channels;
+  if (network) return channels.some((channel) => channel.network === network && (!profile || channel.profile_id === profile));
+  if (profile) return item.profile_id === profile || channels.some((channel) => channel.profile_id === profile);
   return true;
 }
 
@@ -681,6 +697,8 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
+  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
+  profiles: string[];
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
@@ -726,6 +744,22 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
+
+/** La red admite el formato: una story solo sale en Instagram. */
+export function formatFits(format: Format, network: Network): boolean {
+  return format !== 'story' || network === 'instagram';
+}
+
+/** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
+export type ChannelOption = {
+  profile: string;
+  profile_name: string;
+  network: Network;
+  username: string;
+  avatar: string;
+  connected: boolean;
+};
+
 /** Carpeta del workspace con la configuración de cada perfil. */
 export const PROFILES_DIR = 'bases/perfiles';
 /** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */

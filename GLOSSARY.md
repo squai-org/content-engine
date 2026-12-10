@@ -62,11 +62,15 @@ Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el 
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Perfil dueño**:
-El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno; hoy todas son de Squai.
+El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner hoy son de Squai.
 _Avoid_: dueño de la cuenta, autor
 
+**Amplificación**:
+Una pieza de empresa activada también en canales de personas (los fundadores), para que la difundan. Una pieza personal solo se publica en los canales de su persona.
+_Avoid_: repost, compartir
+
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Hoy cada pieza nace con una sola, en el Instagram de su perfil dueño, y refleja el copy y el primer comentario de la pieza.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. La del Instagram del perfil dueño refleja el copy y el primer comentario de la pieza.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
@@ -158,5 +162,5 @@ Lo publicado y medido en los últimos 7 días, que una automatización semanal (
 _Avoid_: reporte, resumen semanal
 
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido: global, el formato de la pieza o su servicio. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Un aprobado llega solo a las piezas de su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio) y sugerido para el perfil de la pieza. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Además del alcance, cada aprendizaje tiene perfiles: sin perfiles llega a las piezas de todos (así quedaron los de antes) y con perfiles, solo a las de esos; la vista Aprendizajes y la pestaña del perfil se filtran por perfil. Un aprobado llega solo a las piezas de su alcance y sus perfiles (al planner, solo los globales del perfil para el que planea) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
 _Avoid_: lección, regla aprendida, feedback

@@ -6,6 +6,8 @@ export type {
   AnnotationTarget,
   AppStatus,
   ChannelInfo,
+  ChannelKey,
+  ChannelOption,
   DiffLine,
   FileVersion,
   Format,
@@ -33,6 +35,8 @@ export type {
   Profile,
   ProfileIdentity,
   ProfileType,
+  Publication,
+  PublicationStatus,
   ServerSample,
   ServerSnapshot,
   Slide,
@@ -43,6 +47,7 @@ export type {
   VersionOrigin,
 } from '../server/domain.ts';
 export {
+  canActivate,
   conversionsSummary,
   currentFigures,
   DAY_MS,

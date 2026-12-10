@@ -42,7 +42,7 @@ function filterOptions(items: ItemView[]) {
   const channels = new Map<string, ItemChannel>();
   for (const item of items) {
     profiles.set(item.profile_id, item.owner);
-    for (const channel of item.channels) {
+    for (const channel of item.active_channels) {
       profiles.set(channel.profile_id, channel.profile_name);
       channels.set(channelKey(channel), channel);
     }
@@ -93,7 +93,7 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   }, [items, profile, channel]);
   // Los canales con publicaciones esperando reconexión, con cuántas: el aviso para reconectarlos a tiempo.
   const waiting = new Map<string, { channel: ItemChannel; count: number }>();
-  for (const entry of items.flatMap((item) => item.channels).filter((entry) => entry.status === WAITING)) {
+  for (const entry of items.flatMap((item) => item.active_channels).filter((entry) => entry.status === WAITING)) {
     const current = waiting.get(channelKey(entry));
     waiting.set(channelKey(entry), { channel: entry, count: (current?.count ?? 0) + 1 });
   }
@@ -286,7 +286,7 @@ function Chip({
         </span>
         <span className="chip-channels">
           <span className="chip-owner">{item.owner}</span>
-          {item.channels.map((channel) => (
+          {item.active_channels.map((channel) => (
             <ChannelAvatar key={channelKey(channel)} channel={channel} />
           ))}
         </span>

@@ -400,12 +400,12 @@ export type PromptContext = Pick<Context, 'workspace'> & {
 
 /**
  * Las bases y skills que el manifiesto de contexto le da al agente para la pieza (por su formato o
- * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza, solo lo de `todos` y
- * los aprendizajes globales. Van al principio del prompt y en el orden del manifiesto, para
- * aprovechar la caché.
+ * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza (el planner, que planea
+ * para squai), solo lo de `todos` y los aprendizajes globales de squai. Van al principio del prompt
+ * y en el orden del manifiesto, para aprovechar la caché.
  */
 function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null): string {
-  const approved = ctx.store ? learnings.forItem(ctx.store, item) : [];
+  const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: SQUAI.id }) : [];
   const { bases, skills } = ctx.workspace.agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
