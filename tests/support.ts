@@ -7,7 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
-import type { NetworkClient, Publication } from '../src/server/networks.ts';
+import type { NetworkClient, PublishRequest } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -56,7 +56,7 @@ export function fakeInstagram(store: Store, now: () => Date) {
     failure: null as string | null,
     warning: undefined as string | undefined,
     stats: insights,
-    published: [] as Publication[],
+    published: [] as PublishRequest[],
     channels: [] as Channel[],
     get connected(): boolean {
       const channel = store.getChannel(SQUAI.id, 'instagram');

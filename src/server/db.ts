@@ -23,6 +23,7 @@ import {
   type NewItem,
   type Planning,
   type Profile,
+  type Publication,
   type ProfileIdentity,
   type RegenerationTarget,
   SQUAI,
@@ -124,6 +125,20 @@ CREATE TABLE IF NOT EXISTS channels (
   created_at TEXT NOT NULL,
   UNIQUE (profile_id, network)
 );
+CREATE TABLE IF NOT EXISTS publications (
+  item_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  network TEXT NOT NULL,
+  copy TEXT NOT NULL DEFAULT '',
+  first_comment TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'programada',
+  permalink TEXT,
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, profile_id, network)
+);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -181,6 +196,9 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
+/** Mientras dure la transición a publicaciones, el copy y el primer comentario de la pieza se reflejan en su publicación de Instagram. */
+const MIRRORED = ['copy', 'first_comment'] as const;
+
 const KEEP_JOBS = 300;
 const LOG_RETENTION_MS = 30 * DAY_MS;
 const LOG_LIMIT = 200;
@@ -276,6 +294,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     }
   });
   for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
+  // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
+  // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
+  addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
+    db.prepare(
+      `INSERT OR IGNORE INTO publications (item_id, profile_id, network, copy, first_comment, status, permalink, created_at, updated_at)
+       SELECT id, profile_id, 'instagram', copy, first_comment,
+              CASE status WHEN 'publicada' THEN 'publicada' WHEN 'publicando' THEN 'publicando' ELSE 'programada' END,
+              permalink, created_at, updated_at
+       FROM items`,
+    ).run();
+  });
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -382,6 +411,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         at,
         at,
       );
+      db.prepare(
+        "INSERT INTO publications (item_id, profile_id, network, created_at, updated_at) SELECT id, profile_id, 'instagram', ?, ? FROM items WHERE id = ?",
+      ).run(at, at, id);
       addEvent(id, 'creada');
       return getItem(id) as Item;
     },
@@ -447,6 +479,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       sets.push('updated_at = ?');
       params.push(now(), id);
       db.prepare(`UPDATE items SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+      const mirrored = MIRRORED.filter((column) => column in patch);
+      if (mirrored.length) {
+        db.prepare(
+          `UPDATE publications SET ${mirrored.map((column) => `${column} = ?`).join(', ')}, updated_at = ?
+           WHERE item_id = ? AND network = 'instagram' AND profile_id = (SELECT profile_id FROM items WHERE id = ?)`,
+        ).run(...mirrored.map((column) => patch[column] as string), now(), id, id);
+      }
       return getItem(id) as Item;
     },
 
@@ -463,10 +502,18 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     deleteItem(id: string): void {
       db.prepare('DELETE FROM items WHERE id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
         id,
       );
+    },
+
+    /** Las publicaciones de la pieza, una por canal. */
+    listPublications(itemId: string): Publication[] {
+      return db
+        .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, profile_id, network')
+        .all(itemId) as unknown as Publication[];
     },
 
     listEvents(itemId: string): ItemEvent[] {

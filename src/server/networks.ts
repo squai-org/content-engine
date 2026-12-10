@@ -1,6 +1,6 @@
 import type { Account, Channel, Format, Insights } from './domain.ts';
 
-export type Publication = {
+export type PublishRequest = {
   format: Format;
   caption: string;
   mediaUrls: string[];
@@ -22,6 +22,6 @@ export type NetworkClient = {
   authorizeUrl(state: string): string;
   /** Completa la autorización con el código que devolvió la red y entrega la cuenta conectada. */
   connect(code: string): Promise<Account>;
-  publish(channel: Channel, publication: Publication): Promise<Published>;
+  publish(channel: Channel, publication: PublishRequest): Promise<Published>;
   insights(channel: Channel): Promise<Insights>;
 };
