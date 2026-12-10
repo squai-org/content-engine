@@ -148,7 +148,7 @@ export function createApp(ctx: Context): Hono {
     c.json({
       instagram: instagram.ready(),
       timezone: config.timezone,
-      taxonomy: store.getTaxonomy(),
+      taxonomy: workspace.taxonomy(),
       planning: store.getPlanning(),
       paused: ctx.monitor.pausedReason(),
     } satisfies AppStatus),
@@ -289,7 +289,7 @@ export function createApp(ctx: Context): Hono {
       hooks: clean(body.hooks),
       situations: clean(body.situations),
     };
-    store.setSetting('taxonomy', taxonomy);
+    workspace.setTaxonomy(taxonomy, 'archivos');
     return c.json(taxonomy);
   });
 
@@ -307,7 +307,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
+    const input = normalizeNewItem(await c.req.json(), workspace.taxonomy());
     if (!input.ok) return c.json({ error: input.error }, 400);
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
   });
@@ -331,7 +331,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
-    const taxonomy = store.getTaxonomy();
+    const taxonomy = workspace.taxonomy();
     for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
       const value = body[field];
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();

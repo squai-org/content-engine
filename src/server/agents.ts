@@ -63,7 +63,9 @@ import {
   type RegenerationTarget,
   SAFE_ZONE,
   SLIDE_ALIGNS,
+  profileDir,
   type Slide,
+  SQUAI,
   type SlideAlign,
   type Spec,
   type TemplateNeed,
@@ -436,13 +438,15 @@ function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
   return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
 }
 
-const RULES_BRIEF =
-  'Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio). Cada una lleva base, la ruta del archivo como bases/voz-y-tono.md o bases/servicios/<servicio>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.';
+/** La carpeta del perfil de la marca en el workspace, para nombrar sus bases, templates y skills. */
+const PROFILE = profileDir(SQUAI.id);
+
+const RULES_BRIEF = `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio). Cada una lleva base, la ruta del archivo como ${PROFILE}/voz-y-tono.md o ${PROFILE}/servicios/<servicio>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
 
 function ctaBrief(item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
-    '- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de bases/voz-y-tono.md. El cierre del copy se la pide al lector.',
+    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${PROFILE}/voz-y-tono.md. El cierre del copy se la pide al lector.`,
     item.cta_word ? `- Esta pieza ya tiene la palabra ${item.cta_word}; consérvala salvo que las anotaciones pidan otra.` : '',
     recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
   ]
@@ -513,7 +517,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     'Crea la propuesta de esta pieza de Instagram. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    `Templates disponibles en ${PROFILE}/templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
@@ -549,7 +553,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     sheetBrief(ctx, [item.service]),
     `Propuesta actual:\n${currentProposal(item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    `Templates disponibles en templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
+    `Templates disponibles en ${PROFILE}/templates/ para este formato: ${templatesBrief(ctx, templateNeed(item))}.`,
     guionCharacterBrief(item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
@@ -643,7 +647,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service]),
     transcriptBrief(transcript),
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
+    `Templates disponibles en ${PROFILE}/templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recent),
     RULES_BRIEF,
     'Devuelve solo el JSON pedido.',
@@ -659,7 +663,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copy: item.copy, template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
-    `Templates disponibles en templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
+    `Templates disponibles en ${PROFILE}/templates/ para video grabado: ${templatesBrief(ctx, { format: item.format, footage: true })}.`,
     ctaBrief(item, recentCtaWords(ctx, item)),
     RULES_BRIEF,
     ONLY_ANNOTATED,
@@ -744,7 +748,7 @@ function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
 }
 
 function planPrompt(ctx: Context, agent: string, from: string, to: string, performance: string): string {
-  const taxonomy = ctx.store.getTaxonomy();
+  const taxonomy = ctx.workspace.taxonomy();
   const planning = ctx.store.getPlanning();
   const slots = planning.slots
     .map((slot) => `${WEEKDAY_NAMES[slot.weekday]} ${slot.time}`)
@@ -767,7 +771,7 @@ function planPrompt(ctx: Context, agent: string, from: string, to: string, perfo
     `Situaciones: ${taxonomy.situations.join(', ')}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${plannableFormats(ctx).join(', ') || 'ninguno'}.`,
-    `Cantidad: ${planning.pieces} piezas, salvo que bases/estrategia.md defina otro ritmo semanal.`,
+    `Cantidad: ${planning.pieces} piezas, salvo que ${PROFILE}/estrategia.md defina otro ritmo semanal.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
     performance,
@@ -1730,7 +1734,7 @@ function lookPrompt(slide: Slide, image: string): string {
   return [
     `Revisión visual del post con foto de fondo. Mira con \`Read\` el render en \`${image}\` (JPG de 1080×1350).`,
     `Composición actual: align \`${slide.align}\`, position \`${slide.position}\`.`,
-    'Repasa el checklist de `.claude/skills/post-foto-squai/references/composition-and-alignment.md` sobre lo que ves:',
+    `Repasa el checklist de \`${PROFILE}/skills/post-foto-squai/references/composition-and-alignment.md\` sobre lo que ves:`,
     '1. ¿El sujeto (cara, manos) queda visible y ninguna línea del título lo cubre?',
     '2. ¿La línea más ancha del título y del cuerpo se lee sobre la foto?',
     '3. ¿Se leen el handle, el logo y `squai.io`? ¿Respetan 180 px a los lados y 80 px abajo?',
@@ -1918,7 +1922,7 @@ async function plan(run: Run): Promise<void> {
   const rejected: string[] = [];
   run.signal?.throwIfAborted();
   for (const idea of ideas) {
-    const input = normalizeNewItem(idea, ctx.store.getTaxonomy());
+    const input = normalizeNewItem(idea, ctx.workspace.taxonomy());
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
     if (input.ok && input.item.scheduled_at) {
       created.push(lifecycle.create(ctx, input.item));

@@ -149,7 +149,7 @@ test('argumentos de claude: solo herramientas seguras y nunca leer el research',
   assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep');
   assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'Grep']);
   const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'));
-  assert.deepEqual(denied, ['Read(./research/**)', 'Read(./.versiones/research/**)']);
+  assert.deepEqual(denied, ['Read(./bases/perfiles/*/research/**)', 'Read(./.versiones/bases/perfiles/*/research/**)']);
   for (const tool of ['Bash', 'Write', 'Edit']) assert.ok(!args.includes(tool), tool);
   // Sin `tools` en el frontmatter rige el conjunto SAFE_TOOLS completo (comportamiento previo a #38).
   const none = claudeArgs({ agent: 'revisor', prompt: 'p', schema: SCHEMA, tools: [] }, 3);

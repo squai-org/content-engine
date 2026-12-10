@@ -618,11 +618,36 @@ export type Learning = {
   updated_at: string;
 };
 
-/** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
-export type VersionOrigin = 'archivos' | 'inicial' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
+/**
+ * Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer
+ * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil.
+ */
+export type VersionOrigin =
+  | 'archivos'
+  | 'inicial'
+  | 'semilla'
+  | 'aprendizaje'
+  | 'planner'
+  | 'informe'
+  | 'restauracion'
+  | 'previa'
+  | 'migracion';
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
+
+export const PROFILE_TYPES = ['empresa', 'persona'] as const;
+export type ProfileType = (typeof PROFILE_TYPES)[number];
+/** Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<id>/`. */
+export type Profile = { id: string; name: string; type: ProfileType; avatar: string };
+/** El perfil de la marca: hoy todo el contenido es suyo. */
+export const SQUAI: Profile = { id: 'squai', name: 'Squai', type: 'empresa', avatar: '' };
+/** Carpeta del workspace con la configuración de cada perfil. */
+export const PROFILES_DIR = 'bases/perfiles';
+/** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */
+export function profileDir(id: string): string {
+  return `${PROFILES_DIR}/${id}`;
+}
 
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,

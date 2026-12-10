@@ -71,8 +71,8 @@ test('se comparan dos versiones y se restaura una anterior', async () => {
 
 test('un archivo sin historial guarda su contenido previo antes del primer cambio', async () => {
   const { call, write, ctx } = await client();
-  mkdirSync(join(ctx.workspace.root, 'bases'), { recursive: true });
-  writeFileSync(join(ctx.workspace.root, 'bases/vieja.md'), 'previo\n');
+  mkdirSync(join(ctx.workspace.root, 'bases/perfiles/squai'), { recursive: true });
+  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/vieja.md'), 'previo\n');
   await write('/bases/vieja.md', 'nuevo\n');
   const versions = (await call<FileVersion[]>('/bases/vieja.md/versions')).data;
   assert.deepEqual(versions.map((version) => version.origin), ['archivos', 'previa']);

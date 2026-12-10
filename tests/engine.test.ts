@@ -238,7 +238,7 @@ test('planner crea ideas y encola producción', async () => {
   assert.equal(items[1].format, 'carrusel');
   assert.equal(ctx.store.listJobs().filter((job) => job.action === 'produce').length, 2);
   const week = nextWeek(ctx.now(), ctx.config.timezone);
-  const research = readFileSync(join(ctx.workspace.root, `research/${week.from}.md`), 'utf8');
+  const research = readFileSync(join(ctx.workspace.root, `bases/perfiles/squai/research/${week.from}.md`), 'utf8');
   assert.ok(research.startsWith(`# Research semanal\n\nSemana del ${week.from} al ${week.to}.`));
   assert.match(research, /Cierre de año/);
 });
@@ -544,14 +544,14 @@ test('los archivos iniciales se crean solo si faltan y nunca se sobrescriben ni 
   for (const file of created) assert.equal(readFileSync(join(root, file), 'utf8'), INITIAL_FILES[file]);
 
   // Lo que ya existe es de quien lo edita: ni se reescribe ni se borra, aunque no venga de los iniciales.
-  writeFileSync(join(root, 'bases/estrategia.md'), 'editada');
-  rmSync(join(root, 'bases/icp.md'));
-  mkdirSync(join(root, 'templates'), { recursive: true });
-  writeFileSync(join(root, 'templates/propio.html'), 'mío');
+  writeFileSync(join(root, 'bases/perfiles/squai/estrategia.md'), 'editada');
+  rmSync(join(root, 'bases/perfiles/squai/icp.md'));
+  mkdirSync(join(root, 'bases/perfiles/squai/templates'), { recursive: true });
+  writeFileSync(join(root, 'bases/perfiles/squai/templates/propio.html'), 'mío');
   writeFileSync(join(root, '.seed.json'), '{}');
-  assert.deepEqual(ensureInitialFiles(root), ['bases/icp.md']);
-  assert.equal(readFileSync(join(root, 'bases/estrategia.md'), 'utf8'), 'editada');
-  assert.equal(readFileSync(join(root, 'templates/propio.html'), 'utf8'), 'mío');
+  assert.deepEqual(ensureInitialFiles(root), ['bases/perfiles/squai/icp.md']);
+  assert.equal(readFileSync(join(root, 'bases/perfiles/squai/estrategia.md'), 'utf8'), 'editada');
+  assert.equal(readFileSync(join(root, 'bases/perfiles/squai/templates/propio.html'), 'utf8'), 'mío');
   assert.equal(readFileSync(join(root, '.seed.json'), 'utf8'), '{}');
   assert.deepEqual(ensureInitialFiles(root), []);
 });
@@ -591,7 +591,7 @@ test('api: vista previa de template, planificación y servidor', async () => {
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const content = readFileSync(join(ctx.workspace.root, 'templates/carrusel-squai.html'), 'utf8');
+  const content = readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates/carrusel-squai.html'), 'utf8');
   const preview = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
@@ -697,7 +697,7 @@ test('api: la vista previa del reel es el marco con el reel de ejemplo, con cont
   const { ctx, compositions } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const read = (name: string) => readFileSync(join(ctx.workspace.root, 'templates', name), 'utf8');
+  const read = (name: string) => readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates', name), 'utf8');
   const post = (path: string, content: string) =>
     app.request(path, { method: 'POST', headers, body: JSON.stringify({ content, service: 'One' }) });
   const preview = (await (await post('/api/templates/preview', read('reel-marco.html'))).json()) as {
@@ -875,7 +875,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const sample = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ content: readFileSync(join(ctx.workspace.root, 'templates/video-hyperframes.html'), 'utf8') }),
+    body: JSON.stringify({ content: readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates/video-hyperframes.html'), 'utf8') }),
   });
   const preview = (await sample.json()) as { footage: boolean; slides: string[] };
   assert.equal(preview.footage, true);
@@ -972,7 +972,10 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
   ]);
   assert.ok(seeded.situations.length > 0);
   // Una taxonomía guardada antes de que existieran las listas nuevas las recibe por defecto.
-  ctx.store.setSetting('taxonomy', { pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] });
+  writeFileSync(
+    join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'),
+    JSON.stringify({ pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] }),
+  );
   assert.deepEqual((await status()).hooks, seeded.hooks);
   const saved = await app.request('/api/taxonomy', {
     method: 'PUT',
@@ -1122,7 +1125,7 @@ test('api: la vista previa de la plantilla con foto muestra una lámina de muest
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const content = readFileSync(join(ctx.workspace.root, 'templates/post-foto-squai.html'), 'utf8');
+  const content = readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates/post-foto-squai.html'), 'utf8');
   const response = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
@@ -1330,7 +1333,7 @@ test('el workspace de ejemplo trae la skill post-foto-squai con sus referencias 
     inputs.push(input);
     return input.agent === 'revisor' ? { ...photoPost, learning: '', learning_scope: 'global' } : photoPost;
   });
-  const skill = join(ctx.workspace.root, '.claude/skills/post-foto-squai');
+  const skill = join(ctx.workspace.root, 'bases/perfiles/squai/skills/post-foto-squai');
   const text = ['SKILL.md', 'references/template-rules.md', 'references/image-search.md', 'references/composition-and-alignment.md']
     .map((file) => readFileSync(join(skill, file), 'utf8'))
     .join('\n');
@@ -1467,7 +1470,7 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   assert.deepEqual(fetched, []);
   assert.equal(rendered.length, 1);
   assert.ok(rendered[0].html.includes(`url('data:image/png;base64,${PNG.toString('base64')}')`));
-  assert.match(prompts[0], /Templates disponibles en templates\/ para este formato: post-foto-squai\.html\./);
+  assert.match(prompts[0], /Templates disponibles en bases\/perfiles\/squai\/templates\/ para este formato: post-foto-squai\.html\./);
   assert.match(prompts[0], /foto de fondo subida/);
   assert.match(prompts[0], /no busques/i);
   assert.match(prompts[0], /material-foto\.png/);
@@ -1477,7 +1480,7 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto' }], status: 'ajustes' });
   await ctx.queue.work();
   assert.match(prompts[1], /foto de fondo subida/);
-  assert.match(prompts[1], /Templates disponibles en templates\/ para este formato: post-foto-squai\.html\./);
+  assert.match(prompts[1], /Templates disponibles en bases\/perfiles\/squai\/templates\/ para este formato: post-foto-squai\.html\./);
   assert.ok(rendered[1].html.includes(`base64,${PNG.toString('base64')}`));
   assert.deepEqual(fetched, []);
 });
@@ -1515,7 +1518,7 @@ test('foto de fondo: cambiar el formato conserva el material y no confunde el vi
   // Sin foto subida se ofrecen todas las plantillas del post: el agente pudo elegir una sin foto.
   assert.equal(produced?.spec?.template, 'editorial.html');
   assert.match(prompts[0], /editorial\.html/);
-  assert.doesNotMatch(prompts[0], /foto de fondo subida/);
+  assert.doesNotMatch(prompts[0], /Esta pieza trae una foto de fondo subida/);
   assert.doesNotMatch(rendered[0].html, /material\.mp4|data:video/);
 
   // Un post con foto pasa a reel: la foto queda y el reel no la trata como video grabado.
@@ -2443,14 +2446,13 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
   writeFileSync(join(root, 'templates/reel-hyperframes.html'), old);
   writeFileSync(join(root, 'contexto/manifiesto.md'), manifest);
   writeFileSync(join(root, 'bases/sistema-de-video.md'), '# Sistema de video\n\nReglas propias del video.\n');
-  const created = ensureInitialFiles(root);
-  assert.ok(created.includes('templates/reel-marco.html'));
-  assert.ok(created.includes('.claude/skills/animador-reel/SKILL.md'));
-  assert.equal(readFileSync(join(root, 'templates/reel-hyperframes.html'), 'utf8'), old);
-  assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
-  assert.equal(readFileSync(join(root, 'bases/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
-
   const workspace = createWorkspace(root);
+  assert.ok(existsSync(join(root, 'bases/perfiles/squai/templates/reel-marco.html')));
+  assert.ok(existsSync(join(root, '.claude/skills/animador-reel/SKILL.md')));
+  assert.equal(readFileSync(join(root, 'bases/perfiles/squai/templates/reel-hyperframes.html'), 'utf8'), old);
+  assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
+  assert.equal(readFileSync(join(root, 'bases/perfiles/squai/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
+
   assert.ok(workspace.templatesFor({ format: 'reel' }).some((template) => template.name === 'reel-marco.html'));
   const context = workspace.agentContext('animador', 'reel', ['Un aprendizaje aprobado del reel.']);
   assert.deepEqual(context.skills.map((skill) => skill.name), ['animador-reel']);

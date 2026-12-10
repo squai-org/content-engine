@@ -4,7 +4,7 @@
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
-import { type AgentSettings, LimitReachedError, SAFE_TOOLS, type Usage } from './domain.ts';
+import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
 import { RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -164,7 +164,10 @@ export function claudeStream(): ClaudeStream {
  * confiable, y su historial guarda lo mismo. El planner lo recibe en el prompt, marcado así.
  * Rutas relativas al cwd, que es el workspace; la regla de `Read` también vale para Glob y Grep.
  */
-export const UNTRUSTED_READS = [`Read(./${RESEARCH_DIR}/**)`, `Read(./${VERSIONS_DIR}/${RESEARCH_DIR}/**)`];
+export const UNTRUSTED_READS = [
+  `Read(./${PROFILES_DIR}/*/${RESEARCH_DIR}/**)`,
+  `Read(./${VERSIONS_DIR}/${PROFILES_DIR}/*/${RESEARCH_DIR}/**)`,
+];
 
 /**
  * Los argumentos de `claude -p`. Modelo, tope de turnos y esfuerzo salen del frontmatter del agente
