@@ -5,7 +5,6 @@ import {
   type Annotation,
   DAY_MS,
   DEFAULT_PLANNING,
-  DEFAULT_TAXONOMY,
   type Hook,
   type Item,
   type ItemEvent,
@@ -19,10 +18,11 @@ import {
   type LogQuery,
   type NewItem,
   type Planning,
+  type Profile,
   type RegenerationTarget,
+  SQUAI,
   type Spec,
   type Status,
-  type Taxonomy,
   type Usage,
 } from './domain.ts';
 
@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('empresa', 'persona')),
+  avatar TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -130,7 +136,8 @@ CREATE TABLE IF NOT EXISTS learnings (
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
 const LEGACY_LEARNINGS_IMPORTED = 'aprendizajes.importados';
 
-const MAX_EVENT_BODY = 20000;
+/** Tope de lo que se guarda de cada evento; el prompt trae las bases y skills del perfil y debe caber entero. */
+const MAX_EVENT_BODY = 40000;
 
 /** Columnas de uso de `jobs`, que se suman intento a intento. `session_id` guarda la del último. */
 const USAGE_SUMS = [
@@ -253,6 +260,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
   addColumn(db, 'jobs', 'target', '');
+  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type, SQUAI.avatar);
   const now = () => clock().toISOString();
 
   function getItem(id: string): Item | null {
@@ -743,8 +751,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return texts.length;
     },
 
-    getTaxonomy(): Taxonomy {
-      return { ...DEFAULT_TAXONOMY, ...getSetting<Partial<Taxonomy>>('taxonomy', {}) };
+    listProfiles(): Profile[] {
+      return (db.prepare('SELECT id, name, type, avatar FROM profiles ORDER BY name').all() as Row[]).map((row) => ({ ...row }) as Profile);
     },
 
     getPlanning(): Planning {

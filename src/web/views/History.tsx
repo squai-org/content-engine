@@ -13,6 +13,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   informe: 'Informe semanal',
   restauracion: 'Restauración',
   previa: 'Contenido previo al historial',
+  migracion: 'Movido a su perfil',
 };
 
 function when(iso: string): string {

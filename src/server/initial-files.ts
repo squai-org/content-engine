@@ -4,6 +4,7 @@
 // del animador van aquí porque sin ellos el reel animado no se puede hacer; viven en `initial/`.
 
 import { readFileSync } from 'node:fs';
+import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
 
 const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
@@ -26,6 +27,9 @@ ${body}
 `;
 
 const base = (title: string, purpose: string) => `# ${title}\n\n${purpose}\n`;
+
+/** La carpeta del perfil de la marca. */
+const squai = profileDir(SQUAI.id);
 
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
@@ -56,7 +60,7 @@ export const INITIAL_FILES: Record<string, string> = {
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
-Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
+Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
 
 ## planner
 
@@ -78,12 +82,21 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 
 - reel: sistema-de-video.md, aprendizajes.md, animador-reel
 `,
-  'bases/estrategia.md': base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
-  'bases/voz-y-tono.md': base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
-  'bases/icp.md': base('Cliente ideal', 'A quién le habla la marca, qué vive y qué le preocupa.'),
-  'bases/research.md': base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-  'bases/sistema-de-diseno.md': base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
-  'bases/sistema-de-video.md': base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
-  'templates/reel-marco.html': initial('reel-marco.html'),
+  [`${squai}/estrategia.md`]: base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
+  [`${squai}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
+  [`${squai}/icp.md`]: base('Cliente ideal', 'A quién le habla la marca, qué vive y qué le preocupa.'),
+  [`${squai}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
+  [`${squai}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
+  [`${squai}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+  [`${squai}/templates/reel-marco.html`]: initial('reel-marco.html'),
   '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
+  'redes/instagram.md': `# Instagram
+
+Reglas de la red, iguales para todos los perfiles que publican en ella.
+
+- Formatos: post, carrusel, reel y story.
+- El copy tiene máximo ${MAX_CAPTION} caracteres y 30 hashtags.
+- Antes de "más" se ven las primeras líneas: ahí va lo que engancha.
+- Los enlaces del copy no se pueden abrir: la llamada a la acción es escribir la palabra de CTA por mensaje directo.
+`,
 };

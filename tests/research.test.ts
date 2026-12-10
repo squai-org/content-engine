@@ -53,8 +53,8 @@ test('el research queda en un archivo por semana, fuera de las bases, y el índi
   const index = await (await app.request('/api/files/research/indice.md', { headers: { cookie } })).text();
   assert.match(index, new RegExp(`Último: \\[${second.from}\\]\\(${second.from}\\.md\\)`));
   assert.match(index, new RegExp(first.from));
-  assert.match(readFileSync(join(ctx.workspace.root, `research/${first.from}.md`), 'utf8'), /Semana 1\./);
-  assert.match(readFileSync(join(ctx.workspace.root, `research/${second.from}.md`), 'utf8'), /Semana 2\./);
+  assert.match(readFileSync(join(ctx.workspace.root, `bases/perfiles/squai/research/${first.from}.md`), 'utf8'), /Semana 1\./);
+  assert.match(readFileSync(join(ctx.workspace.root, `bases/perfiles/squai/research/${second.from}.md`), 'utf8'), /Semana 2\./);
   assert.ok(!existsSync(join(ctx.workspace.root, 'bases/research-semanal.md')));
   assert.ok(!(await (await app.request('/api/files/bases', { headers: { cookie } })).json() as string[]).includes('research-semanal.md'));
 

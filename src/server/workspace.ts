@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -14,6 +15,7 @@ import { INITIAL_FILES } from './initial-files.ts';
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
+  DEFAULT_TAXONOMY,
   EFFORTS,
   FORMATS,
   type FileVersion,
@@ -21,33 +23,47 @@ import {
   InputError,
   type MissingTemplate,
   needLabel,
+  profileDir,
   SAFE_TOOLS,
+  SQUAI,
+  type Taxonomy,
   type TemplateNeed,
   withoutAccents,
   type VersionOrigin,
 } from './domain.ts';
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
 export type Kind = (typeof KINDS)[number];
 
 type KindSpec = { dir: string; extensions: string[]; nested?: string };
 
-/** Carpeta del histórico de research semanal: contenido traído de la web, fuera de las bases y de lo que leen productor y revisor. */
+/**
+ * Carpeta del histórico de research semanal dentro de cada perfil: contenido traído de la web, fuera
+ * de las bases y de lo que leen productor y revisor.
+ */
 export const RESEARCH_DIR = 'research';
 const RESEARCH_INDEX = 'indice.md';
 const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
-/** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana. */
-const LEGACY_RESEARCH = 'bases/research-semanal.md';
+
+/** La carpeta del perfil de la marca, dueño hoy de todo el contenido. */
+const PROFILE = profileDir(SQUAI.id);
+/** Las skills de los templates del perfil; las genéricas de formato siguen en `.claude/skills`. */
+const PROFILE_SKILLS = `${PROFILE}/skills`;
+const SKILLS = '.claude/skills';
+/** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana (ya movido al perfil). */
+const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
+const TAXONOMY = `${PROFILE}/taxonomia.json`;
 
 const SPECS: Record<Kind, KindSpec> = {
-  bases: { dir: 'bases', extensions: ['.md'] },
-  servicios: { dir: 'bases/servicios', extensions: ['.md'] },
-  research: { dir: RESEARCH_DIR, extensions: ['.md'] },
+  bases: { dir: PROFILE, extensions: ['.md'] },
+  servicios: { dir: `${PROFILE}/servicios`, extensions: ['.md'] },
+  research: { dir: `${PROFILE}/${RESEARCH_DIR}`, extensions: ['.md'] },
   informes: { dir: 'informes', extensions: ['.md'] },
-  templates: { dir: 'templates', extensions: ['.html', '.css'] },
-  skills: { dir: '.claude/skills', extensions: [], nested: 'SKILL.md' },
+  templates: { dir: `${PROFILE}/templates`, extensions: ['.html', '.css'] },
+  skills: { dir: SKILLS, extensions: [], nested: 'SKILL.md' },
   agents: { dir: '.claude/agents', extensions: ['.md'] },
   manifiesto: { dir: 'contexto', extensions: ['.md'] },
+  redes: { dir: 'redes', extensions: ['.md'] },
 };
 
 /** El archivo del manifiesto de contexto dentro de su carpeta. */
@@ -231,6 +247,95 @@ export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
   };
 }
 
+/** Los archivos bajo `dir` (ruta relativa con '/'), recorriendo subcarpetas; vacío si no existe. */
+function filesUnder(root: string, dir: string): string[] {
+  const path = join(root, dir);
+  if (!existsSync(path)) return [];
+  return readdirSync(path, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? filesUnder(root, `${dir}/${entry.name}`) : entry.isFile() ? [`${dir}/${entry.name}`] : [],
+  );
+}
+
+/** Borra `dir` y sus subcarpetas solo si quedaron vacías. */
+function removeEmpty(path: string): void {
+  if (!existsSync(path)) return;
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    if (entry.isDirectory()) removeEmpty(join(path, entry.name));
+  }
+  if (!readdirSync(path).length) rmSync(path, { recursive: true });
+}
+
+function sameBytes(a: string, b: string): boolean {
+  return existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b));
+}
+
+/**
+ * Mueve un archivo del workspace con su historial. Copia primero y borra el original solo cuando la
+ * copia y su historial quedaron iguales. Si en el destino ya hay otro contenido, no toca ninguno.
+ */
+function moveVersioned(root: string, from: string, to: string): void {
+  const source = join(root, from);
+  const target = join(root, to);
+  if (existsSync(target) && !sameBytes(source, target)) return;
+  if (!existsSync(target)) {
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(source, target);
+  }
+  const sourceHistory = historyPath(root, from);
+  const targetHistory = historyPath(root, to);
+  if (existsSync(sourceHistory) && !existsSync(targetHistory)) {
+    mkdirSync(dirname(targetHistory), { recursive: true });
+    copyFileSync(sourceHistory, targetHistory);
+  }
+  if (!sameBytes(source, target)) return;
+  if (existsSync(sourceHistory) && !sameBytes(sourceHistory, targetHistory)) return;
+  rmSync(source);
+  rmSync(sourceHistory, { force: true });
+}
+
+/**
+ * Pasa al perfil de la marca lo que la versión anterior tenía en la raíz: bases, fichas de servicio,
+ * research semanal, templates con sus tokens y las skills de esos templates (las que se llaman como
+ * uno). Lo compartido (agentes, skills genéricas, manifiesto) se queda. Cada archivo conserva su
+ * historial y las rutas de la skill a sus propias referencias se ajustan a su nueva carpeta.
+ * Idempotente: sin nada en la raíz, no cambia nada.
+ */
+function migrateToProfile(root: string, versioning: Versioning): void {
+  const templateNames = new Set(
+    [...filesUnder(root, 'templates'), ...filesUnder(root, `${PROFILE}/templates`)]
+      .filter((file) => file.endsWith('.html'))
+      .map((file) => file.slice(file.lastIndexOf('/') + 1, -'.html'.length)),
+  );
+  const skills = existsSync(join(root, SKILLS))
+    ? readdirSync(join(root, SKILLS)).filter((name) => templateNames.has(name))
+    : [];
+  const bases = existsSync(join(root, 'bases'))
+    ? readdirSync(join(root, 'bases'), { withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => `bases/${entry.name}`)
+    : [];
+  const dirs: [string, string][] = [
+    ['bases/servicios', `${PROFILE}/servicios`],
+    [RESEARCH_DIR, `${PROFILE}/${RESEARCH_DIR}`],
+    ['templates', `${PROFILE}/templates`],
+    ...skills.map((name): [string, string] => [`${SKILLS}/${name}`, `${PROFILE_SKILLS}/${name}`]),
+  ];
+  const moves: [string, string][] = [
+    ...bases.map((file): [string, string] => [file, `${PROFILE}/${file.slice('bases/'.length)}`]),
+    ...dirs.flatMap(([from, to]) => filesUnder(root, from).map((file): [string, string] => [file, `${to}${file.slice(from.length)}`])),
+  ];
+  for (const [from, to] of moves) moveVersioned(root, from, to);
+  for (const [from] of dirs) {
+    removeEmpty(join(root, from));
+    removeEmpty(join(root, VERSIONS_DIR, from));
+  }
+  for (const name of skills) {
+    const old = `${SKILLS}/${name}/`;
+    for (const file of filesUnder(root, `${PROFILE_SKILLS}/${name}`).filter((path) => path.endsWith('.md'))) {
+      const text = readFileSync(join(root, file), 'utf8');
+      if (text.includes(old)) writeVersioned(root, file, text.replaceAll(old, `${PROFILE_SKILLS}/${name}/`), 'migracion', versioning);
+    }
+  }
+}
+
 /**
  * Crea los archivos mínimos que le faltan al workspace (`INITIAL_FILES`) y devuelve cuáles creó.
  * Nunca sobrescribe ni borra un archivo existente: lo que hay en el workspace es de quien lo edita.
@@ -247,14 +352,21 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
 }
 
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
+  mkdirSync(root, { recursive: true });
+  migrateToProfile(root, versioning);
   ensureInitialFiles(root, versioning);
+
+  /** Si la skill es de un template del perfil, no una genérica de formato. */
+  function profileSkill(name: string): boolean {
+    return existsSync(join(root, PROFILE_SKILLS, name, 'SKILL.md'));
+  }
 
   function pathFor(kind: Kind, name: string): string {
     const spec = SPECS[kind];
     if (!NAME.test(name)) throw new InputError('Nombre inválido.');
     if (spec.nested) {
       if (name.includes('.')) throw new InputError('Nombre inválido.');
-      return join(root, spec.dir, name, spec.nested);
+      return join(root, kind === 'skills' && profileSkill(name) ? PROFILE_SKILLS : spec.dir, name, spec.nested);
     }
     if (!spec.extensions.some((extension) => name.endsWith(extension))) {
       throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
@@ -279,19 +391,24 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return readHistory(root, fileFor(kind, name)).find((entry) => entry.id === id) ?? null;
   }
 
-  function list(kind: Kind): string[] {
-    const spec = SPECS[kind];
-    const dir = join(root, spec.dir);
+  function listDir(spec: KindSpec, folder: string): string[] {
+    const dir = join(root, folder);
     if (!existsSync(dir)) return [];
     const entries = readdirSync(dir, { withFileTypes: true });
-    const names = spec.nested
+    return spec.nested
       ? entries
-          .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, 'SKILL.md')))
+          .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, spec.nested as string)))
           .map((entry) => entry.name)
       : entries
           .filter((entry) => entry.isFile() && spec.extensions.some((e) => entry.name.endsWith(e)))
           .map((entry) => entry.name);
-    return names.sort();
+  }
+
+  /** Los archivos de un tipo; las skills juntan las genéricas y las de los templates del perfil. */
+  function list(kind: Kind): string[] {
+    const spec = SPECS[kind];
+    const folders = kind === 'skills' ? [spec.dir, PROFILE_SKILLS] : [spec.dir];
+    return [...new Set(folders.flatMap((folder) => listDir(spec, folder)))].sort();
   }
 
   function read(kind: Kind, name: string): string | null {
@@ -440,7 +557,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
      */
     agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
       const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
-      const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : [])])];
+      // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
+      // del perfil ya no están ahí, así que llegan en el mensaje.
+      const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
+      const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
+      const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
       const load = (kind: Kind, name: string): Named[] => {
         if (kind === 'bases' && name === LEARNINGS) {
           const list = learnings.map((text) => `- ${text}`).join('\n');
@@ -464,6 +585,19 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     tokens(): string {
       return read('templates', 'tokens.css') ?? '';
+    },
+
+    /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
+    taxonomy(): Taxonomy {
+      return { ...DEFAULT_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, TAXONOMY), {}) };
+    },
+
+    hasTaxonomy(): boolean {
+      return existsSync(join(root, TAXONOMY));
+    },
+
+    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin): void {
+      writeVersioned(root, TAXONOMY, `${JSON.stringify(taxonomy, null, 2)}\n`, origin, versioning);
     },
   };
 }

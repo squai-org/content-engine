@@ -122,7 +122,7 @@ function scopeOf(ctx: Ctx, kind: unknown, value: unknown): LearningScope {
   const text = clean(value);
   if (kind === 'global') return GLOBAL;
   if (kind === 'formato' && isFormat(text)) return { kind, value: text };
-  if (kind === 'servicio' && ctx.store.getTaxonomy().services.includes(text)) return { kind, value: text };
+  if (kind === 'servicio' && ctx.workspace.taxonomy().services.includes(text)) return { kind, value: text };
   throw new LearningError(
     `Alcance inválido: ${LEARNING_SCOPES.join(', ')}; el formato es uno de ${FORMATS.join(', ')} y el servicio, uno de la taxonomía.`,
     400,
