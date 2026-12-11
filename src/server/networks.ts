@@ -5,6 +5,10 @@ export type PublishRequest = {
   caption: string;
   mediaUrls: string[];
   firstComment?: string;
+  /** El título de la pieza: el de un documento en LinkedIn. */
+  title?: string;
+  /** Los mismos archivos que `mediaUrls`, en disco, para las redes que reciben los bytes. */
+  files?: string[];
 };
 export type Published = { id: string; permalink: string | null; warning?: string };
 

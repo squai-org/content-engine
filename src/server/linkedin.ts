@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
 import { type Account, type Channel, InputError } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
+import { imagesPdf } from './pdf.ts';
 
 const AUTHORIZE_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
@@ -12,6 +15,9 @@ const SCOPE = 'openid profile w_member_social';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
 const APP = 'linkedin';
+/** Los límites de un documento en LinkedIn. */
+const MAX_PAGES = 300;
+const MAX_MB = 100;
 
 type Payload = Record<string, unknown>;
 type Deps = { config: Pick<Config, 'publicUrl'>; store: Store; now: () => Date; fetch?: typeof fetch };
@@ -56,14 +62,46 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   const configured = () => credentials.complete(store, APP);
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
+  /**
+   * Arma el PDF del carrusel, una página por lámina en su orden, y lo sube a la Documents API: entrega la urn
+   * del documento. Si no entra en los límites de LinkedIn falla antes de subir nada.
+   */
+  async function uploadDocument(channel: Channel, owner: string, files: string[]): Promise<string> {
+    if (!files.length) throw new Error('La pieza no tiene láminas para publicar.');
+    if (files.length > MAX_PAGES) {
+      throw new Error(`LinkedIn admite documentos de hasta ${MAX_PAGES} páginas y el carrusel tiene ${files.length}.`);
+    }
+    const pdf = imagesPdf(files.map((file) => ({ name: basename(file), bytes: readFileSync(file) })));
+    if (pdf.length > MAX_MB * 1000 * 1000) {
+      const size = (pdf.length / 1000 / 1000).toFixed(1);
+      throw new Error(`LinkedIn admite documentos de hasta ${MAX_MB} MB y el PDF del carrusel pesa ${size} MB.`);
+    }
+    const { body } = await rest(channel, 'documents?action=initializeUpload', { initializeUploadRequest: { owner } });
+    const upload = (body.value ?? {}) as Payload;
+    if (!upload.uploadUrl || !upload.document) throw new Error('LinkedIn no entregó dónde subir el documento.');
+    await call(String(upload.uploadUrl), {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${channel.token}` },
+      body: new Uint8Array(pdf),
+    });
+    return String(upload.document);
+  }
+
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
-    if (publication.format !== 'texto') throw new Error(`LinkedIn todavía no publica ${publication.format}.`);
+    const { format } = publication;
+    if (format !== 'texto' && format !== 'carrusel') throw new Error(`LinkedIn todavía no publica ${format}.`);
     const author = `urn:li:person:${channel.accountId}`;
+    // El carrusel sale como documento: LinkedIn lo muestra pasando página por página.
+    const content =
+      format === 'carrusel'
+        ? { media: { id: await uploadDocument(channel, author, publication.files ?? []), title: publication.title ?? '' } }
+        : undefined;
     const created = await rest(channel, 'posts', {
       author,
       commentary: publication.caption,
       visibility: 'PUBLIC',
       distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
+      ...(content ? { content } : {}),
       lifecycleState: 'PUBLISHED',
       isReshareDisabledByAuthor: false,
     });

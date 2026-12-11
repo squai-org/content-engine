@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { ChannelInfo } from '../src/server/domain.ts';
@@ -9,7 +12,7 @@ import { copies, linkedinAccount, login, proposal, setup } from './support.ts';
 
 const DAY = 86400000;
 
-type Call = { method: string; url: string; headers: Record<string, string>; body: string };
+type Call = { method: string; url: string; headers: Record<string, string>; body: string; bytes: Buffer };
 
 /** LinkedIn sobre su API, con `fetch` falso que anota cada llamada y responde con `reply`. */
 function linkedin(reply: (call: Call) => Response) {
@@ -23,6 +26,7 @@ function linkedin(reply: (call: Call) => Response) {
         url: String(input),
         headers: Object.fromEntries(new Headers(init?.headers).entries()),
         body: init?.body ? String(init.body) : '',
+        bytes: init?.body instanceof Uint8Array ? Buffer.from(init.body) : Buffer.alloc(0),
       };
       calls.push(call);
       return reply(call);
@@ -320,4 +324,178 @@ test('linkedin: si linkedin rechaza el token el canal queda por reconectar', asy
     ctx.networks.linkedin.publish(channel, { format: 'texto', caption: 'Hola', mediaUrls: [] }),
     (error: Error) => error instanceof ChannelDisconnected && error.message === 'LinkedIn: Expired access token',
   );
+});
+
+/** Una lámina jpg mínima: su tamaño en el marcador SOF0 y `tag` como comentario para distinguirla de las demás. */
+function jpeg(width: number, height: number, tag: string): Buffer {
+  const comment = Buffer.from(tag);
+  const length = comment.length + 2;
+  return Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xfe, length >> 8, length & 255]),
+    comment,
+    Buffer.from([0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]),
+    Buffer.from([0xff, 0xd9]),
+  ]);
+}
+
+/** Las láminas guardadas en disco, como las deja el render de un carrusel. */
+function slideFiles(slides: Buffer[]): string[] {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-carrusel-'));
+  return slides.map((bytes, index) => {
+    const path = join(dir, `v1-${index + 1}.jpg`);
+    writeFileSync(path, bytes);
+    return path;
+  });
+}
+
+/**
+ * Las páginas de un PDF en el orden de su árbol de páginas: tamaño y la imagen que pinta cada una. Antes
+ * comprueba que la tabla xref apunte a cada objeto, como la lee un visor.
+ */
+function pdfPages(pdf: Buffer): { width: number; height: number; image: Buffer }[] {
+  const text = pdf.toString('latin1');
+  assert.ok(text.startsWith('%PDF-'), 'no empieza como PDF');
+  const xrefAt = Number(/startxref\s+(\d+)\s+%%EOF\s*$/.exec(text)?.[1]);
+  const count = Number(/^xref\s+0 (\d+)\s+/.exec(text.slice(xrefAt))?.[1]);
+  const offsets = text
+    .slice(xrefAt)
+    .match(/\d{10} \d{5} n/g)
+    ?.map((entry) => Number(entry.slice(0, 10))) ?? [];
+  assert.equal(offsets.length, count - 1);
+  const object = (id: number) => {
+    const start = offsets[id - 1];
+    assert.ok(text.startsWith(`${id} 0 obj`, start), `xref no apunta al objeto ${id}`);
+    return text.slice(start, text.indexOf('endobj', start));
+  };
+  const ref = (source: string, key: string) => Number(new RegExp(`/${key} (\\d+) 0 R`).exec(source)?.[1]);
+  const root = ref(text.slice(text.lastIndexOf('trailer')), 'Root');
+  const pages = object(ref(object(root), 'Pages'));
+  const kids = [...(/\/Kids \[([^\]]*)\]/.exec(pages)?.[1] ?? '').matchAll(/(\d+) 0 R/g)].map((match) => Number(match[1]));
+  assert.equal(Number(/\/Count (\d+)/.exec(pages)?.[1]), kids.length);
+  return kids.map((kid) => {
+    const page = object(kid);
+    const [, width, height] = /\/MediaBox \[0 0 (\d+) (\d+)\]/.exec(page) ?? [];
+    const image = object(Number(/\/XObject << \/\w+ (\d+) 0 R/.exec(page)?.[1]));
+    const length = Number(/\/Length (\d+)/.exec(image)?.[1]);
+    const start = image.indexOf('stream\n') + 'stream\n'.length;
+    return { width: Number(width), height: Number(height), image: Buffer.from(image.slice(start, start + length), 'latin1') };
+  });
+}
+
+/** LinkedIn que acepta el documento y el post: anota cada llamada en `calls`. */
+const documents = (call: Call) => {
+  if (call.url === 'https://api.linkedin.com/rest/documents?action=initializeUpload') {
+    return Response.json({
+      value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/D1/0', uploadUrlExpiresAt: 1, document: 'urn:li:document:D1' },
+    });
+  }
+  if (call.url === 'https://www.linkedin.com/dms-uploads/D1/0') return new Response(null, { status: 201 });
+  if (call.url === 'https://api.linkedin.com/rest/posts') return new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:9' } });
+  return Response.json({ message: 'no esperado' }, { status: 404 });
+};
+
+const SLIDES = [1, 2, 3, 4].map((number) => jpeg(1080, 1350, `lamina ${number}`));
+
+test('linkedin: un carrusel sale como documento pdf con sus láminas en orden y el título de la pieza', async () => {
+  const { ctx, calls } = linkedin(documents);
+  const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  const result = await ctx.networks.linkedin.publish(channel, {
+    format: 'carrusel',
+    title: '5 tareas para delegar',
+    caption: 'Desliza para ver las cinco.',
+    mediaUrls: [],
+    files: slideFiles(SLIDES),
+  });
+  assert.deepEqual(result, { id: 'urn:li:share:9', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/' });
+
+  const [initialize, upload, post] = calls;
+  assert.equal(initialize.method, 'POST');
+  assert.equal(initialize.headers['linkedin-version'], '202611');
+  assert.deepEqual(JSON.parse(initialize.body), { initializeUploadRequest: { owner: 'urn:li:person:abc123' } });
+  assert.equal(upload.method, 'PUT');
+  assert.equal(upload.headers.authorization, 'Bearer li-tok');
+  assert.deepEqual(
+    pdfPages(upload.bytes),
+    SLIDES.map((image) => ({ width: 1080, height: 1350, image })),
+  );
+  assert.deepEqual(JSON.parse(post.body), {
+    author: 'urn:li:person:abc123',
+    commentary: 'Desliza para ver las cinco.',
+    visibility: 'PUBLIC',
+    distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
+    content: { media: { id: 'urn:li:document:D1', title: '5 tareas para delegar' } },
+    lifecycleState: 'PUBLISHED',
+    isReshareDisabledByAuthor: false,
+  });
+  assert.equal(calls.length, 3);
+});
+
+test('linkedin: reintentar un carrusel sube el mismo pdf', async () => {
+  const { ctx, calls } = linkedin(documents);
+  const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  const files = slideFiles(SLIDES);
+  const publication = { format: 'carrusel' as const, title: 'Carrusel', caption: 'Copy', mediaUrls: [], files };
+  await ctx.networks.linkedin.publish(channel, publication);
+  await ctx.networks.linkedin.publish(channel, publication);
+  const uploads = calls.filter((call) => call.method === 'PUT').map((call) => call.bytes);
+  assert.equal(uploads.length, 2);
+  assert.ok(uploads[0].length > 0);
+  assert.deepEqual(uploads[0], uploads[1]);
+});
+
+test('linkedin: un carrusel de más de 300 láminas falla con el límite antes de subir nada', async () => {
+  const { ctx, calls } = linkedin(documents);
+  const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  const files = slideFiles(Array.from({ length: 301 }, (_, index) => jpeg(1080, 1350, `lamina ${index + 1}`)));
+  await assert.rejects(
+    ctx.networks.linkedin.publish(channel, { format: 'carrusel', title: 'Enorme', caption: 'Copy', mediaUrls: [], files }),
+    { message: 'LinkedIn admite documentos de hasta 300 páginas y el carrusel tiene 301.' },
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('linkedin: el mismo carrusel sale como documento en linkedin y como carrusel de imágenes en instagram', async () => {
+  const instagramCopy = 'Guárdalo para después.';
+  const env = setup(async () => ({
+    ...structuredClone(proposal),
+    copies: [...copies(instagramCopy, 'ana/instagram'), ...copies(LINKEDIN_COPY, 'ana/linkedin')],
+  }));
+  const { ctx, clock, instagram, linkedin } = env;
+  const { call } = await client(ctx);
+  await call('/profiles', 'POST', { name: 'Ana', type: 'persona' });
+  // Ana usa los templates de squai.
+  const profiles = join(ctx.config.dataDir, 'workspace', 'bases', 'perfiles');
+  cpSync(join(profiles, 'squai', 'templates'), join(profiles, 'ana', 'templates'), { recursive: true });
+  ctx.store.saveChannel('ana', 'instagram', { accountId: '5', username: 'ana.funda', avatar: '', token: 'tok', expiresAt: null });
+  ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  const created = await call('/items', 'POST', { profile_id: 'ana', title: 'Cinco tareas para delegar', format: 'carrusel' });
+  assert.equal(created.status, 201, await created.clone().text());
+  const { id } = (await created.json()) as { id: string };
+  assert.deepEqual(ctx.store.listPublications(id).map(({ network }) => network), ['instagram', 'linkedin']);
+  await call(`/items/${id}/run`, 'POST', { action: 'produce' });
+  await ctx.queue.work();
+  const tomorrow = new Date(ctx.now().getTime() + DAY).toISOString();
+  const approved = await call(`/items/${id}`, 'PATCH', { status: 'aprobada', scheduled_at: tomorrow });
+  assert.equal(approved.status, 200, await approved.clone().text());
+  const { assets } = ctx.store.getItem(id) ?? { assets: [] };
+  assert.equal(assets.length, 4);
+
+  clock.advance(DAY + 60000);
+  await lifecycle.publishDue(ctx);
+  assert.deepEqual(
+    instagram.published.map(({ format, caption, mediaUrls }) => ({ format, caption, mediaUrls })),
+    [{ format: 'carrusel', caption: instagramCopy, mediaUrls: assets.map((asset) => `https://ce.test/media/${asset}`) }],
+  );
+  assert.deepEqual(
+    linkedin.published.map(({ format, caption, title, files }) => ({ format, caption, title, files })),
+    [
+      {
+        format: 'carrusel',
+        caption: LINKEDIN_COPY,
+        title: 'Cinco tareas para delegar',
+        files: assets.map((asset) => join(ctx.config.dataDir, 'media', asset)),
+      },
+    ],
+  );
+  assert.deepEqual(ctx.store.listPublications(id).map(({ status }) => status), ['publicada', 'publicada']);
 });
