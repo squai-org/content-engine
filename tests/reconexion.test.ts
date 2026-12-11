@@ -94,7 +94,10 @@ test('reconexión: un token revocado al publicar deja el canal por reconectar y 
   const infos = (await (await app.request('/api/profiles/ana/channels', { headers })).json()) as ChannelInfo[];
   assert.deepEqual(
     infos.map(({ network, connected, waiting }) => ({ network, connected, waiting })),
-    [{ network: 'instagram', connected: false, waiting: 1 }],
+    [
+      { network: 'instagram', connected: false, waiting: 1 },
+      { network: 'linkedin', connected: false, waiting: 0 },
+    ],
   );
 });
 

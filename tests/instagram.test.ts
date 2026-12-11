@@ -9,6 +9,19 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, reach, setup } from './support.ts';
 
+/** El LinkedIn de squai, una empresa: sin conectar y pendiente de aprobación de LinkedIn. */
+const SQUAI_LINKEDIN: ChannelInfo = {
+  network: 'linkedin',
+  configured: false,
+  redirectUri: '',
+  connected: false,
+  username: null,
+  avatar: '',
+  expiresAt: null,
+  waiting: 0,
+  pending: true,
+};
+
 const ENV = { IG_USER_ID: '99', IG_ACCESS_TOKEN: 'tok', IG_GRAPH_URL: 'https://graph.test' };
 
 const offline = (async () => {
@@ -176,7 +189,9 @@ test('conexión de instagram con unified login desde la pestaña canales del per
       avatar: '',
       expiresAt: null,
       waiting: 0,
+      pending: false,
     },
+    SQUAI_LINKEDIN,
   ]);
 
   async function start() {
@@ -221,7 +236,9 @@ test('conexión de instagram con unified login desde la pestaña canales del per
       avatar: 'https://cdn.test/squai.jpg',
       expiresAt: null,
       waiting: 0,
+      pending: false,
     },
+    SQUAI_LINKEDIN,
   ]);
   assert.match(calls[0], /^https:\/\/graph\.facebook\.com\/v26\.0\/oauth\/access_token\?/);
   assert.match(calls[0], /client_secret=sec1/);
@@ -270,7 +287,7 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
     if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
     return Response.json({ id: 'm1' });
   }) as typeof fetch;
-  const restarted = createContext({ ...parts, store, networks: { instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
+  const restarted = createContext({ ...parts, store, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
   const channel = channels.brand(restarted) as Channel;
   await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] });

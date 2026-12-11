@@ -1,5 +1,6 @@
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
+export type { AppView } from '../server/credentials.ts';
 export type {
   Allowed,
   Annotation,
@@ -96,6 +97,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   carrusel: 'Carrusel',
   reel: 'Reel',
   story: 'Story',
+  texto: 'Texto',
 };
 /** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
 export function usd(amount: number): string {

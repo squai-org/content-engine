@@ -4,6 +4,7 @@ import { serve } from '@hono/node-server';
 import { claudeExecutor } from './claude.ts';
 import { createApp } from './app.ts';
 import { graphInstagram } from './instagram.ts';
+import { shareOnLinkedIn } from './linkedin.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
@@ -35,7 +36,10 @@ const ctx = createContext({
   compose: videoComposer(config, workspace.tokens),
   photos: downloadPhoto,
   media: mediaTools(config),
-  networks: { instagram: graphInstagram({ config, store, now, log }) },
+  networks: {
+    instagram: graphInstagram({ config, store, now, log }),
+    linkedin: shareOnLinkedIn({ config, store, now }),
+  },
   monitor: createMonitor(config, store),
   log,
 });

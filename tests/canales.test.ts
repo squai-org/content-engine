@@ -7,6 +7,19 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, reach, setup } from './support.ts';
 
+/** El LinkedIn de squai, una empresa: sin conectar y pendiente de aprobación de LinkedIn. */
+const SQUAI_LINKEDIN: ChannelInfo = {
+  network: 'linkedin',
+  configured: false,
+  redirectUri: '',
+  connected: false,
+  username: null,
+  avatar: '',
+  expiresAt: null,
+  waiting: 0,
+  pending: true,
+};
+
 const META = { IG_APP_ID: 'app1', IG_APP_SECRET: 'sec1', IG_CONFIG_ID: 'cfg1', IG_GRAPH_URL: 'https://graph.test' };
 
 /** Meta falsa: cada código de autorización entrega su cuenta; publicar responde siempre bien. */
@@ -52,7 +65,7 @@ test('un workspace con instagram conectado arranca con ese canal en squai, conec
   const { ctx } = setup(async () => proposal, META);
   ctx.store.setSetting('instagram', { userId: '178', username: 'heysquai', token: 'sistema', expiresAt: null });
   const { queue: _, ...parts } = ctx;
-  const restarted = createContext({ ...parts, networks: { instagram: graphInstagram({ ...ctx, fetch: meta({}, posts) }) } });
+  const restarted = createContext({ ...parts, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, fetch: meta({}, posts) }) } });
   const app = createApp(restarted);
   const client = await api(app, await login(app));
 
@@ -66,7 +79,9 @@ test('un workspace con instagram conectado arranca con ese canal en squai, conec
       avatar: '',
       expiresAt: null,
       waiting: 0,
+      pending: false,
     },
+    SQUAI_LINKEDIN,
   ]);
   const item = await reach(restarted, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
   await lifecycle.publishDue(restarted);
@@ -109,11 +124,17 @@ test('se conecta una segunda cuenta de instagram en otro perfil sin tocar la de 
   assert.equal(await client.connect('jose', 'jose'), '/?conexion=ok&perfil=jose');
   assert.deepEqual(
     (await client.channels('jose')).map((channel) => [channel.network, channel.connected, channel.username]),
-    [['instagram', true, 'joserico']],
+    [
+      ['instagram', true, 'joserico'],
+      ['linkedin', false, null],
+    ],
   );
   assert.deepEqual(
     (await client.channels('squai')).map((channel) => [channel.network, channel.connected, channel.username]),
-    [['instagram', true, 'heysquai']],
+    [
+      ['instagram', true, 'heysquai'],
+      ['linkedin', false, null],
+    ],
   );
 });
 

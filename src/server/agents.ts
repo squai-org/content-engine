@@ -29,6 +29,7 @@ import {
   type EditPlan,
   FIGURES_EVENT,
   FORMATS,
+  isVisual,
   type Format,
   type Guion,
   GUION_VARIANTS,
@@ -528,8 +529,9 @@ function ctaBrief(item: Item, recent: string[]): string {
     .join('\n');
 }
 
-/** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. */
+/** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. Un texto no lleva template. */
 function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, need: TemplateNeed, what = 'para este formato'): string {
+  if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
   const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
   return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
@@ -832,10 +834,13 @@ ${latest.content.slice(0, MAX_RESULT_CHARS)}
 </research>`;
 }
 
-/** Los formatos que el planner puede proponer: los que tienen plantilla para producirse sin video grabado. */
+/**
+ * Los formatos que el planner puede proponer: los visuales que tienen plantilla para producirse sin video
+ * grabado. Sus piezas salen en el Instagram de squai, donde el texto no sale.
+ */
 function plannableFormats(ctx: Pick<Context, 'workspace'>): Format[] {
   const missing = ctx.workspace.missingTemplates().filter((need) => !need.footage);
-  return FORMATS.filter((format) => !missing.some((need) => need.format === format));
+  return FORMATS.filter((format) => isVisual(format) && !missing.some((need) => need.format === format));
 }
 
 function planPrompt(ctx: Context, agent: string, from: string, to: string, performance: string): string {

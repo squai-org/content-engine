@@ -3,6 +3,9 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  AWAITING_APPROVAL,
+  awaitingApproval,
+  isVisual,
   type ChannelCopy,
   DAY_MS,
   type Allowed,
@@ -13,6 +16,7 @@ import {
   annotationUnit,
   canActivate,
   type ChannelOption,
+  type Format,
   formatFits,
   isConnected,
   type Item,
@@ -93,6 +97,7 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 
 /** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
+  if (!isVisual(item.format)) return null;
   const need = templateNeed(item);
   if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
   return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
@@ -168,6 +173,9 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
+    const format = patch.format as Format;
+    const misfit = key === 'format' && ctx.store.listPublications(id).find((publication) => !formatFits(format, publication.network));
+    if (misfit) throw new LifecycleError(`El formato ${format} no sale en ${NETWORK_LABEL[misfit.network]}.`, 409);
   }
   const moved = status && status !== item.status ? status : null;
   if (moved) {
@@ -207,9 +215,9 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
 export function allowed(item: Item): Allowed {
   const content = !CONTENT_LOCKED.includes(item.status);
   return {
-    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar.
+    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar. Un texto es solo copy.
     moves: HUMAN_MOVES[item.status].filter(
-      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0)),
+      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0 || !isVisual(item.format))),
     ),
     runs: (['produce', 'revise'] as const).filter((action) => RUNNABLE_FROM[action].includes(item.status)),
     content,
@@ -509,6 +517,7 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   if (!canActivate(owner, target)) {
     throw new LifecycleError(`Una pieza de ${owner.name} no sale en los canales de ${target.name}.`, 409);
   }
+  if (awaitingApproval(target, network)) throw new LifecycleError(AWAITING_APPROVAL, 409);
   if (!formatFits(item.format, network)) {
     throw new LifecycleError(`Una ${item.format} no sale en ${NETWORK_LABEL[network]}.`, 409);
   }

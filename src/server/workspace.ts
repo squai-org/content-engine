@@ -18,6 +18,7 @@ import {
   DEFAULT_TAXONOMY,
   EFFORTS,
   FORMATS,
+  isVisual,
   type FileVersion,
   type Format,
   InputError,
@@ -549,11 +550,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
 
     /**
-     * Los formatos para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
-     * dos veces: sin video grabado (animado desde el guion) y con video grabado.
+     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
+     * dos veces: sin video grabado (animado desde el guion) y con video grabado. El texto no lleva plantilla.
      */
     function missingTemplates(): MissingTemplate[] {
-      return FORMATS.flatMap((format) =>
+      return FORMATS.filter(isVisual).flatMap((format) =>
         (format === 'reel' ? [false, true] : [false])
           .filter((footage) => templatesFor({ format, footage }).length === 0)
           .map((footage) => ({ format, footage })),

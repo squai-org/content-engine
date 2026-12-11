@@ -71,7 +71,7 @@ test('detalle: no se activa un canal desconectado, inexistente o de otra empresa
   assert.equal((await call('PUT', '/publications/ana/instagram')).status, 409);
   assert.equal((await call('PUT', '/publications/otra/instagram')).status, 409);
   assert.equal((await call('PUT', '/publications/nadie/instagram')).status, 404);
-  assert.equal((await call('PUT', '/publications/squai/linkedin')).status, 404);
+  assert.equal((await call('PUT', '/publications/squai/youtube')).status, 404);
   assert.deepEqual(channels(await publications()), ['squai/instagram']);
 });
 
