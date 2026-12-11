@@ -7,6 +7,9 @@ import { type Account, type Channel, InputError } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 import { imagesPdf } from './pdf.ts';
 
+/** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
+const SETUP = 'Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes para conectar LinkedIn.';
+
 const AUTHORIZE_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 const API_URL = 'https://api.linkedin.com';
@@ -231,10 +234,11 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
 
   return {
     configured,
+    setup: SETUP,
     redirectUri: callbackUrl,
 
     authorizeUrl(state) {
-      if (!configured()) throw new InputError('Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes.');
+      if (!configured()) throw new InputError(SETUP);
       const query = new URLSearchParams({
         response_type: 'code',
         client_id: credentials.read(store, APP).clientId,

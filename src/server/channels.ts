@@ -36,6 +36,7 @@ export function infos(ctx: Deps, profile: string): ChannelInfo[] {
     return {
       network,
       configured: client.configured(),
+      setup: client.configured() ? '' : client.setup,
       redirectUri: client.redirectUri(),
       connected: channel ? isConnected(channel, ctx.now()) : false,
       username: channel ? channel.username : null,

@@ -6,7 +6,7 @@ import { History } from './History.tsx';
 
 type Props = {
   /** De quién son los templates; sin él, de squai. */
-  perfil?: string;
+  profile?: string;
   services: string[];
   sampling: boolean;
   onSample: (name: string, content: string, service: string) => void;
@@ -63,11 +63,11 @@ function usePreview(content: string, service: string, delay: number) {
   return { preview, error };
 }
 
-function Card({ name, perfil, service, onOpen }: { name: string; perfil?: string; service: string; onOpen: () => void }) {
+function Card({ name, profile, service, onOpen }: { name: string; profile?: string; service: string; onOpen: () => void }) {
   const [content, setContent] = useState('');
   useEffect(() => {
-    api<{ content: string }>(inProfile(`/files/templates/${name}`, perfil)).then((file) => setContent(file.content));
-  }, [name, perfil]);
+    api<{ content: string }>(inProfile(`/files/templates/${name}`, profile)).then((file) => setContent(file.content));
+  }, [name, profile]);
   const { preview, error } = usePreview(content, service, 0);
   return (
     <button type="button" className="template-card" onClick={onOpen}>
@@ -91,8 +91,8 @@ function Card({ name, perfil, service, onOpen }: { name: string; perfil?: string
   );
 }
 
-export function Templates({ perfil, services, sampling, onSample }: Props) {
-  const files = useFiles('templates', perfil);
+export function Templates({ profile, services, sampling, onSample }: Props) {
+  const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [service, setService] = useState(services[0] ?? '');
   const stage = useRef<HTMLDivElement>(null);
@@ -104,11 +104,11 @@ export function Templates({ perfil, services, sampling, onSample }: Props) {
   useEffect(() => {
     if (files.current) return;
     // Los formatos sin template se calculan para la marca; en otro perfil no aplican todavía.
-    if (perfil) return setMissing([]);
+    if (profile) return setMissing([]);
     api<{ missing: MissingTemplate[] }>('/templates')
       .then((result) => setMissing(result.missing))
       .catch(() => setMissing([]));
-  }, [files.current, files.names, perfil]);
+  }, [files.current, files.names, profile]);
 
   useEffect(() => {
     loadList();
@@ -161,7 +161,7 @@ export function Templates({ perfil, services, sampling, onSample }: Props) {
           )}
           <div className="template-grid">
             {templates.map((name) => (
-              <Card key={name} name={name} perfil={perfil} service={service} onOpen={() => files.open(name)} />
+              <Card key={name} name={name} profile={profile} service={service} onOpen={() => files.open(name)} />
             ))}
           </div>
           {others.length > 0 && (
@@ -301,7 +301,7 @@ export function Templates({ perfil, services, sampling, onSample }: Props) {
         <History
           kind="templates"
           name={files.current}
-          perfil={perfil}
+          profile={profile}
           dirty={files.dirty}
           onClose={() => setHistory(false)}
           onRestored={files.reload}

@@ -13,6 +13,7 @@ import { login, proposal, reach, setup } from './support.ts';
 const SQUAI_LINKEDIN: ChannelInfo = {
   network: 'linkedin',
   configured: false,
+  setup: 'Falta la app de LinkedIn.',
   redirectUri: '',
   connected: false,
   username: null,
@@ -185,6 +186,7 @@ test('conexión de instagram con unified login desde la pestaña canales del per
     {
       network: 'instagram',
       configured: true,
+      setup: '',
       redirectUri: 'https://ce.test/api/connections/instagram/callback',
       connected: false,
       username: null,
@@ -227,11 +229,12 @@ test('conexión de instagram con unified login desde la pestaña canales del per
   const ok = await app.request(`/api/connections/instagram/callback?code=abc&state=${state}`, {
     headers,
   });
-  assert.equal(ok.headers.get('location'), '/?conexion=ok&perfil=squai');
+  assert.equal(ok.headers.get('location'), '/?conexion=ok&profile=squai');
   assert.deepEqual(await channelsOf(), [
     {
       network: 'instagram',
       configured: true,
+      setup: '',
       redirectUri: 'https://ce.test/api/connections/instagram/callback',
       connected: true,
       username: 'heysquai',
@@ -270,7 +273,7 @@ test('sin app de meta no se puede iniciar la conexión', async () => {
   });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), {
-    error: 'Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.',
+    error: 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.',
   });
   assert.equal(response.headers.get('set-cookie'), null);
 });

@@ -114,7 +114,7 @@ export function App() {
   const [connection] = useState(
     returned.has('conexion')
       ? {
-          profile: returned.get('perfil') ?? SQUAI.id,
+          profile: returned.get('profile') ?? SQUAI.id,
           notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
         }
       : undefined,

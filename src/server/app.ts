@@ -163,12 +163,15 @@ export function createApp(ctx: Context): Hono {
     } satisfies AppStatus),
   );
 
-  /** El perfil de la ruta, o 404 si no existe. */
-  function profileOf(c: Request) {
-    const profile = store.getProfile(c.req.param('id') ?? '');
-    if (!profile) throw new HTTPException(404, { res: Response.json({ error: 'Perfil no encontrado.' }, { status: 404 }) });
+  /** El perfil con ese id, o 404 si no existe: el único 404 de perfil de la API. */
+  function existing(id: string) {
+    const profile = store.getProfile(id);
+    if (!profile) throw new InputError('No existe ese perfil.', 404);
     return profile;
   }
+
+  /** El perfil de la ruta. */
+  const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
 
   async function savePlanning(c: Request, profile: string) {
     const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
@@ -313,7 +316,7 @@ export function createApp(ctx: Context): Hono {
     const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
     const [expected, profile = ''] = signed ? signed.split(':') : [];
-    const back = (query: string) => c.redirect(`/?${query}${profile ? `&perfil=${encodeURIComponent(profile)}` : ''}`);
+    const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
@@ -492,20 +495,16 @@ export function createApp(ctx: Context): Hono {
 
   app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
 
-  app.get('/api/profiles/:id', (c) => {
-    const profile = store.getProfile(c.req.param('id'));
-    return profile ? c.json(profile) : c.json({ error: 'No existe ese perfil.' }, 404);
-  });
+  app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
 
   /**
-   * El tipo de archivo de la ruta y los archivos del perfil de `?perfil=` (el de la marca si no viene),
+   * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
    * o null si el tipo no existe. Un perfil de persona no ofrece servicios.
    */
   const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
     const kind = c.req.param('kind') ?? '';
     if (!isKind(kind)) return null;
-    const profile = store.getProfile(c.req.query('perfil') ?? SQUAI.id);
-    if (!profile) throw new InputError('No existe ese perfil.', 404);
+    const profile = existing(c.req.query('profile') ?? SQUAI.id);
     if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
     return { kind, files: workspace.files(profile.id) };
   };
@@ -586,7 +585,7 @@ export function createApp(ctx: Context): Hono {
   /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
   app.get('/api/aprendizajes', (c) => {
     const profile = c.req.query('profile');
-    if (profile !== undefined && !store.getProfile(profile)) return c.json({ error: 'Perfil no encontrado.' }, 404);
+    if (profile !== undefined) existing(profile);
     const all = store.listLearnings();
     const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
     return c.json({ learnings: listed, limit: config.learningsLimit });

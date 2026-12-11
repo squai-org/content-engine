@@ -74,9 +74,10 @@ export function fakeInstagram(store: Store, now: () => Date) {
   };
   const network: NetworkClient = {
     configured: () => false,
+    setup: 'Falta la app de Instagram.',
     redirectUri: () => '',
     authorizeUrl: () => {
-      throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      throw new InputError('Falta la app de Instagram.');
     },
     connect: async () => FAKE_ACCOUNT,
     publish: async (channel, publication) => {
@@ -119,9 +120,10 @@ export function fakeLinkedIn(now: () => Date) {
   };
   const network: NetworkClient = {
     configured: () => false,
+    setup: 'Falta la app de LinkedIn.',
     redirectUri: () => '',
     authorizeUrl: () => {
-      throw new InputError('Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes.');
+      throw new InputError('Falta la app de LinkedIn.');
     },
     connect: async () => linkedinAccount(now()),
     publish: async (channel, publication) => {

@@ -4,6 +4,9 @@ import type { Logger } from './logger.ts';
 import { type Account, type Channel, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 
+/** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
+const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
+
 /** Donde la versión anterior guardaba la conexión de Instagram, antes de los canales. */
 export const LEGACY_CONNECTION_KEY = 'instagram';
 /** La conexión de Instagram que guardaba la versión anterior en settings. */
@@ -170,10 +173,11 @@ export function graphInstagram(deps: Deps): NetworkClient {
 
   return {
     configured: appConfigured,
+    setup: SETUP,
     redirectUri: callbackUrl,
 
     authorizeUrl(state) {
-      if (!appConfigured()) throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      if (!appConfigured()) throw new InputError(SETUP);
       const query = new URLSearchParams({
         client_id: config.igAppId,
         config_id: config.igConfigId,

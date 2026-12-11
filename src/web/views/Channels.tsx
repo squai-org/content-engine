@@ -11,12 +11,6 @@ const INSTAGRAM_PERMISSIONS = [
   ['Primer comentario', 'instagram_manage_comments'],
 ];
 
-/** Lo que falta para que el botón Conectar funcione, por red. */
-const MISSING_SETUP: Record<ChannelInfo['network'], string> = {
-  instagram: 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para activar el botón.',
-  linkedin: 'Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes para conectar LinkedIn.',
-};
-
 /** Cómo está el canal: pendiente de la red, conectado (y cuándo vence), vencido para reconectar o sin conectar. */
 function channelState(channel: ChannelInfo): string {
   if (channel.pending) return 'Pendiente de aprobación de LinkedIn: todavía no se puede conectar ni activar';
@@ -117,7 +111,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
         ?.filter((channel) => !channel.configured && !channel.pending)
         .map((channel) => (
           <p key={channel.network} className="banner">
-            {MISSING_SETUP[channel.network]}
+            {channel.setup}
           </p>
         ))}
       {instagram && (

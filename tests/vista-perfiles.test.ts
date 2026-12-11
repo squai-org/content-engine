@@ -62,27 +62,27 @@ test('copiar la configuración de otro perfil deja copias independientes, cada u
   assert.equal(created.status, 201);
 
   // Templates con sus tokens, sistema de diseño y skills de sus templates llegan al perfil nuevo.
-  const templates = (await call<string[]>('/files/templates?perfil=otra-empresa')).data;
+  const templates = (await call<string[]>('/files/templates?profile=otra-empresa')).data;
   assert.ok(templates.includes('editorial.html') && templates.includes('tokens.css'), templates.join());
-  assert.ok((await call<string[]>('/files/skills?perfil=otra-empresa')).data.includes('carrusel-squai'));
-  const design = async (perfil: string) => (await call<{ content: string }>(`/files/bases/sistema-de-diseno.md?perfil=${perfil}`)).data.content;
+  assert.ok((await call<string[]>('/files/skills?profile=otra-empresa')).data.includes('carrusel-squai'));
+  const design = async (profile: string) => (await call<{ content: string }>(`/files/bases/sistema-de-diseno.md?profile=${profile}`)).data.content;
   assert.equal(await design('otra-empresa'), await design('squai'));
 
-  const versions = (await call<FileVersion[]>('/files/templates/editorial.html/versions?perfil=otra-empresa')).data;
+  const versions = (await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=otra-empresa')).data;
   assert.deepEqual(
     versions.map(({ origin, source }) => ({ origin, source })),
     [{ origin: 'copia', source: { profile: 'squai', version: original.id } }],
   );
 
   // Editar la copia no cambia el original, ni al revés.
-  await call('/files/templates/editorial.html?perfil=otra-empresa', 'PUT', { content: '<html>de otra</html>' });
-  await call('/files/skills/carrusel-squai?perfil=otra-empresa', 'PUT', { content: '# Carrusel de otra\n' });
+  await call('/files/templates/editorial.html?profile=otra-empresa', 'PUT', { content: '<html>de otra</html>' });
+  await call('/files/skills/carrusel-squai?profile=otra-empresa', 'PUT', { content: '# Carrusel de otra\n' });
   const content = async (path: string) => (await call<{ content: string }>(path)).data.content;
   assert.equal(await content('/files/templates/editorial.html'), '<html>editorial v2</html>');
   assert.doesNotMatch(await content('/files/skills/carrusel-squai'), /de otra/);
   await call('/files/templates/editorial.html', 'PUT', { content: '<html>editorial v3</html>' });
-  assert.equal(await content('/files/templates/editorial.html?perfil=otra-empresa'), '<html>de otra</html>');
-  assert.equal((await call<FileVersion[]>('/files/templates/editorial.html/versions?perfil=otra-empresa')).data.length, 2);
+  assert.equal(await content('/files/templates/editorial.html?profile=otra-empresa'), '<html>de otra</html>');
+  assert.equal((await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=otra-empresa')).data.length, 2);
 });
 
 test('un perfil sin estrategia se muestra sin error y su ficha y estrategia se editan con versión; uno de persona no ofrece servicios', async () => {
@@ -90,22 +90,22 @@ test('un perfil sin estrategia se muestra sin error y su ficha y estrategia se e
   await call('/profiles', 'POST', { name: 'Ana', type: 'persona' });
 
   // Sin estrategia: la página la pide y la API responde que no existe, sin romper.
-  assert.equal((await call('/files/bases/estrategia.md?perfil=ana')).status, 404);
-  assert.ok(!(await call<string[]>('/files/bases?perfil=ana')).data.includes('estrategia.md'));
+  assert.equal((await call('/files/bases/estrategia.md?profile=ana')).status, 404);
+  assert.ok(!(await call<string[]>('/files/bases?profile=ana')).data.includes('estrategia.md'));
 
   for (const name of ['ficha.md', 'estrategia.md']) {
-    assert.equal((await call(`/files/bases/${name}?perfil=ana`, 'PUT', { content: `# ${name} de Ana\n` })).status, 200);
-    assert.equal((await call<{ content: string }>(`/files/bases/${name}?perfil=ana`)).data.content, `# ${name} de Ana\n`);
-    const [latest] = (await call<FileVersion[]>(`/files/bases/${name}/versions?perfil=ana`)).data;
+    assert.equal((await call(`/files/bases/${name}?profile=ana`, 'PUT', { content: `# ${name} de Ana\n` })).status, 200);
+    assert.equal((await call<{ content: string }>(`/files/bases/${name}?profile=ana`)).data.content, `# ${name} de Ana\n`);
+    const [latest] = (await call<FileVersion[]>(`/files/bases/${name}/versions?profile=ana`)).data;
     assert.equal(latest.origin, 'archivos');
   }
   // Lo de Ana no toca a Squai.
   assert.notEqual((await call<{ content: string }>('/files/bases/ficha.md')).data.content, '# ficha.md de Ana\n');
 
-  const services = await call<{ error: string }>('/files/servicios/one.md?perfil=ana', 'PUT', { content: '# One\n' });
+  const services = await call<{ error: string }>('/files/servicios/one.md?profile=ana', 'PUT', { content: '# One\n' });
   assert.equal(services.status, 400);
   assert.match(services.data.error, /persona no ofrece servicios/);
-  assert.equal((await call('/files/servicios?perfil=squai')).status, 200);
+  assert.equal((await call('/files/servicios?profile=squai')).status, 200);
 });
 
 test('el asistente rechaza un nombre repetido, un tipo desconocido o copiar de un perfil que no existe', async () => {
@@ -115,7 +115,7 @@ test('el asistente rechaza un nombre repetido, un tipo desconocido o copiar de u
   assert.equal((await call('/profiles', 'POST', { name: '  ', type: 'empresa' })).status, 400);
   assert.equal((await call('/profiles', 'POST', { name: 'Nueva', type: 'empresa', copyFrom: '../squai' })).status, 400);
   assert.equal((await call('/profiles/nadie')).status, 404);
-  assert.equal((await call('/files/bases?perfil=nadie')).status, 404);
+  assert.equal((await call('/files/bases?profile=nadie')).status, 404);
   assert.deepEqual((await call<Profile[]>('/profiles')).data.map((profile) => profile.id), ['squai']);
 });
 

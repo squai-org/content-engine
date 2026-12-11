@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { api, type DiffLine, type FileVersion, inProfile, type VersionOrigin } from '../api.ts';
 import { Icon, Modal } from '../ui.tsx';
 
-/** `perfil`: el perfil del archivo; sin él, el de squai. */
-type Props = { kind: string; name: string; perfil?: string; dirty: boolean; onClose: () => void; onRestored: () => void };
+/** `profile`: el perfil del archivo; sin él, el de squai. */
+type Props = { kind: string; name: string; profile?: string; dirty: boolean; onClose: () => void; onRestored: () => void };
 
 const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   archivos: 'Editado en Archivos',
@@ -28,14 +28,14 @@ function when(iso: string): string {
 }
 
 /** Historial de un archivo: sus versiones, la diferencia entre dos y el botón de restaurar. */
-export function History({ kind, name, perfil, dirty, onClose, onRestored }: Props) {
+export function History({ kind, name, profile, dirty, onClose, onRestored }: Props) {
   const [versions, setVersions] = useState<FileVersion[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [base, setBase] = useState<number | null>(null);
   const [diff, setDiff] = useState<DiffLine[]>([]);
   const [error, setError] = useState('');
   const path = `/files/${kind}/${name}`;
-  const at = (suffix: string) => inProfile(`${path}${suffix}`, perfil);
+  const at = (suffix: string) => inProfile(`${path}${suffix}`, profile);
 
   useEffect(() => {
     api<FileVersion[]>(at('/versions'))
@@ -46,14 +46,14 @@ export function History({ kind, name, perfil, dirty, onClose, onRestored }: Prop
         setBase(list[0]?.id ?? null);
       })
       .catch((failure: Error) => setError(failure.message));
-  }, [path, perfil]);
+  }, [path, profile]);
 
   useEffect(() => {
     if (selected === null || base === null) return setDiff([]);
     api<DiffLine[]>(at(`/diff?from=${selected}&to=${base}`))
       .then(setDiff)
       .catch((failure: Error) => setError(failure.message));
-  }, [path, perfil, selected, base]);
+  }, [path, profile, selected, base]);
 
   async function restore() {
     if (selected === null) return;

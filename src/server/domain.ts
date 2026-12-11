@@ -691,6 +691,8 @@ export type ChannelInfo = {
   network: Network;
   /** El servidor tiene la app de la red para conectar cuentas. */
   configured: boolean;
+  /** Sin configurar, qué falta para poder conectar; vacío si nada. */
+  setup: string;
   redirectUri: string;
   connected: boolean;
   /** La cuenta del canal; null si el perfil nunca conectó esa red. */

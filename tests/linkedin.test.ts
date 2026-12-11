@@ -101,7 +101,7 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   const cookie = `${session}; ${(started.headers.get('set-cookie') ?? '').split(';')[0]}`;
 
   const back = await app.request(`/api/connections/linkedin/callback?code=c0de&state=${state}`, { headers: { cookie } });
-  assert.equal(back.headers.get('location'), '/?conexion=ok&perfil=ana');
+  assert.equal(back.headers.get('location'), '/?conexion=ok&profile=ana');
   const token = calls.find((entry) => entry.url.endsWith('/accessToken')) as Call;
   assert.equal(token.method, 'POST');
   const form = new URLSearchParams(token.body);
