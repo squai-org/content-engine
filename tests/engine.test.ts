@@ -2954,3 +2954,39 @@ test('los prompts de la foto subida y del pase visual nombran la skill y la carp
   assert.match(look.prompt, /bases\/perfiles\/acme\/skills\/post-foto-acme\/references\/composition-and-alignment\.md/);
   assert.doesNotMatch(look.prompt, /squai/);
 });
+
+test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cuánto recortar y los segundos de cada beat', async () => {
+  // Un guion de 9 beats de 10 palabras: con el ritmo de lectura del servidor dura 54,5 s.
+  const long = {
+    variant: 'concepto',
+    beats: [
+      { ...guiones.concepto.beats[0] },
+      ...['tension', 'definicion', 'mecanismo', 'mecanismo', 'ejemplo', 'ejemplo', 'remate'].map((role) => ({ ...guiones.concepto.beats[1], role, text: words(10) })),
+      guiones.concepto.beats[6],
+    ],
+  };
+  const prompts: string[] = [];
+  const answers = [{ ...reelProposal, guion: long }, reelProposal];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return answers.shift();
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  // El ritmo llega en el mensaje, no depende de que la skill del workspace esté al día.
+  assert.match(prompts[0], /1 s de entrada más el texto a 2 palabras por segundo, mínimo 2,5 s/);
+  assert.match(prompts[0], /manda sobre cualquier skill o base/);
+  // El reintento dice cuánto sobra y lo que dura cada beat.
+  assert.match(prompts[1], /El guion dura 54.5 s; tiene que durar entre 25 y 35 s\./);
+  assert.match(prompts[1], /Sobran 19.5 s\./);
+  assert.match(prompts[1], /1 gancho 4\.5 s · 2 tension 6 s · 3 definicion 6 s · 4 mecanismo 7 s/);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar beats sin anotación', async () => {
+  const { inputs, ask } = await reelInReview(() => revised('texto'));
+  await ask([{ target: 7, text: 'Se corta el nombre del programa' }]);
+  const revise = inputs.find((input) => input.agent === 'revisor');
+  assert.match(revise?.prompt ?? '', /1 s de entrada más el texto a 2 palabras por segundo/);
+  assert.match(revise?.prompt ?? '', /Si el guion actual no cabe entre 25 y 35 s, recorta o junta los beats que haga falta, aunque no tengan anotación\./);
+});

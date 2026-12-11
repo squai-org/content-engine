@@ -1168,6 +1168,17 @@ export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'c
   return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
 }
 
+const decimal = (value: number) => String(value).replace('.', ',');
+
+/**
+ * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de las
+ * mismas constantes que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
+ */
+export const GUION_TIMING_BRIEF = [
+  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${WORDS_PER_SECOND} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
+  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND} s, así que caben unos 5 a 7 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
+].join(' ');
+
 /** La duración del guion: la suma de sus beats. */
 const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, beat) => sum + beat.seconds, 0));
 
@@ -1275,7 +1286,9 @@ export function guionViolations(guion: Guion): string[] {
   if (guion.beats.some((beat) => `${beat.text} ${beat.cta}`.match(EMOJI))) problems.push('La pieza visual no admite emojis.');
   const seconds = guionSeconds(guion);
   if (seconds < REEL_SECONDS.min || seconds > REEL_SECONDS.max) {
-    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. Ajusta los beats.`);
+    const gap = seconds > REEL_SECONDS.max ? `Sobran ${tenths(seconds - REEL_SECONDS.max)} s.` : `Faltan ${tenths(REEL_SECONDS.min - seconds)} s.`;
+    const perBeat = guion.beats.map((beat, index) => `${index + 1} ${beat.role} ${beat.seconds} s`).join(' · ');
+    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
   }
   return problems;
 }

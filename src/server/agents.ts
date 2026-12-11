@@ -36,6 +36,8 @@ import {
   type Format,
   type Guion,
   GUION_VARIANTS,
+  GUION_TIMING_BRIEF,
+  REEL_SECONDS,
   guionViolations,
   type Insights,
   type Item,
@@ -598,6 +600,7 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
 function guionCharacterBrief(item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
+    GUION_TIMING_BRIEF,
     'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
     characterCatalog(),
   ].join('\n\n');
@@ -630,6 +633,7 @@ const REEL_REVISION_BRIEF = [
   '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
   '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
   'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
+  `Si el guion actual no cabe entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
 ].join('\n');
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
