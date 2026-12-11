@@ -52,6 +52,7 @@ test('publica un carrusel en la graph api', async () => {
     format: 'carrusel',
     caption: 'Hola',
     mediaUrls: ['https://a/1.jpg', 'https://a/2.jpg'],
+    files: [],
   });
   assert.deepEqual(result, { id: 'c4', permalink: 'https://instagram.com/p/z' });
   const posts = calls.filter((call) => call.startsWith('POST'));
@@ -67,7 +68,7 @@ test('un error de la graph api llega con su mensaje', async () => {
   const { instagram, channel } = graph((async () =>
     Response.json({ error: { message: 'Token inválido' } }, { status: 400 })) as typeof fetch);
   await assert.rejects(
-    instagram.publish(channel(), { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] }),
+    instagram.publish(channel(), { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] }),
     /^Error: Instagram: Token inválido$/,
   );
 });
@@ -99,6 +100,7 @@ test('el primer comentario que falla queda como aviso', async () => {
     format: 'post',
     caption: 'Hola',
     mediaUrls: ['https://a/1.jpg'],
+    files: [],
     firstComment: ' #ia ',
   });
   assert.equal(result.id, 'm1');
@@ -290,7 +292,7 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
   const restarted = createContext({ ...parts, store, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
   const channel = channels.brand(restarted) as Channel;
-  await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'] });
+  await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
   assert.equal(channel.expiresAt, expiresAt);
   clock.advance(60_000);

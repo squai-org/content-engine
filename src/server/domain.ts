@@ -784,12 +784,12 @@ export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
-/**
- * La red admite el formato: Instagram todos menos el texto y LinkedIn, por ahora, solo el texto (una story
- * nunca sale en LinkedIn).
- */
+/** Lo que publica LinkedIn: el texto solo, el post con su imagen y el reel como video. Una story nunca sale ahí. */
+const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel'];
+
+/** La red admite el formato: Instagram todos menos el texto y LinkedIn los suyos. */
 export function formatFits(format: Format, network: Network): boolean {
-  return network === 'linkedin' ? format === 'texto' : format !== 'texto';
+  return network === 'linkedin' ? LINKEDIN_FORMATS.includes(format) : format !== 'texto';
 }
 
 /** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */

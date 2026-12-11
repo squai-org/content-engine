@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
@@ -12,12 +13,52 @@ const SCOPE = 'openid profile w_member_social';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
 const APP = 'linkedin';
+/** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
+const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
+const POLL_MS = 5000;
+const MAX_POLLS = 60;
 
 type Payload = Record<string, unknown>;
+
+/**
+ * La duración de un MP4 en segundos, leída de la caja `mvhd` dentro de `moov`, o null si el archivo no la
+ * tiene. Una caja empieza con su tamaño (32 bits; 1 = 64 bits a continuación; 0 = hasta el final) y su tipo.
+ */
+function mp4Seconds(bytes: Buffer): number | null {
+  const box = (type: string, start: number, end: number) => {
+    for (let at = start; at + 8 <= end; ) {
+      let size = bytes.readUInt32BE(at);
+      let header = 8;
+      if (size === 1 && at + 16 <= end) [size, header] = [Number(bytes.readBigUInt64BE(at + 8)), 16];
+      else if (size === 0) size = end - at;
+      if (size < header) return null;
+      if (bytes.toString('latin1', at + 4, at + 8) === type) return { start: at + header, end: Math.min(at + size, end) };
+      at += size;
+    }
+    return null;
+  };
+  const moov = box('moov', 0, bytes.length);
+  const mvhd = moov && box('mvhd', moov.start, moov.end);
+  if (!mvhd) return null;
+  // Versión 0: fechas de 32 bits, escala en el byte 12 y duración de 32 bits; versión 1: de 64 bits, escala en el 20.
+  const long = bytes[mvhd.start] === 1;
+  if (mvhd.end - mvhd.start < (long ? 32 : 20)) return null;
+  const scale = bytes.readUInt32BE(mvhd.start + (long ? 20 : 12));
+  const duration = long ? Number(bytes.readBigUInt64BE(mvhd.start + 24)) : bytes.readUInt32BE(mvhd.start + 16);
+  return scale ? duration / scale : null;
+}
+
+/** «2 s», «2,6 s» o «30 min 0,5 s». */
+function length(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  const rest = `${String(Math.round((seconds - minutes * 60) * 10) / 10).replace('.', ',')} s`;
+  return minutes ? `${minutes} min ${rest}` : rest;
+}
 type Deps = { config: Pick<Config, 'publicUrl'>; store: Store; now: () => Date; fetch?: typeof fetch };
 
 /**
- * LinkedIn personal sobre Share on LinkedIn y la Posts API. Las credenciales de la app salen de Ajustes;
+ * LinkedIn personal sobre Share on LinkedIn y la Posts API; la imagen de un post y el video de un reel se suben
+ * antes con las Images y Videos API. Las credenciales de la app salen de Ajustes;
  * cada publicación usa la cuenta y el token del canal que recibe. Los tokens duran 60 días y no se refrescan:
  * al vencer, el canal se reconecta.
  */
@@ -43,25 +84,98 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   function rest(channel: Channel, path: string, body: Payload) {
     return call(`${API_URL}/rest/${path}`, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${channel.token}`,
-        'Content-Type': 'application/json',
-        'LinkedIn-Version': VERSION,
-        'X-Restli-Protocol-Version': '2.0.0',
-      },
+      headers: { ...restHeaders(channel), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
+  }
+
+  const restHeaders = (channel: Channel) => ({
+    Authorization: `Bearer ${channel.token}`,
+    'LinkedIn-Version': VERSION,
+    'X-Restli-Protocol-Version': '2.0.0',
+  });
+
+  /** Sube los bytes de un archivo, o de una parte, a la URL que entregó LinkedIn. */
+  function upload(channel: Channel, url: string, bytes: Uint8Array) {
+    return call(url, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${channel.token}`, 'Content-Type': 'application/octet-stream' },
+      // Una copia propia: `fetch` pide bytes sobre un ArrayBuffer y no una vista de Buffer.
+      body: new Uint8Array(bytes),
+    });
+  }
+
+  /** Images API: registra la imagen a nombre de `author`, sube sus bytes y entrega su URN. */
+  async function image(channel: Channel, author: string, file: string): Promise<string> {
+    const { body } = await rest(channel, 'images?action=initializeUpload', { initializeUploadRequest: { owner: author } });
+    const { uploadUrl, image: urn } = (body.value ?? {}) as { uploadUrl?: string; image?: string };
+    if (!uploadUrl || !urn) throw new Error('LinkedIn no entregó dónde subir la imagen.');
+    await upload(channel, uploadUrl, readFileSync(file));
+    return urn;
+  }
+
+  /**
+   * Videos API: registra el video a nombre de `author`, sube cada parte donde LinkedIn indicó, cierra la subida
+   * con los ETag de las partes en orden y espera a que LinkedIn lo procese. Entrega su URN.
+   */
+  async function video(channel: Channel, author: string, file: string): Promise<string> {
+    const bytes = readFileSync(file);
+    const seconds = mp4Seconds(bytes);
+    if (seconds === null) throw new Error('No pude medir la duración del video MP4.');
+    if (seconds < VIDEO_SECONDS.min || seconds > VIDEO_SECONDS.max) {
+      throw new Error(`LinkedIn publica videos MP4 de 3 s a 30 min; este dura ${length(seconds)}.`);
+    }
+    const { body } = await rest(channel, 'videos?action=initializeUpload', {
+      initializeUploadRequest: { owner: author, fileSizeBytes: bytes.length, uploadCaptions: false, uploadThumbnail: false },
+    });
+    const { video: urn, uploadToken = '', uploadInstructions = [] } = (body.value ?? {}) as {
+      video?: string;
+      uploadToken?: string;
+      uploadInstructions?: { uploadUrl: string; firstByte: number; lastByte: number }[];
+    };
+    if (!urn || !uploadInstructions.length) throw new Error('LinkedIn no entregó dónde subir el video.');
+    const uploadedPartIds: string[] = [];
+    for (const part of uploadInstructions) {
+      const { headers } = await upload(channel, part.uploadUrl, bytes.subarray(part.firstByte, part.lastByte + 1));
+      uploadedPartIds.push(headers.get('etag') ?? '');
+    }
+    await rest(channel, 'videos?action=finalizeUpload', { finalizeUploadRequest: { video: urn, uploadToken, uploadedPartIds } });
+    for (let poll = 0; poll < MAX_POLLS; poll += 1) {
+      const { body: state } = await call(`${API_URL}/rest/videos/${encodeURIComponent(urn)}`, { headers: restHeaders(channel) });
+      if (state.status === 'AVAILABLE') return urn;
+      if (state.status === 'PROCESSING_FAILED') {
+        throw new Error(`LinkedIn no pudo procesar el video: ${String(state.processingFailureReason ?? 'sin motivo')}.`);
+      }
+      await new Promise((done) => setTimeout(done, POLL_MS));
+    }
+    throw new Error('LinkedIn no terminó de procesar el video.');
+  }
+
+  /** El archivo que acompaña al post, ya subido: su URN, o null si el formato es solo texto. */
+  async function media(channel: Channel, author: string, publication: PublishRequest): Promise<string | null> {
+    if (publication.format === 'texto') return null;
+    const [file] = publication.files;
+    if (publication.format === 'post') {
+      if (!file) throw new Error('Un post necesita su imagen.');
+      return image(channel, author, file);
+    }
+    if (publication.format === 'reel') {
+      if (!file?.toLowerCase().endsWith('.mp4')) throw new Error('Un reel en LinkedIn necesita un video MP4.');
+      return video(channel, author, file);
+    }
+    throw new Error(`LinkedIn todavía no publica ${publication.format}.`);
   }
 
   const configured = () => credentials.complete(store, APP);
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
-    if (publication.format !== 'texto') throw new Error(`LinkedIn todavía no publica ${publication.format}.`);
     const author = `urn:li:person:${channel.accountId}`;
+    const attached = await media(channel, author, publication);
     const created = await rest(channel, 'posts', {
       author,
       commentary: publication.caption,
+      ...(attached ? { content: { media: { id: attached } } } : {}),
       visibility: 'PUBLIC',
       distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
       lifecycleState: 'PUBLISHED',
