@@ -11,7 +11,7 @@ type Props = {
   profilePicker?: React.ReactNode;
   services: string[];
   sampling: boolean;
-  onSample: (name: string, content: string, service: string) => void;
+  onSample: (name: string, content: string, service: string, profile?: string) => void;
 };
 type Mode = 'vista' | 'codigo';
 
@@ -39,7 +39,8 @@ p { font-size: 38px; line-height: 1.4; }
 const formats = (preview: TemplatePreview) =>
   preview.formats.map((format) => FORMAT_LABEL[format as Format] ?? format).join(', ');
 
-function usePreview(content: string, service: string, delay: number) {
+/** La vista previa del template con los tokens de `profile` (sin él, de squai). */
+function usePreview(content: string, service: string, delay: number, profile?: string) {
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -49,7 +50,7 @@ function usePreview(content: string, service: string, delay: number) {
     }
     let live = true;
     const timer = setTimeout(() => {
-      api<TemplatePreview>('/templates/preview', 'POST', { content, service })
+      api<TemplatePreview>('/templates/preview', 'POST', { content, service, profile })
         .then((result) => {
           if (!live) return;
           setPreview(result);
@@ -61,7 +62,7 @@ function usePreview(content: string, service: string, delay: number) {
       live = false;
       clearTimeout(timer);
     };
-  }, [content, service, delay]);
+  }, [content, service, delay, profile]);
   return { preview, error };
 }
 
@@ -70,7 +71,7 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   useEffect(() => {
     api<{ content: string }>(inProfile(`/files/templates/${name}`, profile)).then((file) => setContent(file.content));
   }, [name, profile]);
-  const { preview, error } = usePreview(content, service, 0);
+  const { preview, error } = usePreview(content, service, 0, profile);
   return (
     <button type="button" className="template-card" onClick={onOpen}>
       <span className="template-stage">
@@ -105,9 +106,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
 
   useEffect(() => {
     if (files.current) return;
-    // Los formatos sin template se calculan para la marca; en otro perfil no aplican todavía.
-    if (profile) return setMissing([]);
-    api<{ missing: MissingTemplate[] }>('/templates')
+    api<{ missing: MissingTemplate[] }>(inProfile('/templates', profile))
       .then((result) => setMissing(result.missing))
       .catch(() => setMissing([]));
   }, [files.current, files.names, profile]);
@@ -127,7 +126,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
   }, [measure, mode, files.current]);
 
   const isHtml = files.current?.endsWith('.html') ?? false;
-  const { preview, error } = usePreview(isHtml ? files.content : '', service, 350);
+  const { preview, error } = usePreview(isHtml ? files.content : '', service, 350, profile);
   const usesService = /\{\{(service|data)\}\}/.test(files.content);
   const templates = files.names.filter((name) => name.endsWith('.html'));
   const others = files.names.filter((name) => !name.endsWith('.html'));
@@ -233,7 +232,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
             type="button"
             disabled={sampling}
             title="Exporta un MP4 de prueba con contenido de muestra"
-            onClick={() => onSample(files.current as string, files.content, service)}
+            onClick={() => onSample(files.current as string, files.content, service, profile)}
           >
             <Icon name="video" size={14} />
             Exportar muestra

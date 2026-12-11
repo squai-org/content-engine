@@ -243,11 +243,18 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
   });
 
-  app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
+  /** Los templates del perfil de `?profile=` (squai si no viene). */
+  app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
+
+  /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
+  const enginesOf = (profile: unknown) => ({
+    ...ctx,
+    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
+  });
 
   app.post('/api/templates/preview', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
-    const result = preview(ctx, body.content ?? '', body.service ?? '');
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
+    const result = preview(enginesOf(body.profile), body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
@@ -260,20 +267,22 @@ export function createApp(ctx: Context): Hono {
   let sampling = false;
 
   app.post('/api/templates/sample', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
     const content = body.content ?? '';
     const service = body.service ?? '';
+    const engines = enginesOf(body.profile);
     const template = sampleTemplate(content);
     if (!template) {
       return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
     }
-    const files = media.sample(`${service}\n${content}`);
+    // Los mismos template y servicio con otros tokens son otra muestra.
+    const files = media.sample(`${engines.workspace.tokens()}\n${service}\n${content}`);
     const url = media.url(files.video);
     if (media.has(files.video)) return c.json({ url });
     if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
     sampling = true;
     try {
-      await renderSample(ctx, template, service, files);
+      await renderSample(engines, template, service, files);
       media.pruneSamples();
       return c.json({ url });
     } finally {

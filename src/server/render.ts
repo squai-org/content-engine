@@ -30,6 +30,8 @@ export type CompositionData = {
  */
 export type CompositionJob = {
   template: string;
+  /** Los tokens del perfil dueño de la plantilla: sus colores y fuentes. */
+  tokens: string;
   data: CompositionData;
   composition?: string;
   width: number;

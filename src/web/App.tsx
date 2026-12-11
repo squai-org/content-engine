@@ -137,13 +137,13 @@ export function App() {
   }, []);
 
   const renderSample = useCallback(
-    async (name: string, content: string, service: string) => {
+    async (name: string, content: string, service: string, profile?: string) => {
       const id = Date.now();
       const put = (notice: Omit<Notice, 'id'>) =>
         setNotices((current) => [...current.filter((entry) => entry.id !== id), { id, ...notice }]);
       put({ text: `Renderizando la muestra de ${name}. Puede tardar un minuto.`, busy: true });
       try {
-        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service });
+        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service, profile });
         put({ text: `La muestra de ${name} está lista.`, video: url });
       } catch (failure) {
         put({ text: (failure as Error).message, error: true });

@@ -10,7 +10,7 @@ import { Templates } from './Templates.tsx';
 type Props = {
   taxonomy: Taxonomy;
   sampling: boolean;
-  onSample: (name: string, content: string, service: string) => void;
+  onSample: (name: string, content: string, service: string, profile?: string) => void;
   onOpenItem: (itemId: string) => void;
   /** Al guardar la taxonomía o la planificación de un perfil (la de squai es la que usa el resto de la app). */
   onTaxonomySaved?: () => void;
