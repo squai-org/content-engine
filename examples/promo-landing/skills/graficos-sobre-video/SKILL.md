@@ -14,8 +14,11 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 - **Sin números ni enumeraciones**: ni "1, 2, 3" en pasos ni listas numeradas. Una secuencia se muestra con flechas o con escalones.
 - Sin anotaciones que repitan lo obvio (en este video sobraba un "Para todos" sobre personas diversas).
 - Íconos: Doodle Icons (línea a mano, recoloreados a Midnight) sobre un círculo blanco con borde Midnight y sombra Periwinkle desplazada.
-- Personajes: Open Peeps mono, de pie sobre la forma "bloque" del isotipo en Periwinkle claro. Representan a "personas", "tú" o "te acompañamos".
-- La marca: el lockup al inicio y al cierre, siempre dentro de la zona segura. Sin marca de agua fija.
+- Personajes: Open Peeps mono sobre la forma "bloque" del isotipo en Periwinkle claro. Úsalos seguido: son los que integran la explicación.
+  - **De medio cuerpo (busto)** para acompañar una emoción o una acción de quien habla (duda, pensar, el celular, la laptop, una idea): ~470 px de alto, apoyado sobre los subtítulos (base en y ≈ 1400), al costado de la cara de quien habla.
+  - **De pie** para hablar de "personas", "tú" o "te acompañamos", en grupo o a los lados de la cara.
+  - El ícono que lo acompaña (signos de pregunta, foco) va junto a su cabeza o su gesto, no lejos.
+- La marca: el logo completo (isotipo y nombre) al inicio y al cierre, arriba a la izquierda, justo en la esquina de la zona segura (x = 65, y = 250), con el tamaño de logo habitual en Reels: ~240 px de ancho. Sin marca de agua fija.
 
 ## Tipos
 
@@ -25,14 +28,14 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 | `sticker` | Un ícono que acompaña una emoción o un objeto | `icon`, `size`, `rot`, `anim`: `shake` (duda), `spin`, `tick` (tiempo), `beat` (cariño), `float`, `launch` (`dx`, `dy`), `glow` (idea), `sparkle` (magia) |
 | `chip` | Una pregunta o un concepto corto | `text`, `variant` (`solid`/`soft`), `size`, `rot` |
 | `note` | Comentario a mano con subrayado | `text`, `size`, `rot` |
-| `peep` | Personaje de pie; `y` son los pies | `src`, `h`, `flip` |
+| `peep` | Personaje de pie o de medio cuerpo (`peep-bust-*`); `y` es su base | `src`, `h`, `flip` |
 | `jargon` | Palabras técnicas que se tachan y caen | `items` (`text`, `x`, `y`), `strike`, `fall` |
 | `steps` | Avanzar paso a paso: escalones que suben | `times`, `w`, `unit` |
 | `flow` | Un proceso: píldoras unidas por flechas, se enciende la actual | `items` (`text`, `t`), `y` |
 | `card` | Tipos de algo (documentos, imágenes…) con su nombre | `icon`, `text`, `size` |
 | `badge` | Datos de la oferta (horas, en vivo, certificado) | `icon`, `text`, `live` |
-| `cta` | La llamada a la acción final, con mano que toca | `text` |
-| `lockup` | El logo con nombre | `w` |
+| `cta` | La llamada a la acción final, con mano que toca. Va centrada justo encima de los subtítulos (y ≈ 1330) si el plano lo permite | `text` |
+| `lockup` | El logo con nombre, arriba a la izquierda en la esquina de la zona segura | `w` (240) |
 
 ## Dónde
 

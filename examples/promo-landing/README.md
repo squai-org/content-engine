@@ -10,7 +10,7 @@ El objetivo es que el content engine pueda producir videos así: las skills de `
 | --- | --- |
 | `plantilla.html` | La composición HyperFrames: estilos de marca, un tipo de gráfico por función (`KINDS`), subtítulos y el timeline GSAP. Se edita esta |
 | `composicion/index.html` | La plantilla armada con los datos y el audio (`scripts/armar.py`). Es lo que se renderiza |
-| `composicion/datos/graficos.json` | Zona segura y los 47 gráficos con su tiempo, posición y efecto |
+| `composicion/datos/graficos.json` | Zona segura y los gráficos con su tiempo, posición y efecto |
 | `composicion/datos/palabras.json` | Las 248 palabras con su tiempo, ya corregidas |
 | `composicion/assets/` | Íconos (Doodle Icons), personajes (Open Peeps), logos y efectos de sonido |
 | `scripts/` | El proceso: `tomas.py`, `cortar.py`, `transcribir.py`, `musica.py`, `sfx.py`, `armar.py` |
@@ -36,6 +36,8 @@ Iteraciones con la persona que revisó, ya incorporadas en las skills:
 - Subtítulos sin caja, lo más abajo que permite la zona segura.
 - Gráficos arriba cuando las caras dejan espacio (al principio, con dos personas en plano, van sobre el pecho).
 - Sin numerar pasos, sin la nota "Para todos" y sin marca de agua en el margen superior.
+- Más personajes y de medio cuerpo, junto a quien habla, para que se integren a la explicación.
+- El CTA justo encima de los subtítulos y el logo completo arriba a la izquierda, en la esquina de la zona segura, a tamaño de logo de Reels.
 - Todo dentro de la zona segura de Reels y Stories 9:16 (250 px arriba, 340 abajo, 65 a los lados), con los subtítulos en y = 1500. Una versión intermedia usaba la zona de Ads (35 % abajo) y desperdiciaba espacio.
 
 ## Diferencias con la app hoy
