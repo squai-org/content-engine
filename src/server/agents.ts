@@ -433,7 +433,7 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
-    'Contexto de la marca. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
+    'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
     ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
     ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
   ].join('\n\n');
@@ -463,7 +463,7 @@ function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
   return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
 }
 
-/** La carpeta del perfil de la marca en el workspace, para nombrar sus bases, templates y skills. */
+/** La carpeta de squai en el workspace, para nombrar sus bases, templates y skills. */
 const PROFILE = profileDir(SQUAI.id);
 
 /** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */

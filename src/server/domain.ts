@@ -778,10 +778,10 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
  * canales) y está activo si tiene al menos un canal conectado.
  */
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
-/** El perfil de la marca: hoy todo el contenido es suyo. */
 /** Los perfiles que tiene en cuenta el planner y los activos, los únicos que se le pueden elegir. */
 export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 
+/** El perfil de Squai: dueño de las piezas de antes de los perfiles y de las rutas que no nombran perfil. */
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /**

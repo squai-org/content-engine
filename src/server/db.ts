@@ -973,7 +973,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(planningKey(profile), planning);
     },
 
-    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, el de la marca. */
+    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
     getPlannerProfiles(): string[] {
       return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
     },

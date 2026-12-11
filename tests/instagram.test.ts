@@ -33,7 +33,7 @@ function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
   const { ctx, clock } = setup(async () => proposal, env);
   const instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
   ctx.networks.instagram = instagram;
-  return { ctx, clock, instagram, channel: () => channels.brand(ctx) as Channel };
+  return { ctx, clock, instagram, channel: () => channels.squaiInstagram(ctx) as Channel };
 }
 
 test('publica un carrusel en la graph api', async () => {
@@ -291,15 +291,15 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
   }) as typeof fetch;
   const restarted = createContext({ ...parts, store, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
-  const channel = channels.brand(restarted) as Channel;
+  const channel = channels.squaiInstagram(restarted) as Channel;
   await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
   assert.equal(channel.expiresAt, expiresAt);
   clock.advance(60_000);
-  assert.equal(channels.brand(restarted), null);
+  assert.equal(channels.squaiInstagram(restarted), null);
 });
 
 test('sin conexión ni credenciales del servidor no hay canal de instagram', () => {
   const { ctx } = graph(offline, {});
-  assert.equal(channels.brand(ctx), null);
+  assert.equal(channels.squaiInstagram(ctx), null);
 });

@@ -47,8 +47,8 @@ export function connected(ctx: Deps, profile: string, network: Network): Channel
   return channel && isConnected(channel, ctx.now()) ? channel : null;
 }
 
-/** El Instagram de la marca: donde se publican hoy las piezas y de donde sale la analítica. */
-export function brand(ctx: Deps): Channel | null {
+/** El Instagram de squai: de donde sale la analítica y lo que la barra lateral muestra como conectado. */
+export function squaiInstagram(ctx: Deps): Channel | null {
   return connected(ctx, SQUAI.id, 'instagram');
 }
 

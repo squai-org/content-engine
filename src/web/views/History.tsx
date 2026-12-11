@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type DiffLine, type FileVersion, inProfile, type VersionOrigin } from '../api.ts';
 import { Icon, Modal } from '../ui.tsx';
 
-/** `perfil`: el perfil del archivo; sin él, el de la marca. */
+/** `perfil`: el perfil del archivo; sin él, el de squai. */
 type Props = { kind: string; name: string; perfil?: string; dirty: boolean; onClose: () => void; onRestored: () => void };
 
 const ORIGIN_LABEL: Record<VersionOrigin, string> = {

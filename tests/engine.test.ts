@@ -187,7 +187,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
   // Las bases del manifiesto abren el prompt, para aprovechar la caché.
-  assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
+  assert.ok(inputs[0].prompt.startsWith('Contexto del perfil.'));
   assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza: un visual y un copy por canal.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));

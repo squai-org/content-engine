@@ -28,7 +28,7 @@ ${body}
 
 const base = (title: string, purpose: string) => `# ${title}\n\n${purpose}\n`;
 
-/** La carpeta del perfil de la marca. */
+/** La carpeta de squai. */
 const squai = profileDir(SQUAI.id);
 
 /**

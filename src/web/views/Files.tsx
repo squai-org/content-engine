@@ -3,7 +3,7 @@ import { api, inProfile } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
-/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `perfil`: de quién son; sin él, de la marca. */
+/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `perfil`: de quién son; sin él, de squai. */
 type Props = { kind: string; title: string; extension: string; initial?: string; perfil?: string };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;

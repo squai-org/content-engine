@@ -143,7 +143,7 @@ export class ApiError extends Error {
   }
 }
 
-/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de la marca. */
+/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de squai. */
 export function inProfile(path: string, perfil?: string): string {
   return perfil ? `${path}${path.includes('?') ? '&' : '?'}perfil=${encodeURIComponent(perfil)}` : path;
 }

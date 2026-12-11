@@ -155,7 +155,7 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: Boolean(channels.brand(ctx)),
+      instagram: Boolean(channels.squaiInstagram(ctx)),
       timezone: config.timezone,
       taxonomy: workspace.taxonomy(),
       planning: store.getPlanning(),
@@ -199,7 +199,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
   }
 
-  // Las rutas sin perfil son las de squai, el perfil de la marca.
+  // Las rutas sin perfil son las de squai.
   app.put('/api/planning', (c) => savePlanning(c, SQUAI.id));
   app.put('/api/taxonomy', (c) => saveTaxonomy(c));
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
@@ -234,7 +234,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/insights', async (c) => {
-    const channel = channels.brand(ctx);
+    const channel = channels.squaiInstagram(ctx);
     if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
     return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });

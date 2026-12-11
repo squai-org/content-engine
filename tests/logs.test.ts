@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { brand } from '../src/server/channels.ts';
+import { squaiInstagram } from '../src/server/channels.ts';
 import { type Channel, type LogEntry, logLine } from '../src/server/domain.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
@@ -216,7 +216,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
       return Response.json({ username: 'heysquai', followers_count: 1, media_count: 2 });
     }) as typeof fetch,
   });
-  await instagram.insights(brand(ctx) as Channel);
+  await instagram.insights(squaiInstagram(ctx) as Channel);
 
   const app = createApp(ctx);
   const cookie = await login(app);

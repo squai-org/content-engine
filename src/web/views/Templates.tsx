@@ -5,7 +5,7 @@ import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
 
 type Props = {
-  /** De quién son los templates; sin él, de la marca. */
+  /** De quién son los templates; sin él, de squai. */
   perfil?: string;
   services: string[];
   sampling: boolean;
