@@ -487,6 +487,9 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));
 
+  app.get('/api/planner', (c) => c.json(profiles.planner(ctx)));
+  app.put('/api/planner', async (c) => c.json(profiles.choosePlanner(ctx, await c.req.json())));
+
   app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
 
   app.get('/api/profiles/:id', (c) => {

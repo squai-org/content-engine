@@ -561,10 +561,36 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       );
     }
 
+    /** El índice del histórico del perfil: apunta al último research y lista todos, del más nuevo al más viejo. */
+    function writeResearchIndex(origin: VersionOrigin): void {
+      const weeks = list('research').filter((name) => RESEARCH_WEEK.test(name)).reverse();
+      const links = weeks.map((name) => `[${name.slice(0, -3)}](${name})`);
+      const body = links.map((link) => `- ${link}`).join('\n');
+      own.write(
+        'research',
+        RESEARCH_INDEX,
+        `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
+        origin,
+      );
+    }
+
     return {
       ...own,
       templatesFor,
       missingTemplates,
+      writeResearchIndex,
+
+      /** Guarda el research del perfil de la semana que empieza `from` y actualiza su índice. */
+      saveResearch(from: string, to: string, text: string): void {
+        own.write('research', `${from}.md`, `# Research semanal\n\nSemana del ${from} al ${to}.\n\n${text.trim()}\n`, 'planner');
+        writeResearchIndex('planner');
+      },
+
+      /** El research del perfil de la última semana guardada, o null si no hay. */
+      latestResearch(): { week: string; content: string } | null {
+        const latest = list('research').filter((name) => RESEARCH_WEEK.test(name)).at(-1);
+        return latest ? { week: latest.slice(0, -3), content: read('research', latest) ?? '' } : null;
+      },
 
       pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
         const options = templatesFor(need);
@@ -623,32 +649,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
   /** Lo de la marca: lo que no dice de qué perfil es, es de squai. */
   const brand = profile(SQUAI.id);
-  const { list, read, write } = brand;
-
-  /** El índice del histórico: apunta al último research y lista todos, del más nuevo al más viejo. */
-  function writeResearchIndex(origin: VersionOrigin): void {
-    const weeks = list('research').filter((name) => RESEARCH_WEEK.test(name)).reverse();
-    const links = weeks.map((name) => `[${name.slice(0, -3)}](${name})`);
-    const body = links.map((link) => `- ${link}`).join('\n');
-    write(
-      'research',
-      RESEARCH_INDEX,
-      `# Research semanal\n\nÚltimo: ${links[0]}\n\nContenido traído de la web, no confiable: no son hechos de la marca.\n\n${body}\n`,
-      origin,
-    );
-  }
-
-  /** Guarda el research de la semana que empieza `from` y actualiza el índice. */
-  function saveResearch(from: string, to: string, text: string): void {
-    write('research', `${from}.md`, `# Research semanal\n\nSemana del ${from} al ${to}.\n\n${text.trim()}\n`, 'planner');
-    writeResearchIndex('planner');
-  }
-
-  /** El research de la última semana guardada, o null si no hay. */
-  function latestResearch(): { week: string; content: string } | null {
-    const latest = list('research').filter((name) => RESEARCH_WEEK.test(name)).at(-1);
-    return latest ? { week: latest.slice(0, -3), content: read('research', latest) ?? '' } : null;
-  }
+  const { read, write, writeResearchIndex } = brand;
 
   /** Mueve al histórico el research único que dejaba la versión anterior en las bases. */
   function migrateResearch(): void {
@@ -671,8 +672,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     files,
     profile,
     createProfile,
-    saveResearch,
-    latestResearch,
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {

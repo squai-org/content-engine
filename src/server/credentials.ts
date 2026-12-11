@@ -1,8 +1,5 @@
 import type { Store } from './db.ts';
-import { InputError } from './domain.ts';
-
-/** Un dato de la app de una red: el secret se guarda pero nunca sale por la API. */
-type Field = { key: string; label: string; secret: boolean };
+import { type AppField, type AppView, InputError } from './domain.ts';
 
 /**
  * Las apps de las redes que el admin configura en Ajustes. La de la página de empresa de LinkedIn va aparte:
@@ -25,13 +22,10 @@ export const APPS = [
       { key: 'clientSecret', label: 'Client Secret', secret: true },
     ],
   },
-] as const satisfies readonly { id: string; label: string; fields: readonly Field[] }[];
+] as const satisfies readonly { id: string; label: string; fields: readonly AppField[] }[];
 
 export type AppId = (typeof APPS)[number]['id'];
 
-/** Lo que devuelve GET /api/setup/apps de cada dato: el valor solo si no es secreto. */
-export type AppFieldView = Field & { value?: string; configured: boolean };
-export type AppView = { id: AppId; label: string; fields: AppFieldView[] };
 
 const key = (app: AppId) => `credenciales:${app}`;
 

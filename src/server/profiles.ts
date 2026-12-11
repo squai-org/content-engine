@@ -12,6 +12,7 @@ import {
   isNetwork,
   NETWORK_LABEL,
   PROFILE_TYPES,
+  type PlannerProfiles,
   type Profile,
   type ProfileType,
   slug,
@@ -76,4 +77,22 @@ export function channels(ctx: Pick<Context, 'store' | 'now'>, owner: Profile, in
     chosen.set(`${channel.profile}/${channel.network}`, { profile: channel.profile, network: channel.network });
   }
   return [...chosen.values()];
+}
+
+/** Los perfiles que planifica el planner y los que se le pueden elegir: solo los activos. */
+export function planner(ctx: Pick<Context, 'store'>): PlannerProfiles {
+  return { profiles: ctx.store.getPlannerProfiles(), options: ctx.store.listProfiles().filter((profile) => profile.active) };
+}
+
+/** Guarda los perfiles del planner: al menos uno, todos existentes y activos, sin repetir. */
+export function choosePlanner(ctx: Pick<Context, 'store'>, input: unknown): PlannerProfiles {
+  const ids = (input as { profiles?: unknown } | null)?.profiles;
+  if (!Array.isArray(ids) || ids.length === 0) throw new InputError('Elige al menos un perfil para el planner.');
+  for (const id of ids) {
+    const profile = typeof id === 'string' ? ctx.store.getProfile(id) : null;
+    if (!profile) throw new InputError('No existe ese perfil.');
+    if (!profile.active) throw new InputError(`${profile.name} está inactivo: conecta un canal para planificarle piezas.`);
+  }
+  ctx.store.setPlannerProfiles([...new Set(ids as string[])]);
+  return planner(ctx);
 }

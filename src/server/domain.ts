@@ -712,6 +712,11 @@ export function awaitingApproval(profile: Pick<ProfileIdentity, 'type'>, network
   return network === 'linkedin' && profile.type === 'empresa';
 }
 
+/** Un dato de la app de una red que el admin carga en Ajustes: el secret se guarda pero nunca sale por la API. */
+export type AppField = { key: string; label: string; secret: boolean };
+/** Una app de una red como la ve Ajustes: de cada dato, el valor solo si no es secreto y si está cargado. */
+export type AppView = { id: string; label: string; fields: (AppField & { value?: string; configured: boolean })[] };
+
 export const AWAITING_APPROVAL = 'El LinkedIn de una empresa está pendiente de aprobación de LinkedIn.';
 
 /**
@@ -774,6 +779,9 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
  */
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
+/** Los perfiles que tiene en cuenta el planner y los activos, los únicos que se le pueden elegir. */
+export type PlannerProfiles = { profiles: string[]; options: Profile[] };
+
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /**

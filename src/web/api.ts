@@ -1,8 +1,8 @@
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
-export type { AppView } from '../server/credentials.ts';
 export type {
   Allowed,
+  AppView,
   Annotation,
   AnnotationTarget,
   AppStatus,
@@ -32,6 +32,7 @@ export type {
   PerformanceGroup,
   RankedPiece,
   Planning,
+  PlannerProfiles,
   Network,
   Profile,
   ProfileIdentity,

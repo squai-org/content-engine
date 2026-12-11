@@ -173,6 +173,9 @@ function planningKey(profile: string): string {
   return `planning:${profile}`;
 }
 
+/** La clave en settings de los perfiles que tiene en cuenta el planner. */
+const PLANNER_PROFILES = 'planner.profiles';
+
 /** Tope de lo que se guarda de cada evento; el prompt trae las bases y skills del perfil y debe caber entero. */
 const MAX_EVENT_BODY = 40000;
 
@@ -968,6 +971,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlanning(profile: string, planning: Planning): void {
       setSetting(planningKey(profile), planning);
+    },
+
+    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, el de la marca. */
+    getPlannerProfiles(): string[] {
+      return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
+    },
+
+    setPlannerProfiles(profiles: string[]): void {
+      setSetting(PLANNER_PROFILES, profiles);
     },
 
     close(): void {
