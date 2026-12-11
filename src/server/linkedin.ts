@@ -113,13 +113,29 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     });
   }
 
-  /** Images API: registra la imagen a nombre de `author`, sube sus bytes y entrega su URN. */
+  /**
+   * Espera a que LinkedIn termine de procesar lo subido (`images`, `videos` o `documents`): un post con algo
+   * que todavía no está disponible falla. Entrega la URN.
+   */
+  async function available(channel: Channel, api: 'images' | 'videos' | 'documents', urn: string, what: string): Promise<string> {
+    for (let poll = 0; poll < MAX_POLLS; poll += 1) {
+      const { body: state } = await call(`${API_URL}/rest/${api}/${encodeURIComponent(urn)}`, { headers: restHeaders(channel) });
+      if (state.status === 'AVAILABLE') return urn;
+      if (state.status === 'PROCESSING_FAILED') {
+        throw new Error(`LinkedIn no pudo procesar ${what}: ${String(state.processingFailureReason ?? 'sin motivo')}.`);
+      }
+      await new Promise((done) => setTimeout(done, POLL_MS));
+    }
+    throw new Error(`LinkedIn no terminó de procesar ${what}.`);
+  }
+
+  /** Images API: registra la imagen a nombre de `author`, sube sus bytes y espera a que LinkedIn la procese. */
   async function image(channel: Channel, author: string, file: string): Promise<string> {
     const { body } = await rest(channel, 'images?action=initializeUpload', { initializeUploadRequest: { owner: author } });
     const { uploadUrl, image: urn } = (body.value ?? {}) as { uploadUrl?: string; image?: string };
     if (!uploadUrl || !urn) throw new Error('LinkedIn no entregó dónde subir la imagen.');
     await put(channel, uploadUrl, readFileSync(file));
-    return urn;
+    return available(channel, 'images', urn, 'la imagen');
   }
 
   /**
@@ -148,15 +164,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       uploadedPartIds.push(headers.get('etag') ?? '');
     }
     await rest(channel, 'videos?action=finalizeUpload', { finalizeUploadRequest: { video: urn, uploadToken, uploadedPartIds } });
-    for (let poll = 0; poll < MAX_POLLS; poll += 1) {
-      const { body: state } = await call(`${API_URL}/rest/videos/${encodeURIComponent(urn)}`, { headers: restHeaders(channel) });
-      if (state.status === 'AVAILABLE') return urn;
-      if (state.status === 'PROCESSING_FAILED') {
-        throw new Error(`LinkedIn no pudo procesar el video: ${String(state.processingFailureReason ?? 'sin motivo')}.`);
-      }
-      await new Promise((done) => setTimeout(done, POLL_MS));
-    }
-    throw new Error('LinkedIn no terminó de procesar el video.');
+    return available(channel, 'videos', urn, 'el video');
   }
 
   /**
@@ -184,8 +192,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
   /**
-   * Arma el PDF del carrusel, una página por lámina en su orden, y lo sube a la Documents API: entrega la urn
-   * del documento. Si no entra en los límites de LinkedIn falla antes de subir nada.
+   * Arma el PDF del carrusel, una página por lámina en su orden, lo sube a la Documents API y espera a que
+   * LinkedIn lo procese: entrega la urn del documento. Si no entra en los límites de LinkedIn falla antes de subir nada.
    */
   async function uploadDocument(channel: Channel, owner: string, files: string[]): Promise<string> {
     if (!files.length) throw new Error('La pieza no tiene láminas para publicar.');
@@ -201,7 +209,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     const target = (body.value ?? {}) as Payload;
     if (!target.uploadUrl || !target.document) throw new Error('LinkedIn no entregó dónde subir el documento.');
     await put(channel, String(target.uploadUrl), pdf);
-    return String(target.document);
+    return available(channel, 'documents', String(target.document), 'el documento');
   }
 
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
