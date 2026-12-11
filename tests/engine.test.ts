@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -23,6 +23,7 @@ import {
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
@@ -2921,4 +2922,35 @@ test('pase visual del reel grabado: una revisión pedida por la persona vuelve a
   await ctx.queue.work();
   assert.equal(looks.length, 2);
   assert.equal(ctx.store.listEvents(item.id).filter((event) => event.kind === 'revision-visual').length, 2);
+});
+
+test('los prompts de la foto subida y del pase visual nombran la skill y la carpeta del perfil dueño, no las de squai', async () => {
+  const inputs: ExecutorInput[] = [];
+  const { ctx, upload } = await photoApp(async (input) => {
+    inputs.push(input);
+    if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
+    return {
+      ...photoPost,
+      copies: copies('Tesis directa.', 'acme/instagram'),
+      template: 'post-foto-acme.html',
+      slides: [{ ...photoPost.slides[0], photo: undefined }],
+    };
+  });
+  profiles.create(ctx, { name: 'Acme', type: 'empresa', copyFrom: 'squai' });
+  const dir = join(ctx.workspace.root, 'bases/perfiles/acme');
+  renameSync(join(dir, 'templates/post-foto-squai.html'), join(dir, 'templates/post-foto-acme.html'));
+  renameSync(join(dir, 'skills/post-foto-squai'), join(dir, 'skills/post-foto-acme'));
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post', profile_id: 'acme' });
+  assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+
+  const produce = inputs.find((input) => !isVisualPass(input)) as ExecutorInput;
+  // Las bases copiadas de squai pueden nombrar su plantilla; la instrucción de la foto nombra la del perfil dueño.
+  assert.match(produce.prompt, /según la skill post-foto-acme\./);
+  assert.doesNotMatch(produce.prompt, /según la skill post-foto-squai/);
+  const look = inputs.find(isVisualPass) as ExecutorInput;
+  assert.match(look.prompt, /bases\/perfiles\/acme\/skills\/post-foto-acme\/references\/composition-and-alignment\.md/);
+  assert.doesNotMatch(look.prompt, /squai/);
 });
