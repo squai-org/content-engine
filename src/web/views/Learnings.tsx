@@ -1,12 +1,23 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, ApiError, FORMAT_LABEL, FORMATS, type Learning, type LearningScope, type Taxonomy } from '../api.ts';
+import {
+  api,
+  ApiError,
+  FORMAT_LABEL,
+  FORMATS,
+  type Learning,
+  type LearningScope,
+  type Profile,
+  type Taxonomy,
+} from '../api.ts';
 import { Icon } from '../ui.tsx';
 
-type Props = { taxonomy: Taxonomy; onOpen: (itemId: string) => void };
+/** Con `profile`, solo los aprendizajes que llegan a ese perfil (la pestaña del perfil). */
+type Props = { taxonomy: Taxonomy; onOpen: (itemId: string) => void; profile?: string };
 
 type Listing = { learnings: Learning[]; limit: number };
 /** Lo que responde el servidor cuando no se puede aprobar: un duplicado que fusionar o el tope. */
 type Conflict = { id: number; error: string; duplicate?: Learning };
+type Draft = { text: string; scope: string; profiles: string[] };
 
 function scopeLabel(scope: LearningScope): string {
   if (scope.kind === 'formato') return `Formato ${FORMAT_LABEL[scope.value as keyof typeof FORMAT_LABEL] ?? scope.value}`;
@@ -25,30 +36,64 @@ function scopeOptions(taxonomy: Taxonomy): { value: string; label: string }[] {
 
 const keyOf = (scope: LearningScope) => `${scope.kind}:${scope.value}`;
 
+/** Los perfiles a los que se restringe un aprendizaje; ninguno marcado, llega a todos. */
+function ProfilePicker({
+  profiles,
+  value,
+  onChange,
+}: {
+  profiles: Profile[];
+  value: string[];
+  onChange: (value: string[]) => void;
+}) {
+  return (
+    <div className="learning-profiles" role="group" aria-label="Perfiles">
+      <span className="muted">{value.length ? 'Solo para' : 'Para todos los perfiles'}</span>
+      {profiles.map((profile) => {
+        const on = value.includes(profile.id);
+        return (
+          <button
+            key={profile.id}
+            type="button"
+            className={on ? 'primary' : undefined}
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((id) => id !== profile.id) : [...value, profile.id])}
+          >
+            {profile.name}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 /**
  * Aprendizajes: los que propuso el revisor esperan aprobación (con alcance), edición o descarte;
  * los aprobados se inyectan hasta que se promueven a una base o skill, o se archivan.
  */
-export function Learnings({ taxonomy, onOpen }: Props) {
+export function Learnings({ taxonomy, onOpen, profile }: Props) {
   const [listing, setListing] = useState<Listing>({ learnings: [], limit: 0 });
-  const [drafts, setDrafts] = useState<Record<number, { text: string; scope: string }>>({});
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [targets, setTargets] = useState<string[]>([]);
   const [promotion, setPromotion] = useState<Record<number, string>>({});
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const [list, bases, skills] = await Promise.all([
-      api<Listing>('/aprendizajes'),
+    const [list, all, bases, skills] = await Promise.all([
+      api<Listing>(profile ? `/aprendizajes?profile=${encodeURIComponent(profile)}` : '/aprendizajes'),
+      api<Profile[]>('/profiles'),
       api<string[]>('/files/bases'),
       api<string[]>('/files/skills'),
     ]);
     setListing(list);
+    setProfiles(all);
     setTargets([
       ...bases.filter((name) => name !== 'aprendizajes.md').map((name) => `bases/${name}`),
       ...skills.map((name) => `skills/${name}`),
     ]);
-  }, []);
+  }, [profile]);
 
   useEffect(() => {
     load().catch((failure) => setError((failure as Error).message));
@@ -67,14 +112,15 @@ export function Learnings({ taxonomy, onOpen }: Props) {
     }
   }
 
-  const draft = (learning: Learning) => drafts[learning.id] ?? { text: learning.text, scope: keyOf(learning.scope) };
-  const setDraft = (learning: Learning, patch: Partial<{ text: string; scope: string }>) =>
+  const draft = (learning: Learning): Draft =>
+    drafts[learning.id] ?? { text: learning.text, scope: keyOf(learning.scope), profiles: learning.profiles };
+  const setDraft = (learning: Learning, patch: Partial<Draft>) =>
     setDrafts((current) => ({ ...current, [learning.id]: { ...draft(learning), ...patch } }));
 
   async function approve(learning: Learning, extra: Record<string, unknown> = {}) {
-    const { text, scope } = draft(learning);
+    const { text, scope, profiles: chosen } = draft(learning);
     const [kind, ...value] = scope.split(':');
-    const body = { text, scope: kind, value: value.join(':'), ...extra };
+    const body = { text, scope: kind, value: value.join(':'), profiles: chosen, ...extra };
     await act(() => api(`/aprendizajes/${learning.id}/aprobar`, 'POST', body)).catch((failure) => {
       if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
       setError('');
@@ -113,6 +159,11 @@ export function Learnings({ taxonomy, onOpen }: Props) {
                 value={draft(learning).text}
                 aria-label="Aprendizaje"
                 onChange={(event) => setDraft(learning, { text: event.target.value })}
+              />
+              <ProfilePicker
+                profiles={profiles}
+                value={draft(learning).profiles}
+                onChange={(chosen) => setDraft(learning, { profiles: chosen })}
               />
               <div className="learning-actions">
                 {learning.item_id && (
@@ -178,6 +229,11 @@ export function Learnings({ taxonomy, onOpen }: Props) {
                 value={draft(learning).text}
                 aria-label="Aprendizaje"
                 onChange={(event) => setDraft(learning, { text: event.target.value })}
+              />
+              <ProfilePicker
+                profiles={profiles}
+                value={learning.profiles}
+                onChange={(chosen) => act(() => api(`/aprendizajes/${learning.id}`, 'PATCH', { profiles: chosen }))}
               />
               <div className="learning-actions">
                 <span className="pill">{scopeLabel(learning.scope)}</span>

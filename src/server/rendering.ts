@@ -121,6 +121,7 @@ export async function render(
     assets = [files.video];
     const verified = await engines.compose({
       template: template.html,
+      tokens: engines.workspace.tokens(),
       data: planned.data,
       ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
       width: template.width,

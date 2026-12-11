@@ -1,47 +1,12 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
-import { type ConnectionInfo, type Format, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
+import { type Account, type Channel, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
+import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 
-export type Publication = {
-  format: Format;
-  caption: string;
-  mediaUrls: string[];
-  firstComment?: string;
-};
-export type Published = { id: string; permalink: string | null; warning?: string };
+/** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
+const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
 
-/** La conexión que deja Unified Login, guardada en settings bajo CONNECTION_KEY. */
-export type InstagramConnection = {
-  userId: string;
-  username: string;
-  token: string;
-  expiresAt: number | null;
-};
-
-/**
- * Seam de la cuenta de Instagram: dónde se publican las piezas y de dónde sale la analítica.
- * En producción el adapter de la Graph API (graphInstagram); en tests una cuenta en memoria.
- */
-export type Instagram = {
-  /** Hay cuenta y su token no venció: se puede publicar y leer la analítica. */
-  ready(): boolean;
-  /** Estado de la conexión para la vista de Conexiones. */
-  connection(): ConnectionInfo;
-  /** URL de Meta para conectar la cuenta. Falla si el servidor no tiene una app de Meta. */
-  authorizeUrl(state: string): string;
-  /** Completa Unified Login con el código que devolvió Meta y guarda la conexión. */
-  connect(code: string): Promise<void>;
-  /** Olvida la conexión y la analítica guardada. */
-  disconnect(): void;
-  publish(publication: Publication): Promise<Published>;
-  /** Analítica de la cuenta. Se reusa la guardada por 15 minutos salvo que se pida `refresh`. */
-  insights(refresh?: boolean): Promise<Insights>;
-};
-
-export const CONNECTION_KEY = 'instagram';
-const INSIGHTS_KEY = 'insights';
-const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 const MEDIA_LIMIT = 12;
@@ -52,46 +17,31 @@ const MEDIA_FIELDS =
 type Payload = Record<string, unknown>;
 type Deps = { config: Config; store: Store; now: () => Date; log: Logger; fetch?: typeof fetch };
 
-/** La cuenta de Instagram sobre la Graph API de Meta. La conexión y la analítica viven en settings. */
-export function graphInstagram(deps: Deps): Instagram {
+/** Instagram sobre la Graph API de Meta. Cada llamada usa la cuenta y el token del canal que recibe. */
+export function graphInstagram(deps: Deps): NetworkClient {
   const { config, store, now, log } = deps;
   const request = deps.fetch ?? fetch;
 
-  /** El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. */
+  /**
+   * El único cliente HTTP de la Graph API: un error de Meta llega como `Instagram: <mensaje>`. Si Meta rechaza
+   * el token (código 190: vencido o revocado), el error dice que el canal se desconectó.
+   */
   async function graph(path: string, params: Record<string, string>, method: 'GET' | 'POST' = 'GET'): Promise<Payload> {
     const url = `${config.igGraphUrl}/${path}`;
     const query = new URLSearchParams(params);
     const response = method === 'GET' ? await request(`${url}?${query}`) : await request(url, { method, body: query });
     const body = (await response.json().catch(() => ({}))) as Payload;
     if (!response.ok || body.error) {
-      const error = body.error as { message?: string } | string | undefined;
+      const error = body.error as { message?: string; code?: number } | string | undefined;
       const text = (typeof error === 'string' ? error : error?.message) ?? `HTTP ${response.status}`;
+      if (typeof error === 'object' && error.code === 190) throw new ChannelDisconnected(`Instagram: ${text}`);
       throw new Error(`Instagram: ${text}`);
     }
     return body;
   }
 
-  function saved(): InstagramConnection | null {
-    return store.getSetting<InstagramConnection | null>(CONNECTION_KEY, null);
-  }
-
-  /** La conexión guardada manda; sin ella, IG_USER_ID e IG_ACCESS_TOKEN del servidor. */
-  function account(): { userId: string; token: string } {
-    const connection = saved();
-    return {
-      userId: connection?.userId ?? config.igUserId,
-      token: connection?.token ?? config.igAccessToken,
-    };
-  }
-
-  function api(path: string, params: Record<string, string>, method: 'GET' | 'POST' = 'GET'): Promise<Payload> {
-    return graph(path, { ...params, access_token: account().token }, method);
-  }
-
-  function ready(): boolean {
-    const connection = saved();
-    if (connection) return connection.expiresAt === null || connection.expiresAt > now().getTime();
-    return Boolean(config.igUserId && config.igAccessToken);
+  function api(channel: Channel, path: string, params: Record<string, string>, method: 'GET' | 'POST' = 'GET'): Promise<Payload> {
+    return graph(path, { ...params, access_token: channel.token }, method);
   }
 
   function appConfigured(): boolean {
@@ -102,11 +52,11 @@ export function graphInstagram(deps: Deps): Instagram {
     return `${config.publicUrl}/api/connections/instagram/callback`;
   }
 
-  async function container(params: Record<string, string>): Promise<string> {
-    const created = await api(`${account().userId}/media`, params, 'POST');
+  async function container(channel: Channel, params: Record<string, string>): Promise<string> {
+    const created = await api(channel, `${channel.accountId}/media`, params, 'POST');
     const id = String(created.id);
     for (let poll = 0; poll < MAX_POLLS; poll += 1) {
-      const state = await api(id, { fields: 'status_code' });
+      const state = await api(channel, id, { fields: 'status_code' });
       if (state.status_code === 'FINISHED') return id;
       if (state.status_code === 'ERROR' || state.status_code === 'EXPIRED') {
         throw new Error(`Instagram: contenedor ${state.status_code}`);
@@ -120,7 +70,7 @@ export function graphInstagram(deps: Deps): Instagram {
     return isVideo(url) ? { video_url: url } : { image_url: url };
   }
 
-  async function publish(publication: Publication): Promise<Published> {
+  async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
     const [first] = publication.mediaUrls;
     if (!first) throw new Error('La pieza no tiene archivos para publicar.');
     let creationId: string;
@@ -128,32 +78,32 @@ export function graphInstagram(deps: Deps): Instagram {
       const children: string[] = [];
       for (const url of publication.mediaUrls) {
         const child = { ...mediaParams(url), is_carousel_item: 'true' };
-        children.push(await container(isVideo(url) ? { ...child, media_type: 'VIDEO' } : child));
+        children.push(await container(channel, isVideo(url) ? { ...child, media_type: 'VIDEO' } : child));
       }
-      creationId = await container({
+      creationId = await container(channel, {
         media_type: 'CAROUSEL',
         children: children.join(','),
         caption: publication.caption,
       });
     } else if (publication.format === 'story') {
-      creationId = await container({ ...mediaParams(first), media_type: 'STORIES' });
+      creationId = await container(channel, { ...mediaParams(first), media_type: 'STORIES' });
     } else if (publication.format === 'reel') {
       if (!isVideo(first)) throw new Error('Un reel necesita un archivo de video.');
-      creationId = await container({ media_type: 'REELS', video_url: first, caption: publication.caption });
+      creationId = await container(channel, { media_type: 'REELS', video_url: first, caption: publication.caption });
     } else {
-      creationId = await container({ image_url: first, caption: publication.caption });
+      creationId = await container(channel, { image_url: first, caption: publication.caption });
     }
-    const published = await api(`${account().userId}/media_publish`, { creation_id: creationId }, 'POST');
+    const published = await api(channel, `${channel.accountId}/media_publish`, { creation_id: creationId }, 'POST');
     const id = String(published.id);
     const warnings: string[] = [];
-    const details = await api(id, { fields: 'permalink' }).catch((error: Error) => {
+    const details = await api(channel, id, { fields: 'permalink' }).catch((error: Error) => {
       warnings.push(`No se obtuvo el enlace de la publicación. ${error.message}`);
       return {} as Payload;
     });
     const result: Published = { id, permalink: details.permalink ? String(details.permalink) : null };
     const comment = publication.firstComment?.trim();
     if (comment && publication.format !== 'story') {
-      await api(`${id}/comments`, { message: comment }, 'POST').catch((error: Error) => {
+      await api(channel, `${id}/comments`, { message: comment }, 'POST').catch((error: Error) => {
         warnings.push(`No se publicó el primer comentario. ${error.message}`);
       });
     }
@@ -161,11 +111,11 @@ export function graphInstagram(deps: Deps): Instagram {
     return result;
   }
 
-  async function metrics(id: string): Promise<Record<string, number>> {
+  async function metrics(channel: Channel, id: string): Promise<Record<string, number>> {
     let failure = new Error('sin permiso');
     for (const metric of METRIC_SETS) {
       try {
-        const body = await api(`${id}/insights`, { metric });
+        const body = await api(channel, `${id}/insights`, { metric });
         const entries = (body.data as { name: string; values?: { value: number }[] }[]) ?? [];
         return Object.fromEntries(entries.map((entry) => [entry.name, entry.values?.[0]?.value ?? 0]));
       } catch (error) {
@@ -175,17 +125,17 @@ export function graphInstagram(deps: Deps): Instagram {
     throw failure;
   }
 
-  async function fetchInsights(): Promise<Insights> {
-    const { userId } = account();
-    const profile = await api(userId, { fields: 'username,followers_count,media_count' });
-    const list = await api(`${userId}/media`, { fields: MEDIA_FIELDS, limit: String(MEDIA_LIMIT) });
+  async function insights(channel: Channel): Promise<Insights> {
+    const userId = channel.accountId;
+    const profile = await api(channel, userId, { fields: 'username,followers_count,media_count' });
+    const list = await api(channel, `${userId}/media`, { fields: MEDIA_FIELDS, limit: String(MEDIA_LIMIT) });
     let warning = '';
     const media: MediaInsight[] = [];
     for (const entry of (list.data as Payload[] | undefined) ?? []) {
-      const extra = await metrics(String(entry.id)).catch((error: Error) => {
-        const piece = store.listItems().find((item) => item.permalink && item.permalink === entry.permalink);
+      const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
+        const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
         log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
-          ...(piece ? { item_id: piece.id } : {}),
+          ...(piece ? { item_id: piece.item_id } : {}),
           details: { media: String(entry.id) },
         });
         warning =
@@ -218,21 +168,12 @@ export function graphInstagram(deps: Deps): Instagram {
   }
 
   return {
-    ready,
-
-    connection() {
-      const connection = saved();
-      return {
-        configured: appConfigured(),
-        redirectUri: callbackUrl(),
-        connected: ready(),
-        username: connection?.username ?? null,
-        expiresAt: connection?.expiresAt ?? null,
-      };
-    },
+    configured: appConfigured,
+    setup: SETUP,
+    redirectUri: callbackUrl,
 
     authorizeUrl(state) {
-      if (!appConfigured()) throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      if (!appConfigured()) throw new InputError(SETUP);
       const query = new URLSearchParams({
         client_id: config.igAppId,
         config_id: config.igConfigId,
@@ -244,7 +185,7 @@ export function graphInstagram(deps: Deps): Instagram {
       return `${config.igAuthUrl}?${query}`;
     },
 
-    async connect(code) {
+    async connect(code): Promise<Account> {
       const exchange = await graph('oauth/access_token', {
         client_id: config.igAppId,
         client_secret: config.igAppSecret,
@@ -258,35 +199,26 @@ export function graphInstagram(deps: Deps): Instagram {
         access_token: `${config.igAppId}|${config.igAppSecret}`,
       });
       const expiresAt = Number((debug.data as Payload | undefined)?.expires_at ?? 0);
-      const accounts = await graph('me/assigned_instagram_accounts', { fields: 'id,username', access_token: token });
+      const accounts = await graph('me/assigned_instagram_accounts', {
+        fields: 'id,username,profile_picture_url',
+        access_token: token,
+      });
       const [assigned] = (accounts.data as Payload[] | undefined) ?? [];
       if (!assigned?.id) {
         throw new Error(
           'Meta no asignó ninguna cuenta de Instagram. Agrega business_management a la configuración de Facebook Login for Business y vuelve a conectar.',
         );
       }
-      const connection: InstagramConnection = {
-        userId: String(assigned.id),
+      return {
+        accountId: String(assigned.id),
         username: String(assigned.username ?? ''),
+        avatar: String(assigned.profile_picture_url ?? ''),
         token,
         expiresAt: expiresAt > 0 ? expiresAt * 1000 : null,
       };
-      store.setSetting(CONNECTION_KEY, connection);
-    },
-
-    disconnect() {
-      store.setSetting(CONNECTION_KEY, null);
-      store.setSetting(INSIGHTS_KEY, null);
     },
 
     publish,
-
-    async insights(refresh = false) {
-      const cached = store.getSetting<Insights | null>(INSIGHTS_KEY, null);
-      if (cached && !refresh && now().getTime() - cached.fetchedAt < INSIGHTS_TTL_MS) return cached;
-      const insights = await fetchInsights();
-      store.setSetting(INSIGHTS_KEY, insights);
-      return insights;
-    },
+    insights,
   };
 }

@@ -1,11 +1,11 @@
 # Content Engine
 
-Planea, produce, revisa y publica contenido de Instagram con agentes de Claude Code y una persona que aprueba.
+Planea, produce, revisa y publica contenido de los perfiles en Instagram y LinkedIn con agentes de Claude Code y una persona que aprueba.
 
 ## Lenguaje
 
 **Pieza**:
-Una publicación de Instagram (post, carrusel, reel o story) desde que es idea hasta que se publica.
+Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
@@ -37,6 +37,10 @@ _Avoid_: worker, jobs, cola de trabajos, Actividad
 La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. La propone el productor según las reglas de voz y se guarda en la pieza sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
 _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
 
+**Perfil**:
+Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios); un perfil nuevo arranca con la taxonomía vacía y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
+_Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
+
 **Plantilla**:
 El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
 _Avoid_: template (en prosa), diseño, tema
@@ -53,9 +57,21 @@ _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto
 La foto sobre la que se compone un post con plantilla con foto. La busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
-**Cuenta de Instagram**:
-La cuenta donde se publican las piezas y de donde sale la analítica. Está lista para publicar mientras su conexión no haya vencido.
-_Avoid_: conexión (para la cuenta completa), perfil, Meta
+**Canal**:
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. La analítica sale del Instagram de Squai.
+_Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
+
+**Perfil dueño**:
+El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
+_Avoid_: dueño de la cuenta, autor
+
+**Amplificación**:
+Una pieza de empresa activada también en canales de personas (los fundadores), para que la difundan. Una pieza personal solo se publica en los canales de su persona.
+_Avoid_: repost, compartir
+
+**Publicación**:
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. El productor escribe el copy y el primer comentario de cada una en la voz del perfil del canal, con su ficha y las reglas de su red; un primer comentario vacío conserva el que ya tenía. La pieza no guarda copy, primer comentario ni permalink: viven solo en sus publicaciones.
+_Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
 Un evento del servidor (arranque, error de una ruta, reintento o fallo de la cola, error de Instagram, de render o de transcripción, disparo de una automatización) con hora, nivel (info, aviso o error), mensaje y, si aplica, la pieza, la ejecución o el request a los que toca. Sale por la salida estándar, se consulta en la pestaña Registros de Servidor (donde "Ver registros", en la pieza y en cada ejecución, la abre ya filtrada) y se borra a los 30 días.
@@ -70,7 +86,7 @@ Lo que escribe el productor para un reel animado, en lugar de láminas: una vari
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:
@@ -105,6 +121,10 @@ _Avoid_: segmento, perfil, público
 Lo que rindieron las piezas publicadas en los últimos 28 días, cruzadas con las métricas de Instagram por permalink: las 5 mejores y las 5 peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica (menos de 10 piezas). El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
+**Ficha del perfil**:
+Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
+_Avoid_: biografía, perfil (para el archivo)
+
 **Ficha de servicio**:
 Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
 _Avoid_: ficha técnica, brochure, datos del producto
@@ -114,7 +134,7 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy, una lámina por su número, el guion o la pieza en general. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -130,7 +150,7 @@ Lo que el planner investiga en la web para planificar una semana. Se guarda un a
 _Avoid_: research (a secas, es también la base `research.md`), investigación, histórico de research
 
 **Reglas aplicadas**:
-La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
+La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red) que el productor o el revisor informa haber aplicado en una versión de la pieza. Cada una nombra la base por su ruta en el perfil que corresponde (el dueño o el perfil del canal) y la regla; se guarda con la versión y la revisión la muestra en el panel "Reglas aplicadas", con enlace a la base en Archivos, para corregir la base y no la pieza suelta.
 _Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
 
 **Manifiesto de contexto**:
@@ -142,5 +162,5 @@ Lo publicado y medido en los últimos 7 días, que una automatización semanal (
 _Avoid_: reporte, resumen semanal
 
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido: global, el formato de la pieza o su servicio. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Un aprobado llega solo a las piezas de su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio) y sugerido para el perfil de la pieza. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Además del alcance, cada aprendizaje tiene perfiles: sin perfiles llega a las piezas de todos (así quedaron los de antes) y con perfiles, solo a las de esos; la vista Aprendizajes y la pestaña del perfil se filtran por perfil. Un aprobado llega solo a las piezas de su alcance y sus perfiles (al planner, solo los globales del perfil para el que planea) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
 _Avoid_: lección, regla aprendida, feedback

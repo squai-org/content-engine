@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, type Planning, type ProfileIdentity, type Taxonomy, WEEKDAYS } from '../api.ts';
+import { Icon, TokenInput } from '../ui.tsx';
+
+type Props = { profile: ProfileIdentity; onSaved?: () => void };
+
+const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string }[] = [
+  { key: 'pillars', label: 'Pilares', hint: 'Temas de los que habla el perfil', tone: 'purple' },
+  { key: 'services', label: 'Servicios', hint: 'Lo que se ofrece', tone: 'teal' },
+  { key: 'funnel', label: 'Etapas', hint: 'Momentos del embudo', tone: 'orange' },
+  { key: 'ctas', label: 'Llamadas a la acción', hint: 'Qué se le pide al lector', tone: 'pink' },
+  { key: 'hooks', label: 'Ganchos', hint: 'Cómo abre la pieza', tone: 'blue' },
+  { key: 'situations', label: 'Situaciones', hint: 'En qué momento está el lector', tone: 'green' },
+];
+
+/** La pestaña Taxonomía de un perfil: cuántas piezas planifica, en qué horarios y con qué listas. */
+export function ProfileTaxonomy({ profile, onSaved }: Props) {
+  const base = `/profiles/${profile.id}`;
+  const [taxonomy, setTaxonomy] = useState<Taxonomy | null>(null);
+  const [planning, setPlanning] = useState<Planning | null>(null);
+  const [slot, setSlot] = useState({ weekday: 1, time: '12:00' });
+  const [saved, setSaved] = useState('');
+  const [error, setError] = useState('');
+  const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    setError('');
+    Promise.all([api<Taxonomy>(`${base}/taxonomy`), api<Planning>(`${base}/planning`)])
+      .then(([nextTaxonomy, nextPlanning]) => {
+        setTaxonomy(nextTaxonomy);
+        setPlanning(nextPlanning);
+      })
+      .catch((failure: Error) => setError(failure.message));
+  }, [base]);
+
+  async function persist(action: () => Promise<unknown>, label: string) {
+    setError('');
+    try {
+      await action();
+      setSaved(label);
+      clearTimeout(flash.current);
+      flash.current = setTimeout(() => setSaved(''), 1800);
+      onSaved?.();
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  }
+
+  function saveTaxonomy(next: Taxonomy) {
+    setTaxonomy(next);
+    persist(() => api<Taxonomy>(`${base}/taxonomy`, 'PUT', next).then(setTaxonomy), 'Taxonomía guardada');
+  }
+
+  function savePlanning(next: Planning) {
+    setPlanning(next);
+    persist(() => api<Planning>(`${base}/planning`, 'PUT', next).then(setPlanning), 'Planificación guardada');
+  }
+
+  if (!taxonomy || !planning) return error ? <p className="error-text">{error}</p> : null;
+  // Una persona no vende servicios: su taxonomía no los ofrece.
+  const groups = TAXONOMY.filter((group) => group.key !== 'services' || profile.type === 'empresa');
+
+  return (
+    <>
+      {(error || saved) && (
+        <p className="note">
+          {error && <span className="error-text">{error}</span>}
+          {saved && (
+            <span className="saved">
+              <Icon name="check" size={14} />
+              {saved}
+            </span>
+          )}
+        </p>
+      )}
+      <div className="list-section">
+        <h2>Planificación</h2>
+        <div className="list">
+          <div className="list-row static">
+            <span className="list-main">
+              <b>Piezas por semana</b>
+              <span className="muted">Cuántas ideas propone el planner si la estrategia no dice otra cosa</span>
+            </span>
+            <div className="stepper">
+              <button
+                type="button"
+                aria-label="Menos"
+                disabled={planning.pieces <= 1}
+                onClick={() => savePlanning({ ...planning, pieces: planning.pieces - 1 })}
+              >
+                −
+              </button>
+              <b>{planning.pieces}</b>
+              <button
+                type="button"
+                aria-label="Más"
+                onClick={() => savePlanning({ ...planning, pieces: planning.pieces + 1 })}
+              >
+                +
+              </button>
+            </div>
+          </div>
+          <div className="list-row static tall">
+            <span className="list-main">
+              <b>Horarios de publicación</b>
+              <span className="muted">El planner los prefiere y «Siguiente libre» los usa al programar una pieza</span>
+              <span className="slots">
+                {planning.slots.map((entry) => (
+                  <span key={`${entry.weekday}-${entry.time}`} className="token">
+                    {WEEKDAYS[entry.weekday]} {entry.time}
+                    <button
+                      type="button"
+                      aria-label="Quitar horario"
+                      onClick={() =>
+                        savePlanning({ ...planning, slots: planning.slots.filter((other) => other !== entry) })
+                      }
+                    >
+                      <Icon name="close" size={12} />
+                    </button>
+                  </span>
+                ))}
+                {!planning.slots.length && <span className="muted">Sin horarios.</span>}
+              </span>
+            </span>
+            <select
+              value={slot.weekday}
+              aria-label="Día"
+              onChange={(event) => setSlot({ ...slot, weekday: Number(event.target.value) })}
+            >
+              {WEEKDAYS.map((name, index) => (
+                <option key={name} value={index}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="time"
+              value={slot.time}
+              aria-label="Hora"
+              onChange={(event) => setSlot({ ...slot, time: event.target.value })}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const exists = planning.slots.some(
+                  (entry) => entry.weekday === slot.weekday && entry.time === slot.time,
+                );
+                if (!exists) savePlanning({ ...planning, slots: [...planning.slots, slot] });
+              }}
+            >
+              <Icon name="plus" size={14} />
+              Agregar
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="list-section">
+        <h2>Taxonomía</h2>
+        <div className="taxonomy">
+          {groups.map((group) => (
+            <div key={group.key} className="taxonomy-card">
+              <div className="taxonomy-head">
+                <b>{group.label}</b>
+                <span className="count">{taxonomy[group.key].length}</span>
+              </div>
+              <span className="muted">{group.hint}</span>
+              <TokenInput
+                values={taxonomy[group.key]}
+                tone={group.tone}
+                placeholder="Agregar y pulsar Enter"
+                onChange={(values) => saveTaxonomy({ ...taxonomy, [group.key]: values })}
+              />
+            </div>
+          ))}
+        </div>
+        <p className="muted note">Se guarda sola. Los agentes y el formulario de piezas usan estas listas.</p>
+      </div>
+    </>
+  );
+}

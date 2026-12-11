@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, FORMAT_LABEL, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, inProfile, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
 
 type Props = {
+  /** De quién son los templates; sin él, de squai. */
+  profile?: string;
+  /** El selector de perfil, en la barra. */
+  profilePicker?: React.ReactNode;
   services: string[];
   sampling: boolean;
-  onSample: (name: string, content: string, service: string) => void;
+  onSample: (name: string, content: string, service: string, profile?: string) => void;
 };
 type Mode = 'vista' | 'codigo';
 
@@ -35,7 +39,8 @@ p { font-size: 38px; line-height: 1.4; }
 const formats = (preview: TemplatePreview) =>
   preview.formats.map((format) => FORMAT_LABEL[format as Format] ?? format).join(', ');
 
-function usePreview(content: string, service: string, delay: number) {
+/** La vista previa del template con los tokens de `profile` (sin él, de squai). */
+function usePreview(content: string, service: string, delay: number, profile?: string) {
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -45,7 +50,7 @@ function usePreview(content: string, service: string, delay: number) {
     }
     let live = true;
     const timer = setTimeout(() => {
-      api<TemplatePreview>('/templates/preview', 'POST', { content, service })
+      api<TemplatePreview>('/templates/preview', 'POST', { content, service, profile })
         .then((result) => {
           if (!live) return;
           setPreview(result);
@@ -57,16 +62,16 @@ function usePreview(content: string, service: string, delay: number) {
       live = false;
       clearTimeout(timer);
     };
-  }, [content, service, delay]);
+  }, [content, service, delay, profile]);
   return { preview, error };
 }
 
-function Card({ name, service, onOpen }: { name: string; service: string; onOpen: () => void }) {
+function Card({ name, profile, service, onOpen }: { name: string; profile?: string; service: string; onOpen: () => void }) {
   const [content, setContent] = useState('');
   useEffect(() => {
-    api<{ content: string }>(`/files/templates/${name}`).then((file) => setContent(file.content));
-  }, [name]);
-  const { preview, error } = usePreview(content, service, 0);
+    api<{ content: string }>(inProfile(`/files/templates/${name}`, profile)).then((file) => setContent(file.content));
+  }, [name, profile]);
+  const { preview, error } = usePreview(content, service, 0, profile);
   return (
     <button type="button" className="template-card" onClick={onOpen}>
       <span className="template-stage">
@@ -89,8 +94,8 @@ function Card({ name, service, onOpen }: { name: string; service: string; onOpen
   );
 }
 
-export function Templates({ services, sampling, onSample }: Props) {
-  const files = useFiles('templates');
+export function Templates({ profile, profilePicker, services, sampling, onSample }: Props) {
+  const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [service, setService] = useState(services[0] ?? '');
   const stage = useRef<HTMLDivElement>(null);
@@ -101,10 +106,10 @@ export function Templates({ services, sampling, onSample }: Props) {
 
   useEffect(() => {
     if (files.current) return;
-    api<{ missing: MissingTemplate[] }>('/templates')
+    api<{ missing: MissingTemplate[] }>(inProfile('/templates', profile))
       .then((result) => setMissing(result.missing))
       .catch(() => setMissing([]));
-  }, [files.current, files.names]);
+  }, [files.current, files.names, profile]);
 
   useEffect(() => {
     loadList();
@@ -121,7 +126,7 @@ export function Templates({ services, sampling, onSample }: Props) {
   }, [measure, mode, files.current]);
 
   const isHtml = files.current?.endsWith('.html') ?? false;
-  const { preview, error } = usePreview(isHtml ? files.content : '', service, 350);
+  const { preview, error } = usePreview(isHtml ? files.content : '', service, 350, profile);
   const usesService = /\{\{(service|data)\}\}/.test(files.content);
   const templates = files.names.filter((name) => name.endsWith('.html'));
   const others = files.names.filter((name) => !name.endsWith('.html'));
@@ -139,6 +144,7 @@ export function Templates({ services, sampling, onSample }: Props) {
       <section className="view">
         <header className="toolbar">
           <h1 className="title">Templates</h1>
+          {profilePicker}
           <div className="spacer" />
           {files.error && <span className="error-text">{files.error}</span>}
           {picker}
@@ -157,7 +163,7 @@ export function Templates({ services, sampling, onSample }: Props) {
           )}
           <div className="template-grid">
             {templates.map((name) => (
-              <Card key={name} name={name} service={service} onOpen={() => files.open(name)} />
+              <Card key={name} name={name} profile={profile} service={service} onOpen={() => files.open(name)} />
             ))}
           </div>
           {others.length > 0 && (
@@ -226,7 +232,7 @@ export function Templates({ services, sampling, onSample }: Props) {
             type="button"
             disabled={sampling}
             title="Exporta un MP4 de prueba con contenido de muestra"
-            onClick={() => onSample(files.current as string, files.content, service)}
+            onClick={() => onSample(files.current as string, files.content, service, profile)}
           >
             <Icon name="video" size={14} />
             Exportar muestra
@@ -297,6 +303,7 @@ export function Templates({ services, sampling, onSample }: Props) {
         <History
           kind="templates"
           name={files.current}
+          profile={profile}
           dirty={files.dirty}
           onClose={() => setHistory(false)}
           onRestored={files.reload}

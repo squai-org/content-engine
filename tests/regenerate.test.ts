@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { currentFigures, type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
-import { login, proposal, setup, slide } from './support.ts';
+import { activate, copies, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
   ...proposal,
@@ -14,7 +14,7 @@ const fourSlides = {
 function rewriteAll() {
   return {
     ...fourSlides,
-    copy: 'Copy reescrito.',
+    copies: copies('Copy reescrito.'),
     slides: fourSlides.slides.map((entry, index): Slide => ({ ...entry, title: `Nuevo ${index + 1}` })),
   };
 }
@@ -24,10 +24,11 @@ async function inReview(executor: Executor) {
   const { ctx } = setupResult;
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
@@ -61,7 +62,7 @@ test('regenerar la lámina 2 cambia solo la lámina 2 y vuelve a renderizar', as
   const after = await read();
   assert.equal(after.status, 'revision');
   assert.equal(after.iteration, before.iteration + 1);
-  assert.equal(after.copy, before.copy);
+  assert.equal(after.publications?.[0].copy, before.publications?.[0].copy);
   assert.deepEqual(after.spec?.slides[0], before.spec?.slides[0]);
   assert.equal(after.spec?.slides[1].title, 'Nuevo 2');
   assert.deepEqual(after.spec?.slides[2], before.spec?.slides[2]);
@@ -78,7 +79,7 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
   await ctx.queue.work();
 
   const after = await read();
-  assert.equal(after.copy, 'Copy reescrito.');
+  assert.equal(after.publications?.[0].copy, 'Copy reescrito.');
   assert.deepEqual(after.spec, before.spec);
   assert.deepEqual(after.assets, before.assets);
   assert.equal(rendered.length, renders);
@@ -143,7 +144,7 @@ test('la parte regenerada pasa por las verificaciones de siempre', async () => {
       // Las láminas que no se piden se ignoran: aunque vengan rotas, no cuentan.
       const broken = rewriteAll();
       broken.slides[0].title = '';
-      if (prompts.length === 1) broken.copy = '';
+      if (prompts.length === 1) broken.copies = copies('');
       return broken;
     }),
   );
@@ -152,7 +153,7 @@ test('la parte regenerada pasa por las verificaciones de siempre', async () => {
 
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /Tu respuesta anterior incumplió estas reglas/);
-  assert.equal((await read()).copy, 'Copy reescrito.');
+  assert.equal((await read()).publications?.[0].copy, 'Copy reescrito.');
 });
 
 test('volver a correr una regeneración regenera la misma parte', async () => {
@@ -167,19 +168,19 @@ test('volver a correr una regeneración regenera la misma parte', async () => {
 });
 
 test('una regeneración toma solo la parte pedida', () => {
-  const current = { copy: 'Antes.', cta_word: 'GUIA', template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
+  const current = { copies: copies('Antes.'), cta_word: 'GUIA', template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
   const output = {
-    copy: 'Después.',
+    copies: copies('Después.'),
     cta_word: 'MAPA',
     slides: [{ ...slide, title: 'Uno nuevo' }, { ...slide, title: 'Dos nuevo' }],
   };
-  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copy: 'Después.', cta_word: 'MAPA' });
+  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copies: copies('Después.'), cta_word: 'MAPA' });
   assert.deepEqual(withRegenerated(current, output, 2), {
     ...current,
     slides: [slide, { ...slide, title: 'Dos nuevo' }],
   });
   // Sin esa lámina en la respuesta, queda la actual.
-  assert.deepEqual(withRegenerated(current, { copy: '', cta_word: '', slides: [] }, 2), current);
+  assert.deepEqual(withRegenerated(current, { copies: [], cta_word: '', slides: [] }, 2), current);
   // Una pieza sin palabra de CTA toma la de la respuesta aunque se regenere una lámina.
   assert.equal(withRegenerated({ ...current, cta_word: '' }, output, 1).cta_word, 'MAPA');
 });
@@ -216,7 +217,7 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   const { ctx, regenerate, read } = await inReview(async ({ agent, prompt }) => {
     if (agent === 'productor') return structuredClone(withFigure);
     revisor.push(prompt);
-    return { ...structuredClone(withFigure), copy };
+    return { ...structuredClone(withFigure), copies: copies(copy) };
   });
   const figures = (item: ItemView) => currentFigures(item.events ?? []);
   assert.equal(figures(await read()), '3 veces');
@@ -225,7 +226,7 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   await regenerate({ target: 'copy' });
   await ctx.queue.work();
   assert.equal(revisor.length, 1);
-  assert.equal((await read()).copy, 'Copy sin cifras.');
+  assert.equal((await read()).publications?.[0].copy, 'Copy sin cifras.');
   assert.equal(figures(await read()), '3 veces');
   assert.equal((await read()).events?.filter((event) => event.kind === 'cifras').length, 2);
 

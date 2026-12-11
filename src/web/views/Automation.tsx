@@ -1,43 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ACTION_LABEL,
-  type AppStatus,
-  api,
-  type Hook,
-  type Planning,
-  STATUS_LABEL,
-  type Taxonomy,
-  WEEKDAYS,
-} from '../api.ts';
-import { Icon, TokenInput } from '../ui.tsx';
+import { ACTION_LABEL, type AppStatus, api, type Hook, type PlannerProfiles, STATUS_LABEL, WEEKDAYS } from '../api.ts';
+import { Icon } from '../ui.tsx';
+import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
 
 type Props = { status: AppStatus; onSaved: () => void };
-
-const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string }[] = [
-  { key: 'pillars', label: 'Pilares', hint: 'Temas de los que habla la marca', tone: 'purple' },
-  { key: 'services', label: 'Servicios', hint: 'Lo que se ofrece', tone: 'teal' },
-  { key: 'funnel', label: 'Etapas', hint: 'Momentos del embudo', tone: 'orange' },
-  { key: 'ctas', label: 'Llamadas a la acción', hint: 'Qué se le pide al lector', tone: 'pink' },
-  { key: 'hooks', label: 'Ganchos', hint: 'Cómo abre la pieza', tone: 'blue' },
-  { key: 'situations', label: 'Situaciones', hint: 'En qué momento está el lector', tone: 'green' },
-];
 
 export function Automation({ status, onSaved }: Props) {
   const [hooks, setHooks] = useState<Hook[]>([]);
   const [agents, setAgents] = useState<string[]>([]);
-  const [taxonomy, setTaxonomy] = useState(status.taxonomy);
-  const [planning, setPlanning] = useState(status.planning);
-  const [slot, setSlot] = useState({ weekday: 1, time: '12:00' });
+  const [planner, setPlanner] = useState<PlannerProfiles | null>(null);
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
   const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const load = useCallback(async () => {
-    const [hookList, agentList] = await Promise.all([
+    const [hookList, agentList, plannerProfiles] = await Promise.all([
       api<Hook[]>('/hooks'),
       api<string[]>('/files/agents'),
+      api<PlannerProfiles>('/planner'),
     ]);
     setHooks(hookList);
+    setPlanner(plannerProfiles);
     setAgents(agentList.map((name) => name.replace(/\.md$/, '')));
   }, []);
 
@@ -61,18 +44,14 @@ export function Automation({ status, onSaved }: Props) {
   const patch = (id: string, body: Partial<Hook>) =>
     persist(() => api(`/hooks/${id}`, 'PATCH', body).then(load), 'Guardado');
 
-  function saveTaxonomy(next: Taxonomy) {
-    setTaxonomy(next);
-    persist(() => api('/taxonomy', 'PUT', next), 'Taxonomía guardada');
+  function togglePlanner(id: string, on: boolean) {
+    if (!planner) return;
+    const profiles = on ? [...planner.profiles, id] : planner.profiles.filter((other) => other !== id);
+    persist(() => api<PlannerProfiles>('/planner', 'PUT', { profiles }).then(setPlanner), 'Perfiles del planner guardados');
   }
 
-  function savePlanning(next: Planning) {
-    setPlanning(next);
-    persist(
-      () => api<Planning>('/planning', 'PUT', next).then(setPlanning),
-      'Planificación guardada',
-    );
-  }
+  // Solo se ofrecen los perfiles activos: la planificación de cada uno elegido va debajo.
+  const selected = planner ? planner.profiles.flatMap((id) => planner.options.find((option) => option.id === id) ?? []) : [];
 
   return (
     <section className="view">
@@ -157,114 +136,49 @@ export function Automation({ status, onSaved }: Props) {
           <p className="muted note">Zona horaria: {status.timezone}</p>
         </div>
 
-        <div className="list-section">
-          <h2>Planificación</h2>
-          <div className="list">
-            <div className="list-row static">
-              <span className="list-main">
-                <b>Piezas por semana</b>
-                <span className="muted">Cuántas ideas propone el planner si la estrategia no dice otra cosa</span>
-              </span>
-              <div className="stepper">
-                <button
-                  type="button"
-                  aria-label="Menos"
-                  disabled={planning.pieces <= 1}
-                  onClick={() => savePlanning({ ...planning, pieces: planning.pieces - 1 })}
-                >
-                  −
-                </button>
-                <b>{planning.pieces}</b>
-                <button
-                  type="button"
-                  aria-label="Más"
-                  onClick={() => savePlanning({ ...planning, pieces: planning.pieces + 1 })}
-                >
-                  +
-                </button>
-              </div>
-            </div>
-            <div className="list-row static tall">
-              <span className="list-main">
-                <b>Horarios de publicación</b>
-                <span className="muted">
-                  El planner los prefiere y «Siguiente libre» los usa al programar una pieza
-                </span>
-                <span className="slots">
-                  {planning.slots.map((entry) => (
-                    <span key={`${entry.weekday}-${entry.time}`} className="token">
-                      {WEEKDAYS[entry.weekday]} {entry.time}
-                      <button
-                        type="button"
-                        aria-label="Quitar horario"
-                        onClick={() =>
-                          savePlanning({
-                            ...planning,
-                            slots: planning.slots.filter((other) => other !== entry),
-                          })
-                        }
-                      >
-                        <Icon name="close" size={12} />
-                      </button>
+        {planner && (
+          <div className="list-section">
+            <h2>Perfiles del planner</h2>
+            <div className="list">
+              {planner.options.map((profile) => {
+                const on = planner.profiles.includes(profile.id);
+                return (
+                  <div key={profile.id} className="list-row static">
+                    <span className="list-main">
+                      <b>{profile.name}</b>
+                      <span className="muted">
+                        {profile.type === 'empresa' ? 'Empresa' : 'Persona'}: su research semanal, su taxonomía, su cantidad y sus horarios
+                      </span>
                     </span>
-                  ))}
-                  {!planning.slots.length && <span className="muted">Sin horarios.</span>}
-                </span>
-              </span>
-              <select
-                value={slot.weekday}
-                aria-label="Día"
-                onChange={(event) => setSlot({ ...slot, weekday: Number(event.target.value) })}
-              >
-                {WEEKDAYS.map((name, index) => (
-                  <option key={name} value={index}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="time"
-                value={slot.time}
-                aria-label="Hora"
-                onChange={(event) => setSlot({ ...slot, time: event.target.value })}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const exists = planning.slots.some(
-                    (entry) => entry.weekday === slot.weekday && entry.time === slot.time,
-                  );
-                  if (!exists) savePlanning({ ...planning, slots: [...planning.slots, slot] });
-                }}
-              >
-                <Icon name="plus" size={14} />
-                Agregar
-              </button>
+                    <label
+                      className="switch"
+                      title={on && planner.profiles.length === 1 ? 'El planner necesita al menos un perfil.' : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        aria-label={`Planificar ${profile.name}`}
+                        disabled={on && planner.profiles.length === 1}
+                        onChange={(event) => togglePlanner(profile.id, event.target.checked)}
+                      />
+                      <span />
+                    </label>
+                  </div>
+                );
+              })}
+              {!planner.options.length && <p className="muted note">Ningún perfil activo: conecta un canal en Perfiles.</p>}
             </div>
           </div>
-        </div>
+        )}
 
-        <div className="list-section">
-          <h2>Taxonomía</h2>
-          <div className="taxonomy">
-            {TAXONOMY.map((group) => (
-              <div key={group.key} className="taxonomy-card">
-                <div className="taxonomy-head">
-                  <b>{group.label}</b>
-                  <span className="count">{taxonomy[group.key].length}</span>
-                </div>
-                <span className="muted">{group.hint}</span>
-                <TokenInput
-                  values={taxonomy[group.key]}
-                  tone={group.tone}
-                  placeholder="Agregar y pulsar Enter"
-                  onChange={(values) => saveTaxonomy({ ...taxonomy, [group.key]: values })}
-                />
-              </div>
-            ))}
+        {selected.map((profile) => (
+          <div key={profile.id}>
+            <div className="list-section">
+              <h2>Planner de {profile.name}</h2>
+            </div>
+            <ProfileTaxonomy profile={profile} onSaved={onSaved} />
           </div>
-          <p className="muted note">Se guarda sola. Los agentes y el formulario de piezas usan estas listas.</p>
-        </div>
+        ))}
       </div>
     </section>
   );

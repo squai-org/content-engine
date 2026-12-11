@@ -5,9 +5,9 @@ import type { Executor } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { createStore, type ItemSeed } from '../src/server/db.ts';
-import { type BeatRole, InputError, type Insights, type Item } from '../src/server/domain.ts';
-import type { Instagram, Publication } from '../src/server/instagram.ts';
+import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
+import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
+import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -27,8 +27,11 @@ export const transcript = 'Sabes qué es un agente Es un proceso con inteligenci
 
 export const PHOTO = 'data:image/jpeg;base64,QUJD';
 export const slide = { kicker: 'Anti-humo', title: 'La IA no piensa por ti', body: 'Genera volumen.' };
+/** El copy de una respuesta del productor, en el único canal de una pieza de siempre: el Instagram de squai. */
+export const copies = (copy: string, channel = 'squai/instagram') => [{ channel, copy, first_comment: '' }];
+
 export const proposal = {
-  copy: 'Tesis directa.\n\nLista de espera en el perfil.',
+  copies: copies('Tesis directa.\n\nLista de espera en el perfil.'),
   cta_word: 'LISTA',
   template: 'editorial.html',
   slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Qué hace Squai' }],
@@ -44,44 +47,104 @@ export const insights: Insights = {
   warning: '',
 };
 
+const FAKE_ACCOUNT = { accountId: '1', username: 'heysquai', avatar: '', token: 'tok', expiresAt: null };
+
 /**
- * Cuenta de Instagram en memoria. Empieza desconectada; `connected`, `failure`, `warning` y `stats` se
- * cambian desde el test. Guarda lo publicado en `published`.
+ * Instagram en memoria. El canal de squai empieza desconectado; `connected` lo conecta o desconecta, y
+ * `failure`, `warning` y `stats` se cambian desde el test; `failures[perfil]` hace fallar solo el canal de
+ * ese perfil y `revoked` lista los perfiles cuyo token la red rechaza. Guarda lo publicado en `published` y en qué canal en `channels`.
  */
-export function fakeInstagram() {
+export function fakeInstagram(store: Store, now: () => Date) {
   const state = {
-    connected: false,
     failure: null as string | null,
+    failures: {} as Record<string, string>,
+    revoked: [] as string[],
     warning: undefined as string | undefined,
     stats: insights,
-    published: [] as Publication[],
+    published: [] as PublishRequest[],
+    channels: [] as Channel[],
+    get connected(): boolean {
+      const channel = store.getChannel(SQUAI.id, 'instagram');
+      return Boolean(channel && isConnected(channel, now()));
+    },
+    set connected(value: boolean) {
+      if (value) store.saveChannel(SQUAI.id, 'instagram', FAKE_ACCOUNT);
+      else store.disconnectChannel(SQUAI.id, 'instagram');
+    },
   };
-  const account: Instagram = {
-    ready: () => state.connected,
-    connection: () => ({
-      configured: false,
-      redirectUri: '',
-      connected: state.connected,
-      username: null,
-      expiresAt: null,
-    }),
+  const network: NetworkClient = {
+    configured: () => false,
+    setup: 'Falta la app de Instagram.',
+    redirectUri: () => '',
     authorizeUrl: () => {
-      throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      throw new InputError('Falta la app de Instagram.');
     },
-    connect: async () => {
-      state.connected = true;
-    },
-    disconnect: () => {
-      state.connected = false;
-    },
-    publish: async (publication) => {
-      if (state.failure) throw new Error(state.failure);
+    connect: async () => FAKE_ACCOUNT,
+    publish: async (channel, publication) => {
+      const failure = state.failure ?? state.failures[channel.profile_id];
+      if (failure) throw new Error(failure);
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('Instagram: token revocado');
       state.published.push(publication);
+      state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
     },
     insights: async () => state.stats,
   };
-  return Object.assign(state, account);
+  return Object.assign(state, network);
+}
+
+const DAY_MS = 86400000;
+
+/** La cuenta de LinkedIn que entrega la conexión falsa: su token vence a los 60 días, como los de LinkedIn. */
+export const linkedinAccount = (now: Date, expiresAt = now.getTime() + 60 * DAY_MS) => ({
+  accountId: 'abc123',
+  username: 'Ana Funda',
+  avatar: 'https://cdn.test/ana.jpg',
+  token: 'li-tok',
+  expiresAt,
+});
+
+/**
+ * LinkedIn en memoria, con la misma forma que el Instagram falso: `failure` y `failures[perfil]` hacen fallar
+ * la publicación y `revoked` lista los perfiles cuyo token la red rechaza. El token vencido es el del canal:
+ * se guarda con `expiresAt` en el pasado. Guarda lo publicado en `published` y en qué canal en `channels`.
+ */
+export function fakeLinkedIn(now: () => Date) {
+  const state = {
+    failure: null as string | null,
+    failures: {} as Record<string, string>,
+    revoked: [] as string[],
+    warning: undefined as string | undefined,
+    published: [] as PublishRequest[],
+    channels: [] as Channel[],
+  };
+  const network: NetworkClient = {
+    configured: () => false,
+    setup: 'Falta la app de LinkedIn.',
+    redirectUri: () => '',
+    authorizeUrl: () => {
+      throw new InputError('Falta la app de LinkedIn.');
+    },
+    connect: async () => linkedinAccount(now()),
+    publish: async (channel, publication) => {
+      const failure = state.failure ?? state.failures[channel.profile_id];
+      if (failure) throw new Error(failure);
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('LinkedIn: token revocado');
+      state.published.push(publication);
+      state.channels.push(channel);
+      const id = `urn:li:share:${state.published.length}`;
+      return { id, permalink: `https://www.linkedin.com/feed/update/${id}/`, warning: state.warning };
+    },
+    insights: async () => {
+      throw new Error('LinkedIn no entrega métricas de perfiles personales.');
+    },
+  };
+  return Object.assign(state, network);
+}
+
+/** Conecta el Instagram de squai: queda activo y se le pueden crear piezas a mano. */
+export function activate(ctx: Pick<Context, 'store'>) {
+  ctx.store.saveChannel(SQUAI.id, 'instagram', FAKE_ACCOUNT);
 }
 
 /** Lo que responde el animador al mirar los frames cuando todo está bien. */
@@ -103,7 +166,6 @@ export function setup(
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
-  const instagram = fakeInstagram();
   const compositions: CompositionJob[] = [];
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
@@ -124,6 +186,8 @@ export function setup(
   };
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
+  const instagram = fakeInstagram(store, now);
+  const linkedin = fakeLinkedIn(now);
   const output: string[] = [];
   const ctx = createContext({
     now,
@@ -161,12 +225,12 @@ export function setup(
       frames: async (_video, instants, folder) =>
         instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
     },
-    instagram,
+    networks: { instagram, linkedin },
     monitor: createMonitor(config, store),
     log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram, linkedin };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
@@ -252,7 +316,7 @@ export const guiones = {
 
 /** La propuesta de un reel animado: el guion en lugar de las láminas. */
 export const reelProposal = {
-  copy: proposal.copy,
+  copies: proposal.copies,
   cta_word: proposal.cta_word,
   template: 'reel-marco.html',
   rules: [],

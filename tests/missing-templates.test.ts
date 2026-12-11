@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, proposal, setup } from './support.ts';
+import * as profiles from '../src/server/profiles.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
 
@@ -38,7 +39,8 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   const story = ctx.workspace.read('templates', 'story.html') as string;
   ctx.workspace.remove('templates', 'story.html');
 
-  const created = await send('POST', '/api/items', { title: 'Sin plantilla', format: 'story' });
+  activate(ctx);
+  const created = await send('POST', '/api/items', { profile_id: 'squai', title: 'Sin plantilla', format: 'story' });
   assert.equal(created.status, 201);
   const item = (await created.json()) as ItemView;
   assert.equal(item.status, 'idea');
@@ -48,7 +50,7 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   const { events } = await get<Detail>(`/api/items/${item.id}`);
   assert.deepEqual(
     events.filter((event) => event.kind === 'aviso').map((event) => event.detail),
-    ['Formato sin plantilla: no hay una plantilla para story.'],
+    ['Formato sin plantilla: el perfil squai no tiene una plantilla para story.'],
   );
 
   // Cuando aparece la plantilla, se produce a mano.
@@ -61,7 +63,7 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   assert.equal((ctx.store.getItem(item.id) as Item).status, 'revision');
 });
 
-test('el planner solo enumera los formatos con plantilla y sus ideas de un formato sin plantilla quedan como idea', async () => {
+test('el planner solo enumera los formatos con plantilla y descarta sus ideas de un formato sin plantilla', async () => {
   const prompts: string[] = [];
   const idea = (format: string, day: number) => ({
     title: `Idea ${format}`,
@@ -83,9 +85,10 @@ test('el planner solo enumera los formatos con plantilla y sus ideas de un forma
   await ctx.queue.work();
 
   assert.match(prompts[0], /\nFormatos: post, carrusel, reel\.\n/);
-  const [story, post] = ['Idea story', 'Idea post'].map((title) => ctx.store.listItems().find((item) => item.title === title) as Item);
-  assert.equal(story.status, 'idea');
-  assert.equal(post.status, 'produciendo');
+  assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.status]), [['Idea post', 'produciendo']]);
+  const plan = ctx.store.listJobs().find((job) => job.action === 'plan');
+  const discarded = ctx.store.listJobEvents(plan?.id as string).find((event) => event.name === 'Ideas descartadas');
+  assert.match(discarded?.body ?? '', /"Idea story" con formato "story", sin template en Squai/);
 });
 
 test('un reel con video grabado sin plantilla de video grabado recibe el mismo tratamiento', async () => {
@@ -106,4 +109,36 @@ test('un reel con video grabado sin plantilla de video grabado recibe el mismo t
   await send('PUT', '/api/files/templates/video-hyperframes.html', { content: video });
   assert.equal((await send('POST', `/api/items/${reel.id}/run`, { action: 'produce' })).status, 200);
   assert.equal(ctx.store.listJobs().length, 1);
+});
+
+test('los formatos sin plantilla son los del perfil pedido: un perfil nuevo solo trae el marco del reel animado', async () => {
+  const { get, send, ctx } = await harness();
+  profiles.create(ctx, { name: 'Acme', type: 'empresa' });
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=acme')).missing, [
+    { format: 'post', footage: false },
+    { format: 'carrusel', footage: false },
+    { format: 'reel', footage: true },
+    { format: 'story', footage: false },
+  ]);
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
+  assert.equal((await send('GET', '/api/templates?profile=nadie')).status, 404);
+});
+
+test('la vista previa y la muestra de un template usan los tokens del perfil del template', async () => {
+  const { send, ctx, compositions } = await harness();
+  profiles.create(ctx, { name: 'Acme', type: 'empresa', copyFrom: 'squai' });
+  const acme = ctx.workspace.profile('acme');
+  acme.write('templates', 'tokens.css', ':root { --acme-tinta: #123456; }\n', 'archivos');
+  const editorial = acme.read('templates', 'editorial.html') as string;
+  const preview = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '', profile: 'acme' })).json()) as {
+    slides: string[];
+  };
+  assert.match(preview.slides[0], /--acme-tinta/);
+  const squai = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '' })).json()) as { slides: string[] };
+  assert.doesNotMatch(squai.slides[0], /--acme-tinta/);
+
+  const marco = acme.read('templates', 'reel-marco.html') as string;
+  assert.equal((await send('POST', '/api/templates/sample', { content: marco, service: '', profile: 'acme' })).status, 200);
+  assert.match(compositions[0].tokens, /--acme-tinta/);
+  assert.equal((await send('POST', '/api/templates/preview', { content: editorial, profile: 'nadie' })).status, 404);
 });

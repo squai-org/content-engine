@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { type LogEntry, logLine } from '../src/server/domain.ts';
+import { squaiInstagram } from '../src/server/channels.ts';
+import { type Channel, type LogEntry, logLine } from '../src/server/domain.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -198,7 +199,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
     IG_GRAPH_URL: 'https://graph.test',
   });
   const item = ctx.store.createItem({ title: 'Publicada', format: 'post' });
-  ctx.store.updateItem(item.id, { permalink: 'https://instagram.com/p/mia' });
+  ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/mia' });
   const instagram = graphInstagram({
     ...ctx,
     fetch: (async (input: string | URL | Request) => {
@@ -215,7 +216,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
       return Response.json({ username: 'heysquai', followers_count: 1, media_count: 2 });
     }) as typeof fetch,
   });
-  await instagram.insights();
+  await instagram.insights(squaiInstagram(ctx) as Channel);
 
   const app = createApp(ctx);
   const cookie = await login(app);

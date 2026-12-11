@@ -4,6 +4,7 @@
 // del animador van aquí porque sin ellos el reel animado no se puede hacer; viven en `initial/`.
 
 import { readFileSync } from 'node:fs';
+import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
 
 const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
@@ -26,6 +27,34 @@ ${body}
 `;
 
 const base = (title: string, purpose: string) => `# ${title}\n\n${purpose}\n`;
+
+/** La carpeta de squai. */
+const squai = profileDir(SQUAI.id);
+
+/**
+ * Los archivos mínimos de un perfil, empresa o persona: lo demás (estrategia, que es opcional,
+ * fichas de servicio, taxonomía y templates propios) lo escribe cada quien. Ruta relativa → contenido.
+ */
+export function profileFiles(id: string): Record<string, string> {
+  const dir = profileDir(id);
+  return {
+    [`${dir}/ficha.md`]: base('Ficha', 'Quién es el perfil: voz propia, temas, credenciales reales y lo que nunca dice.'),
+    [`${dir}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla el perfil: personalidad, vocabulario y tono según el momento del lector.'),
+    [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
+    [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
+    [`${dir}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
+    [`${dir}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+    [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
+  };
+}
+
+/**
+ * El marco del reel animado de squai: el de todos con su marca en la escena de cierre. Un perfil nuevo nace
+ * con el marco sin marca, para no publicar con la de otro; la suya la agrega quien lo edita.
+ */
+const SQUAI_MARCO = initial('reel-marco.html')
+  .replace('<!-- logo -->', initial('logo-squai.html').trim())
+  .replace('<!-- pie -->', '<div id="closing-foot"><span>squai.io</span><span>@heysquai</span></div>');
 
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
@@ -56,7 +85,7 @@ export const INITIAL_FILES: Record<string, string> = {
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
-Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
+Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
 
 ## planner
 
@@ -78,12 +107,16 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 
 - reel: sistema-de-video.md, aprendizajes.md, animador-reel
 `,
-  'bases/estrategia.md': base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
-  'bases/voz-y-tono.md': base('Voz y tono', 'Cómo habla la marca: personalidad, vocabulario y tono según el momento del lector.'),
-  'bases/icp.md': base('Cliente ideal', 'A quién le habla la marca, qué vive y qué le preocupa.'),
-  'bases/research.md': base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-  'bases/sistema-de-diseno.md': base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
-  'bases/sistema-de-video.md': base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
-  'templates/reel-marco.html': initial('reel-marco.html'),
+  [`${squai}/estrategia.md`]: base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
+  ...profileFiles(SQUAI.id),
   '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
+  'redes/instagram.md': `# Instagram
+
+Reglas de la red, iguales para todos los perfiles que publican en ella.
+
+- Formatos: post, carrusel, reel y story.
+- El copy tiene máximo ${MAX_CAPTION} caracteres y 30 hashtags.
+- Antes de "más" se ven las primeras líneas: ahí va lo que engancha.
+- Los enlaces del copy no se pueden abrir: la llamada a la acción es escribir la palabra de CTA por mensaje directo.
+`,
 };

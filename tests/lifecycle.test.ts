@@ -8,7 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { copies, login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja produciendo', () => {
   const { ctx } = setup(async () => proposal);
@@ -56,7 +56,7 @@ test('pedir ajustes encola la ejecución del revisor una sola vez', async () => 
 test('mientras el agente trabaja el contenido queda bloqueado, la fecha no', () => {
   const { ctx } = setup(async () => proposal);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
-  rejects(() => lifecycle.edit(ctx, pieza.id, { copy: 'otro' }), 409, /produciendo/);
+  rejects(() => lifecycle.edit(ctx, pieza.id, { message: 'otro' }), 409, /produciendo/);
   const when = new Date(ctx.now().getTime() + 86400000).toISOString();
   assert.equal(lifecycle.edit(ctx, pieza.id, { scheduled_at: when }).scheduled_at, when);
   assert.equal(lifecycle.edit(ctx, pieza.id, { title: 'x' }).title, 'x');
@@ -102,7 +102,7 @@ test('publicar deja la pieza publicada o en error, y bloquea la fecha', async ()
   await lifecycle.publishDue(ctx);
   const done = ctx.store.getItem(ok.id) as Item;
   assert.equal(done.status, 'publicada');
-  assert.equal(done.permalink, 'https://instagram.com/p/x');
+  assert.equal(ctx.store.listPublications(ok.id)[0].permalink, 'https://instagram.com/p/x');
   assert.equal(instagram.published.length, 1);
   rejects(() => lifecycle.edit(ctx, ok.id, { scheduled_at: new Date().toISOString() }), 409, /publicada/);
 
@@ -224,7 +224,7 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
 
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
   const edit = {
-    copy: 'Un agente decide solo.',
+    copies: copies('Un agente decide solo.'),
     cta_word: 'LISTA',
     template: 'video-hyperframes.html',
     script: 'Guion corregido.',
@@ -244,6 +244,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   );
   await ctx.queue.work();
   const produced = ctx.store.getItem(reel.id) as Item;
+  const [copyProduced] = ctx.store.listPublications(reel.id);
   assert.equal(produced.status, 'revision');
   assert.equal(produced.iteration, 1);
   writeAssets(ctx, produced);
@@ -260,7 +261,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   const after = ctx.store.getItem(reel.id) as Item;
   assert.equal(after.status, 'revision');
   assert.equal(after.iteration, 1);
-  assert.equal(after.copy, produced.copy);
+  assert.equal(ctx.store.listPublications(reel.id)[0].copy, copyProduced.copy);
   assert.deepEqual(after.assets, produced.assets);
   assert.deepEqual(after.spec, produced.spec);
   assert.ok(produced.assets.every((asset) => media.has(asset)));
@@ -312,7 +313,7 @@ test('con una versión producida el formato ya no cambia', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
   rejects(() => lifecycle.edit(ctx, pieza.id, { format: 'post' }), 409, /formato/);
-  assert.equal(lifecycle.edit(ctx, pieza.id, { format: 'carrusel', copy: 'nuevo' }).copy, 'nuevo');
+  assert.equal(lifecycle.edit(ctx, pieza.id, { format: 'carrusel', message: 'nuevo' }).message, 'nuevo');
 });
 
 test('pedir ajustes encola al revisor aunque la automatización esté apagada', async () => {
@@ -383,7 +384,7 @@ test('una ejecución cancelada no guarda contenido', async () => {
   const after = ctx.store.getItem(pieza.id) as Item;
   assert.equal(rendered.length, proposal.slides.length);
   assert.equal(after.status, 'idea');
-  assert.equal(after.copy, '');
+  assert.equal(ctx.store.listPublications(pieza.id)[0].copy, '');
   assert.deepEqual(after.assets, []);
   assert.equal(after.iteration, 0);
 });

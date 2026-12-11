@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  type Account,
   type Action,
   type Annotation,
+  type Channel,
+  type ChannelKey,
   DAY_MS,
   DEFAULT_PLANNING,
-  DEFAULT_TAXONOMY,
   type Hook,
   type Item,
   type ItemEvent,
@@ -17,18 +19,25 @@ import {
   type LogEntry,
   type LogLevel,
   type LogQuery,
+  isConnected,
+  type Network,
   type NewItem,
   type Planning,
+  type Profile,
+  type Publication,
+  type PublicationStatus,
+  type PublishedLink,
+  type ProfileIdentity,
   type RegenerationTarget,
+  SQUAI,
   type Spec,
   type Status,
-  type Taxonomy,
   type Usage,
 } from './domain.ts';
 
 
-/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto. */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem>;
+/** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string };
 
 type Row = Record<string, unknown>;
 
@@ -43,16 +52,13 @@ CREATE TABLE IF NOT EXISTS items (
   service TEXT NOT NULL DEFAULT '',
   funnel TEXT NOT NULL DEFAULT '',
   cta TEXT NOT NULL DEFAULT '',
-  network TEXT NOT NULL DEFAULT 'instagram',
   scheduled_at TEXT,
   status TEXT NOT NULL DEFAULT 'idea',
-  copy TEXT NOT NULL DEFAULT '',
   spec TEXT,
   assets TEXT NOT NULL DEFAULT '[]',
   notes TEXT NOT NULL DEFAULT '',
   annotations TEXT NOT NULL DEFAULT '[]',
   iteration INTEGER NOT NULL DEFAULT 0,
-  permalink TEXT,
   error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -101,6 +107,37 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('empresa', 'persona'))
+);
+CREATE TABLE IF NOT EXISTS channels (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile_id TEXT NOT NULL REFERENCES profiles (id),
+  network TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  username TEXT NOT NULL DEFAULT '',
+  avatar TEXT NOT NULL DEFAULT '',
+  token TEXT NOT NULL DEFAULT '',
+  expires_at INTEGER,
+  created_at TEXT NOT NULL,
+  UNIQUE (profile_id, network)
+);
+CREATE TABLE IF NOT EXISTS publications (
+  item_id TEXT NOT NULL,
+  profile_id TEXT NOT NULL,
+  network TEXT NOT NULL,
+  copy TEXT NOT NULL DEFAULT '',
+  first_comment TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'programada',
+  permalink TEXT,
+  error TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, profile_id, network)
+);
 CREATE TABLE IF NOT EXISTS logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at TEXT NOT NULL,
@@ -130,7 +167,16 @@ CREATE TABLE IF NOT EXISTS learnings (
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
 const LEGACY_LEARNINGS_IMPORTED = 'aprendizajes.importados';
 
-const MAX_EVENT_BODY = 20000;
+/** La clave en settings de la planificación de un perfil. */
+function planningKey(profile: string): string {
+  return `planning:${profile}`;
+}
+
+/** La clave en settings de los perfiles que tiene en cuenta el planner. */
+const PLANNER_PROFILES = 'planner.profiles';
+
+/** Tope de lo que se guarda de cada evento; el prompt trae las bases y skills del perfil y debe caber entero. */
+const MAX_EVENT_BODY = 40000;
 
 /** Columnas de uso de `jobs`, que se suman intento a intento. `session_id` guarda la del último. */
 const USAGE_SUMS = [
@@ -152,6 +198,9 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts'] as const;
+export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
+
 const KEEP_JOBS = 300;
 const LOG_RETENTION_MS = 30 * DAY_MS;
 const LOG_LIMIT = 200;
@@ -170,13 +219,10 @@ const ITEM_COLUMNS = [
   'cta_word',
   'conversions',
   'scheduled_at',
-  'copy',
   'spec',
   'assets',
   'annotations',
   'iteration',
-  'permalink',
-  'first_comment',
   'footage',
   'keep_visible',
 ] as const;
@@ -200,12 +246,16 @@ function toLog(row: Row): LogEntry {
 }
 
 function toLearning(row: Row): Learning {
-  const { scope, scope_value, ...rest } = row;
-  return { ...(rest as unknown as Learning), scope: { kind: scope, value: scope_value } as LearningScope };
+  const { scope, scope_value, profiles, ...rest } = row;
+  return {
+    ...(rest as unknown as Learning),
+    scope: { kind: scope, value: scope_value } as LearningScope,
+    profiles: JSON.parse(profiles as string) as string[],
+  };
 }
 
 /** Lo que se puede cambiar de un aprendizaje. */
-export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'promoted_to' | 'merged_into'>>;
+export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'profiles' | 'status' | 'promoted_to' | 'merged_into'>>;
 
 function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
@@ -217,8 +267,7 @@ function toHook(row: Row): Hook {
  * el siguiente arranque vuelve a migrar.
  */
 export function addColumn(db: DatabaseSync, table: string, name: string, ddl: string, backfill?: () => void): void {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Row[];
-  if (columns.some((column) => column.name === name)) return;
+  if (hasColumn(db, table, name)) return;
   db.exec('BEGIN');
   try {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${ddl}`.trim());
@@ -230,10 +279,31 @@ export function addColumn(db: DatabaseSync, table: string, name: string, ddl: st
   }
 }
 
+function hasColumn(db: DatabaseSync, table: string, name: string): boolean {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Row[]).some((column) => column.name === name);
+}
+
+/** Quita las columnas que la tabla todavía tenga, todas en una sola transacción. */
+function dropColumns(db: DatabaseSync, table: string, names: string[]): void {
+  db.exec('BEGIN');
+  try {
+    for (const name of names) if (hasColumn(db, table, name)) db.exec(`ALTER TABLE ${table} DROP COLUMN ${name}`);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
+const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
+
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
-  addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
+  // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
+  const legacy = hasColumn(db, 'items', 'copy');
+  if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
@@ -247,13 +317,79 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     }
   });
   for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
+  // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
+  addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
+  // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
+  // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
+  addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
+    if (!legacy) return;
+    db.prepare(
+      `INSERT OR IGNORE INTO publications (item_id, profile_id, network, copy, first_comment, status, permalink, created_at, updated_at)
+       SELECT id, profile_id, 'instagram', copy, first_comment,
+              CASE status WHEN 'publicada' THEN 'publicada' WHEN 'publicando' THEN 'publicando' ELSE 'programada' END,
+              permalink, created_at, updated_at
+       FROM items`,
+    ).run();
+  });
+  // Con las publicaciones ya completas, la pieza suelta lo que ahora vive en ellas.
+  if (legacy) dropColumns(db, 'items', LEGACY_ITEM_COLUMNS);
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
   }
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
   addColumn(db, 'jobs', 'target', '');
+  // La foto del perfil sale de su canal: la columna de antes sobra.
+  dropColumns(db, 'profiles', ['avatar']);
+  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type) VALUES (?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type);
+  // La planificación que la versión anterior guardaba para todo pasa a ser la de squai y la clave vieja se borra.
+  db.exec('BEGIN');
+  try {
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
+    db.exec("DELETE FROM settings WHERE key = 'planning'");
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   const now = () => clock().toISOString();
+
+  /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
+  function listPublications(itemId: string): Publication[] {
+    return db
+      .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
+      .all(itemId) as unknown as Publication[];
+  }
+
+  /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
+  function listChannels(profile?: string): Channel[] {
+    const rows = (
+      profile === undefined
+        ? db.prepare('SELECT * FROM channels ORDER BY id').all()
+        : db.prepare('SELECT * FROM channels WHERE profile_id = ? ORDER BY id').all(profile)
+    ) as Row[];
+    return rows.map((row) => ({
+      id: Number(row.id),
+      profile_id: String(row.profile_id),
+      network: row.network as Network,
+      accountId: String(row.account_id),
+      username: String(row.username),
+      avatar: String(row.avatar),
+      token: String(row.token),
+      expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+    }));
+  }
+
+  function withChannels(row: Row): Profile {
+    const connected = listChannels(String(row.id)).filter((channel) => isConnected(channel, clock()));
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      type: row.type as Profile['type'],
+      avatar: connected[0]?.avatar ?? '',
+      active: connected.length > 0,
+    };
+  }
 
   function getItem(id: string): Item | null {
     const row = db.prepare('SELECT * FROM items WHERE id = ?').get(id) as Row | undefined;
@@ -299,14 +435,21 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     getSetting,
     setSetting,
 
-    createItem(input: ItemSeed): Item {
+    deleteSetting(key: string): void {
+      db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+    },
+
+    /** Guarda la pieza con una publicación por canal, cada una con el primer comentario pedido; sin canales, solo el Instagram de su perfil dueño. */
+    createItem(input: ItemSeed, channels?: ChannelKey[]): Item {
       const id = randomUUID();
       const at = now();
+      const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
+        owner,
         input.title,
         input.message ?? '',
         input.pillar ?? '',
@@ -320,6 +463,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         at,
         at,
       );
+      const publish = db.prepare(
+        'INSERT INTO publications (item_id, profile_id, network, first_comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      for (const channel of channels ?? [{ profile_id: owner, network: 'instagram' }]) {
+        publish.run(id, channel.profile_id, channel.network, input.first_comment ?? '', at, at);
+      }
       addEvent(id, 'creada');
       return getItem(id) as Item;
     },
@@ -401,10 +550,49 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     deleteItem(id: string): void {
       db.prepare('DELETE FROM items WHERE id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
         id,
       );
+    },
+
+    listPublications,
+
+    /** Cuántas publicaciones del canal están en el estado. */
+    /** El permalink de cada publicación que ya salió: con él la analítica reconoce la pieza en la red. */
+    listPermalinks(): PublishedLink[] {
+      return db.prepare('SELECT item_id, permalink FROM publications WHERE permalink IS NOT NULL').all() as PublishedLink[];
+    },
+
+    countPublications(profile: string, network: Network, status: PublicationStatus): number {
+      const row = db
+        .prepare('SELECT COUNT(*) AS total FROM publications WHERE profile_id = ? AND network = ? AND status = ?')
+        .get(profile, network, status) as { total: number };
+      return row.total;
+    },
+
+    /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */
+    addPublication(itemId: string, profile: string, network: Network, text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {}): void {
+      const at = now();
+      db.prepare(
+        `INSERT INTO publications (item_id, profile_id, network, copy, first_comment, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(itemId, profile, network, text.copy ?? '', text.first_comment ?? '', at, at);
+    },
+
+    /** Desactiva la pieza en el canal: su publicación se borra. */
+    removePublication(itemId: string, profile: string, network: Network): void {
+      db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+    },
+
+    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
+      const columns = PUBLICATION_COLUMNS.filter((column) => column in patch);
+      db.prepare(
+        `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
+         WHERE item_id = ? AND profile_id = ? AND network = ?`,
+      ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
+      return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 
     listEvents(itemId: string): ItemEvent[] {
@@ -686,13 +874,19 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM logs WHERE at < ?').run(new Date(clock().getTime() - LOG_RETENTION_MS).toISOString());
     },
 
-    addLearning(input: { text: string; scope: LearningScope; status: LearningStatus; item_id: string | null }): Learning {
+    addLearning(input: {
+      text: string;
+      scope: LearningScope;
+      profiles?: string[];
+      status: LearningStatus;
+      item_id: string | null;
+    }): Learning {
       const at = now();
       const { lastInsertRowid } = db
         .prepare(
-          'INSERT INTO learnings (text, scope, scope_value, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO learnings (text, scope, scope_value, profiles, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(input.text, input.scope.kind, input.scope.value, input.status, input.item_id, at, at);
+        .run(input.text, input.scope.kind, input.scope.value, JSON.stringify(input.profiles ?? []), input.status, input.item_id, at, at);
       return getLearning(Number(lastInsertRowid)) as Learning;
     },
 
@@ -710,8 +904,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     updateLearning(id: number, patch: LearningPatch): Learning {
-      const { scope, ...rest } = patch;
-      const fields: Record<string, unknown> = { ...rest, ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}) };
+      const { scope, profiles, ...rest } = patch;
+      const fields: Record<string, unknown> = {
+        ...rest,
+        ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}),
+        ...(profiles ? { profiles: JSON.stringify(profiles) } : {}),
+      };
       const columns = Object.keys(fields);
       db.prepare(`UPDATE learnings SET ${columns.map((column) => `${column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(
         ...(columns.map((column) => fields[column]) as (string | number | null)[]),
@@ -743,12 +941,58 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return texts.length;
     },
 
-    getTaxonomy(): Taxonomy {
-      return { ...DEFAULT_TAXONOMY, ...getSetting<Partial<Taxonomy>>('taxonomy', {}) };
+    /** Los perfiles por nombre, con la foto y el estado que salen de sus canales. */
+    listProfiles(): Profile[] {
+      return (db.prepare('SELECT id, name, type FROM profiles ORDER BY name').all() as Row[]).map((row) => withChannels(row));
     },
 
-    getPlanning(): Planning {
-      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>('planning', {}) };
+    getProfile(id: string): Profile | null {
+      const row = db.prepare('SELECT id, name, type FROM profiles WHERE id = ?').get(id) as Row | undefined;
+      return row ? withChannels(row) : null;
+    },
+
+    createProfile(profile: ProfileIdentity): void {
+      db.prepare('INSERT INTO profiles (id, name, type) VALUES (?, ?, ?)').run(profile.id, profile.name, profile.type);
+    },
+
+    listChannels,
+
+    getChannel(profile: string, network: Network): Channel | null {
+      return listChannels(profile).find((channel) => channel.network === network) ?? null;
+    },
+
+    /** Guarda la cuenta que se conectó como el canal del perfil en esa red; reconectar la reemplaza. */
+    saveChannel(profile: string, network: Network, account: Account): Channel {
+      db.prepare(
+        `INSERT INTO channels (profile_id, network, account_id, username, avatar, token, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (profile_id, network) DO UPDATE SET account_id = excluded.account_id, username = excluded.username,
+           avatar = excluded.avatar, token = excluded.token, expires_at = excluded.expires_at`,
+      ).run(profile, network, account.accountId, account.username, account.avatar, account.token, account.expiresAt, now());
+      return listChannels(profile).find((channel) => channel.network === network) as Channel;
+    },
+
+    /** El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. */
+    disconnectChannel(profile: string, network: Network): void {
+      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
+    },
+
+    /** Cuántas piezas y en qué horarios planifica el perfil; lo que no guardó toma el valor por defecto. */
+    getPlanning(profile = SQUAI.id): Planning {
+      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
+    },
+
+    setPlanning(profile: string, planning: Planning): void {
+      setSetting(planningKey(profile), planning);
+    },
+
+    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
+    getPlannerProfiles(): string[] {
+      return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
+    },
+
+    setPlannerProfiles(profiles: string[]): void {
+      setSetting(PLANNER_PROFILES, profiles);
     },
 
     close(): void {

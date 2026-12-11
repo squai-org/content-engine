@@ -2,16 +2,22 @@ import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, 
 
 export type {
   Allowed,
+  AppView,
   Annotation,
   AnnotationTarget,
   AppStatus,
-  ConnectionInfo,
+  ChannelInfo,
+  ChannelKey,
+  ChannelOption,
   DiffLine,
   FileVersion,
   Format,
+  GridFilter,
   Hook,
   InsightsView,
+  ItemChannel,
   ItemEvent,
+  FileLink,
   ItemView,
   Job,
   JobEvent,
@@ -27,6 +33,13 @@ export type {
   PerformanceGroup,
   RankedPiece,
   Planning,
+  PlannerProfiles,
+  Network,
+  Profile,
+  ProfileIdentity,
+  ProfileType,
+  Publication,
+  PublicationStatus,
   ServerSample,
   ServerSnapshot,
   Slide,
@@ -37,6 +50,8 @@ export type {
   VersionOrigin,
 } from '../server/domain.ts';
 export {
+  canActivate,
+  channelId,
   conversionsSummary,
   currentFigures,
   DAY_MS,
@@ -45,13 +60,17 @@ export {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  inGrid,
   interactionsOf,
   isVideo,
   localClock,
   LOG_LEVELS,
   logLine,
   MAX_CAPTION,
+  NETWORK_LABEL,
   PERFORMANCE_DIMENSIONS,
+  ruleFile,
+  SQUAI,
   toZonedInput,
   zonedToUtc,
 } from '../server/domain.ts';
@@ -82,6 +101,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   carrusel: 'Carrusel',
   reel: 'Reel',
   story: 'Story',
+  texto: 'Texto',
 };
 /** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
 export function usd(amount: number): string {
@@ -124,6 +144,11 @@ export class ApiError extends Error {
     this.status = status;
     this.data = data;
   }
+}
+
+/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de squai. */
+export function inProfile(path: string, profile?: string): string {
+  return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {

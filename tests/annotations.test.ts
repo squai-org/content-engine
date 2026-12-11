@@ -8,7 +8,7 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { addColumn, createStore } from '../src/server/db.ts';
 import { type ItemView, unrequestedSlideChanges } from '../src/server/domain.ts';
-import { login, proposal, setup, slide } from './support.ts';
+import { activate, copies, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
   ...proposal,
@@ -19,10 +19,11 @@ async function inReview(executor: Executor) {
   const { ctx } = setup(executor);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
+  activate(ctx);
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
   });
   const { id } = (await created.json()) as { id: string };
   await ctx.queue.work();
@@ -107,7 +108,7 @@ test('sin cambios fuera de lo anotado no hay aviso', async () => {
     calls += 1;
     const slides = structuredClone(fourSlides.slides);
     if (calls > 1) slides[1].title = 'Título nuevo';
-    return { ...fourSlides, slides, copy: calls > 1 ? 'Copy nuevo.' : fourSlides.copy };
+    return { ...fourSlides, slides, copies: calls > 1 ? copies('Copy nuevo.') : fourSlides.copies };
   });
   await patch({ status: 'ajustes', annotations: [{ target: 2, text: 'Otro título.' }] });
   await ctx.queue.work();

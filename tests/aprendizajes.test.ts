@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
+import { createStore } from '../src/server/db.ts';
+import { forTarget } from '../src/server/learnings.ts';
 import { createContext } from '../src/server/wiring.ts';
 import type { Learning } from '../src/server/domain.ts';
-import { login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 /**
  * App con un revisor falso que propone `learning` (y su alcance) en cada ajuste. Guarda los
@@ -22,7 +28,8 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
   const call = (path: string, method = 'GET', body?: unknown) =>
     app.request(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const produce = async (format = 'carrusel', service = 'Grow') => {
-    const created = await call('/items', 'POST', { title: `Pieza ${format}`, format, service });
+    activate(ctx);
+    const created = await call('/items', 'POST', { profile_id: 'squai', title: `Pieza ${format}`, format, service });
     const { id } = (await created.json()) as { id: string };
     await ctx.queue.work();
     return id;
@@ -214,4 +221,75 @@ test('los aprendizajes de la base de antes se importan al arrancar como aprobado
       ['Evitar la palabra revolución.', 'aprobado', 'global'],
     ],
   );
+});
+
+test('un aprendizaje restringido a otro perfil no llega a las piezas ni al planner de squai; sin perfiles llega a todos', async () => {
+  const { call, adjust, produce, pending, inputs } = await harness('Cerrar cada lámina con una pregunta corta.', 'global');
+  await call('/profiles', 'POST', { name: 'José', type: 'persona' });
+  await adjust('carrusel');
+  const [entry] = await pending();
+  assert.deepEqual(entry.profiles, ['squai']);
+  const approved = await call(`/aprendizajes/${entry.id}/aprobar`, 'POST', { scope: 'global', profiles: ['jose'] });
+  assert.equal(approved.status, 200);
+  assert.deepEqual(((await approved.json()) as Learning).profiles, ['jose']);
+
+  inputs.length = 0;
+  await produce('carrusel');
+  await call('/hooks/parrilla-semanal/fire', 'POST');
+  for (const input of inputs) assert.doesNotMatch(input.prompt, /Cerrar cada lámina/);
+
+  const opened = await call(`/aprendizajes/${entry.id}`, 'PATCH', { profiles: [] });
+  assert.deepEqual(((await opened.json()) as Learning).profiles, []);
+  inputs.length = 0;
+  await produce('carrusel');
+  await call('/hooks/parrilla-semanal/fire', 'POST');
+  assert.ok(inputs.length >= 2);
+  for (const input of inputs) assert.match(input.prompt, /Cerrar cada lámina/);
+});
+
+test('la lista de un perfil trae los aprendizajes sin perfiles y los suyos; un perfil que no existe se rechaza', async () => {
+  const { ctx, call } = await harness();
+  await call('/profiles', 'POST', { name: 'José', type: 'persona' });
+  const add = (text: string, profiles: string[]) =>
+    ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profiles, status: 'pendiente', item_id: null });
+  add('Para todos los perfiles.', []);
+  add('Solo de squai.', ['squai']);
+  const jose = add('Solo de José.', ['jose']);
+  const texts = async (path: string) =>
+    ((await (await call(path)).json()) as { learnings: Learning[] }).learnings.map((entry) => entry.text).sort();
+
+  assert.deepEqual(await texts('/aprendizajes?profile=jose'), ['Para todos los perfiles.', 'Solo de José.']);
+  assert.deepEqual(await texts('/aprendizajes?profile=squai'), ['Para todos los perfiles.', 'Solo de squai.']);
+  assert.equal((await texts('/aprendizajes')).length, 3);
+  assert.equal((await call('/aprendizajes?profile=nadie')).status, 404);
+
+  const rejected = await call(`/aprendizajes/${jose.id}/aprobar`, 'POST', { scope: 'global', profiles: ['nadie'] });
+  assert.equal(rejected.status, 400);
+  assert.match(((await rejected.json()) as { error: string }).error, /nadie/);
+});
+
+test('los aprendizajes de antes de los perfiles quedan sin perfiles y siguen llegando a las piezas de todos', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-aprendizajes-')), 'content.db');
+  const old = new DatabaseSync(path);
+  old.exec(`
+    CREATE TABLE learnings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'global',
+      scope_value TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, item_id TEXT, promoted_to TEXT NOT NULL DEFAULT '',
+      merged_into INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    INSERT INTO learnings (text, scope, scope_value, status, created_at, updated_at) VALUES
+      ('Nunca prometer resultados.', 'global', '', 'aprobado', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'),
+      ('Cerrar con una pregunta.', 'formato', 'carrusel', 'aprobado', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
+  `);
+  old.close();
+
+  for (let start = 0; start < 2; start++) {
+    const store = createStore(path);
+    assert.deepEqual(store.listLearnings().map((entry) => entry.profiles), [[], []]);
+    assert.deepEqual(forTarget(store, { profile_id: 'otro', format: 'carrusel', service: '' }), [
+      'Nunca prometer resultados.',
+      'Cerrar con una pregunta.',
+    ]);
+    assert.deepEqual(forTarget(store, { profile_id: 'squai', format: 'post', service: '' }), ['Nunca prometer resultados.']);
+  }
 });

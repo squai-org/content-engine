@@ -3,15 +3,30 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  AWAITING_APPROVAL,
+  awaitingApproval,
+  isVisual,
+  type ChannelCopy,
   DAY_MS,
   type Allowed,
+  type Channel,
+  type ChannelKey,
   annotationLabel,
   annotationList,
   annotationUnit,
+  canActivate,
+  type ChannelOption,
+  type Format,
+  formatFits,
+  isConnected,
   type Item,
   type ItemView,
   type Job,
   hasRecordedVideo,
+  isNetwork,
+  NETWORK_LABEL,
+  type Network,
+  type Publication,
   isRecompose,
   needLabel,
   RECOMPOSE,
@@ -22,8 +37,9 @@ import {
   type Status,
   templateNeed,
 } from './domain.ts';
-import type { Published } from './instagram.ts';
+import * as channels from './channels.ts';
 import { type Files, mediaFolder } from './media.ts';
+import { ChannelDisconnected, type Published } from './networks.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
@@ -79,11 +95,12 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** El motivo por el que la pieza no se puede producir, o null si hay una plantilla utilizable. */
+/** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
+  if (!isVisual(item.format)) return null;
   const need = templateNeed(item);
-  if (ctx.workspace.templatesFor(need).length) return null;
-  return `Formato sin plantilla: no hay una plantilla para ${needLabel(need)}.`;
+  if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
+  return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
 }
 
 function agentFor(ctx: Context, action: Action): string {
@@ -110,9 +127,8 @@ function queueRun(
   return job;
 }
 
-export function create(ctx: Context, input: ItemSeed): Item {
-  let item = ctx.store.createItem(input);
-  if (input.first_comment) item = ctx.store.updateItem(item.id, { first_comment: input.first_comment });
+export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): Item {
+  let item = ctx.store.createItem(input, channels);
   if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);
   return ctx.store.getItem(item.id) as Item;
@@ -157,6 +173,9 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
+    const format = patch.format as Format;
+    const misfit = key === 'format' && ctx.store.listPublications(id).find((publication) => !formatFits(format, publication.network));
+    if (misfit) throw new LifecycleError(`El formato ${format} no sale en ${NETWORK_LABEL[misfit.network]}.`, 409);
   }
   const moved = status && status !== item.status ? status : null;
   if (moved) {
@@ -179,6 +198,13 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
+  // Aprobar de nuevo vuelve a programar las publicaciones que fallaron; las que salieron no se repiten.
+  if (moved === 'aprobada') {
+    for (const publication of ctx.store.listPublications(id)) {
+      if (publication.status !== 'error') continue;
+      ctx.store.updatePublication(id, publication.profile_id, publication.network, { status: 'programada', error: null });
+    }
+  }
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
@@ -189,9 +215,9 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
 export function allowed(item: Item): Allowed {
   const content = !CONTENT_LOCKED.includes(item.status);
   return {
-    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar.
+    // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar. Un texto es solo copy.
     moves: HUMAN_MOVES[item.status].filter(
-      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0)),
+      (to) => to === 'idea' || (item.iteration > 0 && (to !== 'aprobada' || item.assets.length > 0 || !isVisual(item.format))),
     ),
     runs: (['produce', 'revise'] as const).filter((action) => RUNNABLE_FROM[action].includes(item.status)),
     content,
@@ -204,13 +230,26 @@ export function allowed(item: Item): Allowed {
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(ctx: Pick<Context, 'workspace'>, item: Item): ItemView {
+export function view(ctx: Pick<Context, 'workspace' | 'store'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
   const can = allowed(item);
+  const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
+    owner: name(item.profile_id),
+    active_channels: ctx.store.listPublications(item.id).map((publication) => {
+      const channel = ctx.store.getChannel(publication.profile_id, publication.network);
+      return {
+        profile_id: publication.profile_id,
+        profile_name: name(publication.profile_id),
+        network: publication.network,
+        username: channel?.username ?? '',
+        avatar: channel?.avatar ?? '',
+        status: publication.status,
+      };
+    }),
   };
 }
 
@@ -295,47 +334,221 @@ export function runFailed(ctx: Context, job: Job, error: string): void {
   enter(ctx, item, 'error', error);
 }
 
-function published(ctx: Context, item: Item, result: Published): void {
-  ctx.store.updateItem(item.id, { permalink: result.permalink });
-  ctx.store.addEvent(item.id, 'publicada', result.permalink ?? result.id);
-  if (result.warning) {
-    ctx.store.addEvent(item.id, 'aviso', result.warning);
-    ctx.log.error('instagram.aviso', `Se publicó "${item.title}" con un problema: ${result.warning}`, { item_id: item.id });
-  }
-  enter(ctx, item, 'publicada');
+/** Dónde sale la publicación: el perfil en la red. */
+function where(ctx: Context, publication: Publication): string {
+  const name = ctx.store.getProfile(publication.profile_id)?.name ?? publication.profile_id;
+  return `${name} en ${NETWORK_LABEL[publication.network]}`;
 }
 
-function publishFailed(ctx: Context, item: Item, error: string): void {
-  ctx.log.error('instagram.publicar', `No se publicó "${item.title}": ${error}`, { item_id: item.id });
-  ctx.store.addEvent(item.id, 'error', error);
-  enter(ctx, item, 'error', error);
+/** Con un solo canal el texto queda como antes; con varios dice de qué canal habla. */
+function about(ctx: Context, item: Item, publication: Publication, text: string): string {
+  return ctx.store.listPublications(item.id).length > 1 ? `${where(ctx, publication)}: ${text}` : text;
+}
+
+function publicationDone(ctx: Context, item: Item, publication: Publication, result: Published): void {
+  ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
+    status: 'publicada',
+    permalink: result.permalink,
+    error: null,
+  });
+  ctx.store.addEvent(item.id, 'publicada', about(ctx, item, publication, result.permalink ?? result.id));
+  if (result.warning) {
+    ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, result.warning));
+    ctx.log.error(`${publication.network}.aviso`, `Se publicó "${item.title}" en ${where(ctx, publication)} con un problema: ${result.warning}`, {
+      item_id: item.id,
+    });
+  }
+}
+
+function publicationFailed(ctx: Context, item: Item, publication: Publication, error: string): void {
+  ctx.log.error(`${publication.network}.publicar`, `No se publicó "${item.title}" en ${where(ctx, publication)}: ${error}`, {
+    item_id: item.id,
+  });
+  ctx.store.addEvent(item.id, 'error', about(ctx, item, publication, error));
+  ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { status: 'error', error });
+}
+
+/** El canal de la publicación no está conectado: queda esperando reconexión, con un aviso la primera vez. */
+function publicationWaiting(ctx: Context, item: Item, publication: Publication): void {
+  ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { status: 'esperando-reconexion' });
+  if (publication.status === 'esperando-reconexion') return;
+  const text = `El canal ${where(ctx, publication)} está desconectado: la publicación espera a que se reconecte.`;
+  ctx.log.error(`${publication.network}.reconexion`, `"${item.title}": ${text}`, { item_id: item.id });
+  ctx.store.addEvent(item.id, 'aviso', text);
 }
 
 /**
- * Publica en la Cuenta de Instagram las piezas aprobadas cuya fecha llegó. La que venció hace
- * más de 24 horas pasa a error sin publicarse. Sin cuenta lista no toca nada.
+ * La pieza sigue a sus publicaciones: publicada cuando todas lo están, en error si alguna falló. Si alguna
+ * espera reconexión, la pieza vuelve a aprobada para salir cuando su canal se reconecte.
+ */
+function settle(ctx: Context, item: Item): void {
+  const publications = ctx.store.listPublications(item.id);
+  const failed = publications.filter((publication) => publication.status === 'error');
+  if (failed.length) {
+    const error = failed.map((publication) => about(ctx, item, publication, publication.error ?? '')).join('\n');
+    enter(ctx, item, 'error', error);
+  } else if (publications.every((publication) => publication.status === 'publicada')) {
+    enter(ctx, item, 'publicada');
+  } else if (item.status !== 'aprobada') {
+    ctx.store.setStatus(item.id, 'aprobada', null);
+  }
+}
+
+/**
+ * Publica las piezas aprobadas cuya fecha llegó: en cada canal conectado donde la publicación sigue
+ * programada o esperando reconexión, con el copy y el primer comentario de esa publicación. La que venció
+ * hace más de 24 horas pasa a error sin publicarse. Si el canal está desconectado, o la red dice que su
+ * token ya no sirve, la publicación queda esperando reconexión y los demás canales siguen su curso.
  */
 export async function publishDue(ctx: Context): Promise<void> {
-  if (!ctx.instagram.ready()) return;
   const now = ctx.now();
+  const media = mediaFolder(ctx.config);
   for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
-    if (now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS) {
-      publishFailed(ctx, item, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
-      continue;
+    const due: { publication: Publication; channel: Channel }[] = [];
+    for (const publication of ctx.store.listPublications(item.id)) {
+      if (publication.status !== 'programada' && publication.status !== 'esperando-reconexion') continue;
+      const channel = channels.connected(ctx, publication.profile_id, publication.network);
+      if (channel) due.push({ publication, channel });
+      else publicationWaiting(ctx, item, publication);
     }
-    const publishing = enter(ctx, item, 'publicando');
-    try {
-      const result = await ctx.instagram.publish({
-        format: publishing.format,
-        caption: publishing.copy,
-        firstComment: publishing.first_comment,
-        mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
+    if (!due.length) continue;
+    const stale = now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS;
+    const publishing = stale ? item : enter(ctx, item, 'publicando');
+    for (const { publication, channel } of due) {
+      if (stale) {
+        publicationFailed(ctx, item, publication, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
+        continue;
+      }
+      ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
+        status: 'publicando',
+        attempts: publication.attempts + 1,
       });
-      published(ctx, publishing, result);
-    } catch (error) {
-      publishFailed(ctx, publishing, message(error));
+      try {
+        const result = await ctx.networks[publication.network].publish(channel, {
+          format: publishing.format,
+          title: publishing.title,
+          caption: publication.copy,
+          firstComment: publication.first_comment,
+          mediaUrls: publishing.assets.map(media.publicUrl),
+          files: publishing.assets.map(media.path),
+        });
+        publicationDone(ctx, publishing, publication, result);
+      } catch (error) {
+        if (error instanceof ChannelDisconnected) {
+          ctx.store.disconnectChannel(publication.profile_id, publication.network);
+          publicationWaiting(ctx, publishing, publication);
+        } else {
+          publicationFailed(ctx, publishing, publication, message(error));
+        }
+      }
     }
+    const current = ctx.store.getItem(item.id);
+    if (current) settle(ctx, current);
   }
+}
+
+/**
+ * Vuelve a programar una publicación que falló, sin tocar las demás: los canales donde la pieza ya salió no
+ * se publican de nuevo. Si la pieza estaba en error vuelve a aprobada para que el programador la tome.
+ */
+export function retryPublication(ctx: Context, id: string, profile: string, network: Network): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  const publication = ctx.store
+    .listPublications(id)
+    .find((entry) => entry.profile_id === profile && entry.network === network);
+  if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
+  if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
+  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null });
+  ctx.store.addEvent(id, 'reintento', where(ctx, publication));
+  if (item.status === 'error') {
+    ctx.store.addEvent(id, 'estado', 'error → aprobada');
+    enter(ctx, item, 'aprobada');
+  }
+  return ctx.store.getItem(id) as Item;
+}
+
+/**
+ * Los canales donde la pieza puede salir: los del perfil dueño y, si es de una empresa, los de las personas,
+ * en las redes que admiten su formato. Primero los del dueño.
+ */
+export function channelOptions(ctx: Context, item: Item): ChannelOption[] {
+  const owner = ctx.store.getProfile(item.profile_id);
+  if (!owner) return [];
+  const profiles = ctx.store
+    .listProfiles()
+    .filter((profile) => canActivate(owner, profile))
+    .sort((a, b) => Number(b.id === owner.id) - Number(a.id === owner.id));
+  return profiles.flatMap((profile) =>
+    ctx.store
+      .listChannels(profile.id)
+      .filter((channel) => formatFits(item.format, channel.network))
+      .map((channel) => ({
+        profile_id: profile.id,
+        profile_name: profile.name,
+        network: channel.network,
+        username: channel.username,
+        avatar: channel.avatar,
+        connected: isConnected(channel, ctx.now()),
+      })),
+  );
+}
+
+/** La pieza cuyos canales se cambian: existe y su estado deja editar el contenido. */
+function channelsEditable(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!allowed(item).content) throw new LifecycleError(`La pieza está en ${item.status}; no se cambian sus canales.`, 409);
+  return item;
+}
+
+function publicationOf(ctx: Context, id: string, profile: string, network: Network): Publication {
+  const publication = ctx.store
+    .listPublications(id)
+    .find((entry) => entry.profile_id === profile && entry.network === network);
+  if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
+  return publication;
+}
+
+/** Activa la pieza en un canal conectado donde puede salir: queda una publicación vacía para su copy. */
+export function activateChannel(ctx: Context, id: string, profile: string, network: Network): Item {
+  const item = channelsEditable(ctx, id);
+  if (ctx.store.listPublications(id).some((entry) => entry.profile_id === profile && entry.network === network)) return item;
+  const owner = ctx.store.getProfile(item.profile_id);
+  const target = ctx.store.getProfile(profile);
+  if (!owner || !target) throw new LifecycleError('No existe ese perfil.', 404);
+  const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, item.format);
+  if (refused) throw new LifecycleError(refused, 409);
+  ctx.store.addPublication(id, profile, network);
+  ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
+  return item;
+}
+
+/** Desactiva la pieza en un canal donde todavía no salió; siempre le queda al menos uno. */
+export function deactivateChannel(ctx: Context, id: string, profile: string, network: Network): Item {
+  const item = channelsEditable(ctx, id);
+  const publication = publicationOf(ctx, id, profile, network);
+  if (publication.status === 'publicada' || publication.status === 'publicando') {
+    throw new LifecycleError('La pieza ya salió en ese canal.', 409);
+  }
+  if (ctx.store.listPublications(id).length === 1) throw new LifecycleError('La pieza necesita al menos un canal.', 409);
+  ctx.store.removePublication(id, profile, network);
+  ctx.store.addEvent(id, 'canal', `Ya no sale en ${where(ctx, publication)}`);
+  return item;
+}
+
+/** Guarda el copy y el primer comentario de la pieza en un canal. */
+export function editPublication(
+  ctx: Context,
+  id: string,
+  profile: string,
+  network: Network,
+  text: Partial<Pick<Publication, 'copy' | 'first_comment'>>,
+): Item {
+  const item = channelsEditable(ctx, id);
+  publicationOf(ctx, id, profile, network);
+  ctx.store.updatePublication(id, profile, network, text);
+  return item;
 }
 
 /** Al arrancar el servidor, deja cada pieza en un estado del que puede salir. */
@@ -347,13 +560,19 @@ export function recover(ctx: Context): void {
       ctx.store.setStatus(item.id, 'produciendo', null);
     }
   }
-  // Se cortó a mitad de publicar: no se sabe si Instagram alcanzó a publicarla.
+  // Se cortó a mitad de publicar: no se sabe si la red alcanzó a publicar las que estaban saliendo.
   for (const item of ctx.store.listItems({ status: 'publicando' })) {
-    publishFailed(
-      ctx,
-      item,
-      'El servidor se detuvo mientras se publicaba. Revisa en Instagram si la pieza salió antes de aprobarla de nuevo.',
-    );
+    for (const publication of ctx.store.listPublications(item.id)) {
+      if (publication.status !== 'publicando') continue;
+      const network = NETWORK_LABEL[publication.network];
+      publicationFailed(
+        ctx,
+        item,
+        publication,
+        `El servidor se detuvo mientras se publicaba. Revisa en ${network} si la pieza salió antes de reintentarla.`,
+      );
+    }
+    settle(ctx, item);
   }
 }
 
@@ -376,7 +595,8 @@ export function attach(ctx: Context, id: string, asset: string, append: boolean)
 }
 
 export type Version = {
-  copy: string;
+  /** Un copy y un primer comentario por canal activo de la pieza. */
+  copies: ChannelCopy[];
   cta_word: string;
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
@@ -400,7 +620,16 @@ export async function recordVersion(
   let updated: Item;
   try {
     signal?.throwIfAborted();
-    updated = ctx.store.updateItem(item.id, { copy: version.copy, cta_word: version.cta_word, spec: version.spec, assets, iteration });
+    updated = ctx.store.updateItem(item.id, {
+      cta_word: version.cta_word,
+      spec: version.spec,
+      assets,
+      iteration,
+    });
+    for (const { channel, copy, first_comment } of version.copies) {
+      const [profile, network] = channel.split('/');
+      if (isNetwork(network)) ctx.store.updatePublication(item.id, profile, network, { copy, first_comment });
+    }
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
     if (version.render) media.prune(item.id, item.assets);

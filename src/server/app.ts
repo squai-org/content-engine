@@ -6,6 +6,8 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
+import * as channels from './channels.ts';
+import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -18,17 +20,25 @@ import {
   isFormat,
   isStatus,
   isTime,
+  type Item,
+  type ItemView,
   LOG_LEVELS,
+  NETWORK_LABEL,
   type LogQuery,
   isPieceAction,
+  inGrid,
+  isNetwork,
   isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
+  type Publication,
+  SQUAI,
   weekStart,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as profiles from './profiles.ts';
 import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
@@ -60,8 +70,6 @@ const TEXT_FIELDS = [
   'service',
   'funnel',
   'cta',
-  'copy',
-  'first_comment',
   'keep_visible',
 ] as const;
 const MAX_PIECES = 21;
@@ -95,7 +103,7 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
 }
 
 export function createApp(ctx: Context): Hono {
-  const { config, store, workspace, instagram } = ctx;
+  const { config, store, workspace } = ctx;
   const media = mediaFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
@@ -106,7 +114,8 @@ export function createApp(ctx: Context): Hono {
     if (error instanceof HTTPException) return error.getResponse();
     if (error instanceof lifecycle.LifecycleError) return c.json({ error: error.message }, error.code);
     if (error instanceof learnings.LearningError) return c.json({ error: error.message, ...error.details }, error.code);
-    if (error instanceof InputError || error instanceof SyntaxError) return c.json({ error: error.message }, 400);
+    if (error instanceof InputError) return c.json({ error: error.message }, error.code);
+    if (error instanceof SyntaxError) return c.json({ error: error.message }, 400);
     const route = `${c.req.method} ${c.req.path}`;
     ctx.log.error('http.error', `${route}: ${error.message}`, {
       request_id: c.get('requestId'),
@@ -146,15 +155,25 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: instagram.ready(),
+      instagram: Boolean(channels.squaiInstagram(ctx)),
       timezone: config.timezone,
-      taxonomy: store.getTaxonomy(),
+      taxonomy: workspace.taxonomy(),
       planning: store.getPlanning(),
       paused: ctx.monitor.pausedReason(),
     } satisfies AppStatus),
   );
 
-  app.put('/api/planning', async (c) => {
+  /** El perfil con ese id, o 404 si no existe: el único 404 de perfil de la API. */
+  function existing(id: string) {
+    const profile = store.getProfile(id);
+    if (!profile) throw new InputError('No existe ese perfil.', 404);
+    return profile;
+  }
+
+  /** El perfil de la ruta. */
+  const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
+
+  async function savePlanning(c: Request, profile: string) {
     const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
     const pieces = Math.min(MAX_PIECES, Math.max(1, Math.round(Number(body.pieces) || 1)));
     const slots = (Array.isArray(body.slots) ? body.slots : [])
@@ -164,9 +183,32 @@ export function createApp(ctx: Context): Hono {
       }))
       .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
-    store.setSetting('planning', { pieces, slots });
-    return c.json(store.getPlanning());
-  });
+    store.setPlanning(profile, { pieces, slots });
+    return c.json(store.getPlanning(profile));
+  }
+
+  async function saveTaxonomy(c: Request, profile = SQUAI) {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const clean = (value: unknown) =>
+      Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
+    const taxonomy = {
+      pillars: clean(body.pillars),
+      services: clean(body.services),
+      funnel: clean(body.funnel),
+      ctas: clean(body.ctas),
+      hooks: clean(body.hooks),
+      situations: clean(body.situations),
+    };
+    return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
+  }
+
+  // Las rutas sin perfil son las de squai.
+  app.put('/api/planning', (c) => savePlanning(c, SQUAI.id));
+  app.put('/api/taxonomy', (c) => saveTaxonomy(c));
+  app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
+  app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
+  app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
+  app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
     const taken = store
@@ -195,16 +237,24 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/insights', async (c) => {
-    if (!instagram.ready()) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
-    const insights = await instagram.insights(c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), insights.media, ctx.now()) });
+    const channel = channels.squaiInstagram(ctx);
+    if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
+    const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
+    return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
   });
 
-  app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
+  /** Los templates del perfil de `?profile=` (squai si no viene). */
+  app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
+
+  /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
+  const enginesOf = (profile: unknown) => ({
+    ...ctx,
+    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
+  });
 
   app.post('/api/templates/preview', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
-    const result = preview(ctx, body.content ?? '', body.service ?? '');
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
+    const result = preview(enginesOf(body.profile), body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
@@ -217,20 +267,22 @@ export function createApp(ctx: Context): Hono {
   let sampling = false;
 
   app.post('/api/templates/sample', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
     const content = body.content ?? '';
     const service = body.service ?? '';
+    const engines = enginesOf(body.profile);
     const template = sampleTemplate(content);
     if (!template) {
       return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
     }
-    const files = media.sample(`${service}\n${content}`);
+    // Los mismos template y servicio con otros tokens son otra muestra.
+    const files = media.sample(`${engines.workspace.tokens()}\n${service}\n${content}`);
     const url = media.url(files.video);
     if (media.has(files.video)) return c.json({ url });
     if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
     sampling = true;
     try {
-      await renderSample(ctx, template, service, files);
+      await renderSample(engines, template, service, files);
       media.pruneSamples();
       return c.json({ url });
     } finally {
@@ -238,12 +290,27 @@ export function createApp(ctx: Context): Hono {
     }
   });
 
-  app.get('/api/connections', (c) => c.json({ instagram: instagram.connection() }));
+  /** La red de la ruta, o 404 si no existe. */
+  function networkOf(c: Request) {
+    const network = c.req.param('network') ?? '';
+    if (!isNetwork(network)) throw new HTTPException(404, { res: Response.json({ error: 'Red no encontrada.' }, { status: 404 }) });
+    return network;
+  }
 
-  app.post('/api/connections/instagram/start', async (c) => {
+  // Las apps de las redes: solo el admin las ve y el secret nunca sale.
+  app.get('/api/setup/apps', (c) => c.json(credentials.list(store)));
+  app.put('/api/setup/apps/:app', async (c) => c.json(credentials.save(store, c.req.param('app'), await c.req.json())));
+
+  app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
+
+  // El estado viaja en una cookie firmada junto al perfil y la red que conecta: el callback sabe a quién darle
+  // la cuenta y rechaza la vuelta de otra red.
+  app.post('/api/profiles/:id/channels/:network/start', async (c) => {
+    const profile = profileOf(c).id;
+    const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
-    const url = instagram.authorizeUrl(state);
-    await setSignedCookie(c, STATE_COOKIE, state, config.sessionSecret, {
+    const url = channels.authorizeUrl(ctx, profile, network, state);
+    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
@@ -253,48 +320,38 @@ export function createApp(ctx: Context): Hono {
     return c.json({ url });
   });
 
-  app.get('/api/connections/instagram/callback', async (c) => {
-    const expected = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
+  // La ruta de vuelta es la que está registrada en la app de la red: no lleva el perfil.
+  app.get('/api/connections/:network/callback', async (c) => {
+    const network = networkOf(c);
+    const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const fail = (reason: string) => c.redirect(`/?conexion=error&motivo=${encodeURIComponent(reason)}`);
+    const [expected, profile = '', started = ''] = signed ? signed.split(':') : [];
+    const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
+    const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
     const code = c.req.query('code');
-    if (!expected || c.req.query('state') !== expected || !code) {
+    if (!expected || c.req.query('state') !== expected || started !== network || !code || !store.getProfile(profile)) {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
-      await instagram.connect(code);
+      await channels.connect(ctx, profile, network, code);
     } catch (error) {
-      ctx.log.error('instagram.conectar', `No se conectó la cuenta de Instagram: ${(error as Error).message}`);
+      ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${(error as Error).message}`);
       return fail((error as Error).message);
     }
-    return c.redirect('/?conexion=ok');
+    return back('conexion=ok');
   });
 
-  app.delete('/api/connections/instagram', (c) => {
-    instagram.disconnect();
+  app.delete('/api/profiles/:id/channels/:network', (c) => {
+    channels.disconnect(ctx, profileOf(c).id, networkOf(c));
     return c.json({ ok: true });
-  });
-
-  app.put('/api/taxonomy', async (c) => {
-    const body = (await c.req.json()) as Record<string, unknown>;
-    const clean = (value: unknown) =>
-      Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
-    const taxonomy = {
-      pillars: clean(body.pillars),
-      services: clean(body.services),
-      funnel: clean(body.funnel),
-      ctas: clean(body.ctas),
-      hooks: clean(body.hooks),
-      situations: clean(body.situations),
-    };
-    store.setSetting('taxonomy', taxonomy);
-    return c.json(taxonomy);
   });
 
   app.get('/api/items', (c) => {
     const status = c.req.query('status');
+    const network = c.req.query('network') ?? '';
+    const filter = { profile: c.req.query('profile') || undefined, network: isNetwork(network) ? network : undefined };
     return c.json(
       store
         .listItems({
@@ -302,25 +359,57 @@ export function createApp(ctx: Context): Hono {
           to: c.req.query('to'),
           status: isStatus(status) ? status : undefined,
         })
-        .map((item) => lifecycle.view(ctx, item)),
+        .map((item) => lifecycle.view(ctx, item))
+        .filter((item) => inGrid(item, filter)),
     );
   });
 
   app.post('/api/items', async (c) => {
-    const input = normalizeNewItem(await c.req.json(), store.getTaxonomy());
+    const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
+    const owner = profiles.owner(ctx, body?.profile_id);
+    const input = normalizeNewItem(body, workspace.taxonomy(owner));
     if (!input.ok) return c.json({ error: input.error }, 400);
-    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, input.item)), 201);
+    const channels = profiles.channels(ctx, owner, body?.channels, input.item.format);
+    return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
     return c.json({
-      ...lifecycle.view(ctx, item),
+      ...withChannels(item),
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
-    });
+    } satisfies ItemView);
+  });
+
+  /** La pieza con sus publicaciones y los canales que puede activar. */
+  function withChannels(item: Item): ItemView {
+    return { ...lifecycle.view(ctx, item), publications: store.listPublications(item.id), channels: lifecycle.channelOptions(ctx, item) };
+  }
+
+  const PUBLICATION = '/api/items/:id/publications/:profile/:network';
+
+  app.post(`${PUBLICATION}/retry`, (c) =>
+    c.json(withChannels(lifecycle.retryPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.put(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.activateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.delete(PUBLICATION, (c) =>
+    c.json(withChannels(lifecycle.deactivateChannel(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c)))),
+  );
+
+  app.patch(PUBLICATION, async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const text: Partial<Pick<Publication, 'copy' | 'first_comment'>> = {};
+    for (const field of ['copy', 'first_comment'] as const) {
+      if (typeof body[field] === 'string') text[field] = body[field] as string;
+    }
+    return c.json(withChannels(lifecycle.editPublication(ctx, c.req.param('id'), c.req.param('profile'), networkOf(c), text)));
   });
 
   app.patch('/api/items/:id', async (c) => {
@@ -331,7 +420,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
-    const taxonomy = store.getTaxonomy();
+    const taxonomy = workspace.taxonomy();
     for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
       const value = body[field];
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
@@ -409,16 +498,38 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, updated));
   });
 
+  app.get('/api/profiles', (c) => c.json(store.listProfiles()));
+
+  app.get('/api/planner', (c) => c.json(profiles.planner(ctx)));
+  app.put('/api/planner', async (c) => c.json(profiles.choosePlanner(ctx, await c.req.json())));
+
+  app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
+
+  app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
+
+  /**
+   * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
+   * o null si el tipo no existe. Un perfil de persona no ofrece servicios.
+   */
+  const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
+    const kind = c.req.param('kind') ?? '';
+    if (!isKind(kind)) return null;
+    const profile = existing(c.req.query('profile') ?? SQUAI.id);
+    if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
+    return { kind, files: workspace.files(profile.id) };
+  };
+  const NO_KIND = { error: 'Tipo inválido.' };
+
   app.get('/api/files/:kind', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    return c.json(workspace.list(kind));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(scope.files.list(scope.kind));
   });
 
   app.get('/api/files/:kind/:name', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    const content = workspace.read(kind, c.req.param('name'));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    const content = scope.files.read(scope.kind, c.req.param('name'));
     if (content === null) return c.json({ error: 'No existe.' }, 404);
     return c.json({ name: c.req.param('name'), content });
   });
@@ -429,66 +540,70 @@ export function createApp(ctx: Context): Hono {
   };
 
   app.put('/api/files/:kind/:name', async (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
     const body = (await c.req.json()) as { content?: string };
-    workspace.write(kind, c.req.param('name'), body.content ?? '', 'archivos');
+    scope.files.write(scope.kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
   });
 
   app.get('/api/files/:kind/:name/versions', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    return c.json(workspace.versions(kind, c.req.param('name')));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(scope.files.versions(scope.kind, c.req.param('name')));
   });
 
   app.get('/api/files/:kind/:name/versions/:id', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    const found = workspace.version(kind, c.req.param('name'), Number(c.req.param('id')));
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    const found = scope.files.version(scope.kind, c.req.param('name'), Number(c.req.param('id')));
     return found ? c.json(found) : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.get('/api/files/:kind/:name/diff', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
     const name = c.req.param('name');
-    const from = workspace.version(kind, name, Number(c.req.query('from')));
-    const to = workspace.version(kind, name, Number(c.req.query('to')));
+    const from = scope.files.version(scope.kind, name, Number(c.req.query('from')));
+    const to = scope.files.version(scope.kind, name, Number(c.req.query('to')));
     if (!from || !to) return c.json({ error: 'No existe esa versión.' }, 404);
     return c.json(diffLines(from.content, to.content));
   });
 
   app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
-    return workspace.restore(kind, c.req.param('name'), Number(c.req.param('id')))
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
+    return scope.files.restore(scope.kind, c.req.param('name'), Number(c.req.param('id')))
       ? c.json({ ok: true })
       : c.json({ error: 'No existe esa versión.' }, 404);
   });
 
   app.delete('/api/files/:kind/:name', (c) => {
-    const kind = c.req.param('kind');
-    if (!isKind(kind)) return c.json({ error: 'Tipo inválido.' }, 404);
-    writable(kind);
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    writable(scope.kind);
     // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
-    if (kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
+    if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');
     }
-    workspace.remove(kind, c.req.param('name'));
+    scope.files.remove(scope.kind, c.req.param('name'));
     return c.json({ ok: true });
   });
 
-  app.get('/api/aprendizajes', (c) =>
-    c.json({ learnings: store.listLearnings(), limit: config.learningsLimit }),
-  );
-
-  app.patch('/api/aprendizajes/:id', async (c) => {
-    const body = (await c.req.json()) as { text?: unknown };
-    return c.json(learnings.edit(ctx, Number(c.req.param('id')), body.text));
+  /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
+  app.get('/api/aprendizajes', (c) => {
+    const profile = c.req.query('profile');
+    if (profile !== undefined) existing(profile);
+    const all = store.listLearnings();
+    const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
+    return c.json({ learnings: listed, limit: config.learningsLimit });
   });
+
+  app.patch('/api/aprendizajes/:id', async (c) =>
+    c.json(learnings.edit(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Change)),
+  );
 
   app.post('/api/aprendizajes/:id/aprobar', async (c) =>
     c.json(learnings.approve(ctx, Number(c.req.param('id')), (await c.req.json()) as learnings.Approval)),

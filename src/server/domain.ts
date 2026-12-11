@@ -13,8 +13,11 @@ export type Status = (typeof STATUSES)[number];
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
 
-export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
+export const FORMATS = ['post', 'carrusel', 'reel', 'story', 'texto'] as const;
 export type Format = (typeof FORMATS)[number];
+
+/** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
+export const isVisual = (format: Format): boolean => format !== 'texto';
 
 /** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
 export type MissingTemplate = { format: Format; footage: boolean };
@@ -122,8 +125,11 @@ export type Spec = {
   composition?: string;
 };
 
-/** A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la lámina N en las demás piezas, desde 1. */
-export type AnnotationTarget = 'general' | 'copy' | 'guion' | number;
+/**
+ * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
+ * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
+ */
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
@@ -143,17 +149,15 @@ export type Item = {
   cta_word: string;
   /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
   conversions: number | null;
-  network: string;
+  /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
+  profile_id: string;
   scheduled_at: string | null;
   status: Status;
-  copy: string;
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
   iteration: number;
-  permalink: string | null;
   error: string | null;
-  first_comment: string;
   footage: string;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
@@ -281,10 +285,18 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /** El nombre del perfil dueño. */
+  owner: string;
+  /** Dónde sale la pieza: un canal por publicación, con su estado. */
+  active_channels: ItemChannel[];
   events?: ItemEvent[];
   jobs?: Job[];
   /** Uso acumulado de las ejecuciones de la pieza. */
   cost?: Usage;
+  /** Las publicaciones de la pieza, una por canal activo. */
+  publications?: Publication[];
+  /** Los canales donde la pieza puede salir, activos o no. */
+  channels?: ChannelOption[];
 };
 
 export type MediaInsight = {
@@ -366,15 +378,22 @@ function rateOf(savesShares: number, reach: number): number {
 }
 
 /**
- * Cruza las piezas con las métricas de Instagram por permalink y calcula el rendimiento de las
+ * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
  * publicadas en los últimos `PERFORMANCE_DAYS` días: las mejores y peores por (guardados +
  * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
  * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
  * cuenta en los agregados pero no entra al ranking.
  */
-export function performanceOf(items: Item[], media: MediaInsight[], now: Date, days = PERFORMANCE_DAYS): Performance {
+export function performanceOf(
+  items: Item[],
+  links: PublishedLink[],
+  media: MediaInsight[],
+  now: Date,
+  days = PERFORMANCE_DAYS,
+): Performance {
   const since = now.getTime() - days * DAY_MS;
-  const metricsOf = (item: Item) => media.find((entry) => item.permalink && entry.permalink === item.permalink);
+  const metricsOf = (item: Item) =>
+    media.find((entry) => links.some((link) => link.item_id === item.id && link.permalink === entry.permalink));
   const published = items.flatMap((item) => {
     const metrics = metricsOf(item);
     return metrics && new Date(metrics.timestamp).getTime() >= since ? [{ item, metrics }] : [];
@@ -512,7 +531,14 @@ export type AppStatus = {
 };
 
 /** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
-export class InputError extends Error {}
+/** Un pedido inválido (400), sobre algo que no existe (404) o que choca con lo que ya existe (409). */
+export class InputError extends Error {
+  readonly code: 400 | 404 | 409;
+  constructor(message: string, code: 400 | 404 | 409 = 400) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /**
  * Las únicas herramientas que puede usar un agente: leer, buscar y la web. El contenido de la web
@@ -583,14 +609,116 @@ export type ServerSnapshot = {
   history: ServerSample[];
 };
 
-/** Lo que devuelve GET /api/connections sobre la cuenta de Instagram. */
-export type ConnectionInfo = {
+/** Las redes donde un perfil puede tener canal. */
+export const NETWORKS = ['instagram', 'linkedin'] as const;
+export type Network = (typeof NETWORKS)[number];
+export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
+export function isNetwork(value: string): value is Network {
+  return (NETWORKS as readonly string[]).includes(value);
+}
+
+/** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
+export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+/** Qué canal: el perfil y la red. La misma forma en canales, publicaciones y lo que llega por la API. */
+export type ChannelKey = { profile_id: string; network: Network };
+/** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
+export type Channel = Account & ChannelKey & { id: number };
+
+/**
+ * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
+ * de empresa también los de personas, para amplificarla.
+ */
+export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channelOwner: Pick<ProfileIdentity, 'id' | 'type'>): boolean {
+  return channelOwner.id === owner.id || (owner.type === 'empresa' && channelOwner.type === 'persona');
+}
+
+/** Cómo se nombra un canal en los prompts, las anotaciones y los copies: `perfil/red`. */
+export type ChannelId = `${string}/${string}`;
+const CHANNEL_ID = /^[a-z0-9-]+\/[a-z]+$/;
+export const channelId = (channel: ChannelKey): ChannelId => `${channel.profile_id}/${channel.network}`;
+/** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
+export type ChannelCopy = { channel: string; copy: string; first_comment: string };
+
+/** Estados de una publicación, independientes del estado de la pieza. */
+export const PUBLICATION_STATUSES = ['programada', 'publicando', 'publicada', 'esperando-reconexion', 'error'] as const;
+export type PublicationStatus = (typeof PUBLICATION_STATUSES)[number];
+/** El envío de una pieza a un canal (el perfil en la red), con su propio copy, primer comentario y estado. */
+export type Publication = {
+  item_id: string;
+  profile_id: string;
+  network: Network;
+  copy: string;
+  first_comment: string;
+  status: PublicationStatus;
+  permalink: string | null;
+  error: string | null;
+  attempts: number;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Dónde quedó publicada una pieza en un canal. */
+export type PublishedLink = { item_id: string; permalink: string };
+
+/** Un canal activo de la pieza tal como lo muestra la parrilla: de quién es, su cuenta y cómo va su publicación. */
+export type ItemChannel = {
+  profile_id: string;
+  profile_name: string;
+  network: Network;
+  username: string;
+  avatar: string;
+  status: PublicationStatus;
+};
+
+/** Filtro de la parrilla: un perfil (sus piezas y las que salen en sus canales), una red, o un canal (ambos). */
+export type GridFilter = { profile?: string; network?: Network };
+
+export function inGrid(item: Pick<ItemView, 'profile_id' | 'active_channels'>, filter: GridFilter): boolean {
+  const { profile, network } = filter;
+  const channels = item.active_channels;
+  if (network) return channels.some((channel) => channel.network === network && (!profile || channel.profile_id === profile));
+  if (profile) return item.profile_id === profile || channels.some((channel) => channel.profile_id === profile);
+  return true;
+}
+
+/** El canal tiene token y no venció: se puede publicar y leer su analítica. */
+export function isConnected(channel: Pick<Channel, 'token' | 'expiresAt'>, now: Date): boolean {
+  return channel.token !== '' && (channel.expiresAt === null || channel.expiresAt > now.getTime());
+}
+
+/** Lo que devuelve GET /api/profiles/:id/channels por cada red: si se puede conectar y cómo está el canal. */
+export type ChannelInfo = {
+  network: Network;
+  /** El servidor tiene la app de la red para conectar cuentas. */
   configured: boolean;
+  /** Sin configurar, qué falta para poder conectar; vacío si nada. */
+  setup: string;
   redirectUri: string;
   connected: boolean;
+  /** La cuenta del canal; null si el perfil nunca conectó esa red. */
   username: string | null;
+  avatar: string;
   expiresAt: number | null;
+  /** Publicaciones del canal esperando reconexión: salen al reconectarlo. */
+  waiting: number;
+  /** El canal espera la aprobación de la red: no se conecta ni se activa. */
+  pending: boolean;
 };
+
+/**
+ * El LinkedIn de una empresa espera que LinkedIn apruebe la Community Management API: mientras tanto no se
+ * conecta ni una pieza sale en él.
+ */
+export function awaitingApproval(profile: Pick<ProfileIdentity, 'type'>, network: Network): boolean {
+  return network === 'linkedin' && profile.type === 'empresa';
+}
+
+/** Un dato de la app de una red que el admin carga en Ajustes: el secret se guarda pero nunca sale por la API. */
+export type AppField = { key: string; label: string; secret: boolean };
+/** Una app de una red como la ve Ajustes: de cada dato, el valor solo si no es secreto y si está cargado. */
+export type AppView = { id: string; label: string; fields: (AppField & { value?: string; configured: boolean })[] };
+
+export const AWAITING_APPROVAL = 'El LinkedIn de una empresa está pendiente de aprobación de LinkedIn.';
 
 /**
  * Estados de un aprendizaje: lo propone el revisor (pendiente) y una persona lo aprueba, lo
@@ -606,6 +734,8 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
+  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
+  profiles: string[];
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
@@ -618,11 +748,76 @@ export type Learning = {
   updated_at: string;
 };
 
-/** Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer cambio con historial. */
-export type VersionOrigin = 'archivos' | 'inicial' | 'semilla' | 'aprendizaje' | 'planner' | 'informe' | 'restauracion' | 'previa';
+/**
+ * Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer
+ * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil;
+ * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
+ */
+export type VersionOrigin =
+  | 'archivos'
+  | 'inicial'
+  | 'semilla'
+  | 'aprendizaje'
+  | 'planner'
+  | 'informe'
+  | 'restauracion'
+  | 'previa'
+  | 'migracion'
+  | 'copia';
+/** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
+export type VersionSource = { profile: string; version?: number };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
-export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number };
+export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number; source?: VersionSource };
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
+
+export const PROFILE_TYPES = ['empresa', 'persona'] as const;
+export type ProfileType = (typeof PROFILE_TYPES)[number];
+/** Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<id>/`. */
+export type ProfileIdentity = { id: string; name: string; type: ProfileType };
+/**
+ * Un perfil con lo que sale de sus canales: la foto es el avatar del primer canal conectado ('' sin
+ * canales) y está activo si tiene al menos un canal conectado.
+ */
+export type Profile = ProfileIdentity & { avatar: string; active: boolean };
+/** Los perfiles que tiene en cuenta el planner y los activos, los únicos que se le pueden elegir. */
+export type PlannerProfiles = { profiles: string[]; options: Profile[] };
+
+/** El perfil de Squai: dueño de las piezas de antes de los perfiles y de las rutas que no nombran perfil. */
+export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
+
+/**
+ * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel como video y el carrusel como
+ * documento PDF. Una story nunca sale ahí.
+ */
+const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'carrusel'];
+
+/** La red admite el formato: Instagram todos menos el texto y LinkedIn los suyos. */
+export function formatFits(format: Format, network: Network): boolean {
+  return network === 'linkedin' ? LINKEDIN_FORMATS.includes(format) : format !== 'texto';
+}
+
+/** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
+export type ChannelOption = ChannelKey & {
+  profile_name: string;
+  username: string;
+  avatar: string;
+  connected: boolean;
+};
+
+/** Carpeta del workspace con la configuración de cada perfil. */
+export const PROFILES_DIR = 'bases/perfiles';
+/** La carpeta de un perfil: sus bases, fichas, taxonomía, templates, skills de sus templates y research. */
+export function profileDir(id: string): string {
+  return `${PROFILES_DIR}/${id}`;
+}
+
+/** Un texto como nombre de archivo o carpeta: "José Rico" → "jose-rico"; vacío si no queda nada. */
+export function slug(text: string): string {
+  return withoutAccents(text)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
 
 export const DEFAULT_PLANNING: Planning = {
   pieces: 4,
@@ -741,6 +936,8 @@ const FORMAT_ALIASES: Record<string, Format> = {
   carousel: 'carrusel',
   imagen: 'post',
   image: 'post',
+  texto: 'texto',
+  text: 'texto',
   historia: 'story',
   historias: 'story',
   stories: 'story',
@@ -822,6 +1019,11 @@ export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
 export function proposalViolations(format: Format, copy: string, slides: Slide[]): string[] {
+  return [...copyViolations(copy), ...slideViolations(format, slides)];
+}
+
+/** Las reglas del copy de un canal; vacío si sirve. */
+export function copyViolations(copy: string): string[] {
   const problems: string[] = [];
   if (!copy.trim()) problems.push('El copy está vacío.');
   if (copy.length > MAX_CAPTION) problems.push(`El copy supera ${MAX_CAPTION} caracteres.`);
@@ -829,6 +1031,12 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   if ((copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
     problems.push(`El copy supera ${MAX_HASHTAGS} hashtags.`);
   }
+  return problems;
+}
+
+/** Las reglas de la pieza visual: sin emojis, la cantidad de láminas del formato y un título por lámina. */
+export function slideViolations(format: Format, slides: Slide[]): string[] {
+  const problems: string[] = [];
   const visualText = slides
     .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
     .join(' ');
@@ -840,6 +1048,7 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
   if ((format === 'post' || format === 'story') && slides.length !== 1) {
     problems.push('Un post o story necesita exactamente una lámina.');
   }
+  if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
   return problems;
 }
@@ -900,6 +1109,22 @@ export function appliedRules(value: unknown): AppliedRule[] {
     const rule = typeof entry?.rule === 'string' ? entry.rule.trim() : '';
     return base && rule ? [{ base, rule }] : [];
   });
+}
+
+/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
+
+/**
+ * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
+ */
+export function ruleFile(path: string): FileLink | null {
+  const network = /^redes\/([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (network) return { kind: 'redes', name: network[1] };
+  const base = /^bases\/(?:perfiles\/([a-z0-9][a-z0-9-]*)\/)?(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (!base) return null;
+  const [, profile, service, name] = base;
+  return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
 }
 
 /** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
@@ -1150,8 +1375,9 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
   };
 }
 
-export function planViolations(plan: EditPlan, copy: string): string[] {
-  const problems = proposalViolations('reel', copy, [
+/** Las reglas del plan de edición de un reel grabado, sin su copy. */
+export function planViolations(plan: EditPlan): string[] {
+  const problems = slideViolations('reel', [
     { kicker: '', title: plan.hook || 'x', body: plan.cta },
     ...plan.moments.map((moment) => ({ kicker: '', title: moment.text || 'x', body: '' })),
     { kicker: '', title: 'x', body: '' },
@@ -1459,7 +1685,13 @@ export function diffLines(before: string, after: string): DiffLine[] {
 }
 
 function isAnnotationTarget(value: unknown): value is AnnotationTarget {
-  return value === 'general' || value === 'copy' || value === 'guion' || (Number.isInteger(value) && (value as number) >= 1);
+  return (
+    value === 'general' ||
+    value === 'copy' ||
+    value === 'guion' ||
+    (typeof value === 'string' && CHANNEL_ID.test(value)) ||
+    (Number.isInteger(value) && (value as number) >= 1)
+  );
 }
 
 /**
@@ -1485,7 +1717,8 @@ export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): Anno
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
   if (typeof target === 'number') return `${unit} ${target}`;
-  return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+  if (target === 'general' || target === 'copy' || target === 'guion') return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
+  return `Copy de ${target}`;
 }
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
@@ -1539,14 +1772,14 @@ export function isRegenerationTarget(value: unknown): value is RegenerationTarge
 /**
  * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
  * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
- * palabra de CTA va con el copy, que la pide en su cierre; una pieza sin palabra toma la nueva.
+ * palabra de CTA va con los copies, que la piden en su cierre; una pieza sin palabra toma la nueva.
  */
-export function withRegenerated<T extends { copy: string; cta_word: string; slides: Slide[] }>(
+export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: string; slides: Slide[] }>(
   current: T,
-  output: { copy: string; cta_word: string; slides: Slide[] },
+  output: { copies: ChannelCopy[]; cta_word: string; slides: Slide[] },
   target: RegenerationTarget,
 ): T {
-  if (target === 'copy') return { ...current, copy: output.copy, cta_word: output.cta_word };
+  if (target === 'copy') return { ...current, copies: output.copies, cta_word: output.cta_word };
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
   return { ...current, slides, cta_word: current.cta_word || output.cta_word };
 }

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { api, type DiffLine, type FileVersion, type VersionOrigin } from '../api.ts';
+import { api, type DiffLine, type FileVersion, inProfile, type VersionOrigin } from '../api.ts';
 import { Icon, Modal } from '../ui.tsx';
 
-type Props = { kind: string; name: string; dirty: boolean; onClose: () => void; onRestored: () => void };
+/** `profile`: el perfil del archivo; sin él, el de squai. */
+type Props = { kind: string; name: string; profile?: string; dirty: boolean; onClose: () => void; onRestored: () => void };
 
 const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   archivos: 'Editado en Archivos',
@@ -13,23 +14,31 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   informe: 'Informe semanal',
   restauracion: 'Restauración',
   previa: 'Contenido previo al historial',
+  migracion: 'Movido a su perfil',
+  copia: 'Copiado de otro perfil',
 };
+
+function originLabel({ origin, source }: FileVersion): string {
+  if (!source) return ORIGIN_LABEL[origin] ?? origin;
+  return `Copiado de ${source.profile}${source.version ? ` (versión ${source.version})` : ''}`;
+}
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Historial de un archivo: sus versiones, la diferencia entre dos y el botón de restaurar. */
-export function History({ kind, name, dirty, onClose, onRestored }: Props) {
+export function History({ kind, name, profile, dirty, onClose, onRestored }: Props) {
   const [versions, setVersions] = useState<FileVersion[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [base, setBase] = useState<number | null>(null);
   const [diff, setDiff] = useState<DiffLine[]>([]);
   const [error, setError] = useState('');
   const path = `/files/${kind}/${name}`;
+  const at = (suffix: string) => inProfile(`${path}${suffix}`, profile);
 
   useEffect(() => {
-    api<FileVersion[]>(`${path}/versions`)
+    api<FileVersion[]>(at('/versions'))
       .then((list) => {
         setVersions(list);
         // Por defecto: la versión anterior comparada con la actual.
@@ -37,14 +46,14 @@ export function History({ kind, name, dirty, onClose, onRestored }: Props) {
         setBase(list[0]?.id ?? null);
       })
       .catch((failure: Error) => setError(failure.message));
-  }, [path]);
+  }, [path, profile]);
 
   useEffect(() => {
     if (selected === null || base === null) return setDiff([]);
-    api<DiffLine[]>(`${path}/diff?from=${selected}&to=${base}`)
+    api<DiffLine[]>(at(`/diff?from=${selected}&to=${base}`))
       .then(setDiff)
       .catch((failure: Error) => setError(failure.message));
-  }, [path, selected, base]);
+  }, [path, profile, selected, base]);
 
   async function restore() {
     if (selected === null) return;
@@ -53,7 +62,7 @@ export function History({ kind, name, dirty, onClose, onRestored }: Props) {
       : '¿Restaurar esta versión? La actual queda en el historial.';
     if (!window.confirm(message)) return;
     try {
-      await api(`${path}/versions/${selected}/restore`, 'POST');
+      await api(at(`/versions/${selected}/restore`), 'POST');
       onRestored();
       onClose();
     } catch (failure) {
@@ -92,7 +101,7 @@ export function History({ kind, name, dirty, onClose, onRestored }: Props) {
                     {version.id === current ? ' · actual' : ''}
                   </b>
                   <span className="muted">
-                    {ORIGIN_LABEL[version.origin] ?? version.origin} · {version.size.toLocaleString('es')} bytes
+                    {originLabel(version)} · {version.size.toLocaleString('es')} bytes
                   </span>
                 </span>
               </button>

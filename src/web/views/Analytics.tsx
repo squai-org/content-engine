@@ -153,7 +153,7 @@ export function Analytics({ connected }: Props) {
       </header>
       <div className="scroll">
         <Reports />
-        {!connected && <p className="empty">Conecta Instagram en Conexiones para ver cómo rinden las publicaciones.</p>}
+        {!connected && <p className="empty">Conecta el Instagram de Squai en la pestaña Canales de su perfil para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
         {loading && !data && <p className="empty">Consultando Instagram…</p>}

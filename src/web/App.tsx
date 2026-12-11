@@ -1,17 +1,19 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type ItemView, type Notice, Unauthorized } from './api.ts';
+import { type AppStatus, api, type FileLink, type ItemView, type Notice, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
 import { Icon, Modal, Toasts } from './ui.tsx';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
-import { Connections } from './views/Connections.tsx';
 import { Files } from './views/Files.tsx';
 import { Learnings } from './views/Learnings.tsx';
+import { ProfilePicker } from './views/ProfilePicker.tsx';
+import { Profiles } from './views/Profiles.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
+import { Settings } from './views/Settings.tsx';
 import { Templates } from './views/Templates.tsx';
 
 type View =
@@ -19,6 +21,7 @@ type View =
   | 'revision'
   | 'aprendizajes'
   | 'analitica'
+  | 'perfiles'
   | 'bases'
   | 'servicios'
   | 'research'
@@ -26,9 +29,10 @@ type View =
   | 'skills'
   | 'agents'
   | 'manifiesto'
+  | 'redes'
   | 'cola'
   | 'automatizacion'
-  | 'conexiones'
+  | 'ajustes'
   | 'servidor';
 export type Draft = { scheduled_at: string | null };
 
@@ -47,6 +51,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
   {
     group: 'Biblioteca',
     entries: [
+      { id: 'perfiles', label: 'Perfiles', icon: 'users', tone: 'teal' },
       { id: 'bases', label: 'Documentos', icon: 'doc', tone: 'orange' },
       { id: 'servicios', label: 'Fichas de servicio', icon: 'doc', tone: 'green' },
       { id: 'research', label: 'Research semanal', icon: 'doc', tone: 'blue' },
@@ -54,6 +59,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
       { id: 'skills', label: 'Skills', icon: 'sparkle', tone: 'yellow' },
       { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
       { id: 'manifiesto', label: 'Manifiesto de contexto', icon: 'doc', tone: 'indigo' },
+      { id: 'redes', label: 'Reglas de las redes', icon: 'doc', tone: 'pink' },
     ],
   },
   {
@@ -61,7 +67,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: 'cola', label: 'Cola', icon: 'activity', tone: 'green' },
       { id: 'automatizacion', label: 'Automatización', icon: 'bolt', tone: 'indigo' },
-      { id: 'conexiones', label: 'Conexiones', icon: 'link', tone: 'blue' },
+      { id: 'ajustes', label: 'Ajustes', icon: 'link', tone: 'blue' },
       { id: 'servidor', label: 'Servidor', icon: 'server', tone: 'gray' },
     ],
   },
@@ -104,14 +110,25 @@ export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
-  const [view, setView] = useState<View>(returned.has('conexion') ? 'conexiones' : 'calendario');
-  const [notice] = useState(returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '');
+  const [view, setView] = useState<View>(returned.has('conexion') ? 'perfiles' : 'calendario');
+  // De vuelta de conectar una cuenta: se abre la pestaña Canales del perfil que la conectó.
+  const [connection] = useState(
+    returned.has('conexion')
+      ? {
+          profile: returned.get('profile') ?? SQUAI.id,
+          notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
+        }
+      : undefined,
+  );
   const [items, setItems] = useState<ItemView[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [run, setRun] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<string | undefined>(undefined);
+  // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
+  const [library, setLibrary] = useState(SQUAI.id);
+  const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [watching, setWatching] = useState<string | null>(null);
 
@@ -120,13 +137,13 @@ export function App() {
   }, []);
 
   const renderSample = useCallback(
-    async (name: string, content: string, service: string) => {
+    async (name: string, content: string, service: string, profile?: string) => {
       const id = Date.now();
       const put = (notice: Omit<Notice, 'id'>) =>
         setNotices((current) => [...current.filter((entry) => entry.id !== id), { id, ...notice }]);
       put({ text: `Renderizando la muestra de ${name}. Puede tardar un minuto.`, busy: true });
       try {
-        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service });
+        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service, profile });
         put({ text: `La muestra de ${name} está lista.`, video: url });
       } catch (failure) {
         put({ text: (failure as Error).message, error: true });
@@ -171,6 +188,14 @@ export function App() {
     setDraft(null);
   }, []);
 
+  const signedIn = status !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    api<Taxonomy>(`/profiles/${library}/taxonomy`)
+      .then((taxonomy) => setLibraryServices(taxonomy.services))
+      .catch(() => setLibraryServices([]));
+  }, [library, signedIn]);
+
   if (locked) return <Login onDone={boot} />;
   if (!status) return null;
 
@@ -189,11 +214,14 @@ export function App() {
     setView('servidor');
   };
 
-  const showFile = (kind: 'bases' | 'servicios', name: string) => {
+  const showFile = ({ kind, name, profile = SQUAI.id }: FileLink) => {
     close();
+    setLibrary(profile);
     setFile(name);
     setView(kind);
   };
+
+  const picker = <ProfilePicker value={library} onChange={setLibrary} />;
 
   return (
     <div className="shell">
@@ -227,7 +255,7 @@ export function App() {
             ))}
           </div>
         ))}
-        <button type="button" className="sidebar-foot" onClick={() => setView('conexiones')}>
+        <button type="button" className="sidebar-foot" onClick={() => setView('perfiles')}>
           <span className={`dot ${status.instagram ? 'ok' : 'off'}`} />
           {status.instagram ? 'Instagram conectado' : 'Instagram sin conectar'}
         </button>
@@ -249,22 +277,43 @@ export function App() {
         {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
         {view === 'aprendizajes' && <Learnings taxonomy={status.taxonomy} onOpen={open} />}
         {view === 'analitica' && <Analytics connected={status.instagram} />}
-        {view === 'bases' && <Files kind="bases" title="Documentos" extension=".md" initial={file} />}
-        {view === 'servicios' && <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} />}
-        {view === 'research' && <Files kind="research" title="Research semanal" extension=".md" initial={file} />}
+        {view === 'perfiles' && (
+          <Profiles
+            taxonomy={status.taxonomy}
+            sampling={notices.some((notice) => notice.busy)}
+            onSample={renderSample}
+            onOpenItem={open}
+            onTaxonomySaved={boot}
+            onChannelsChanged={boot}
+            returned={connection}
+          />
+        )}
+        {view === 'bases' && (
+          <Files kind="bases" title="Documentos" extension=".md" initial={file} profile={library} picker={picker} />
+        )}
+        {view === 'servicios' && (
+          <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} profile={library} picker={picker} />
+        )}
+        {view === 'research' && (
+          <Files kind="research" title="Research semanal" extension=".md" initial={file} profile={library} picker={picker} />
+        )}
         {view === 'templates' && (
           <Templates
-            services={status.taxonomy.services}
+            key={library}
+            profile={library}
+            profilePicker={picker}
+            services={libraryServices}
             sampling={notices.some((notice) => notice.busy)}
             onSample={renderSample}
           />
         )}
-        {view === 'skills' && <Files kind="skills" title="Skills" extension="" />}
+        {view === 'skills' && <Files kind="skills" title="Skills" extension="" profile={library} picker={picker} />}
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
         {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
+        {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" initial={file} />}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
-        {view === 'conexiones' && <Connections notice={notice} onChanged={boot} />}
+        {view === 'ajustes' && <Settings />}
         {view === 'servidor' && <Server logs={logs} />}
       </main>
       <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />

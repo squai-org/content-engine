@@ -337,6 +337,14 @@ a:focus-visible {
   border-radius: 11px;
 }
 
+.channel-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
 .nav-label {
   flex: 1;
   overflow: hidden;
@@ -597,6 +605,45 @@ a:focus-visible {
   border-radius: 50%;
   background: var(--tone);
   flex-shrink: 0;
+}
+
+.chip-channels {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.chip-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--fill);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.chip-avatar {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--fill-strong);
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.chip-avatar.waiting {
+  outline: 2px solid var(--yellow);
+  outline-offset: -1px;
+  opacity: 0.6;
 }
 
 .chip.large {
@@ -1060,6 +1107,21 @@ a:focus-visible {
   border-radius: 14px;
   object-fit: cover;
   background: var(--fill-strong);
+}
+
+.pill.active {
+  --tone: var(--green);
+}
+
+.profile-avatar {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  object-fit: cover;
+  background: var(--fill-strong);
+  color: var(--text-secondary);
 }
 
 .card-body {
@@ -2367,6 +2429,13 @@ a:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.learning-profiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .learning-conflict {
