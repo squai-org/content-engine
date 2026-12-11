@@ -13,7 +13,7 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 - Ritmo: algo nuevo cada 2 a 4 s; nunca dos ideas a la vez.
 - **Sin números ni enumeraciones**: ni "1, 2, 3" en pasos ni listas numeradas. Una secuencia se muestra con flechas o con escalones.
 - Sin anotaciones que repitan lo obvio (en este video sobraba un "Para todos" sobre personas diversas).
-- Íconos: Doodle Icons (línea a mano, recoloreados a Midnight) sobre un círculo blanco con borde Midnight y sombra Periwinkle desplazada.
+- Íconos: Doodle Icons (línea a mano, recoloreados a Midnight), sueltos y grandes, sin círculo ni caja. Llevan un halo Canvas fino (2 px) para leerse sobre fondos oscuros y una sombra desplazada en el color del servicio (6 px, Periwinkle en Squai One).
 - Personajes: Open Peeps mono sobre la forma "bloque" del isotipo en Periwinkle claro. Úsalos seguido: son los que integran la explicación.
   - **De medio cuerpo (busto)** para acompañar una emoción o una acción de quien habla (duda, pensar, el celular, la laptop, una idea): ~470 px de alto, apoyado sobre los subtítulos (base en y ≈ 1400), al costado de la cara de quien habla.
   - **De pie** para hablar de "personas", "tú" o "te acompañamos", en grupo o a los lados de la cara.
@@ -52,4 +52,4 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 
 - Entrada con rebote (`back.out(2)`, 0,5 s) y salida rápida (`power3.in`, 0,24 s).
 - Mientras está en pantalla, flota (±5 px) y se balancea (±2,5°) con `sine.inOut`, como dibujado a mano.
-- La sombra desplazada (offset) sin desenfoque es el estilo de las etiquetas: da profundidad sin parecer una interfaz. El logo nunca la lleva.
+- Píldoras, etiquetas, notas e insignias sin borde: el contraste lo da una sombra suave (`0 10px 28px` Midnight al 22 %). Nada de bordes Midnight ni sombras duras en las píldoras. El logo va en su píldora Canvas sin sombra.

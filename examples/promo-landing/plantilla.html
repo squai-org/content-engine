@@ -24,46 +24,50 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .center { transform: translate(-50%, -50%); }
 .rot, .act, .pop { position: relative; }
 
-.sticker .face { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--white); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--p9); }
-.sticker .face img { width: 60%; height: 60%; object-fit: contain; }
+/* Píldoras sin borde: contraste con una sombra suave. Íconos sueltos, sin círculo, con un halo Canvas fino y la sombra del color del servicio. */
+:root { --soft: 0 10px 28px rgba(10, 12, 26, 0.22); --icon-fx: drop-shadow(0 0 2px #F4F6FF) drop-shadow(0 0 2px #F4F6FF) drop-shadow(6px 6px 0 #8A8EF9); }
+.icon { filter: var(--icon-fx); object-fit: contain; }
+
+.sticker .face { display: flex; align-items: center; justify-content: center; }
+.sticker .face img { width: 95%; height: 95%; }
 .star { position: absolute; left: 50%; top: 50%; }
 
-.chip { border: 6px solid var(--mid); box-shadow: 9px 9px 0 var(--mid); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
+.chip { box-shadow: var(--soft); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
 .chip.solid { background: var(--p9); color: var(--mid); }
 .chip.soft { background: var(--p3); color: var(--p12); }
 
-.tag .box { background: var(--p9); color: var(--mid); border: 6px solid var(--mid); box-shadow: 8px 8px 0 var(--mid); border-radius: 26px; padding: 10px 34px 14px; font-family: var(--head); font-weight: 700; font-size: 64px; letter-spacing: -0.05em; white-space: nowrap; }
+.tag .box { background: var(--p9); color: var(--mid); box-shadow: var(--soft); border-radius: 26px; padding: 10px 34px 14px; font-family: var(--head); font-weight: 700; font-size: 64px; letter-spacing: -0.05em; white-space: nowrap; }
 .tag svg { position: absolute; left: 50%; margin-left: -30px; top: -120px; overflow: visible; }
 
-.note .box { background: var(--white); border: 5px solid var(--mid); box-shadow: 9px 9px 0 var(--p9); border-radius: 22px; padding: 18px 30px 30px; font-family: var(--hand); line-height: 1.35; color: var(--mid); white-space: nowrap; }
+.note .box { background: var(--white); box-shadow: var(--soft); border-radius: 22px; padding: 18px 30px 30px; font-family: var(--hand); line-height: 1.35; color: var(--mid); white-space: nowrap; }
 .note svg { position: absolute; left: 50%; overflow: visible; }
 
 .peep { transform-origin: 50% 100%; }
 .peep .shape { position: absolute; left: 50%; }
 .peep img { position: relative; display: block; }
 
-.jargon .pill { position: relative; background: var(--p3); color: var(--p12); border: 5px solid var(--p12); border-radius: 999px; padding: 8px 26px 12px; font-family: var(--body); font-weight: 700; font-size: 40px; white-space: nowrap; }
+.jargon .pill { position: relative; background: var(--p3); color: var(--p12); box-shadow: var(--soft); border-radius: 999px; padding: 8px 26px 12px; font-family: var(--body); font-weight: 700; font-size: 40px; white-space: nowrap; }
 .jargon svg { position: absolute; left: -12px; top: 50%; width: calc(100% + 24px); height: 20px; margin-top: -10px; overflow: visible; }
 
-.steps .bar { position: absolute; bottom: 0; border: 6px solid var(--mid); border-radius: 16px 16px 0 0; transform-origin: 50% 100%; }
-.steps .tick { position: absolute; }
+.steps .bar { position: absolute; bottom: 0; box-shadow: var(--soft); border-radius: 16px 16px 0 0; transform-origin: 50% 100%; }
+.steps .tick { position: absolute; filter: var(--icon-fx); }
 
 .flow { left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 6px; transform: translateY(-50%); }
-.flow .item { border: 5px solid var(--mid); box-shadow: 7px 7px 0 var(--mid); border-radius: 999px; padding: 6px 26px 10px; background: var(--p3); color: var(--p12); font-family: var(--head); font-weight: 700; font-size: 40px; letter-spacing: -0.04em; white-space: nowrap; }
+.flow .item { box-shadow: var(--soft); border-radius: 999px; padding: 6px 26px 10px; background: var(--p3); color: var(--p12); font-family: var(--head); font-weight: 700; font-size: 40px; letter-spacing: -0.04em; white-space: nowrap; }
 .flow svg { overflow: visible; }
 
 .card .pop { display: flex; flex-direction: column; align-items: center; }
-.card .tile { display: flex; align-items: center; justify-content: center; border-radius: 40px; background: var(--white); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--p9); }
-.card .tile img { width: 60%; height: 60%; object-fit: contain; }
-.card .label { margin-top: 16px; background: var(--mid); color: var(--canvas); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
+.card .tile { display: flex; align-items: center; justify-content: center; }
+.card .tile img { width: 90%; height: 90%; }
+.card .label { margin-top: 16px; box-shadow: var(--soft); background: var(--mid); color: var(--canvas); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
 
-.badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: var(--white); border: 6px solid var(--mid); box-shadow: 8px 8px 0 var(--p9); }
+.badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: var(--white); box-shadow: var(--soft); }
 .badge img { width: 66px; height: 66px; object-fit: contain; }
 .badge b { font-family: var(--head); font-weight: 700; font-size: 46px; letter-spacing: -0.04em; color: var(--mid); white-space: nowrap; }
-.badge .live { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; background: var(--p9); border: 4px solid var(--mid); }
+.badge .live { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; background: var(--p9); }
 
-.cta .box { background: var(--p9); color: var(--mid); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--mid); border-radius: 999px; padding: 18px 48px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
-.cta .hand { position: absolute; width: 96px; right: -20px; bottom: -70px; }
+.cta .box { background: var(--p9); color: var(--mid); box-shadow: 0 10px 28px rgba(10, 12, 26, 0.25); border-radius: 999px; padding: 18px 48px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
+.cta .hand { position: absolute; width: 96px; right: -66px; bottom: -84px; filter: var(--icon-fx); }
 
 /* El logo va en una píldora Canvas, sin borde ni sombra: es la marca, no una etiqueta. */
 .lockup .box { background: var(--canvas); border-radius: 999px; padding: 16px 36px; }
@@ -134,7 +138,7 @@ function draw(path, at, duration, ease = "power2.out") {
 const KINDS = {
   sticker(el, seed) {
     const size = el.size ?? 180;
-    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img src="${icon(el.icon)}"></div>`);
+    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div>`);
     const face = parts.pop.querySelector(".face");
     idle(parts, el, seed, { bob: el.anim === "float" ? 10 : 5, base: el.rot ?? 0 });
     popInOut(parts.pop, el);
@@ -143,7 +147,8 @@ const KINDS = {
     if (el.anim === "spin") tl.fromTo(parts.act, { rotation: 0 }, { rotation: 180, duration: 1.6, ease: "power3.out" }, at);
     if (el.anim === "tick") tl.fromTo(parts.act, { rotation: -6 }, { rotation: 6, duration: 0.24, ease: "steps(1)", yoyo: true, repeat: Math.floor((el.to - at) / 0.24) }, at);
     if (el.anim === "beat") tl.fromTo(face, { scale: 1 }, { scale: 1.08, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.3) }, at + 0.4);
-    if (el.anim === "glow") tl.fromTo(face, { boxShadow: `10px 10px 0 ${COLOR.p9}, 0 0 40px ${COLOR.p6}` }, { boxShadow: `10px 10px 0 ${COLOR.p9}, 0 0 90px ${COLOR.p6}`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.5) }, at);
+    const fx = "drop-shadow(0 0 2px #F4F6FF) drop-shadow(0 0 2px #F4F6FF) drop-shadow(6px 6px 0 #8A8EF9)";
+    if (el.anim === "glow") tl.fromTo(face.querySelector("img"), { filter: `${fx} drop-shadow(0 0 14px ${COLOR.p6})` }, { filter: `${fx} drop-shadow(0 0 36px ${COLOR.p6})`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.5) }, at);
     if (el.anim === "launch") {
       tl.to(parts.act, { rotation: 35, duration: 0.2, ease: "power2.out" }, at + 0.1);
       tl.to(parts.act, { x: el.dx ?? 120, y: el.dy ?? -260, duration: 0.72, ease: "power2.in" }, at + 0.24);
@@ -276,7 +281,7 @@ const KINDS = {
 
   card(el, seed) {
     const size = el.size ?? 200;
-    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img src="${icon(el.icon)}"></div><div class="label">${el.text}</div>`);
+    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div><div class="label">${el.text}</div>`);
     idle(parts, el, seed, { bob: 5, sway: 2 });
     popInOut(parts.pop, el);
   },
