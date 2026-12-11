@@ -34,7 +34,8 @@
    "y": 880,
    "from": 2.3,
    "to": 3.5,
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "peep",
@@ -49,13 +50,14 @@
   {
    "kind": "sticker",
    "icon": "question",
-   "x": 975,
+   "x": 922,
    "y": 930,
    "size": 110,
    "from": 6.56,
    "to": 8.95,
    "rot": -10,
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "sticker",
@@ -87,24 +89,26 @@
    "h": 470,
    "from": 10.84,
    "to": 12.3,
-   "sfx": "whoosh"
+   "sfx": "whoosh",
+   "accent": "gold"
   },
   {
    "kind": "sticker",
    "icon": "worried-emoji",
    "x": 220,
-   "y": 370,
+   "y": 380,
    "size": 160,
    "from": 11.04,
    "to": 12.3,
    "anim": "shake",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "sticker",
    "icon": "stopwatch",
-   "x": 540,
-   "y": 370,
+   "x": 380,
+   "y": 388,
    "size": 170,
    "from": 13.34,
    "to": 15.7,
@@ -120,7 +124,8 @@
    "from": 14.44,
    "to": 15.7,
    "anim": "sparkle",
-   "sfx": "sparkle"
+   "sfx": "sparkle",
+   "accent": "gold"
   },
   {
    "kind": "jargon",
@@ -171,7 +176,8 @@
    "from": 24.12,
    "to": 26.7,
    "anim": "shake",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "chip",
@@ -202,7 +208,8 @@
    "y": 570,
    "h": 290,
    "from": 28.8,
-   "to": 30.4
+   "to": 30.4,
+   "accent": "gold"
   },
   {
    "kind": "peep",
@@ -220,7 +227,8 @@
    "y": 570,
    "h": 285,
    "from": 29.04,
-   "to": 30.4
+   "to": 30.4,
+   "accent": "gold"
   },
   {
    "kind": "sticker",
@@ -242,7 +250,8 @@
    "from": 31.12,
    "to": 32.6,
    "anim": "spin",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "steps",
@@ -288,12 +297,13 @@
    "from": 36.5,
    "to": 37.6,
    "anim": "beat",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "sticker",
    "icon": "layer",
-   "x": 180,
+   "x": 188,
    "y": 400,
    "size": 150,
    "from": 39.08,
@@ -304,13 +314,14 @@
   {
    "kind": "sticker",
    "icon": "checklist",
-   "x": 390,
+   "x": 410,
    "y": 400,
    "size": 150,
    "from": 40.28,
    "to": 43.0,
    "anim": "float",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "note",
@@ -331,7 +342,8 @@
    "h": 470,
    "from": 44.34,
    "to": 47.1,
-   "sfx": "whoosh"
+   "sfx": "whoosh",
+   "accent": "gold"
   },
   {
    "kind": "note",
@@ -368,18 +380,19 @@
    "kind": "sticker",
    "icon": "suitcase",
    "x": 540,
-   "y": 390,
+   "y": 395,
    "size": 180,
    "from": 52.34,
    "to": 56.1,
    "anim": "float",
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "sticker",
    "icon": "analytics",
    "x": 190,
-   "y": 340,
+   "y": 350,
    "size": 120,
    "from": 55.22,
    "to": 56.1,
@@ -389,10 +402,11 @@
    "kind": "sticker",
    "icon": "megaphone",
    "x": 890,
-   "y": 340,
+   "y": 350,
    "size": 120,
    "from": 55.32,
-   "to": 56.1
+   "to": 56.1,
+   "accent": "gold"
   },
   {
    "kind": "sticker",
@@ -401,7 +415,8 @@
    "y": 480,
    "size": 110,
    "from": 55.42,
-   "to": 56.1
+   "to": 56.1,
+   "accent": "gold"
   },
   {
    "kind": "sticker",
@@ -416,7 +431,7 @@
    "kind": "card",
    "icon": "doc",
    "text": "Documentos",
-   "x": 175,
+   "x": 185,
    "y": 400,
    "size": 165,
    "from": 60.76,
@@ -427,29 +442,31 @@
    "kind": "card",
    "icon": "dashboard",
    "text": "Presentaciones",
-   "x": 895,
+   "x": 885,
    "y": 400,
    "size": 165,
    "from": 61.66,
    "to": 64.7,
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "card",
    "icon": "photo",
    "text": "Imágenes",
-   "x": 175,
+   "x": 185,
    "y": 690,
    "size": 165,
    "from": 62.56,
    "to": 64.7,
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "card",
    "icon": "pie",
    "text": "Análisis",
-   "x": 895,
+   "x": 885,
    "y": 690,
    "size": 165,
    "from": 63.84,
@@ -469,13 +486,14 @@
   {
    "kind": "sticker",
    "icon": "bulb",
-   "x": 170,
+   "x": 188,
    "y": 850,
    "size": 150,
    "from": 66.4,
    "to": 68.1,
    "anim": "glow",
-   "sfx": "sparkle"
+   "sfx": "sparkle",
+   "accent": "gold"
   },
   {
    "kind": "chip",
@@ -487,7 +505,8 @@
    "variant": "solid",
    "size": 44,
    "rot": -2,
-   "sfx": "pop"
+   "sfx": "pop",
+   "accent": "gold"
   },
   {
    "kind": "peep",
@@ -513,14 +532,15 @@
    "kind": "sticker",
    "icon": "rocket",
    "x": 420,
-   "y": 330,
+   "y": 342,
    "size": 110,
    "from": 69.64,
    "to": 70.6,
    "anim": "launch",
    "dx": 380,
    "dy": -20,
-   "sfx": "whoosh"
+   "sfx": "whoosh",
+   "accent": "gold"
   },
   {
    "kind": "badge",

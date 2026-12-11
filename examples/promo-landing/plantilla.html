@@ -9,6 +9,7 @@
 :root {
   --canvas: #F4F6FF; --mid: #0A0C1A; --white: #FFFFFF;
   --p3: #E1E4FD; --p4: #D2D7FC; --p6: #B4BAFC; --p9: #8A8EF9; --p11: #5A5BB6; --p12: #303163;
+  --gold: #F9C24D; --gold-soft: #FDE7B0; /* acento secundario: algunos íconos, etiquetas y bloques de personajes (`accent: "gold"`) */
   --head: 'Familjen Grotesk', sans-serif;
   --body: 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif;
   --hand: 'Gloria Hallelujah', cursive;
@@ -29,11 +30,12 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .icon { filter: var(--icon-fx); object-fit: contain; }
 
 .sticker .face { display: flex; align-items: center; justify-content: center; }
-.sticker .face img { width: 120%; height: 120%; flex: none; }
+.sticker .face img { width: 150%; height: 150%; flex: none; }
 .star { position: absolute; left: 50%; top: 50%; }
 
 .chip { box-shadow: var(--soft); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
 .chip.solid { background: var(--p9); color: var(--mid); }
+.chip-el.gold .chip.solid, .tag.gold .box { background: var(--gold); }
 .chip.soft { background: var(--p3); color: var(--p12); }
 
 .tag .box { background: var(--p9); color: var(--mid); box-shadow: var(--soft); border-radius: 26px; padding: 10px 34px 14px; font-family: var(--head); font-weight: 700; font-size: 64px; letter-spacing: -0.05em; white-space: nowrap; }
@@ -58,7 +60,7 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 
 .card .pop { display: flex; flex-direction: column; align-items: center; }
 .card .tile { display: flex; align-items: center; justify-content: center; }
-.card .tile img { width: 115%; height: 115%; flex: none; }
+.card .tile img { width: 140%; height: 140%; flex: none; }
 .card .label { margin-top: 16px; box-shadow: var(--soft); background: var(--mid); color: var(--canvas); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
 
 .badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: var(--white); box-shadow: var(--soft); }
@@ -91,7 +93,7 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 const DATA = {{data}};
 const WORDS = {{words}};
 const BLOQUE = "M160.784 431.075 C157.07 423.76 149.085 407.606 148.848 399.545 C147.307 347.489 148.41 295.022 148.393 242.898 C148.391 238.345 149.766 232.717 151.152 228.415 C160.457 199.476 180.96 175.466 208.084 161.744 C230.396 150.636 243.9 151.461 267.843 151.539 L312.245 151.693 C338.45 151.752 379.549 148.817 403.33 155.676 C440.799 166.484 473.452 203.968 478.112 242.606 C479.617 252.96 479.1 265.582 479.129 276.191 L479.163 326.676 C479.149 342.974 480.339 372.328 478.995 387.412 C478.185 395.917 476.31 404.287 473.417 412.325 C462.923 441.471 442.848 464.422 414.573 477.655 C390.557 488.896 375.054 487.309 349.244 487.236 C319.882 487.153 289.993 487.302 260.58 487.158 C244.628 487.236 236.165 485.509 221.072 481.154 C191.123 469.191 177.703 458.057 160.784 431.075 Z";
-const COLOR = { p3: "#E1E4FD", p4: "#D2D7FC", p6: "#B4BAFC", p9: "#8A8EF9", p12: "#303163", mid: "#0A0C1A", canvas: "#F4F6FF" };
+const COLOR = { p3: "#E1E4FD", p4: "#D2D7FC", p6: "#B4BAFC", p9: "#8A8EF9", p12: "#303163", mid: "#0A0C1A", canvas: "#F4F6FF", gold: "#F9C24D", goldSoft: "#FDE7B0" };
 const SAFE = DATA.safe;
 const tl = gsap.timeline({ paused: true });
 
@@ -100,11 +102,12 @@ const h = (html) => {
   box.innerHTML = html.trim();
   return box.firstElementChild;
 };
-const icon = (name) => `assets/icons/sticker/${name}.svg`;
+// `accent` del gráfico: "gold" o el acento principal de la marca (Periwinkle en Squai One).
+const icon = (name, accent = "periwinkle") => `assets/icons/sticker/${accent}/${name}.svg`;
 
 /** Las capas de un elemento centrado en (x, y), visible de `from` a `to`. */
 function shell(el, kind, inner, { centered = true, layer = "graphics" } = {}) {
-  const node = h(`<div class="el ${kind}${centered ? " center" : ""}"><div class="rot"><div class="act"><div class="pop">${inner}</div></div></div></div>`);
+  const node = h(`<div class="el ${kind}${el.accent === "gold" ? " gold" : ""}${centered ? " center" : ""}"><div class="rot"><div class="act"><div class="pop">${inner}</div></div></div></div>`);
   node.style.left = `${el.x}px`;
   node.style.top = `${el.y}px`;
   document.getElementById(layer).append(node);
@@ -138,7 +141,7 @@ function draw(path, at, duration, ease = "power2.out") {
 const KINDS = {
   sticker(el, seed) {
     const size = el.size ?? 180;
-    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div>`);
+    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon, el.accent)}"></div>`);
     const face = parts.pop.querySelector(".face");
     idle(parts, el, seed, { bob: el.anim === "float" ? 10 : 5, base: el.rot ?? 0 });
     popInOut(parts.pop, el);
@@ -156,7 +159,7 @@ const KINDS = {
       for (let k = 0; k < 5; k++) {
         const angle = (k / 5) * Math.PI * 2 - Math.PI / 2;
         const radius = size * 0.8;
-        const star = h(`<img class="star" src="${icon("star")}" style="width:${size * 0.22}px">`);
+        const star = h(`<img class="star" src="${icon("star", el.accent)}" style="width:${size * 0.22}px">`);
         parts.act.append(star);
         gsap.set(star, { xPercent: -50, yPercent: -50, x: Math.cos(angle) * radius * 1.2, y: Math.sin(angle) * radius * 0.6, scale: 0 });
         tl.to(star, { scale: 1, duration: 0.5, ease: "back.out(1.6)" }, at + 0.32 + k * 0.08);
@@ -199,7 +202,7 @@ const KINDS = {
     const height = el.h ?? 400;
     const blob = height * 0.62;
     const node = h(`<div class="el peep" style="left:${el.x}px;top:${el.y - height}px;height:${height}px"><div class="rot">
-      <svg class="shape" viewBox="140 140 350 360" width="${blob}" height="${blob}" style="top:${height * 0.05}px;transform:translateX(-50%) rotate(${-8 + seed * 11}deg)"><path d="${BLOQUE}" fill="${COLOR.p4}"/></svg>
+      <svg class="shape" viewBox="140 140 350 360" width="${blob}" height="${blob}" style="top:${height * 0.05}px;transform:translateX(-50%) rotate(${-8 + seed * 11}deg)"><path d="${BLOQUE}" fill="${el.accent === "gold" ? COLOR.goldSoft : COLOR.p4}"/></svg>
       <img src="assets/peeps/${el.src}.svg" style="height:${height}px${el.flip ? ";transform:scaleX(-1)" : ""}">
     </div></div>`);
     document.getElementById("peeps").append(node);
@@ -245,7 +248,7 @@ const KINDS = {
       tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 0.55, ease: "back.out(1.6)" }, at);
     });
     const size = Math.round(width * 0.3);
-    const tick = h(`<img class="tick" src="${icon("tick")}" style="width:${size}px">`);
+    const tick = h(`<img class="tick" src="${icon("tick", el.accent)}" style="width:${size}px">`);
     node.append(tick);
     el.times.forEach((at, j) => {
       const left = j * width + width / 2 - size / 2 - 4;
@@ -280,7 +283,7 @@ const KINDS = {
 
   card(el, seed) {
     const size = el.size ?? 200;
-    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div><div class="label">${el.text}</div>`);
+    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon, el.accent)}"></div><div class="label">${el.text}</div>`);
     idle(parts, el, seed, { bob: 5, sway: 2 });
     popInOut(parts.pop, el);
   },
@@ -294,7 +297,7 @@ const KINDS = {
   },
 
   cta(el) {
-    const parts = shell({ ...el, to: el.to + 1 }, "cta", `<div class="box">${el.text}</div><img class="hand" src="${icon("tap")}">`);
+    const parts = shell({ ...el, to: el.to + 1 }, "cta", `<div class="box">${el.text}</div><img class="hand" src="${icon("tap", el.accent)}">`);
     tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
     const span = el.to - el.from;
     tl.fromTo(parts.act, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, el.from + 0.6);
