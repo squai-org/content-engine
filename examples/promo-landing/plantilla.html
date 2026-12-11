@@ -24,12 +24,12 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .center { transform: translate(-50%, -50%); }
 .rot, .act, .pop { position: relative; }
 
-/* Píldoras sin borde: contraste con una sombra suave. Íconos sueltos, sin círculo, en blanco o gold según su fondo (`tone`, de scripts/tonos.py), con la sombra del color del servicio. */
-:root { --soft: 0 10px 28px rgba(10, 12, 26, 0.22); --icon-fx: drop-shadow(0 2px 5px rgba(10, 12, 26, 0.45)) drop-shadow(6px 6px 0 #8A8EF9); }
+/* Píldoras sin borde: contraste con una sombra suave. Íconos sueltos, sin círculo, como sticker: silueta Canvas rellena y sombra Periwinkle dentro del SVG (scripts/stickers.py). */
+:root { --soft: 0 10px 28px rgba(10, 12, 26, 0.22); --icon-fx: none; }
 .icon { filter: var(--icon-fx); object-fit: contain; }
 
 .sticker .face { display: flex; align-items: center; justify-content: center; }
-.sticker .face img { width: 95%; height: 95%; }
+.sticker .face img { width: 120%; height: 120%; flex: none; }
 .star { position: absolute; left: 50%; top: 50%; }
 
 .chip { box-shadow: var(--soft); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
@@ -58,7 +58,7 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 
 .card .pop { display: flex; flex-direction: column; align-items: center; }
 .card .tile { display: flex; align-items: center; justify-content: center; }
-.card .tile img { width: 90%; height: 90%; }
+.card .tile img { width: 115%; height: 115%; flex: none; }
 .card .label { margin-top: 16px; box-shadow: var(--soft); background: var(--mid); color: var(--canvas); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
 
 .badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: var(--white); box-shadow: var(--soft); }
@@ -100,7 +100,7 @@ const h = (html) => {
   box.innerHTML = html.trim();
   return box.firstElementChild;
 };
-const icon = (name, tone = "white") => `assets/icons/${tone}/${name}.svg`;
+const icon = (name) => `assets/icons/sticker/${name}.svg`;
 
 /** Las capas de un elemento centrado en (x, y), visible de `from` a `to`. */
 function shell(el, kind, inner, { centered = true, layer = "graphics" } = {}) {
@@ -138,7 +138,7 @@ function draw(path, at, duration, ease = "power2.out") {
 const KINDS = {
   sticker(el, seed) {
     const size = el.size ?? 180;
-    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon, el.tone)}"></div>`);
+    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div>`);
     const face = parts.pop.querySelector(".face");
     idle(parts, el, seed, { bob: el.anim === "float" ? 10 : 5, base: el.rot ?? 0 });
     popInOut(parts.pop, el);
@@ -147,8 +147,7 @@ const KINDS = {
     if (el.anim === "spin") tl.fromTo(parts.act, { rotation: 0 }, { rotation: 180, duration: 1.6, ease: "power3.out" }, at);
     if (el.anim === "tick") tl.fromTo(parts.act, { rotation: -6 }, { rotation: 6, duration: 0.24, ease: "steps(1)", yoyo: true, repeat: Math.floor((el.to - at) / 0.24) }, at);
     if (el.anim === "beat") tl.fromTo(face, { scale: 1 }, { scale: 1.08, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.3) }, at + 0.4);
-    const fx = "drop-shadow(0 2px 5px rgba(10, 12, 26, 0.45)) drop-shadow(6px 6px 0 #8A8EF9)";
-    if (el.anim === "glow") tl.fromTo(face.querySelector("img"), { filter: `${fx} drop-shadow(0 0 14px ${COLOR.p6})` }, { filter: `${fx} drop-shadow(0 0 36px ${COLOR.p6})`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.5) }, at);
+        if (el.anim === "glow") tl.fromTo(face.querySelector("img"), { filter: `drop-shadow(0 0 14px ${COLOR.p6})` }, { filter: `drop-shadow(0 0 36px ${COLOR.p6})`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.5) }, at);
     if (el.anim === "launch") {
       tl.to(parts.act, { rotation: 35, duration: 0.2, ease: "power2.out" }, at + 0.1);
       tl.to(parts.act, { x: el.dx ?? 120, y: el.dy ?? -260, duration: 0.72, ease: "power2.in" }, at + 0.24);
@@ -157,7 +156,7 @@ const KINDS = {
       for (let k = 0; k < 5; k++) {
         const angle = (k / 5) * Math.PI * 2 - Math.PI / 2;
         const radius = size * 0.8;
-        const star = h(`<img class="star" src="${icon("star", el.tone)}" style="width:${size * 0.22}px">`);
+        const star = h(`<img class="star" src="${icon("star")}" style="width:${size * 0.22}px">`);
         parts.act.append(star);
         gsap.set(star, { xPercent: -50, yPercent: -50, x: Math.cos(angle) * radius * 1.2, y: Math.sin(angle) * radius * 0.6, scale: 0 });
         tl.to(star, { scale: 1, duration: 0.5, ease: "back.out(1.6)" }, at + 0.32 + k * 0.08);
@@ -246,7 +245,7 @@ const KINDS = {
       tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 0.55, ease: "back.out(1.6)" }, at);
     });
     const size = Math.round(width * 0.3);
-    const tick = h(`<img class="tick" src="${icon("tick", el.tone)}" style="width:${size}px">`);
+    const tick = h(`<img class="tick" src="${icon("tick")}" style="width:${size}px">`);
     node.append(tick);
     el.times.forEach((at, j) => {
       const left = j * width + width / 2 - size / 2 - 4;
@@ -281,7 +280,7 @@ const KINDS = {
 
   card(el, seed) {
     const size = el.size ?? 200;
-    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon, el.tone)}"></div><div class="label">${el.text}</div>`);
+    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img class="icon" src="${icon(el.icon)}"></div><div class="label">${el.text}</div>`);
     idle(parts, el, seed, { bob: 5, sway: 2 });
     popInOut(parts.pop, el);
   },
@@ -295,7 +294,7 @@ const KINDS = {
   },
 
   cta(el) {
-    const parts = shell({ ...el, to: el.to + 1 }, "cta", `<div class="box">${el.text}</div><img class="hand" src="${icon("tap", el.tone)}">`);
+    const parts = shell({ ...el, to: el.to + 1 }, "cta", `<div class="box">${el.text}</div><img class="hand" src="${icon("tap")}">`);
     tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
     const span = el.to - el.from;
     tl.fromTo(parts.act, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, el.from + 0.6);

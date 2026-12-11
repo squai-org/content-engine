@@ -26,7 +26,7 @@ No están en el repositorio (`.gitignore`): `composicion/footage.mp4` (el video 
 4. **Transcribir el video armado.** `python scripts/transcribir.py video_final_landing.mp4` → `datos/palabras.json`, y se corrigen a mano los errores del transcriptor. Skill: `subtitulos-animados`.
 5. **Diseñar los gráficos.** Con el guion y frames de cada toma, cada idea se ancla a la palabra que la motiva y se ubica en la zona segura sin tapar caras. Resultado: `datos/graficos.json`. Skill: `graficos-sobre-video`.
 6. **Sonido.** `python scripts/sfx.py` sintetiza los efectos; `python scripts/musica.py PISTA.mp3 composicion/musica.wav --duration 81.56 --bpm 130 --at 44` alarga la música por compases. Skill: `diseno-sonoro`.
-7. **Componer.** `ffmpeg -i video_final_landing.mp4 -vf scale=1080:1920 -c:v libx264 -crf 18 -c:a aac composicion/footage.mp4`, luego `python scripts/tonos.py   # color de cada ícono según su fondo (necesita numpy)
+7. **Componer.** `ffmpeg -i video_final_landing.mp4 -vf scale=1080:1920 -c:v libx264 -crf 18 -c:a aac composicion/footage.mp4`, luego `python scripts/stickers.py   # íconos como sticker en assets/icons/sticker
 python scripts/armar.py` escribe `composicion/index.html`.
 8. **Revisar.** `npx hyperframes lint composicion` y `npx hyperframes snapshot composicion --at 1.5,7.6,20.5,…`: cada gráfico dentro de la zona segura (y 250–1580), sin tapar caras, subtítulos legibles.
 9. **Renderizar.** `npx hyperframes render composicion -o video.mp4 --fps 25`. Medir el audio: -14 LUFS integrado, pico ≤ -1,5 dBFS.
@@ -39,7 +39,7 @@ Iteraciones con la persona que revisó, ya incorporadas en las skills:
 - Sin numerar pasos, sin la nota "Para todos" y sin marca de agua en el margen superior.
 - Más personajes y de medio cuerpo, junto a quien habla, para que se integren a la explicación.
 - El CTA justo encima de los subtítulos y el logo completo arriba a la izquierda, en la esquina de la zona segura, a tamaño de logo de Reels, en una píldora Canvas sin borde ni sombra.
-- Píldoras sin bordes, con sombra suave; íconos sueltos y más grandes, sin círculo, en blanco o gold según su fondo (`scripts/tonos.py`), con la sombra del color del servicio.
+- Píldoras sin bordes, con sombra suave; íconos sueltos y más grandes, sin círculo, como sticker: silueta Canvas rellena y sombra Periwinkle, sin borde (`scripts/stickers.py`).
 - Subtítulos siempre en una línea (máximo 26 caracteres por bloque); el CTA sube a y=1290 para no tocarlos.
 - Todo dentro de la zona segura de Reels y Stories 9:16 (250 px arriba, 340 abajo, 65 a los lados), con los subtítulos en y = 1500. Una versión intermedia usaba la zona de Ads (35 % abajo) y desperdiciaba espacio.
 

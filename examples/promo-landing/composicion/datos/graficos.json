@@ -55,8 +55,7 @@
    "from": 6.56,
    "to": 8.95,
    "rot": -10,
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -67,8 +66,7 @@
    "from": 6.8,
    "to": 8.95,
    "rot": 12,
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -79,8 +77,7 @@
    "from": 7.9,
    "to": 8.95,
    "anim": "shake",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "peep",
@@ -101,8 +98,7 @@
    "from": 11.04,
    "to": 12.3,
    "anim": "shake",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -113,8 +109,7 @@
    "from": 13.34,
    "to": 15.7,
    "anim": "tick",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -125,8 +120,7 @@
    "from": 14.44,
    "to": 15.7,
    "anim": "sparkle",
-   "sfx": "sparkle",
-   "tone": "white"
+   "sfx": "sparkle"
   },
   {
    "kind": "jargon",
@@ -177,8 +171,7 @@
    "from": 24.12,
    "to": 26.7,
    "anim": "shake",
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "chip",
@@ -238,8 +231,7 @@
    "from": 30.84,
    "to": 32.6,
    "anim": "float",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -250,8 +242,7 @@
    "from": 31.12,
    "to": 32.6,
    "anim": "spin",
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "steps",
@@ -265,8 +256,7 @@
     34.44
    ],
    "to": 35.0,
-   "sfx": "step",
-   "tone": "white"
+   "sfx": "step"
   },
   {
    "kind": "sticker",
@@ -277,8 +267,7 @@
    "from": 35.06,
    "to": 37.6,
    "anim": "float",
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "peep",
@@ -299,8 +288,7 @@
    "from": 36.5,
    "to": 37.6,
    "anim": "beat",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -311,8 +299,7 @@
    "from": 39.08,
    "to": 43.0,
    "anim": "float",
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -323,8 +310,7 @@
    "from": 40.28,
    "to": 43.0,
    "anim": "float",
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "note",
@@ -387,8 +373,7 @@
    "from": 52.34,
    "to": 56.1,
    "anim": "float",
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -398,8 +383,7 @@
    "size": 120,
    "from": 55.22,
    "to": 56.1,
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "sticker",
@@ -408,8 +392,7 @@
    "y": 340,
    "size": 120,
    "from": 55.32,
-   "to": 56.1,
-   "tone": "white"
+   "to": 56.1
   },
   {
    "kind": "sticker",
@@ -418,8 +401,7 @@
    "y": 480,
    "size": 110,
    "from": 55.42,
-   "to": 56.1,
-   "tone": "gold"
+   "to": 56.1
   },
   {
    "kind": "sticker",
@@ -428,8 +410,7 @@
    "y": 480,
    "size": 110,
    "from": 55.52,
-   "to": 56.1,
-   "tone": "gold"
+   "to": 56.1
   },
   {
    "kind": "card",
@@ -440,8 +421,7 @@
    "size": 165,
    "from": 60.76,
    "to": 64.7,
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "card",
@@ -452,8 +432,7 @@
    "size": 165,
    "from": 61.66,
    "to": 64.7,
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "card",
@@ -464,8 +443,7 @@
    "size": 165,
    "from": 62.56,
    "to": 64.7,
-   "sfx": "pop",
-   "tone": "gold"
+   "sfx": "pop"
   },
   {
    "kind": "card",
@@ -476,8 +454,7 @@
    "size": 165,
    "from": 63.84,
    "to": 64.7,
-   "sfx": "pop",
-   "tone": "white"
+   "sfx": "pop"
   },
   {
    "kind": "peep",
@@ -498,8 +475,7 @@
    "from": 66.4,
    "to": 68.1,
    "anim": "glow",
-   "sfx": "sparkle",
-   "tone": "gold"
+   "sfx": "sparkle"
   },
   {
    "kind": "chip",
@@ -544,8 +520,7 @@
    "anim": "launch",
    "dx": 380,
    "dy": -20,
-   "sfx": "whoosh",
-   "tone": "white"
+   "sfx": "whoosh"
   },
   {
    "kind": "badge",
@@ -585,8 +560,7 @@
    "y": 1290,
    "from": 79.12,
    "to": 81.56,
-   "sfx": "tap",
-   "tone": "white"
+   "sfx": "tap"
   },
   {
    "kind": "lockup",
