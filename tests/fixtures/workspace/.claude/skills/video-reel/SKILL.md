@@ -7,7 +7,7 @@ description: Guion de un reel animado de Instagram, en beats con rol narrativo, 
 
 Si la pieza trae un video grabado y su transcripción, no uses esta skill: aplica edicion-video.
 
-El reel animado explica un tema en 25 a 35 segundos, sin voz en off: el texto en pantalla cuenta la historia completa. Lo entregas como **guion** en `guion`: la variante y la lista de beats, en orden. Sigue `bases/sistema-de-video.md`.
+El reel animado explica un tema en 30 a 45 segundos, sin voz en off: el texto en pantalla cuenta la historia completa. Lo entregas como **guion** en `guion`: la variante y la lista de beats, en orden. Sigue `bases/sistema-de-video.md`.
 
 ## Variante
 
@@ -34,7 +34,7 @@ Qué hace cada rol:
 ## Cada beat
 
 - `role`: uno de los roles de arriba.
-- `text`: lo que se lee en pantalla, no lo que se narra. El gancho, máximo 5 palabras y nunca una pregunta retórica: afírmalo. Los demás beats, máximo 10 palabras. Una idea por beat: si no cabe, divídelo en dos beats del mismo rol.
+- `text`: lo que se lee en pantalla, no lo que se narra. El gancho, máximo 6 palabras y nunca una pregunta retórica: afírmalo. Los demás beats, máximo 10 palabras. Una idea por beat: si no cabe, divídelo en dos beats del mismo rol.
 - Resalta con `[[ ]]` la palabra o frase corta que debe quedar si solo se lee eso. Máximo un resaltado por beat.
 - `visual`: la intención visual en una frase: qué se ve y qué se mueve para explicar el mensaje.
 - `characters`: los personajes que aparecen y su expresión o pose, según el mensaje (confundido en la tensión, sorprendido en la definición, feliz en el remate). Cada uno es un personaje de marca del catálogo, solo o con una cara o pose del catálogo: `sofi`, `sofi: preocupacion`, `nico: busto-laptop`. El servidor rechaza los que no existen. Vacío si no aparece ninguno.
@@ -45,10 +45,10 @@ Qué hace cada rol:
 
 El servidor calcula los segundos de cada beat; no los escribas:
 
-- el texto a 2,5 palabras por segundo, con un mínimo de 1,5 s;
+- 1 s de entrada más el texto a 1,5 palabras por segundo, con un mínimo de 3,5 s;
 - +1 s si el beat es un mecanismo o lleva personaje;
-- el cierre dura al menos 3 s.
+- el cierre dura al menos 5 s.
 
-La suma tiene que quedar entre 25 y 35 segundos. Si te quedas corto, agrega un beat de mecanismo o de ejemplo; si te pasas, recorta texto o junta beats.
+La suma tiene que quedar entre 30 y 45 segundos. Si te quedas corto, agrega un beat de mecanismo o de ejemplo; si te pasas, recorta texto o junta beats.
 
 En `template` escribe el nombre del marco del reel (`reel-marco.html`). El `copy` del reel sigue la skill copy-instagram.

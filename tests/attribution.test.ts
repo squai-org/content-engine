@@ -7,7 +7,8 @@ import { activate, login, proposal, reach, setup } from './support.ts';
 
 test('reglas de la palabra de CTA', () => {
   assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA']), []);
-  assert.equal(ctaWordViolations('', []).length, 1);
+  // Sin palabra es válido: la CTA de la pieza puede no pedirla (enlace, suave o sin CTA).
+  assert.deepEqual(ctaWordViolations('', []), []);
   assert.equal(ctaWordViolations('dos palabras', []).length, 1);
   const repeated = ctaWordViolations('agénte', ['PROMPT', 'AGENTE']);
   assert.equal(repeated.length, 1);
@@ -95,4 +96,39 @@ test('las conversiones se cargan a mano solo en una pieza publicada', async () =
   assert.equal((await patch(item.id, { conversions: 2.5 })).status, 400);
   const cleared = await patch(item.id, { conversions: null });
   assert.equal(((await cleared.json()) as { conversions: number | null }).conversions, null);
+});
+
+test('al cambiar la CTA la palabra vieja no se queda pegada: el panel la borra y el agente puede dejarla vacía', async () => {
+  const prompts: string[] = [];
+  const answers = [{ ...proposal, cta_word: 'Agente', learning: '' }, { ...proposal, cta_word: '', learning: '' }];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return answers.shift();
+  });
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const patch = (id: string, body: object) =>
+    app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
+
+  const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel', cta: 'Palabra clave' });
+  assert.equal(item.cta_word, 'AGENTE');
+  assert.match(prompts[0], /La CTA de esta pieza es Palabra clave/);
+
+  // La pieza pasa a una CTA de enlace: el prompt no le pide al agente conservar la palabra vieja.
+  const moved = await patch(item.id, { cta: 'Enlace', annotations: [{ target: 'general', text: 'Quita la palabra clave.' }], status: 'ajustes' });
+  assert.equal(moved.status, 200);
+  await ctx.queue.work();
+  assert.match(prompts[1], /La CTA de esta pieza es Enlace/);
+  assert.doesNotMatch(prompts[1], /consérvala salvo/);
+  assert.match(prompts[1], /deja cta_word vacío/);
+  // El revisor la deja vacía y el servidor la guarda vacía.
+  const revised = ctx.store.getItem(item.id);
+  assert.equal(revised?.status, 'revision');
+  assert.equal(revised?.cta_word, '');
+
+  // El panel la edita y la borra.
+  const set = (await (await patch(item.id, { cta_word: 'guía' })).json()) as { cta_word: string };
+  assert.equal(set.cta_word, 'GUIA');
+  const cleared = (await (await patch(item.id, { cta_word: '' })).json()) as { cta_word: string };
+  assert.equal(cleared.cta_word, '');
 });

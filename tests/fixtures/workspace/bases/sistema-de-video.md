@@ -6,7 +6,7 @@ Reglas para los reels. El productor escribe el guion del reel animado; el servid
 
 | Red | Tamaño | Duración | Archivo |
 | --- | --- | --- | --- |
-| Instagram Reels | 1080×1920, 9:16 | 25 a 35 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
+| Instagram Reels | 1080×1920, 9:16 | 30 a 45 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
 
 ## Templates
 
@@ -28,7 +28,7 @@ Todo el texto vive dentro de esa área.
 El reel animado es un guion de beats con rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, remate, cierre, o sus variantes mito → verdad y antes → después). La estructura, las palabras por beat y la duración están en la skill video-reel; el servidor las valida.
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- El gancho se entiende completo en los primeros 3 segundos: máximo 5 palabras, sin pregunta retórica.
+- El gancho se entiende completo en los primeros 3 segundos: máximo 6 palabras, sin pregunta retórica.
 - Máximo 10 palabras por beat y una idea por beat.
 - El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el marco agrega el logo, `squai.io`, `@heysquai` y la palabra de CTA. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.

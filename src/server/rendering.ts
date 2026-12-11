@@ -247,7 +247,7 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
   position: 'center',
 };
 
-/** El guion de muestra de un reel animado: un concepto completo que dura entre 25 y 35 s. */
+/** El guion de muestra de un reel animado: un concepto completo que dura entre 30 y 45 s (41,7 s). */
 const SAMPLE_GUION = normalizeGuion({
   variant: 'concepto',
   beats: [

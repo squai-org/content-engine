@@ -7,6 +7,10 @@ import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import {
   type AppStatus,
+  beatSeconds,
+  guionViolations,
+  normalizeGuion,
+  REEL_SECONDS,
   type Format,
   type Item,
   buildEdit,
@@ -667,9 +671,9 @@ test('un reel pasa del guion al animador y se compone dentro del marco con su ci
   assert.equal(job.width, 1080);
   assert.equal(job.height, 1920);
   assert.equal(job.data.service, 'One');
-  assert.equal(job.data.duration, 31.5);
-  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 4.5, 8.5, 12.5, 17.5, 21.5, 25.5]);
-  assert.deepEqual(job.data.beats.map((beat) => beat.seconds), [4.5, 4, 4, 5, 4, 4, 6]);
+  assert.equal(job.data.duration, 39);
+  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 5.3, 10.3, 15.3, 21.3, 26.3, 31.3]);
+  assert.deepEqual(job.data.beats.map((beat) => beat.seconds), [5.3, 5, 5, 6, 5, 5, 7.7]);
   assert.equal(job.data.cta_word, produced?.cta_word);
   assert.equal(job.composition, composition);
 
@@ -707,7 +711,7 @@ test('api: la vista previa del reel es el marco con el reel de ejemplo, con cont
     slides: string[];
   };
   assert.equal(preview.engine, 'hyperframes');
-  assert.ok(preview.duration >= 25 && preview.duration <= 35, `${preview.duration} s`);
+  assert.ok(preview.duration >= 30 && preview.duration <= 45, `${preview.duration} s`);
   assert.equal(preview.slides.length, 1);
   const [page] = preview.slides;
   assert.doesNotMatch(page, /cdn\.jsdelivr\.net/);
@@ -1807,9 +1811,9 @@ test('un productor.md sin herramientas web ni skill de foto igual produce el pos
 
 test('un guion válido de cada variante llega a revisión con los segundos de cada beat', async () => {
   const expected = {
-    concepto: [4.5, 4, 4, 5, 4, 4, 6],
-    'mito-verdad': [3.5, 5, 4, 4, 4, 4, 6],
-    'antes-despues': [3.5, 5, 4, 4, 4, 4, 6],
+    concepto: [5.3, 5, 5, 6, 5, 5, 7.7],
+    'mito-verdad': [4.3, 6, 5, 5, 5, 5, 7.7],
+    'antes-despues': [4.3, 6, 5, 5, 5, 5, 7.7],
   };
   for (const [variant, seconds] of Object.entries(expected)) {
     const guion = guiones[variant as keyof typeof guiones];
@@ -1822,7 +1826,7 @@ test('un guion válido de cada variante llega a revisión con los segundos de ca
     assert.deepEqual(produced?.spec?.guion?.beats.map((beat) => beat.seconds), seconds, variant);
     assert.deepEqual(produced?.spec?.slides, []);
     const total = seconds.reduce((sum, value) => sum + value, 0);
-    assert.ok(total >= 25 && total <= 35, `${variant}: ${total} s`);
+    assert.ok(total >= 30 && total <= 45, `${variant}: ${total} s`);
     // El timeline del marco dura lo que el guion y cada beat entra en su corte.
     const [job] = compositions;
     assert.equal(job.data.duration, total);
@@ -1837,13 +1841,13 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
   const at = (index: number, change: object) => beats.map((beat, position) => (position === index ? { ...beat, ...change } : beat));
   const cases: [string, object[], RegExp][] = [
     ['rol fuera de orden', [beats[0], beats[3], beats[2], ...beats.slice(4)], /El guion concepto va en este orden: gancho → .*Llegó: gancho → mecanismo → definicion/],
-    ['gancho largo', at(0, { text: words(6) }), /El beat 1 \(gancho\) tiene 6 palabras; el gancho admite máximo 5\./],
+    ['gancho largo', at(0, { text: words(7) }), /El beat 1 \(gancho\) tiene 7 palabras; el gancho admite máximo 6\./],
     ['gancho con pregunta', at(0, { text: '¿Sabes qué es un agente?' }), /el gancho no es una pregunta retórica/],
     ['beat largo', at(2, { text: words(11) }), /El beat 3 \(definicion\) tiene 11 palabras; cada beat admite máximo 10\./],
     ['sin cierre', beats.slice(0, -1), /El último beat del guion es siempre cierre\./],
     ['cierre sin llamada a la acción', at(6, { cta: '' }), /El beat 7 \(cierre\) necesita cta/],
-    ['corto', beats.map((beat) => ({ ...beat, text: words(2), characters: [] })), /El guion dura 21 s; tiene que durar entre 25 y 35 s\./],
-    ['largo', [...beats.slice(0, 4), ...Array(4).fill(beats[4]), ...beats.slice(5)], /El guion dura 43.5 s; tiene que durar entre 25 y 35 s\./],
+    ['corto', beats.map((beat) => ({ ...beat, text: words(2), characters: [] })), /El guion dura 27.7 s; tiene que durar entre 30 y 45 s\./],
+    ['largo', [...beats.slice(0, 4), ...Array(4).fill(beats[4]), ...beats.slice(5)], /El guion dura 54 s; tiene que durar entre 30 y 45 s\./],
   ];
   for (const [name, broken, reason] of cases) {
     const prompts: string[] = [];
@@ -1906,9 +1910,9 @@ test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se co
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador', 'revisor', 'animador']);
   const schema = inputs[2].schema as { properties: object };
   assert.ok('guion' in schema.properties && 'learning' in schema.properties);
-  assert.equal(revised?.spec?.guion?.beats[4].seconds, 3);
+  assert.equal(revised?.spec?.guion?.beats[4].seconds, 3.7);
   assert.equal(compositions.length, 2);
-  assert.equal(compositions[1].data.duration, 30.5);
+  assert.equal(compositions[1].data.duration, 37.7);
 });
 
 test('el planner puede proponer un reel animado sin voz en off y la estrategia pone la oferta en la escena de cierre', async () => {
@@ -2271,7 +2275,7 @@ test('una anotación de texto sobre el beat N rehace ese beat y la composición,
   assert.deepEqual(beats.filter((_, index) => index !== 4), before.filter((_, index) => index !== 4));
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador', 'revisor', 'animador']);
   assert.equal(compositions.length, 2);
-  assert.equal(compositions[1].data.duration, 30.5);
+  assert.equal(compositions[1].data.duration, 37.7);
   assert.match(inputs[2].prompt, /- Beat 5: Ejemplo más corto/);
   assert.ok(!ctx.store.listEvents(item.id).some((event) => event.kind === 'aviso'));
   assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'ajustes' && /Beat 5: Ejemplo más corto/.test(event.detail)));
@@ -2956,7 +2960,7 @@ test('los prompts de la foto subida y del pase visual nombran la skill y la carp
 });
 
 test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cuánto recortar y los segundos de cada beat', async () => {
-  // Un guion de 9 beats de 10 palabras: con el ritmo de lectura del servidor dura 54,5 s.
+  // Un guion de 9 beats de 10 palabras: con el ritmo de lectura del servidor dura 68,9 s.
   const long = {
     variant: 'concepto',
     beats: [
@@ -2974,12 +2978,12 @@ test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cu
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   await ctx.queue.work();
   // El ritmo llega en el mensaje, no depende de que la skill del workspace esté al día.
-  assert.match(prompts[0], /1 s de entrada más el texto a 2 palabras por segundo, mínimo 2,5 s/);
+  assert.match(prompts[0], /1 s de entrada más el texto a 1,5 palabras por segundo, mínimo 3,5 s/);
   assert.match(prompts[0], /manda sobre cualquier skill o base/);
   // El reintento dice cuánto sobra y lo que dura cada beat.
-  assert.match(prompts[1], /El guion dura 54.5 s; tiene que durar entre 25 y 35 s\./);
-  assert.match(prompts[1], /Sobran 19.5 s\./);
-  assert.match(prompts[1], /1 gancho 4\.5 s · 2 tension 6 s · 3 definicion 6 s · 4 mecanismo 7 s/);
+  assert.match(prompts[1], /El guion dura 68.9 s; tiene que durar entre 30 y 45 s\./);
+  assert.match(prompts[1], /Sobran 23.9 s\./);
+  assert.match(prompts[1], /1 gancho 5\.3 s · 2 tension 7\.7 s · 3 definicion 7\.7 s · 4 mecanismo 8\.7 s/);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
 
@@ -2987,6 +2991,25 @@ test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar b
   const { inputs, ask } = await reelInReview(() => revised('texto'));
   await ask([{ target: 7, text: 'Se corta el nombre del programa' }]);
   const revise = inputs.find((input) => input.agent === 'revisor');
-  assert.match(revise?.prompt ?? '', /1 s de entrada más el texto a 2 palabras por segundo/);
-  assert.match(revise?.prompt ?? '', /Si el guion actual no cabe entre 25 y 35 s, recorta o junta los beats que haga falta, aunque no tengan anotación\./);
+  assert.match(revise?.prompt ?? '', /1 s de entrada más el texto a 1,5 palabras por segundo/);
+  assert.match(revise?.prompt ?? '', /Si el guion actual no cabe entre 30 y 45 s, recorta o junta los beats que haga falta, aunque no tengan anotación\./);
+});
+
+test('el ritmo del reel animado deja leer el texto con las animaciones: 1,5 palabras por segundo, mínimo 3,5 s y de 30 a 45 s', () => {
+  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion' as const, text, characters, cta: '' });
+  // 1 s de entrada más 6 palabras a 1,5 por segundo.
+  assert.equal(beatSeconds(beat(words(6))), 5);
+  // Un beat corto dura al menos 3,5 s.
+  assert.equal(beatSeconds(beat(words(2))), 3.5);
+  // Con personaje, 1 s más.
+  assert.equal(beatSeconds(beat(words(6), ['Ana'])), 6);
+  assert.deepEqual(REEL_SECONDS, { min: 30, max: 45 });
+});
+
+test('el gancho del reel animado admite 6 palabras y no 7', () => {
+  const { beats } = guiones.concepto;
+  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) });
+  const hookProblems = (text: string) => guionViolations(withHook(text)).filter((problem) => /gancho admite/.test(problem));
+  assert.deepEqual(hookProblems(words(6)), []);
+  assert.deepEqual(hookProblems(words(7)), ['El beat 1 (gancho) tiene 7 palabras; el gancho admite máximo 6.']);
 });

@@ -30,6 +30,7 @@ import {
   isNetwork,
   isRegenerationTarget,
   normalizeAnnotations,
+  normalizeCtaWord,
   normalizeNewItem,
   performanceOf,
   type Publication,
@@ -419,6 +420,12 @@ export function createApp(ctx: Context): Hono {
     const patch: ItemPatch = {};
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
+    }
+    // La palabra de CTA se edita y se borra a mano: al cambiar la CTA la vieja no se queda pegada.
+    if (typeof body.cta_word === 'string') {
+      const word = normalizeCtaWord(body.cta_word);
+      if (/\s/.test(word)) return c.json({ error: 'La palabra de CTA es una sola palabra.' }, 400);
+      patch.cta_word = word;
     }
     const taxonomy = workspace.taxonomy();
     for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {

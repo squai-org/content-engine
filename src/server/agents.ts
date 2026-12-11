@@ -529,8 +529,12 @@ function rulesBrief(item: Item): string {
 function ctaBrief(item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
-    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${profileDir(item.profile_id)}/voz-y-tono.md. El cierre de cada copy se la pide al lector.`,
-    item.cta_word ? `- Esta pieza ya tiene la palabra ${item.cta_word}; consérvala salvo que las anotaciones pidan otra.` : '',
+    item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.',
+    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${profileDir(item.profile_id)}/voz-y-tono.md, solo si la CTA de la pieza pide escribir una palabra clave. Entonces el cierre de cada copy y el cierre del reel se la piden al lector.`,
+    '- Si la CTA de la pieza no pide palabra clave (un enlace, una CTA suave o sin CTA), deja cta_word vacío y no pidas ninguna palabra en el copy ni en el cierre.',
+    item.cta_word
+      ? `- La versión anterior usaba la palabra ${item.cta_word}: consérvala solo si la CTA sigue pidiendo palabra clave y las anotaciones no piden otra.`
+      : '',
     recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
   ]
     .filter(Boolean)

@@ -34,7 +34,7 @@ La vista Cola muestra las que esperan o corren y todas las del planner, que no p
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Palabra de CTA**:
-La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. La propone el productor según las reglas de voz y se guarda en la pieza sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
+La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. Solo la lleva una pieza cuya CTA pide escribir una palabra clave: con una CTA de enlace, suave o sin CTA queda vacía. La propone el productor según las reglas de voz, se edita o se borra a mano desde la pieza y se guarda sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
 _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
 
 **Perfil**:
@@ -82,7 +82,7 @@ La forma en que abre una pieza (situación vivida, creencia corregida, error com
 _Avoid_: hook (en prosa), arquetipo
 
 **Guion**:
-Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (5 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 25 a 35 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
+Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (6 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 30 a 45 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
 _Avoid_: script, escenas, storyboard
 
 **Marco**:

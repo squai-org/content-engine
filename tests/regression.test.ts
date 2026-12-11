@@ -92,12 +92,12 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
 test('el reporte lista las reglas del código que incumple la propuesta', async () => {
   const tick = { now: 0 };
   const bad = { ...proposal, copies: copies(''), slides: [] };
-  const longHook = guiones.concepto.beats.map((beat, index) => (index === 0 ? { ...beat, text: words(6) } : beat));
+  const longHook = guiones.concepto.beats.map((beat, index) => (index === 0 ? { ...beat, text: words(7) } : beat));
   const { run, seen } = fakeRun({ 'Qué delegar a un agente': bad, 'Qué es un agente': { ...reelProposal, guion: { variant: 'concepto', beats: longHook } } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, reel], workspace: workspace(), run, clock: () => tick.now });
   assert.deepEqual(result.pieces[0].violations, ['El copy está vacío.', 'Un carrusel necesita entre 4 y 8 láminas.']);
   // El reel animado se mide por su guion: estructura, roles, palabras y duración.
-  assert.deepEqual(result.pieces[1].violations, ['El beat 1 (gancho) tiene 6 palabras; el gancho admite máximo 5.']);
+  assert.deepEqual(result.pieces[1].violations, ['El beat 1 (gancho) tiene 7 palabras; el gancho admite máximo 6.']);
   assert.ok('guion' in (seen[1].schema as { properties: object }).properties);
 
   const { run: good } = fakeRun({ 'Qué es un agente': reelProposal }, tick);

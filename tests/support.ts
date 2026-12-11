@@ -272,8 +272,8 @@ const beat = (role: BeatRole, count: number, extra: Record<string, unknown> = {}
 const cierre = beat('cierre', 5, { cta: 'Escribe AGENTE por mensaje' });
 
 /**
- * Guiones válidos de cada variante. El concepto dura 31,5 s: gancho 3,5 + 1 (personaje), tensión 4,
- * definición 4, mecanismo 4 + 1, ejemplo 4, remate 4 y cierre 6 (5 palabras, 4 de CTA y la palabra).
+ * Guiones válidos de cada variante. El concepto dura 39 s: gancho 4,3 + 1 (personaje), tensión 5,
+ * definición 5, mecanismo 5 + 1, ejemplo 5, remate 5 y cierre 7,7 (5 palabras, 4 de CTA y la palabra).
  */
 export const guiones = {
   concepto: {

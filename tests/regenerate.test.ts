@@ -181,8 +181,8 @@ test('una regeneración toma solo la parte pedida', () => {
   });
   // Sin esa lámina en la respuesta, queda la actual.
   assert.deepEqual(withRegenerated(current, { copies: [], cta_word: '', slides: [] }, 2), current);
-  // Una pieza sin palabra de CTA toma la de la respuesta aunque se regenere una lámina.
-  assert.equal(withRegenerated({ ...current, cta_word: '' }, output, 1).cta_word, 'MAPA');
+  // Regenerar una lámina no toca la palabra de CTA: una pieza sin palabra sigue sin ella.
+  assert.equal(withRegenerated({ ...current, cta_word: '' }, output, 1).cta_word, '');
 });
 
 test('regenerar sin anotación no deja avisos ni encola otros ajustes', async () => {

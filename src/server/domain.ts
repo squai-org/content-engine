@@ -1127,10 +1127,13 @@ export function ruleFile(path: string): FileLink | null {
   return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
 }
 
-/** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
+/**
+ * Problemas de la palabra de CTA de una pieza: una sola palabra y no repetida entre `recent`. Puede faltar:
+ * solo la lleva una pieza cuya CTA pide escribir una palabra por mensaje directo.
+ */
 export function ctaWordViolations(word: string, recent: string[]): string[] {
   const normalized = normalizeCtaWord(word);
-  if (!normalized) return ['Falta la palabra de CTA.'];
+  if (!normalized) return [];
   if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
   if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
     return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
@@ -1139,25 +1142,25 @@ export function ctaWordViolations(word: string, recent: string[]): string[] {
 }
 
 /**
- * El ritmo de lectura en pantalla: 2 palabras por segundo, más lento que un subtítulo (unas 2,8 en
- * español a 17 caracteres por segundo), porque el texto compite con la ilustración y quien mira no lo
- * espera; es el ritmo de los subtítulos infantiles (13 caracteres por segundo).
+ * El ritmo de lectura en pantalla: 1,5 palabras por segundo, más lento que un subtítulo (unas 2,8 en
+ * español a 17 caracteres por segundo), porque el texto compite con la ilustración y sus animaciones y
+ * quien mira no lo espera. A 2 palabras por segundo no alcanzaba a leerse.
  */
-const WORDS_PER_SECOND = 2;
+const WORDS_PER_SECOND = 1.5;
 /** Lo que tarda el texto en entrar y en que el ojo lo encuentre, antes de poder leerlo. */
 const ENTRY_SECONDS = 1;
-const MIN_BEAT_SECONDS = 2.5;
+const MIN_BEAT_SECONDS = 3.5;
 const MIN_CLOSING_SECONDS = 5;
-const MAX_HOOK_BEAT_WORDS = 5;
+const MAX_HOOK_BEAT_WORDS = 6;
 const MAX_BEAT_WORDS = 10;
-export const REEL_SECONDS = { min: 25, max: 35 };
+export const REEL_SECONDS = { min: 30, max: 45 };
 
 /** Las palabras de un texto, sin contar las marcas de resaltado. */
 const wordCount = (text: string): number => text.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /**
- * Los segundos de un beat: 1 s de entrada más su texto a 2 palabras por segundo, mínimo 2,5 s; +1 s si
+ * Los segundos de un beat: 1 s de entrada más su texto a 1,5 palabras por segundo, mínimo 3,5 s; +1 s si
  * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA,
  * y dura al menos 5 s.
  */
@@ -1168,15 +1171,15 @@ export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'c
   return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
 }
 
-const decimal = (value: number) => String(value).replace('.', ',');
+const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
 
 /**
  * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de las
  * mismas constantes que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
  */
 export const GUION_TIMING_BRIEF = [
-  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${WORDS_PER_SECOND} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
-  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND} s, así que caben unos 5 a 7 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
+  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${decimal(WORDS_PER_SECOND)} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
+  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${decimal(tenths(ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND))} s, así que caben unos 5 a 8 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
 ].join(' ');
 
 /** La duración del guion: la suma de sus beats. */
@@ -1772,7 +1775,7 @@ export function isRegenerationTarget(value: unknown): value is RegenerationTarge
 /**
  * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
  * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
- * palabra de CTA va con los copies, que la piden en su cierre; una pieza sin palabra toma la nueva.
+ * palabra de CTA va con los copies, que la piden en su cierre: regenerar una lámina no la toca.
  */
 export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: string; slides: Slide[] }>(
   current: T,
@@ -1781,5 +1784,5 @@ export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: str
 ): T {
   if (target === 'copy') return { ...current, copies: output.copies, cta_word: output.cta_word };
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
-  return { ...current, slides, cta_word: current.cta_word || output.cta_word };
+  return { ...current, slides };
 }

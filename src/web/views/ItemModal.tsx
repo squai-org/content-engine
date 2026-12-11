@@ -60,6 +60,7 @@ type Fields = {
   service: string;
   funnel: string;
   cta: string;
+  cta_word: string;
   hook: string;
   situation: string;
   scheduled_at: string;
@@ -120,6 +121,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
+    cta_word: item?.cta_word ?? '',
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
     scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
@@ -683,10 +685,16 @@ export function ItemModal({
             </section>
           )}
 
-          {item?.cta_word && (
-            <p className="muted">
-              Palabra de CTA: <b>{item.cta_word}</b>
-            </p>
+          {item && (
+            <label className="field">
+              <span>Palabra de CTA</span>
+              <input
+                placeholder="Vacía si la CTA no pide escribir una palabra clave."
+                value={fields.cta_word}
+                disabled={locked}
+                onChange={(event) => set('cta_word', event.target.value)}
+              />
+            </label>
           )}
 
           {!!item?.spec?.rules?.length && (
