@@ -1,0 +1,51 @@
+---
+name: graficos-sobre-video
+description: Gráficos, íconos y personajes que explican lo que se dice en un video grabado vertical - qué poner, cuándo y dónde, sin tapar caras ni salirse de la zona segura.
+---
+
+# Gráficos sobre video grabado
+
+Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada uno con su tipo, posición en px del lienzo de 1080×1920, `from`/`to` en segundos y su efecto de sonido (`sfx`). La plantilla los dibuja y anima.
+
+## Qué poner
+
+- **El gráfico explica la frase**: aparece en la palabra que lo motiva (su `inicio` en `palabras.json`) y se va cuando la idea termina. Nada decora.
+- Ritmo: algo nuevo cada 2 a 4 s; nunca dos ideas a la vez.
+- **Sin números ni enumeraciones**: ni "1, 2, 3" en pasos ni listas numeradas. Una secuencia se muestra con flechas o con escalones.
+- Sin anotaciones que repitan lo obvio (en este video sobraba un "Para todos" sobre personas diversas).
+- Íconos: Doodle Icons (línea a mano, recoloreados a Midnight) sobre un círculo blanco con borde Midnight y sombra Periwinkle desplazada.
+- Personajes: Open Peeps mono, de pie sobre la forma "bloque" del isotipo en Periwinkle claro. Representan a "personas", "tú" o "te acompañamos".
+- La marca: el lockup al inicio y al cierre, siempre dentro de la zona segura. Sin marca de agua fija.
+
+## Tipos
+
+| Tipo | Para | Campos |
+| --- | --- | --- |
+| `tag` | Nombrar a quien habla, con una flecha a mano | `text`, `x`, `y` |
+| `sticker` | Un ícono que acompaña una emoción o un objeto | `icon`, `size`, `rot`, `anim`: `shake` (duda), `spin`, `tick` (tiempo), `beat` (cariño), `float`, `launch` (`dx`, `dy`), `glow` (idea), `sparkle` (magia) |
+| `chip` | Una pregunta o un concepto corto | `text`, `variant` (`solid`/`soft`), `size`, `rot` |
+| `note` | Comentario a mano con subrayado | `text`, `size`, `rot` |
+| `peep` | Personaje de pie; `y` son los pies | `src`, `h`, `flip` |
+| `jargon` | Palabras técnicas que se tachan y caen | `items` (`text`, `x`, `y`), `strike`, `fall` |
+| `steps` | Avanzar paso a paso: escalones que suben | `times`, `w`, `unit` |
+| `flow` | Un proceso: píldoras unidas por flechas, se enciende la actual | `items` (`text`, `t`), `y` |
+| `card` | Tipos de algo (documentos, imágenes…) con su nombre | `icon`, `text`, `size` |
+| `badge` | Datos de la oferta (horas, en vivo, certificado) | `icon`, `text`, `live` |
+| `cta` | La llamada a la acción final, con mano que toca | `text` |
+| `lockup` | El logo con nombre | `w` |
+
+## Dónde
+
+1. Zona segura de Reels, Stories y Ads (1080×1920): 14 % arriba (y ≥ 270), 35 % abajo (y ≤ 1248) y 6 % a los lados (x de 65 a 1015). Todo, incluido el rebote y el flote, queda dentro.
+2. Mira los frames de cada toma antes de ubicar: ninguna cara, ojos ni boca tapados.
+3. Preferencia: la franja de arriba, entre el margen superior y la cabeza de quien habla.
+4. Si la cabeza llega al margen superior (plano cerrado o dos personas), usa los costados de la cara o el pecho, arriba de los subtítulos.
+5. Si los costados son angostos, apila en columna a un lado (tarjetas 2 y 2, insignias en columna).
+6. Nada sobre la franja de subtítulos (y de ~1160 a 1248).
+7. Revisa con stills de cada gráfico con la zona segura dibujada (`hyperframes snapshot --at …`).
+
+## Movimiento
+
+- Entrada con rebote (`back.out(2)`, 0,5 s) y salida rápida (`power3.in`, 0,24 s).
+- Mientras está en pantalla, flota (±5 px) y se balancea (±2,5°) con `sine.inOut`, como dibujado a mano.
+- La sombra desplazada (offset) sin desenfoque es el estilo de las etiquetas: da profundidad sin parecer una interfaz.

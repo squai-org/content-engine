@@ -1,0 +1,360 @@
+<!doctype html>
+<!-- Plantilla de la composición. `scripts/armar.py` la llena con los datos y el audio y escribe index.html: edita esta, no index.html. -->
+<html lang="es" data-resolution="portrait">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&family=Atkinson+Hyperlegible+Next:wght@700&family=Gloria+Hallelujah&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<style>
+:root {
+  --canvas: #F4F6FF; --mid: #0A0C1A; --white: #FFFFFF;
+  --p3: #E1E4FD; --p4: #D2D7FC; --p6: #B4BAFC; --p9: #8A8EF9; --p11: #5A5BB6; --p12: #303163;
+  --head: 'Familjen Grotesk', sans-serif;
+  --body: 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif;
+  --hand: 'Gloria Hallelujah', cursive;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--mid); }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+#footage { position: absolute; inset: 0; width: 1080px; height: 1920px; object-fit: cover; }
+#peeps, #graphics, #captions { position: absolute; inset: 0; pointer-events: none; }
+
+/* Capas de cada elemento: .el (posición y flote) > .rot (balanceo) > .act (animación propia) > .pop (entrada y salida). */
+.el { position: absolute; visibility: hidden; }
+.center { transform: translate(-50%, -50%); }
+.rot, .act, .pop { position: relative; }
+
+.sticker .face { display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--white); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--p9); }
+.sticker .face img { width: 60%; height: 60%; object-fit: contain; }
+.star { position: absolute; left: 50%; top: 50%; }
+
+.chip { border: 6px solid var(--mid); box-shadow: 9px 9px 0 var(--mid); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
+.chip.solid { background: var(--p9); color: var(--mid); }
+.chip.soft { background: var(--p3); color: var(--p12); }
+
+.tag .box { background: var(--p9); color: var(--mid); border: 6px solid var(--mid); box-shadow: 8px 8px 0 var(--mid); border-radius: 26px; padding: 10px 34px 14px; font-family: var(--head); font-weight: 700; font-size: 64px; letter-spacing: -0.05em; white-space: nowrap; }
+.tag svg { position: absolute; left: 50%; margin-left: -30px; top: -120px; overflow: visible; }
+
+.note .box { background: var(--white); border: 5px solid var(--mid); box-shadow: 9px 9px 0 var(--p9); border-radius: 22px; padding: 18px 30px 30px; font-family: var(--hand); line-height: 1.35; color: var(--mid); white-space: nowrap; }
+.note svg { position: absolute; left: 50%; overflow: visible; }
+
+.peep { transform-origin: 50% 100%; }
+.peep .shape { position: absolute; left: 50%; }
+.peep img { position: relative; display: block; }
+
+.jargon .pill { position: relative; background: var(--p3); color: var(--p12); border: 5px solid var(--p12); border-radius: 999px; padding: 8px 26px 12px; font-family: var(--body); font-weight: 700; font-size: 40px; white-space: nowrap; }
+.jargon svg { position: absolute; left: -12px; top: 50%; width: calc(100% + 24px); height: 20px; margin-top: -10px; overflow: visible; }
+
+.steps .bar { position: absolute; bottom: 0; border: 6px solid var(--mid); border-radius: 16px 16px 0 0; transform-origin: 50% 100%; }
+.steps .tick { position: absolute; }
+
+.flow { left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 6px; transform: translateY(-50%); }
+.flow .item { border: 5px solid var(--mid); box-shadow: 7px 7px 0 var(--mid); border-radius: 999px; padding: 6px 26px 10px; background: var(--p3); color: var(--p12); font-family: var(--head); font-weight: 700; font-size: 40px; letter-spacing: -0.04em; white-space: nowrap; }
+.flow svg { overflow: visible; }
+
+.card .pop { display: flex; flex-direction: column; align-items: center; }
+.card .tile { display: flex; align-items: center; justify-content: center; border-radius: 40px; background: var(--white); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--p9); }
+.card .tile img { width: 60%; height: 60%; object-fit: contain; }
+.card .label { margin-top: 16px; background: var(--mid); color: var(--canvas); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
+
+.badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: var(--white); border: 6px solid var(--mid); box-shadow: 8px 8px 0 var(--p9); }
+.badge img { width: 66px; height: 66px; object-fit: contain; }
+.badge b { font-family: var(--head); font-weight: 700; font-size: 46px; letter-spacing: -0.04em; color: var(--mid); white-space: nowrap; }
+.badge .live { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; background: var(--p9); border: 4px solid var(--mid); }
+
+.cta .box { background: var(--p9); color: var(--mid); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--mid); border-radius: 999px; padding: 18px 48px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
+.cta .hand { position: absolute; width: 96px; right: -20px; bottom: -70px; }
+
+.lockup .box { background: rgba(244, 246, 255, 0.94); border-radius: 32px; padding: 16px 30px; border: 5px solid var(--mid); box-shadow: 8px 8px 0 var(--p9); }
+.lockup img { display: block; }
+
+/* Subtítulos sin caja: texto Canvas con contorno Midnight; la palabra que se dice, en Periwinkle. */
+.caption { position: absolute; display: flex; justify-content: center; transform-origin: 50% 100%; visibility: hidden; }
+.caption .line { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; font-family: var(--body); font-weight: 700; font-size: 64px; line-height: 1.1; color: var(--canvas); -webkit-text-stroke: 14px var(--mid); paint-order: stroke fill; filter: drop-shadow(0 6px 10px rgba(10, 12, 26, 0.35)); }
+.caption .word { display: inline-block; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="{{duration}}" data-width="1080" data-height="1920">
+<video id="footage" class="clip" src="footage.mp4" data-start="0" data-duration="{{duration}}" data-track-index="0" data-has-audio="true" data-volume="1.5" data-fx-chain="{{voice_fx}}" playsinline></video>
+{{audio}}
+<div id="peeps"></div>
+<div id="graphics"></div>
+<div id="captions"></div>
+</div>
+<script>
+const DATA = {{data}};
+const WORDS = {{words}};
+const BLOQUE = "M160.784 431.075 C157.07 423.76 149.085 407.606 148.848 399.545 C147.307 347.489 148.41 295.022 148.393 242.898 C148.391 238.345 149.766 232.717 151.152 228.415 C160.457 199.476 180.96 175.466 208.084 161.744 C230.396 150.636 243.9 151.461 267.843 151.539 L312.245 151.693 C338.45 151.752 379.549 148.817 403.33 155.676 C440.799 166.484 473.452 203.968 478.112 242.606 C479.617 252.96 479.1 265.582 479.129 276.191 L479.163 326.676 C479.149 342.974 480.339 372.328 478.995 387.412 C478.185 395.917 476.31 404.287 473.417 412.325 C462.923 441.471 442.848 464.422 414.573 477.655 C390.557 488.896 375.054 487.309 349.244 487.236 C319.882 487.153 289.993 487.302 260.58 487.158 C244.628 487.236 236.165 485.509 221.072 481.154 C191.123 469.191 177.703 458.057 160.784 431.075 Z";
+const COLOR = { p3: "#E1E4FD", p4: "#D2D7FC", p6: "#B4BAFC", p9: "#8A8EF9", p12: "#303163", mid: "#0A0C1A", canvas: "#F4F6FF" };
+const SAFE = DATA.safe;
+const tl = gsap.timeline({ paused: true });
+
+const h = (html) => {
+  const box = document.createElement("div");
+  box.innerHTML = html.trim();
+  return box.firstElementChild;
+};
+const icon = (name) => `assets/icons/${name}.svg`;
+
+/** Las capas de un elemento centrado en (x, y), visible de `from` a `to`. */
+function shell(el, kind, inner, { centered = true, layer = "graphics" } = {}) {
+  const node = h(`<div class="el ${kind}${centered ? " center" : ""}"><div class="rot"><div class="act"><div class="pop">${inner}</div></div></div></div>`);
+  node.style.left = `${el.x}px`;
+  node.style.top = `${el.y}px`;
+  document.getElementById(layer).append(node);
+  tl.set(node, { visibility: "visible" }, el.from);
+  tl.set(node, { visibility: "hidden" }, el.to);
+  return { node, rot: node.querySelector(".rot"), act: node.querySelector(".act"), pop: node.querySelector(".pop") };
+}
+
+/** Movimiento a mano: flota en y y se balancea un poco, en bucle mientras está en pantalla. */
+function idle({ node, rot }, el, seed, { bob = 5, sway = 2.5, base = 0 } = {}) {
+  const span = el.to - el.from;
+  const float = 1.5 + (seed % 3) * 0.25;
+  const swing = 1.1 + (seed % 4) * 0.15;
+  if (bob) tl.fromTo(node, { y: -bob }, { y: bob, duration: float, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor(span / float) - 1) }, el.from);
+  tl.fromTo(rot, { rotation: base - sway }, { rotation: base + sway, duration: swing, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor(span / swing) - 1) }, el.from);
+}
+
+/** Entrada con rebote (escala y opacidad) y salida rápida. */
+function popInOut(pop, el, { ease = "back.out(2)", duration = 0.5, exit = 0.24 } = {}) {
+  tl.fromTo(pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration, ease }, el.from);
+  tl.to(pop, { scale: 0, autoAlpha: 0, duration: exit, ease: "power3.in" }, el.to - exit);
+}
+
+/** Un trazo SVG que se dibuja. */
+function draw(path, at, duration, ease = "power2.out") {
+  const length = path.getTotalLength();
+  gsap.set(path, { strokeDasharray: length, strokeDashoffset: length });
+  tl.to(path, { strokeDashoffset: 0, duration, ease }, at);
+}
+
+const KINDS = {
+  sticker(el, seed) {
+    const size = el.size ?? 180;
+    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img src="${icon(el.icon)}"></div>`);
+    const face = parts.pop.querySelector(".face");
+    idle(parts, el, seed, { bob: el.anim === "float" ? 10 : 5, base: el.rot ?? 0 });
+    popInOut(parts.pop, el);
+    const at = el.from;
+    if (el.anim === "shake") tl.fromTo(parts.act, { rotation: -7 }, { rotation: 7, duration: 0.07, ease: "sine.inOut", yoyo: true, repeat: 9 }, at).to(parts.act, { rotation: 0, duration: 0.1 });
+    if (el.anim === "spin") tl.fromTo(parts.act, { rotation: 0 }, { rotation: 180, duration: 1.6, ease: "power3.out" }, at);
+    if (el.anim === "tick") tl.fromTo(parts.act, { rotation: -6 }, { rotation: 6, duration: 0.24, ease: "steps(1)", yoyo: true, repeat: Math.floor((el.to - at) / 0.24) }, at);
+    if (el.anim === "beat") tl.fromTo(face, { scale: 1 }, { scale: 1.08, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.3) }, at + 0.4);
+    if (el.anim === "glow") tl.fromTo(face, { boxShadow: `10px 10px 0 ${COLOR.p9}, 0 0 40px ${COLOR.p6}` }, { boxShadow: `10px 10px 0 ${COLOR.p9}, 0 0 90px ${COLOR.p6}`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - at) / 0.5) }, at);
+    if (el.anim === "launch") {
+      tl.to(parts.act, { rotation: 35, duration: 0.2, ease: "power2.out" }, at + 0.1);
+      tl.to(parts.act, { x: el.dx ?? 120, y: el.dy ?? -260, duration: 0.72, ease: "power2.in" }, at + 0.24);
+    }
+    if (el.anim === "sparkle") {
+      for (let k = 0; k < 5; k++) {
+        const angle = (k / 5) * Math.PI * 2 - Math.PI / 2;
+        const radius = size * 0.8;
+        const star = h(`<img class="star" src="${icon("star")}" style="width:${size * 0.22}px">`);
+        parts.act.append(star);
+        gsap.set(star, { xPercent: -50, yPercent: -50, x: Math.cos(angle) * radius * 1.2, y: Math.sin(angle) * radius * 0.6, scale: 0 });
+        tl.to(star, { scale: 1, duration: 0.5, ease: "back.out(1.6)" }, at + 0.32 + k * 0.08);
+        tl.fromTo(star, { rotation: 0 }, { rotation: 4 * 25 * (el.to - at), duration: el.to - at, ease: "none" }, at);
+        tl.to(star, { scale: 0, duration: 0.24, ease: "power3.in" }, el.to - 0.24);
+      }
+    }
+  },
+
+  chip(el, seed) {
+    const parts = shell(el, "chip-el", `<div class="chip ${el.variant === "soft" ? "soft" : "solid"}" style="font-size:${el.size ?? 54}px">${el.text}</div>`);
+    idle(parts, el, seed, { bob: 4, sway: 1.2, base: el.rot ?? 0 });
+    popInOut(parts.pop, el);
+  },
+
+  tag(el, seed) {
+    const parts = shell(el, "tag", `<div class="box">${el.text}</div>`);
+    const arrow = h(`<svg width="60" height="110"><path d="M30 100 C 18 70, 42 45, 30 12 M14 30 L30 8 L46 30" fill="none" stroke="${COLOR.mid}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`);
+    parts.node.prepend(arrow);
+    idle(parts, el, seed, { bob: 0, sway: 1.5, base: -3 });
+    popInOut(parts.pop, el);
+    draw(arrow.querySelector("path"), el.from + 0.16, 0.48);
+    tl.to(arrow, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+  },
+
+  note(el, seed) {
+    const size = el.size ?? 46;
+    const width = size * 6;
+    const parts = shell(el, "note", `<div class="box" style="font-size:${size}px">${el.text}</div>`);
+    const box = parts.pop.querySelector(".box");
+    const line = h(`<svg width="${width}" height="28" style="margin-left:${-width / 2}px;bottom:-4px"><path d="M4 14 C ${width * 0.25} 4, ${width * 0.5} 22, ${width * 0.75} 10 S ${width - 10} 8, ${width - 4} 14" fill="none" stroke="#5A5BB6" stroke-width="9" stroke-linecap="round"/></svg>`);
+    box.style.position = "relative";
+    box.append(line);
+    idle(parts, el, seed, { bob: 4, sway: 1, base: el.rot ?? 0 });
+    popInOut(parts.pop, el);
+    draw(line.querySelector("path"), el.from + 0.24, 0.56, "power3.out");
+  },
+
+  peep(el, seed) {
+    const height = el.h ?? 400;
+    const blob = height * 0.62;
+    const node = h(`<div class="el peep" style="left:${el.x}px;top:${el.y - height}px;height:${height}px"><div class="rot">
+      <svg class="shape" viewBox="140 140 350 360" width="${blob}" height="${blob}" style="top:${height * 0.05}px;transform:translateX(-50%) rotate(${-8 + seed * 11}deg)"><path d="${BLOQUE}" fill="${COLOR.p4}"/></svg>
+      <img src="assets/peeps/${el.src}.svg" style="height:${height}px${el.flip ? ";transform:scaleX(-1)" : ""}">
+    </div></div>`);
+    document.getElementById("peeps").append(node);
+    gsap.set(node, { xPercent: -50, transformOrigin: "50% 100%" });
+    tl.set(node, { visibility: "visible" }, el.from);
+    tl.fromTo(node, { y: 70, scale: 0.85, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(1.4)" }, el.from);
+    tl.to(node, { y: 50, autoAlpha: 0, duration: 0.28, ease: "power3.in" }, el.to - 0.28);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    const rot = node.querySelector(".rot");
+    gsap.set(rot, { transformOrigin: "50% 100%" });
+    tl.fromTo(rot, { rotation: -1.4 }, { rotation: 1.4, duration: 1.2, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor((el.to - el.from) / 1.2) - 1) }, el.from);
+  },
+
+  jargon(el) {
+    el.items.forEach((item, k) => {
+      const part = { ...item, from: el.from + k * 0.12, to: el.to };
+      const parts = shell(part, "jargon", `<div class="pill">${item.text}<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12 L100 8" stroke="${COLOR.mid}" stroke-width="6" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100"/></svg></div>`);
+      idle(parts, part, k, { bob: 4, sway: 2 });
+      tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2.2)" }, part.from);
+      const strike = parts.pop.querySelector("path");
+      gsap.set(strike, { strokeDasharray: 100, strokeDashoffset: 100 });
+      tl.to(strike, { strokeDashoffset: 0, duration: 0.28, ease: "power2.out" }, el.strike + k * 0.08);
+      const fall = el.fall + k * 0.08;
+      tl.to(parts.act, { y: 440, rotation: k % 2 ? 53 : -53, duration: 0.88, ease: "power2.in" }, fall);
+      tl.to(parts.act, { autoAlpha: 0, duration: 0.48, ease: "none" }, fall + 0.4);
+    });
+  },
+
+  steps(el) {
+    const width = el.w ?? 200;
+    const unit = el.unit ?? 110;
+    const count = el.times.length;
+    const from = el.times[0];
+    const shades = [COLOR.p4, COLOR.p6, COLOR.p9];
+    const node = h(`<div class="el steps" style="left:${el.x - (width * count) / 2}px;top:${el.y}px"></div>`);
+    document.getElementById("graphics").append(node);
+    tl.set(node, { visibility: "visible" }, from);
+    tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    el.times.forEach((at, j) => {
+      const bar = h(`<div class="bar" style="left:${j * width}px;width:${width - 8}px;height:${unit * (j + 1)}px;background:${shades[j % 3]}"></div>`);
+      node.append(bar);
+      tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 0.55, ease: "back.out(1.6)" }, at);
+    });
+    const size = Math.round(width * 0.3);
+    const tick = h(`<img class="tick" src="${icon("tick")}" style="width:${size}px">`);
+    node.append(tick);
+    el.times.forEach((at, j) => {
+      const left = j * width + width / 2 - size / 2 - 4;
+      const top = -(unit * (j + 1) + 6) - size;
+      tl.set(tick, { x: left, y: top - 40 }, at);
+      tl.to(tick, { y: top, duration: 0.5, ease: "bounce.out" }, at);
+    });
+  },
+
+  flow(el) {
+    const from = el.items[0].t;
+    const node = h(`<div class="el flow" style="top:${el.y}px"></div>`);
+    document.getElementById("graphics").append(node);
+    tl.set(node, { visibility: "visible" }, from);
+    tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    el.items.forEach((item, k) => {
+      if (k > 0) {
+        const arrow = h(`<svg width="44" height="30"><path d="M2 16 C 14 10, 26 20, 38 14 M28 4 L40 14 L28 24" fill="none" stroke="${COLOR.mid}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`);
+        node.append(arrow);
+        draw(arrow.querySelector("path"), item.t - 0.16, 0.32);
+      }
+      const pill = h(`<div class="item">${item.text}</div>`);
+      node.append(pill);
+      gsap.set(pill, { rotation: (k - 1) * 2 });
+      tl.fromTo(pill, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2)" }, item.t);
+      tl.to(pill, { backgroundColor: COLOR.p9, color: COLOR.mid, duration: 0.2 }, item.t);
+      const next = el.items[k + 1];
+      if (next) tl.to(pill, { backgroundColor: COLOR.p3, color: COLOR.p12, duration: 0.2 }, next.t);
+    });
+  },
+
+  card(el, seed) {
+    const size = el.size ?? 200;
+    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img src="${icon(el.icon)}"></div><div class="label">${el.text}</div>`);
+    idle(parts, el, seed, { bob: 5, sway: 2 });
+    popInOut(parts.pop, el);
+  },
+
+  badge(el, seed) {
+    const parts = shell(el, "badge", `<div class="box"><img src="${icon(el.icon)}"><b>${el.text}</b>${el.live ? '<span class="live"></span>' : ""}</div>`);
+    idle(parts, el, seed, { bob: 4, sway: 1.4 });
+    popInOut(parts.pop, el);
+    const live = parts.pop.querySelector(".live");
+    if (live) tl.fromTo(live, { scale: 0.8 }, { scale: 1.15, duration: 0.4, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - el.from) / 0.4) }, el.from);
+  },
+
+  cta(el) {
+    const parts = shell({ ...el, to: el.to + 1 }, "cta", `<div class="box">${el.text}</div><img class="hand" src="${icon("tap")}">`);
+    tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
+    const span = el.to - el.from;
+    tl.fromTo(parts.act, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, el.from + 0.6);
+    const hand = parts.pop.querySelector(".hand");
+    gsap.set(hand, { rotation: -14 });
+    tl.fromTo(hand, { y: 0 }, { y: 14, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.3) }, el.from);
+  },
+
+  lockup(el, seed) {
+    const parts = shell(el, "lockup", `<div class="box"><img src="assets/brand/lockup.svg" style="width:${el.w ?? 420}px"></div>`);
+    idle(parts, el, seed, { bob: 0, sway: 1 });
+    popInOut(parts.pop, el, { ease: "back.out(1.7)" });
+  },
+};
+
+DATA.elements.forEach((el, index) => KINDS[el.kind]?.(el, index));
+
+// Subtítulos: hasta 3 palabras o 20 caracteres; corta en puntuación o en pausas de más de 0,35 s
+// y nunca deja un conector al final mientras la línea tenga menos de 24 caracteres.
+const CONNECTOR = /^(y|e|o|a|al|de|del|que|la|el|las|los|en|con|para|por|un|una|lo|te|se|no|nos|les|tus|es|sin|si|le)$/i;
+const words = WORDS.map(([start, end, text]) => ({ start, end, text }));
+const chunks = [];
+let current = [];
+const flush = () => {
+  if (current.length) chunks.push({ words: current, start: current[0].start, end: current[current.length - 1].end });
+  current = [];
+};
+words.forEach((word, index) => {
+  const next = words[index + 1];
+  current.push(word);
+  const text = current.map((item) => item.text).join(" ");
+  const gap = next ? next.start - word.end : 99;
+  const longer = next ? text.length + 1 + next.text.length : 999;
+  if (/[.,!?;:]$/.test(word.text) || gap > 0.35) flush();
+  else if ((current.length >= 3 || longer > 20) && !(CONNECTOR.test(word.text) && text.length < 24)) flush();
+});
+flush();
+
+const captions = document.getElementById("captions");
+chunks.forEach((chunk, index) => {
+  const nextStart = chunks[index + 1]?.start ?? 999;
+  const end = Math.min(chunk.end + 0.45, nextStart - 0.02, DATA.duration);
+  const start = Math.max(0, chunk.start - 0.06);
+  const box = h(`<div class="caption"><div class="line"></div></div>`);
+  Object.assign(box.style, { left: `${SAFE.left}px`, right: `${1080 - SAFE.right}px`, bottom: `${1920 - (SAFE.bottom - 8)}px` });
+  const line = box.querySelector(".line");
+  captions.append(box);
+  tl.set(box, { visibility: "visible" }, start);
+  tl.fromTo(box, { y: 26, scale: 0.88, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.36, ease: "back.out(1.7)" }, start);
+  // Si la siguiente línea llega enseguida, el cambio es directo, sin desvanecer.
+  if (nextStart - chunk.end >= 0.5) tl.to(box, { autoAlpha: 0, duration: 0.12 }, end - 0.12);
+  tl.set(box, { visibility: "hidden" }, end);
+  chunk.words.forEach((word, k) => {
+    const span = h(`<span class="word">${word.text}</span>`);
+    line.append(span);
+    const on = Math.max(start, word.start - 0.03);
+    const off = chunk.words[k + 1]?.start ?? end;
+    tl.to(span, { color: COLOR.p9, scale: 1.05, y: -3, duration: 0.2, ease: "back.out(2)" }, on);
+    if (off < end) tl.to(span, { color: COLOR.canvas, scale: 1, y: 0, duration: 0.08 }, off - 0.03);
+  });
+});
+
+window.__timelines = window.__timelines || {};
+window.__timelines["main"] = tl;
+tl.seek(0);
+</script>
+</body>
+</html>

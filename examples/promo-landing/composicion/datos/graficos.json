@@ -1,0 +1,544 @@
+{
+ "duration": 81.56,
+ "fps": 25,
+ "safe": {
+  "left": 65,
+  "right": 1015,
+  "top": 270,
+  "bottom": 1248
+ },
+ "elements": [
+  {
+   "kind": "lockup",
+   "x": 290,
+   "y": 360,
+   "w": 380,
+   "from": 0.04,
+   "to": 3.0,
+   "sfx": "sparkle"
+  },
+  {
+   "kind": "tag",
+   "text": "Laura",
+   "x": 240,
+   "y": 1040,
+   "from": 0.68,
+   "to": 3.3,
+   "sfx": "pop"
+  },
+  {
+   "kind": "tag",
+   "text": "Sebas",
+   "x": 820,
+   "y": 880,
+   "from": 2.3,
+   "to": 3.5,
+   "sfx": "pop"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-12",
+   "x": 760,
+   "y": 1120,
+   "h": 330,
+   "from": 5.58,
+   "to": 8.95,
+   "sfx": "whoosh"
+  },
+  {
+   "kind": "sticker",
+   "icon": "question",
+   "x": 920,
+   "y": 850,
+   "size": 110,
+   "from": 6.56,
+   "to": 8.95,
+   "rot": -10,
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "question",
+   "x": 940,
+   "y": 1020,
+   "size": 95,
+   "from": 6.8,
+   "to": 8.95,
+   "rot": 12,
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "confused-emoji",
+   "x": 210,
+   "y": 380,
+   "size": 160,
+   "from": 7.9,
+   "to": 8.95,
+   "anim": "shake",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "worried-emoji",
+   "x": 220,
+   "y": 370,
+   "size": 160,
+   "from": 11.04,
+   "to": 12.3,
+   "anim": "shake",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "stopwatch",
+   "x": 540,
+   "y": 370,
+   "size": 170,
+   "from": 13.34,
+   "to": 15.7,
+   "anim": "tick",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "magic-wand",
+   "x": 850,
+   "y": 380,
+   "size": 160,
+   "from": 14.44,
+   "to": 15.7,
+   "anim": "sparkle",
+   "sfx": "sparkle"
+  },
+  {
+   "kind": "jargon",
+   "from": 18.86,
+   "strike": 20.12,
+   "fall": 20.8,
+   "to": 22.2,
+   "sfx": "pop",
+   "items": [
+    {
+     "text": "LLM",
+     "x": 170,
+     "y": 320
+    },
+    {
+     "text": "Tokens",
+     "x": 410,
+     "y": 320
+    },
+    {
+     "text": "Fine-tuning",
+     "x": 760,
+     "y": 320
+    },
+    {
+     "text": "RAG",
+     "x": 180,
+     "y": 420
+    },
+    {
+     "text": "Embeddings",
+     "x": 470,
+     "y": 420
+    },
+    {
+     "text": "Prompt engineering",
+     "x": 640,
+     "y": 510
+    }
+   ]
+  },
+  {
+   "kind": "sticker",
+   "icon": "lock",
+   "x": 230,
+   "y": 400,
+   "size": 170,
+   "from": 24.12,
+   "to": 26.7,
+   "anim": "shake",
+   "sfx": "pop"
+  },
+  {
+   "kind": "chip",
+   "text": "¿Solo para expertos?",
+   "x": 670,
+   "y": 400,
+   "from": 24.6,
+   "to": 26.7,
+   "variant": "soft",
+   "size": 44,
+   "rot": 3,
+   "sfx": "pop"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-5",
+   "x": 180,
+   "y": 570,
+   "h": 280,
+   "from": 28.68,
+   "to": 30.4,
+   "sfx": "whoosh"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-21",
+   "x": 410,
+   "y": 570,
+   "h": 290,
+   "from": 28.8,
+   "to": 30.4
+  },
+  {
+   "kind": "peep",
+   "src": "peep-sitting-15",
+   "x": 660,
+   "y": 570,
+   "h": 220,
+   "from": 28.92,
+   "to": 30.4
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-2",
+   "x": 890,
+   "y": 570,
+   "h": 285,
+   "from": 29.04,
+   "to": 30.4
+  },
+  {
+   "kind": "sticker",
+   "icon": "coffee-cup-1",
+   "x": 300,
+   "y": 420,
+   "size": 170,
+   "from": 30.84,
+   "to": 32.6,
+   "anim": "float",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "sun",
+   "x": 780,
+   "y": 420,
+   "size": 170,
+   "from": 31.12,
+   "to": 32.6,
+   "anim": "spin",
+   "sfx": "pop"
+  },
+  {
+   "kind": "steps",
+   "x": 540,
+   "y": 510,
+   "w": 150,
+   "unit": 55,
+   "times": [
+    33.46,
+    34.06,
+    34.44
+   ],
+   "to": 35.0,
+   "sfx": "step"
+  },
+  {
+   "kind": "sticker",
+   "icon": "message",
+   "x": 290,
+   "y": 390,
+   "size": 170,
+   "from": 35.06,
+   "to": 37.6,
+   "anim": "float",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "heart",
+   "x": 790,
+   "y": 390,
+   "size": 170,
+   "from": 36.5,
+   "to": 37.6,
+   "anim": "beat",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "layer",
+   "x": 180,
+   "y": 400,
+   "size": 150,
+   "from": 39.08,
+   "to": 43.0,
+   "anim": "float",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "checklist",
+   "x": 390,
+   "y": 400,
+   "size": 150,
+   "from": 40.28,
+   "to": 43.0,
+   "anim": "float",
+   "sfx": "pop"
+  },
+  {
+   "kind": "note",
+   "text": "¡sin palabras raras!",
+   "x": 760,
+   "y": 390,
+   "from": 41.36,
+   "to": 43.0,
+   "rot": -4,
+   "size": 42,
+   "sfx": "pop"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-16",
+   "x": 890,
+   "y": 740,
+   "h": 450,
+   "from": 44.34,
+   "to": 47.1,
+   "sfx": "whoosh"
+  },
+  {
+   "kind": "note",
+   "text": "¡primera vez con IA!",
+   "x": 370,
+   "y": 370,
+   "from": 45.6,
+   "to": 47.1,
+   "rot": 3,
+   "size": 40,
+   "sfx": "pop"
+  },
+  {
+   "kind": "flow",
+   "y": 380,
+   "to": 50.7,
+   "sfx": "pop",
+   "items": [
+    {
+     "text": "Entender",
+     "t": 47.4
+    },
+    {
+     "text": "Experimentar",
+     "t": 48.32
+    },
+    {
+     "text": "Ampliar",
+     "t": 49.46
+    }
+   ]
+  },
+  {
+   "kind": "sticker",
+   "icon": "suitcase",
+   "x": 540,
+   "y": 390,
+   "size": 180,
+   "from": 52.34,
+   "to": 56.1,
+   "anim": "float",
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "analytics",
+   "x": 190,
+   "y": 340,
+   "size": 120,
+   "from": 55.22,
+   "to": 56.1,
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "megaphone",
+   "x": 890,
+   "y": 340,
+   "size": 120,
+   "from": 55.32,
+   "to": 56.1
+  },
+  {
+   "kind": "sticker",
+   "icon": "setting",
+   "x": 320,
+   "y": 480,
+   "size": 110,
+   "from": 55.42,
+   "to": 56.1
+  },
+  {
+   "kind": "sticker",
+   "icon": "pencil",
+   "x": 760,
+   "y": 480,
+   "size": 110,
+   "from": 55.52,
+   "to": 56.1
+  },
+  {
+   "kind": "card",
+   "icon": "doc",
+   "text": "Documentos",
+   "x": 175,
+   "y": 400,
+   "size": 165,
+   "from": 60.76,
+   "to": 64.7,
+   "sfx": "pop"
+  },
+  {
+   "kind": "card",
+   "icon": "dashboard",
+   "text": "Presentaciones",
+   "x": 895,
+   "y": 400,
+   "size": 165,
+   "from": 61.66,
+   "to": 64.7,
+   "sfx": "pop"
+  },
+  {
+   "kind": "card",
+   "icon": "photo",
+   "text": "Imágenes",
+   "x": 175,
+   "y": 690,
+   "size": 165,
+   "from": 62.56,
+   "to": 64.7,
+   "sfx": "pop"
+  },
+  {
+   "kind": "card",
+   "icon": "pie",
+   "text": "Análisis",
+   "x": 895,
+   "y": 690,
+   "size": 165,
+   "from": 63.84,
+   "to": 64.7,
+   "sfx": "pop"
+  },
+  {
+   "kind": "sticker",
+   "icon": "bulb",
+   "x": 200,
+   "y": 470,
+   "size": 170,
+   "from": 66.4,
+   "to": 68.1,
+   "anim": "glow",
+   "sfx": "sparkle"
+  },
+  {
+   "kind": "chip",
+   "text": "Tu proyecto",
+   "x": 540,
+   "y": 322,
+   "from": 66.86,
+   "to": 68.1,
+   "variant": "solid",
+   "size": 44,
+   "rot": -2,
+   "sfx": "pop"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-23",
+   "x": 200,
+   "y": 900,
+   "h": 470,
+   "from": 68.28,
+   "to": 70.6,
+   "sfx": "whoosh"
+  },
+  {
+   "kind": "peep",
+   "src": "peep-standing-24",
+   "x": 920,
+   "y": 900,
+   "h": 470,
+   "from": 68.4,
+   "to": 70.6,
+   "flip": true
+  },
+  {
+   "kind": "sticker",
+   "icon": "rocket",
+   "x": 420,
+   "y": 330,
+   "size": 110,
+   "from": 69.64,
+   "to": 70.6,
+   "anim": "launch",
+   "dx": 380,
+   "dy": -20,
+   "sfx": "whoosh"
+  },
+  {
+   "kind": "badge",
+   "icon": "stopwatch",
+   "text": "20 horas",
+   "x": 270,
+   "y": 330,
+   "from": 74.18,
+   "to": 78.9,
+   "sfx": "pop"
+  },
+  {
+   "kind": "badge",
+   "icon": "video-camera",
+   "text": "En vivo",
+   "x": 270,
+   "y": 450,
+   "from": 75.2,
+   "to": 78.9,
+   "live": true,
+   "sfx": "pop"
+  },
+  {
+   "kind": "badge",
+   "icon": "trophy",
+   "text": "Certificado",
+   "x": 270,
+   "y": 570,
+   "from": 77.08,
+   "to": 78.9,
+   "sfx": "ding"
+  },
+  {
+   "kind": "cta",
+   "text": "Inscríbete aquí",
+   "x": 345,
+   "y": 380,
+   "from": 79.12,
+   "to": 81.56,
+   "sfx": "tap"
+  },
+  {
+   "kind": "lockup",
+   "x": 300,
+   "y": 610,
+   "w": 380,
+   "from": 80.36,
+   "to": 81.6,
+   "sfx": "sparkle"
+  }
+ ]
+}
