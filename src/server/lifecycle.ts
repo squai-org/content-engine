@@ -423,11 +423,14 @@ export async function publishDue(ctx: Context): Promise<void> {
         attempts: publication.attempts + 1,
       });
       try {
+        const media = mediaFolder(ctx.config);
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
+          title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
-          mediaUrls: publishing.assets.map(mediaFolder(ctx.config).publicUrl),
+          mediaUrls: publishing.assets.map(media.publicUrl),
+          files: publishing.assets.map(media.path),
         });
         publicationDone(ctx, publishing, publication, result);
       } catch (error) {

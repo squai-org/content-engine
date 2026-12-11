@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 ## Lenguaje
 
 **Pieza**:
-Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn.
+Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
