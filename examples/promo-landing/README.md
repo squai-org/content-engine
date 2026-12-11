@@ -40,7 +40,7 @@ Iteraciones con la persona que revisó, ya incorporadas en las skills:
 - Más personajes y de medio cuerpo, junto a quien habla, para que se integren a la explicación.
 - El CTA justo encima de los subtítulos y el logo completo arriba a la izquierda, en la esquina de la zona segura, a tamaño de logo de Reels, en una píldora Canvas sin borde ni sombra.
 - Píldoras sin bordes, con sombra suave; íconos sueltos y más grandes, sin círculo, como sticker: silueta Canvas rellena y sombra de acento, sin borde (`scripts/stickers.py`, acentos configurables por marca). Más grandes (1,5 × `size`).
-- Solo personajes humanos con los dos ojos visibles: se cambiaron el de perfil con un ojo y el que sostenía un cuchillo.
+- Se quitaron dos bustos de la librería: el de perfil con un ojo (`peep-60`) y el que sostiene un cuchillo (`peep-16`). El resto de personajes humanos sirve.
 - Gold como acento secundario: la mitad de los íconos, la etiqueta de Sebas, el chip "Tu proyecto" y algunos bloques de personajes.
 - Subtítulos siempre en una línea (máximo 26 caracteres por bloque); el CTA sube a y=1290 para no tocarlos.
 - Todo dentro de la zona segura de Reels y Stories 9:16 (250 px arriba, 340 abajo, 65 a los lados), con los subtítulos en y = 1500. Una versión intermedia usaba la zona de Ads (35 % abajo) y desperdiciaba espacio.
