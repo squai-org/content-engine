@@ -4,11 +4,11 @@ export type PublishRequest = {
   format: Format;
   caption: string;
   mediaUrls: string[];
+  /** Los mismos archivos en el disco del servidor, para la red que recibe los bytes y no una URL. */
+  files: string[];
   firstComment?: string;
   /** El título de la pieza: el de un documento en LinkedIn. */
   title?: string;
-  /** Los mismos archivos que `mediaUrls`, en disco, para las redes que reciben los bytes. */
-  files?: string[];
 };
 export type Published = { id: string; permalink: string | null; warning?: string };
 

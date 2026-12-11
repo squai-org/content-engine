@@ -402,6 +402,7 @@ function settle(ctx: Context, item: Item): void {
  */
 export async function publishDue(ctx: Context): Promise<void> {
   const now = ctx.now();
+  const media = mediaFolder(ctx.config);
   for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
     const due: { publication: Publication; channel: Channel }[] = [];
     for (const publication of ctx.store.listPublications(item.id)) {
@@ -423,7 +424,6 @@ export async function publishDue(ctx: Context): Promise<void> {
         attempts: publication.attempts + 1,
       });
       try {
-        const media = mediaFolder(ctx.config);
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
           title: publishing.title,

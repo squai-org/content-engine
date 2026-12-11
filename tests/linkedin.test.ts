@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ChannelInfo } from '../src/server/domain.ts';
+import type { ChannelInfo, Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
-import { copies, linkedinAccount, login, proposal, setup } from './support.ts';
+import { copies, linkedinAccount, login, proposal, reelProposal, setup, slide } from './support.ts';
 
 const DAY = 86400000;
 
 type Call = { method: string; url: string; headers: Record<string, string>; body: string; bytes: Buffer };
 
 /** LinkedIn sobre su API, con `fetch` falso que anota cada llamada y responde con `reply`. */
-function linkedin(reply: (call: Call) => Response) {
-  const env = setup(async () => structuredClone(proposal));
+function linkedin(reply: (call: Call) => Response, executor: Executor = async () => structuredClone(proposal)) {
+  const env = setup(executor);
   const calls: Call[] = [];
   env.ctx.networks.linkedin = shareOnLinkedIn({
     ...env.ctx,
@@ -234,6 +236,7 @@ test('linkedin: publica un texto en la posts api con su versión y deja el prime
     format: 'texto',
     caption: 'Hola LinkedIn',
     mediaUrls: [],
+    files: [],
     firstComment: 'Link en squai.com',
   });
   assert.deepEqual(result, {
@@ -292,10 +295,10 @@ test('linkedin: el formato texto no sale en instagram y la story no sale en link
   assert.equal(story.status, 400);
   assert.match(((await story.json()) as { error: string }).error, /story no sale en LinkedIn/);
 
-  // Una pieza de Instagram no pasa a texto, ni un texto de LinkedIn a otro formato.
+  // Una pieza de Instagram no pasa a texto, ni un texto de LinkedIn a story.
   const carrusel = (await (await call('/items', 'POST', { profile_id: 'ana', title: 'Carrusel', format: 'carrusel', channels: [{ profile: 'ana', network: 'instagram' }] })).json()) as { id: string };
   assert.equal((await call(`/items/${carrusel.id}`, 'PATCH', { format: 'texto' })).status, 409);
-  assert.equal((await call(`/items/${draft.id}`, 'PATCH', { format: 'post' })).status, 409);
+  assert.equal((await call(`/items/${draft.id}`, 'PATCH', { format: 'story' })).status, 409);
 });
 
 test('linkedin: con el token vencido la publicación espera reconexión y sale al reconectar', async () => {
@@ -321,7 +324,7 @@ test('linkedin: si linkedin rechaza el token el canal queda por reconectar', asy
   const { ctx } = linkedin(() => Response.json({ message: 'Expired access token', status: 401 }, { status: 401 }));
   const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
   await assert.rejects(
-    ctx.networks.linkedin.publish(channel, { format: 'texto', caption: 'Hola', mediaUrls: [] }),
+    ctx.networks.linkedin.publish(channel, { format: 'texto', caption: 'Hola', mediaUrls: [], files: [] }),
     (error: Error) => error instanceof ChannelDisconnected && error.message === 'LinkedIn: Expired access token',
   );
 });
@@ -498,4 +501,147 @@ test('linkedin: el mismo carrusel sale como documento en linkedin y como carruse
     ],
   );
   assert.deepEqual(ctx.store.listPublications(id).map(({ status }) => status), ['publicada', 'publicada']);
+});
+
+/**
+ * La API de LinkedIn en memoria para publicar con archivos: entrega dónde subir la imagen o el video (el video
+ * en dos partes), recibe los bytes con su ETag, da el video por procesado y crea el post `urn:li:share:9`.
+ */
+function linkedinApi(call: Call): Response {
+  const url = new URL(call.url);
+  const action = url.searchParams.get('action');
+  if (url.pathname === '/rest/images' && action === 'initializeUpload') {
+    return Response.json({ value: { uploadUrl: 'https://upload.test/image', uploadUrlExpiresAt: 0, image: 'urn:li:image:I1' } });
+  }
+  if (url.pathname === '/rest/videos' && action === 'initializeUpload') {
+    const size = Number(JSON.parse(call.body).initializeUploadRequest.fileSizeBytes);
+    const half = Math.ceil(size / 2);
+    return Response.json({
+      value: {
+        video: 'urn:li:video:V1',
+        uploadToken: '',
+        uploadUrlsExpireAt: 0,
+        uploadInstructions: [
+          { uploadUrl: 'https://upload.test/video/1', firstByte: 0, lastByte: half - 1 },
+          { uploadUrl: 'https://upload.test/video/2', firstByte: half, lastByte: size - 1 },
+        ],
+      },
+    });
+  }
+  if (url.host === 'upload.test') return new Response(null, { status: 201, headers: { etag: `etag-${url.pathname.split('/').pop()}` } });
+  if (url.pathname === '/rest/videos' && action === 'finalizeUpload') return new Response(null, { status: 200 });
+  if (url.pathname === `/rest/videos/${encodeURIComponent('urn:li:video:V1')}`) return Response.json({ id: 'urn:li:video:V1', status: 'AVAILABLE' });
+  if (url.pathname === '/rest/posts') return new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:9' } });
+  return Response.json({ message: `no esperado: ${call.method} ${call.url}` }, { status: 404 });
+}
+
+/**
+ * Ana con su LinkedIn conectado y una pieza suya del formato dado aprobada para mañana, producida con `answer`
+ * y con el copy de su LinkedIn. El render no escribe archivos: `file` deja en disco el que tocaría a cada asset.
+ */
+async function mediaPiece(format: 'post' | 'reel', answer: object, file: (asset: string, index: number) => Buffer) {
+  const env = linkedin(linkedinApi, async () => ({ ...structuredClone(answer), copies: copies(LINKEDIN_COPY, 'ana/linkedin') }));
+  const { ctx } = env;
+  const { call } = await client(ctx);
+  // Ana nace con los templates de squai: el post y el reel salen con los mismos de hoy.
+  ctx.workspace.createProfile('ana', 'squai');
+  ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  const created = await call('/items', 'POST', { profile_id: 'ana', title: 'Con archivo', format });
+  assert.equal(created.status, 201, await created.clone().text());
+  const { id } = (await created.json()) as { id: string };
+  // Una pieza nueva con template se produce sola.
+  await ctx.queue.work();
+  const tomorrow = new Date(ctx.now().getTime() + DAY).toISOString();
+  const approved = await call(`/items/${id}`, 'PATCH', { status: 'aprobada', scheduled_at: tomorrow });
+  assert.equal(approved.status, 200, await approved.clone().text());
+  const item = ctx.store.getItem(id) as Item;
+  item.assets.forEach((asset, index) => {
+    const path = mediaFolder(ctx.config).path(asset);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file(asset, index));
+  });
+  env.clock.advance(DAY + 60000);
+  await lifecycle.publishDue(ctx);
+  const publications = ctx.store.listPublications(item.id).map(({ network, status, permalink, error }) => ({ network, status, permalink, error }));
+  return { ...env, item, publications };
+}
+
+test('linkedin: un post con imagen sube la imagen y se publica con el copy de su canal', async () => {
+  const { calls, publications } = await mediaPiece('post', { ...proposal, slides: [slide] }, (_asset, index) => Buffer.from(`imagen-${index + 1}`));
+  assert.deepEqual(publications, [
+    { network: 'linkedin', status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/', error: null },
+  ]);
+  const [init, upload, post] = calls;
+  assert.equal(init.url, 'https://api.linkedin.com/rest/images?action=initializeUpload');
+  assert.equal(init.headers['linkedin-version'], '202611');
+  assert.deepEqual(JSON.parse(init.body), { initializeUploadRequest: { owner: 'urn:li:person:abc123' } });
+  assert.deepEqual(
+    [upload.method, upload.url, upload.headers.authorization, upload.bytes.toString()],
+    ['PUT', 'https://upload.test/image', 'Bearer li-tok', 'imagen-1'],
+  );
+  assert.equal(post.url, 'https://api.linkedin.com/rest/posts');
+  const body = JSON.parse(post.body);
+  assert.equal(body.commentary, LINKEDIN_COPY);
+  assert.deepEqual(body.content, { media: { id: 'urn:li:image:I1' } });
+  assert.equal(calls.length, 3);
+});
+
+/** Un MP4 mínimo que dura `seconds`: su caja `moov` con el `mvhd` (escala 1000) y un `mdat` de relleno. */
+function mp4(seconds: number): Buffer {
+  const box = (type: string, payload: Buffer) => {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(8 + payload.length);
+    header.write(type, 4, 'latin1');
+    return Buffer.concat([header, payload]);
+  };
+  const mvhd = Buffer.alloc(100);
+  mvhd.writeUInt32BE(1000, 12);
+  mvhd.writeUInt32BE(Math.round(seconds * 1000), 16);
+  return Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', box('mvhd', mvhd)), box('mdat', Buffer.from('frames'))]);
+}
+
+test('linkedin: un reel se sube como video en partes y se publica cuando linkedin lo procesó', async () => {
+  const video = mp4(31.5);
+  const { calls, publications, item } = await mediaPiece('reel', reelProposal, () => video);
+  assert.match(item.assets[0], /\.mp4$/);
+  assert.deepEqual(publications, [
+    { network: 'linkedin', status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/', error: null },
+  ]);
+  const [init, first, second, finalize, status, post] = calls;
+  assert.equal(init.url, 'https://api.linkedin.com/rest/videos?action=initializeUpload');
+  assert.deepEqual(JSON.parse(init.body), {
+    initializeUploadRequest: { owner: 'urn:li:person:abc123', fileSizeBytes: video.length, uploadCaptions: false, uploadThumbnail: false },
+  });
+  const half = Math.ceil(video.length / 2);
+  assert.deepEqual(
+    [first, second].map(({ method, url, bytes }) => ({ method, url, bytes })),
+    [
+      { method: 'PUT', url: 'https://upload.test/video/1', bytes: video.subarray(0, half) },
+      { method: 'PUT', url: 'https://upload.test/video/2', bytes: video.subarray(half) },
+    ],
+  );
+  assert.equal(finalize.url, 'https://api.linkedin.com/rest/videos?action=finalizeUpload');
+  assert.deepEqual(JSON.parse(finalize.body), {
+    finalizeUploadRequest: { video: 'urn:li:video:V1', uploadToken: '', uploadedPartIds: ['etag-1', 'etag-2'] },
+  });
+  assert.deepEqual([status.method, status.url], ['GET', 'https://api.linkedin.com/rest/videos/urn%3Ali%3Avideo%3AV1']);
+  const body = JSON.parse(post.body);
+  assert.equal(body.commentary, LINKEDIN_COPY);
+  assert.deepEqual(body.content, { media: { id: 'urn:li:video:V1' } });
+  assert.equal(calls.length, 6);
+});
+
+test('linkedin: un video fuera de 3 s a 30 min deja la publicación en error con el motivo y no sube nada', async () => {
+  for (const [seconds, length] of [[2, '2 s'], [1800.5, '30 min 0,5 s']] as const) {
+    const { calls, publications } = await mediaPiece('reel', reelProposal, () => mp4(seconds));
+    assert.deepEqual(publications, [
+      {
+        network: 'linkedin',
+        status: 'error',
+        permalink: null,
+        error: `LinkedIn publica videos MP4 de 3 s a 30 min; este dura ${length}.`,
+      },
+    ]);
+    assert.deepEqual(calls, []);
+  }
 });
