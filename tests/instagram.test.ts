@@ -298,6 +298,8 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
   await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
   assert.equal(channel.expiresAt, expiresAt);
+  // Ya migrada, la conexión de antes no queda copiada en la base.
+  assert.equal(store.getSetting('instagram', null), null);
   clock.advance(60_000);
   assert.equal(channels.squaiInstagram(restarted), null);
 });

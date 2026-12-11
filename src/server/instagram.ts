@@ -7,10 +7,6 @@ import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Publ
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
 const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
 
-/** Donde la versión anterior guardaba la conexión de Instagram, antes de los canales. */
-export const LEGACY_CONNECTION_KEY = 'instagram';
-/** La conexión de Instagram que guardaba la versión anterior en settings. */
-export type LegacyConnection = { userId: string; username: string; token: string; expiresAt: number | null };
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 const MEDIA_LIMIT = 12;

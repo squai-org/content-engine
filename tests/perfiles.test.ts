@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
+import { createStore } from '../src/server/db.ts';
 import type { AppStatus } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
@@ -139,6 +141,19 @@ test('nace la tabla de perfiles con squai, de tipo empresa', () => {
   assert.deepEqual(ctx.store.listProfiles(), [{ id: 'squai', name: 'Squai', type: 'empresa', avatar: '', active: false }]);
 });
 
+test('una base con la columna avatar en perfiles la pierde al arrancar: la foto sale del canal', () => {
+  const path = join(mkdtempSync(join(tmpdir(), 'ce-')), 'content.db');
+  const old = new DatabaseSync(path);
+  old.exec("CREATE TABLE profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, avatar TEXT NOT NULL DEFAULT '')");
+  old.exec("INSERT INTO profiles (id, name, type, avatar) VALUES ('squai', 'Squai', 'empresa', 'https://viejo/foto.jpg')");
+  old.close();
+  const store = createStore(path);
+  assert.deepEqual(store.listProfiles(), [{ id: 'squai', name: 'Squai', type: 'empresa', avatar: '', active: false }]);
+  store.close();
+  const columns = (new DatabaseSync(path).prepare('PRAGMA table_info(profiles)').all() as { name: string }[]).map((column) => column.name);
+  assert.deepEqual(columns, ['id', 'name', 'type']);
+});
+
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
   const { ctx } = setup(async () => proposal);
   const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };
@@ -153,6 +168,8 @@ test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', as
   assert.deepEqual((await status()).services, ['One']);
   assert.ok((await status()).hooks.length > 0);
   assert.ok(existsSync(join(ctx.workspace.root, SQUAI, 'taxonomia.json')));
+  // Ya migrada, la taxonomía de antes no queda copiada en la base.
+  assert.equal(restarted.store.getSetting('taxonomy', null), null);
 
   await app.request('/api/taxonomy', { method: 'PUT', headers, body: JSON.stringify({ ...saved, pillars: ['Nuevo'] }) });
   createContext(parts);

@@ -84,9 +84,12 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
   before.setSetting('planning', saved);
   before.close();
 
-  const { get } = await api({ ...ctx, store: createStore(path) });
+  const store = createStore(path);
+  const { get } = await api({ ...ctx, store });
   assert.deepEqual(await get<Planning>('/profiles/squai/planning'), saved);
   assert.deepEqual((await get<AppStatus>('/status')).planning, saved);
+  // Ya migrada, la planificación de antes no queda copiada en la base.
+  assert.equal(store.getSetting('planning', null), null);
 });
 
 test('perfiles: gancho y situación de una pieza de squai se validan con la taxonomía de squai', async () => {

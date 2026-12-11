@@ -17,7 +17,6 @@ import {
   type ProfileIdentity,
   SQUAI,
 } from './domain.ts';
-import { LEGACY_CONNECTION_KEY, type LegacyConnection } from './instagram.ts';
 
 const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 
@@ -109,31 +108,4 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   const fresh = await ctx.networks[channel.network].insights(channel);
   ctx.store.setSetting(insightsKey(channel), fresh);
   return fresh;
-}
-
-/**
- * La cuenta de Instagram de antes de los canales pasa a ser el canal de squai, una sola vez: la conexión
- * que guardaba settings o, sin ella, IG_USER_ID e IG_ACCESS_TOKEN del servidor. Si squai ya tiene canal
- * de Instagram, aunque esté desconectado, no se toca.
- */
-export function migrateLegacy({ store, config }: Pick<Context, 'store' | 'config'>): void {
-  if (store.getChannel(SQUAI.id, 'instagram')) return;
-  const saved = store.getSetting<LegacyConnection | null>(LEGACY_CONNECTION_KEY, null);
-  if (saved) {
-    store.saveChannel(SQUAI.id, 'instagram', {
-      accountId: saved.userId,
-      username: saved.username,
-      avatar: '',
-      token: saved.token,
-      expiresAt: saved.expiresAt,
-    });
-  } else if (config.igUserId && config.igAccessToken) {
-    store.saveChannel(SQUAI.id, 'instagram', {
-      accountId: config.igUserId,
-      username: '',
-      avatar: '',
-      token: config.igAccessToken,
-      expiresAt: null,
-    });
-  }
 }

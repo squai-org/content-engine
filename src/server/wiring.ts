@@ -1,8 +1,7 @@
 import { runJob } from './agents.ts';
 import { seedDefaults } from './automations.ts';
-import { migrateLegacy } from './channels.ts';
 import type { Context } from './context.ts';
-import { DEFAULT_TAXONOMY, type Taxonomy } from './domain.ts';
+import { DEFAULT_TAXONOMY, SQUAI, type Taxonomy } from './domain.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import { createQueue } from './queue.ts';
@@ -17,7 +16,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
   seedDefaults(parts.store);
   importLegacy(parts);
   migrateTaxonomy(parts);
-  migrateLegacy(parts);
+  migrateInstagram(parts);
   const ctx: Context = {
     ...parts,
     queue: createQueue({
@@ -33,9 +32,50 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
   return ctx;
 }
 
-/** La taxonomía que la versión anterior guardaba en settings pasa al perfil, si el perfil aún no tiene. */
+// Lo que la versión anterior guardaba en settings y ahora vive en otro lugar. Cada migración copia, y
+// solo con la copia hecha borra lo de antes: si el arranque se corta, el siguiente vuelve a migrar.
+// Las de esquema van en createStore (db.ts) y las de archivos en createWorkspace (workspace.ts).
+
+/** Donde la versión anterior guardaba la taxonomía, antes de los perfiles. */
+const LEGACY_TAXONOMY_KEY = 'taxonomy';
+/** Donde la versión anterior guardaba la conexión de Instagram, antes de los canales. */
+const LEGACY_CONNECTION_KEY = 'instagram';
+/** La conexión de Instagram que guardaba la versión anterior en settings. */
+type LegacyConnection = { userId: string; username: string; token: string; expiresAt: number | null };
+
+/** La taxonomía que la versión anterior guardaba en settings pasa a squai, si squai aún no tiene. */
 function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspace'>): void {
-  if (workspace.hasTaxonomy()) return;
-  const saved = store.getSetting<Partial<Taxonomy> | null>('taxonomy', null);
-  if (saved) workspace.setTaxonomy({ ...DEFAULT_TAXONOMY, ...saved }, 'migracion');
+  const saved = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
+  if (!saved) return;
+  if (!workspace.hasTaxonomy()) workspace.setTaxonomy({ ...DEFAULT_TAXONOMY, ...saved }, 'migracion');
+  store.deleteSetting(LEGACY_TAXONOMY_KEY);
+}
+
+/**
+ * La cuenta de Instagram de antes de los canales pasa a ser el canal de squai, una sola vez: la conexión
+ * que guardaba settings o, sin ella, IG_USER_ID e IG_ACCESS_TOKEN del servidor. Si squai ya tiene canal
+ * de Instagram, aunque esté desconectado, no se toca.
+ */
+function migrateInstagram({ store, config }: Pick<Context, 'store' | 'config'>): void {
+  const saved = store.getSetting<LegacyConnection | null>(LEGACY_CONNECTION_KEY, null);
+  if (!store.getChannel(SQUAI.id, 'instagram')) {
+    if (saved) {
+      store.saveChannel(SQUAI.id, 'instagram', {
+        accountId: saved.userId,
+        username: saved.username,
+        avatar: '',
+        token: saved.token,
+        expiresAt: saved.expiresAt,
+      });
+    } else if (config.igUserId && config.igAccessToken) {
+      store.saveChannel(SQUAI.id, 'instagram', {
+        accountId: config.igUserId,
+        username: '',
+        avatar: '',
+        token: config.igAccessToken,
+        expiresAt: null,
+      });
+    }
+  }
+  if (saved) store.deleteSetting(LEGACY_CONNECTION_KEY);
 }

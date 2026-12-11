@@ -110,8 +110,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS profiles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('empresa', 'persona')),
-  avatar TEXT NOT NULL DEFAULT ''
+  type TEXT NOT NULL CHECK (type IN ('empresa', 'persona'))
 );
 CREATE TABLE IF NOT EXISTS channels (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -340,9 +339,19 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   }
   // Sin tipo a propósito: guarda 'copy' como texto y la lámina como número, y los devuelve igual.
   addColumn(db, 'jobs', 'target', '');
-  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type, avatar) VALUES (?, ?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type, '');
-  // La planificación que la versión anterior guardaba para todo pasa a ser la de squai; la clave vieja queda intacta.
-  db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
+  // La foto del perfil sale de su canal: la columna de antes sobra.
+  dropColumns(db, 'profiles', ['avatar']);
+  db.prepare('INSERT OR IGNORE INTO profiles (id, name, type) VALUES (?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type);
+  // La planificación que la versión anterior guardaba para todo pasa a ser la de squai y la clave vieja se borra.
+  db.exec('BEGIN');
+  try {
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) SELECT ?, value FROM settings WHERE key = 'planning'").run(planningKey(SQUAI.id));
+    db.exec("DELETE FROM settings WHERE key = 'planning'");
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
   const now = () => clock().toISOString();
 
   /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
@@ -425,6 +434,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     addEvent,
     getSetting,
     setSetting,
+
+    deleteSetting(key: string): void {
+      db.prepare('DELETE FROM settings WHERE key = ?').run(key);
+    },
 
     /** Guarda la pieza con una publicación por canal, cada una con el primer comentario pedido; sin canales, solo el Instagram de su perfil dueño. */
     createItem(input: ItemSeed, channels?: ChannelKey[]): Item {
