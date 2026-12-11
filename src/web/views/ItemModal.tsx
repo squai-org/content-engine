@@ -3,6 +3,7 @@ import {
   type Annotation,
   type AnnotationTarget,
   api,
+  type FileLink,
   channelId,
   type ChannelOption,
   currentFigures,
@@ -18,6 +19,7 @@ import {
   type ItemView,
   MAX_CAPTION,
   NETWORK_LABEL,
+  ruleFile,
   type Publication,
   type PublicationStatus,
   STATUS_LABEL,
@@ -47,7 +49,7 @@ type Props = {
   onCreated: (id: string) => void;
   onShowLogs: (scope: LogsScope) => void;
   /** Abre una base o ficha de servicio en Archivos. */
-  onShowFile: (kind: 'bases' | 'servicios', name: string) => void;
+  onShowFile: (file: FileLink) => void;
 };
 
 type Fields = {
@@ -83,12 +85,6 @@ function annotationsOf(notes: Notes): Annotation[] {
   return Object.entries(notes)
     .filter(([, text]) => text.trim())
     .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
-}
-
-/** La base de una regla aplicada como archivo de Archivos; null si la ruta no es de una base ni de una ficha de servicio. */
-function baseLink(path: string): { kind: 'bases' | 'servicios'; name: string } | null {
-  const match = /^bases\/(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
-  return match ? { kind: match[1] ? 'servicios' : 'bases', name: match[2] } : null;
 }
 
 /** El copy y el primer comentario de cada canal activo, por `perfil/red`. */
@@ -698,11 +694,11 @@ export function ItemModal({
               <span>Reglas aplicadas</span>
               <ul>
                 {item.spec.rules.map(({ base, rule }) => {
-                  const link = baseLink(base);
+                  const link = ruleFile(base);
                   return (
                     <li key={`${base}:${rule}`}>
                       {link ? (
-                        <button type="button" className="plain" onClick={() => onShowFile(link.kind, link.name)}>
+                        <button type="button" className="plain" onClick={() => onShowFile(link)}>
                           {base}
                         </button>
                       ) : (

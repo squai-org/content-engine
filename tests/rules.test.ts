@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import type { ItemView } from '../src/server/domain.ts';
+import { type ItemView, ruleFile } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { login, proposal, setup } from './support.ts';
 
@@ -47,4 +47,15 @@ test('una respuesta sin reglas o con entradas mal formadas guarda solo las váli
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto.' }], status: 'ajustes' });
   await ctx.queue.work();
   assert.deepEqual((await readItem(ctx, item.id)).spec?.rules, [voz, { base: 'bases/icp.md', rule: 'ICP: dirige un colegio.' }]);
+});
+
+test('la base de una regla aplicada se abre como archivo del perfil: bases, fichas y reglas de la red', () => {
+  assert.deepEqual(ruleFile('bases/perfiles/jose-rico/voz-y-tono.md'), { kind: 'bases', name: 'voz-y-tono.md', profile: 'jose-rico' });
+  assert.deepEqual(ruleFile('bases/perfiles/squai/servicios/one.md'), { kind: 'servicios', name: 'one.md', profile: 'squai' });
+  assert.deepEqual(ruleFile('redes/linkedin.md'), { kind: 'redes', name: 'linkedin.md' });
+  // Las reglas guardadas antes de los perfiles nombran las bases de la raíz: son de squai.
+  assert.deepEqual(ruleFile('bases/icp.md'), { kind: 'bases', name: 'icp.md' });
+  assert.deepEqual(ruleFile('bases/servicios/grow.md'), { kind: 'servicios', name: 'grow.md' });
+  assert.equal(ruleFile('bases/perfiles/jose-rico/templates/a.html'), null);
+  assert.equal(ruleFile('.claude/skills/x/SKILL.md'), null);
 });

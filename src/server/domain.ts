@@ -1111,6 +1111,22 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
+/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
+
+/**
+ * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
+ */
+export function ruleFile(path: string): FileLink | null {
+  const network = /^redes\/([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (network) return { kind: 'redes', name: network[1] };
+  const base = /^bases\/(?:perfiles\/([a-z0-9][a-z0-9-]*)\/)?(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (!base) return null;
+  const [, profile, service, name] = base;
+  return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
+}
+
 /** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
 export function ctaWordViolations(word: string, recent: string[]): string[] {
   const normalized = normalizeCtaWord(word);

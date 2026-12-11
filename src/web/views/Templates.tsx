@@ -7,6 +7,8 @@ import { History } from './History.tsx';
 type Props = {
   /** De quién son los templates; sin él, de squai. */
   profile?: string;
+  /** El selector de perfil, en la barra. */
+  profilePicker?: React.ReactNode;
   services: string[];
   sampling: boolean;
   onSample: (name: string, content: string, service: string) => void;
@@ -91,7 +93,7 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   );
 }
 
-export function Templates({ profile, services, sampling, onSample }: Props) {
+export function Templates({ profile, profilePicker, services, sampling, onSample }: Props) {
   const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [service, setService] = useState(services[0] ?? '');
@@ -143,6 +145,7 @@ export function Templates({ profile, services, sampling, onSample }: Props) {
       <section className="view">
         <header className="toolbar">
           <h1 className="title">Templates</h1>
+          {profilePicker}
           <div className="spacer" />
           {files.error && <span className="error-text">{files.error}</span>}
           {picker}

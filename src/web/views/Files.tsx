@@ -3,8 +3,11 @@ import { api, inProfile } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
-/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `profile`: de quién son; sin él, de squai. */
-type Props = { kind: string; title: string; extension: string; initial?: string; profile?: string };
+/**
+ * `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `profile`: de quién son; sin él, de
+ * squai. `picker`: el selector de perfil, en la barra.
+ */
+type Props = { kind: string; title: string; extension: string; initial?: string; profile?: string; picker?: React.ReactNode };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -142,7 +145,7 @@ export function useFiles(kind: string, profile?: string) {
   };
 }
 
-export function Files({ kind, title, extension, initial, profile }: Props) {
+export function Files({ kind, title, extension, initial, profile, picker }: Props) {
   const files = useFiles(kind, profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
@@ -210,6 +213,7 @@ export function Files({ kind, title, extension, initial, profile }: Props) {
     <section className="view">
       <header className="toolbar">
         <h1 className="title">{title}</h1>
+        {picker}
         <div className="spacer" />
         {files.error && <span className="error-text">{files.error}</span>}
         {files.current && (
