@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
 import { type Account, type Channel, InputError } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
+import { imagesPdf } from './pdf.ts';
 
 const AUTHORIZE_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
@@ -17,6 +19,9 @@ const APP = 'linkedin';
 const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
+/** Los límites de un documento en LinkedIn. */
+const MAX_PAGES = 300;
+const MAX_MB = 100;
 
 type Payload = Record<string, unknown>;
 
@@ -96,7 +101,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   });
 
   /** Sube los bytes de un archivo, o de una parte, a la URL que entregó LinkedIn. */
-  function upload(channel: Channel, url: string, bytes: Uint8Array) {
+  function put(channel: Channel, url: string, bytes: Uint8Array) {
     return call(url, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${channel.token}`, 'Content-Type': 'application/octet-stream' },
@@ -110,7 +115,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     const { body } = await rest(channel, 'images?action=initializeUpload', { initializeUploadRequest: { owner: author } });
     const { uploadUrl, image: urn } = (body.value ?? {}) as { uploadUrl?: string; image?: string };
     if (!uploadUrl || !urn) throw new Error('LinkedIn no entregó dónde subir la imagen.');
-    await upload(channel, uploadUrl, readFileSync(file));
+    await put(channel, uploadUrl, readFileSync(file));
     return urn;
   }
 
@@ -136,7 +141,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     if (!urn || !uploadInstructions.length) throw new Error('LinkedIn no entregó dónde subir el video.');
     const uploadedPartIds: string[] = [];
     for (const part of uploadInstructions) {
-      const { headers } = await upload(channel, part.uploadUrl, bytes.subarray(part.firstByte, part.lastByte + 1));
+      const { headers } = await put(channel, part.uploadUrl, bytes.subarray(part.firstByte, part.lastByte + 1));
       uploadedPartIds.push(headers.get('etag') ?? '');
     }
     await rest(channel, 'videos?action=finalizeUpload', { finalizeUploadRequest: { video: urn, uploadToken, uploadedPartIds } });
@@ -151,17 +156,23 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     throw new Error('LinkedIn no terminó de procesar el video.');
   }
 
-  /** El archivo que acompaña al post, ya subido: su URN, o null si el formato es solo texto. */
-  async function media(channel: Channel, author: string, publication: PublishRequest): Promise<string | null> {
+  /**
+   * Lo que acompaña al post, ya subido: la imagen del post, el video del reel o el carrusel como documento,
+   * que LinkedIn muestra pasando página por página. Null si el formato es solo texto.
+   */
+  async function media(channel: Channel, author: string, publication: PublishRequest): Promise<Payload | null> {
     if (publication.format === 'texto') return null;
+    if (publication.format === 'carrusel') {
+      return { id: await uploadDocument(channel, author, publication.files), title: publication.title ?? '' };
+    }
     const [file] = publication.files;
     if (publication.format === 'post') {
       if (!file) throw new Error('Un post necesita su imagen.');
-      return image(channel, author, file);
+      return { id: await image(channel, author, file) };
     }
     if (publication.format === 'reel') {
       if (!file?.toLowerCase().endsWith('.mp4')) throw new Error('Un reel en LinkedIn necesita un video MP4.');
-      return video(channel, author, file);
+      return { id: await video(channel, author, file) };
     }
     throw new Error(`LinkedIn todavía no publica ${publication.format}.`);
   }
@@ -169,13 +180,34 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   const configured = () => credentials.complete(store, APP);
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
+  /**
+   * Arma el PDF del carrusel, una página por lámina en su orden, y lo sube a la Documents API: entrega la urn
+   * del documento. Si no entra en los límites de LinkedIn falla antes de subir nada.
+   */
+  async function uploadDocument(channel: Channel, owner: string, files: string[]): Promise<string> {
+    if (!files.length) throw new Error('La pieza no tiene láminas para publicar.');
+    if (files.length > MAX_PAGES) {
+      throw new Error(`LinkedIn admite documentos de hasta ${MAX_PAGES} páginas y el carrusel tiene ${files.length}.`);
+    }
+    const pdf = imagesPdf(files.map((file) => ({ name: basename(file), bytes: readFileSync(file) })));
+    if (pdf.length > MAX_MB * 1000 * 1000) {
+      const size = (pdf.length / 1000 / 1000).toFixed(1);
+      throw new Error(`LinkedIn admite documentos de hasta ${MAX_MB} MB y el PDF del carrusel pesa ${size} MB.`);
+    }
+    const { body } = await rest(channel, 'documents?action=initializeUpload', { initializeUploadRequest: { owner } });
+    const target = (body.value ?? {}) as Payload;
+    if (!target.uploadUrl || !target.document) throw new Error('LinkedIn no entregó dónde subir el documento.');
+    await put(channel, String(target.uploadUrl), pdf);
+    return String(target.document);
+  }
+
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
     const author = `urn:li:person:${channel.accountId}`;
     const attached = await media(channel, author, publication);
     const created = await rest(channel, 'posts', {
       author,
       commentary: publication.caption,
-      ...(attached ? { content: { media: { id: attached } } } : {}),
+      ...(attached ? { content: { media: attached } } : {}),
       visibility: 'PUBLIC',
       distribution: { feedDistribution: 'MAIN_FEED', targetEntities: [], thirdPartyDistributionChannels: [] },
       lifecycleState: 'PUBLISHED',

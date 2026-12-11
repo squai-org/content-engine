@@ -784,8 +784,11 @@ export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
-/** Lo que publica LinkedIn: el texto solo, el post con su imagen y el reel como video. Una story nunca sale ahí. */
-const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel'];
+/**
+ * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel como video y el carrusel como
+ * documento PDF. Una story nunca sale ahí.
+ */
+const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'carrusel'];
 
 /** La red admite el formato: Instagram todos menos el texto y LinkedIn los suyos. */
 export function formatFits(format: Format, network: Network): boolean {

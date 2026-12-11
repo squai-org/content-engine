@@ -426,6 +426,7 @@ export async function publishDue(ctx: Context): Promise<void> {
       try {
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
+          title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
           mediaUrls: publishing.assets.map(media.publicUrl),
