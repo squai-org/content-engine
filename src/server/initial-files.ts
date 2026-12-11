@@ -44,9 +44,17 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
     [`${dir}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
-    [`${dir}/templates/reel-marco.html`]: initial('reel-marco.html'),
+    [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
 }
+
+/**
+ * El marco del reel animado de squai: el de todos con su marca en la escena de cierre. Un perfil nuevo nace
+ * con el marco sin marca, para no publicar con la de otro; la suya la agrega quien lo edita.
+ */
+const SQUAI_MARCO = initial('reel-marco.html')
+  .replace('<!-- logo -->', initial('logo-squai.html').trim())
+  .replace('<!-- pie -->', '<div id="closing-foot"><span>squai.io</span><span>@heysquai</span></div>');
 
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
