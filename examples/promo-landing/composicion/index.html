@@ -65,7 +65,8 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .cta .box { background: var(--p9); color: var(--mid); border: 6px solid var(--mid); box-shadow: 10px 10px 0 var(--mid); border-radius: 999px; padding: 18px 48px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
 .cta .hand { position: absolute; width: 96px; right: -20px; bottom: -70px; }
 
-.lockup .box { background: rgba(244, 246, 255, 0.94); border-radius: 32px; padding: 16px 30px; border: 5px solid var(--mid); box-shadow: 8px 8px 0 var(--p9); }
+/* El logo va en una píldora Canvas, sin borde ni sombra: es la marca, no una etiqueta. */
+.lockup .box { background: var(--canvas); border-radius: 999px; padding: 16px 36px; }
 .lockup img { display: block; }
 
 /* Subtítulos sin caja: texto Canvas con contorno Midnight; la palabra que se dice, en Periwinkle. */

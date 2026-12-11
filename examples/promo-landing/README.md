@@ -37,7 +37,7 @@ Iteraciones con la persona que revisó, ya incorporadas en las skills:
 - Gráficos arriba cuando las caras dejan espacio (al principio, con dos personas en plano, van sobre el pecho).
 - Sin numerar pasos, sin la nota "Para todos" y sin marca de agua en el margen superior.
 - Más personajes y de medio cuerpo, junto a quien habla, para que se integren a la explicación.
-- El CTA justo encima de los subtítulos y el logo completo arriba a la izquierda, en la esquina de la zona segura, a tamaño de logo de Reels.
+- El CTA justo encima de los subtítulos y el logo completo arriba a la izquierda, en la esquina de la zona segura, a tamaño de logo de Reels, en una píldora Canvas sin borde ni sombra.
 - Todo dentro de la zona segura de Reels y Stories 9:16 (250 px arriba, 340 abajo, 65 a los lados), con los subtítulos en y = 1500. Una versión intermedia usaba la zona de Ads (35 % abajo) y desperdiciaba espacio.
 
 ## Diferencias con la app hoy

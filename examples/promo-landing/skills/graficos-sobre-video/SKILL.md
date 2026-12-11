@@ -18,7 +18,7 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
   - **De medio cuerpo (busto)** para acompañar una emoción o una acción de quien habla (duda, pensar, el celular, la laptop, una idea): ~470 px de alto, apoyado sobre los subtítulos (base en y ≈ 1400), al costado de la cara de quien habla.
   - **De pie** para hablar de "personas", "tú" o "te acompañamos", en grupo o a los lados de la cara.
   - El ícono que lo acompaña (signos de pregunta, foco) va junto a su cabeza o su gesto, no lejos.
-- La marca: el logo completo (isotipo y nombre) al inicio y al cierre, arriba a la izquierda, justo en la esquina de la zona segura (x = 65, y = 250), con el tamaño de logo habitual en Reels: ~240 px de ancho. Sin marca de agua fija.
+- La marca: el logo completo (isotipo y nombre) al inicio y al cierre, arriba a la izquierda, justo en la esquina de la zona segura (x = 65, y = 250), con el tamaño de logo habitual en Reels: ~240 px de ancho. Va en una píldora Canvas `#F4F6FF`, sin borde ni sombra: el borde Midnight y la sombra desplazada son de las etiquetas, no de la marca. Sin marca de agua fija.
 
 ## Tipos
 
@@ -52,4 +52,4 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 
 - Entrada con rebote (`back.out(2)`, 0,5 s) y salida rápida (`power3.in`, 0,24 s).
 - Mientras está en pantalla, flota (±5 px) y se balancea (±2,5°) con `sine.inOut`, como dibujado a mano.
-- La sombra desplazada (offset) sin desenfoque es el estilo de las etiquetas: da profundidad sin parecer una interfaz.
+- La sombra desplazada (offset) sin desenfoque es el estilo de las etiquetas: da profundidad sin parecer una interfaz. El logo nunca la lleva.
