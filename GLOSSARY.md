@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 ## Lenguaje
 
 **Pieza**:
-Una publicación de Instagram (post, carrusel, reel o story) desde que es idea hasta que se publica.
+Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
@@ -58,7 +58,7 @@ La foto sobre la que se compone un post con plantilla con foto. La busca el agen
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Hoy las piezas se publican en el Instagram de Squai, y de ahí sale la analítica.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Hoy las piezas se publican en el Instagram de Squai, y de ahí sale la analítica.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Perfil dueño**:

@@ -11,9 +11,17 @@ const INSTAGRAM_PERMISSIONS = [
   ['Primer comentario', 'instagram_manage_comments'],
 ];
 
-/** Cómo está el canal: conectado (y cuándo vence), vencido para reconectar o sin conectar. */
+/** Lo que falta para que el botón Conectar funcione, por red. */
+const MISSING_SETUP: Record<ChannelInfo['network'], string> = {
+  instagram: 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para activar el botón.',
+  linkedin: 'Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes para conectar LinkedIn.',
+};
+
+/** Cómo está el canal: pendiente de la red, conectado (y cuándo vence), vencido para reconectar o sin conectar. */
 function channelState(channel: ChannelInfo): string {
-  const account = channel.username ? `@${channel.username}` : 'Cuenta conectada';
+  if (channel.pending) return 'Pendiente de aprobación de LinkedIn: todavía no se puede conectar ni activar';
+  const handle = channel.network === 'instagram' ? `@${channel.username}` : channel.username;
+  const account = channel.username ? handle : 'Cuenta conectada';
   if (channel.connected) {
     if (channel.expiresAt === null) return `${account} · sin vencimiento`;
     const days = Math.floor((channel.expiresAt - Date.now()) / DAY_MS);
@@ -57,6 +65,7 @@ export function Channels({ profile, notice, onChanged }: Props) {
   }
 
   const instagram = channels?.find((channel) => channel.network === 'instagram');
+  const linkedin = channels?.find((channel) => channel.network === 'linkedin');
 
   return (
     <div className="scroll">
@@ -82,9 +91,16 @@ export function Channels({ profile, notice, onChanged }: Props) {
                   Desconectar
                 </button>
               )}
-              <button type="button" className="primary" disabled={!channel.configured} onClick={() => connect(channel)}>
-                {channel.username !== null ? 'Reconectar' : 'Conectar'}
-              </button>
+              {!channel.pending && (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={!channel.configured && channel.network === 'instagram'}
+                  onClick={() => connect(channel)}
+                >
+                  {channel.username !== null ? 'Reconectar' : 'Conectar'}
+                </button>
+              )}
             </div>
           ))}
         </div>
@@ -97,15 +113,27 @@ export function Channels({ profile, notice, onChanged }: Props) {
             {NETWORK_LABEL[channel.network]}. Al reconectar salen; las que lleven más de 24 horas de atraso pasan a error.
           </p>
         ))}
-      {instagram && !instagram.configured && (
-        <p className="banner">
-          Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para activar el botón.
-        </p>
-      )}
+      {channels
+        ?.filter((channel) => !channel.configured && !channel.pending)
+        .map((channel) => (
+          <p key={channel.network} className="banner">
+            {MISSING_SETUP[channel.network]}
+          </p>
+        ))}
       {instagram && (
         <div className="list-section">
           <h2>URL de redirección para la app de Meta</h2>
           <pre className="script">{instagram.redirectUri}</pre>
+        </div>
+      )}
+      {linkedin && !linkedin.pending && (
+        <div className="list-section">
+          <h2>URL de redirección para la app de LinkedIn</h2>
+          <pre className="script">{linkedin.redirectUri}</pre>
+          <p className="muted note">
+            Productos de la app: Share on LinkedIn y Sign In with LinkedIn using OpenID Connect. El token dura 60
+            días; al vencer hay que reconectar.
+          </p>
         </div>
       )}
       {instagram && (

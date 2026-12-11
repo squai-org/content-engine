@@ -7,6 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
+import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch } from './db.ts';
 import {
@@ -284,6 +285,10 @@ export function createApp(ctx: Context): Hono {
     return network;
   }
 
+  // Las apps de las redes: solo el admin las ve y el secret nunca sale.
+  app.get('/api/setup/apps', (c) => c.json(credentials.list(store)));
+  app.put('/api/setup/apps/:app', async (c) => c.json(credentials.save(store, c.req.param('app'), await c.req.json())));
+
   app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
 
   // El estado viaja en una cookie firmada junto al perfil que conecta: el callback sabe a quién darle la cuenta.
@@ -291,7 +296,7 @@ export function createApp(ctx: Context): Hono {
     const profile = profileOf(c).id;
     const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
-    const url = ctx.networks[network].authorizeUrl(state);
+    const url = channels.authorizeUrl(ctx, profile, network, state);
     await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -349,9 +354,9 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items', async (c) => {
     const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
     const owner = profiles.owner(ctx, body?.profile_id);
-    const channels = profiles.channels(ctx, owner, body?.channels);
     const input = normalizeNewItem(body, workspace.taxonomy(owner));
     if (!input.ok) return c.json({ error: input.error }, 400);
+    const channels = profiles.channels(ctx, owner, body?.channels, input.item.format);
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 

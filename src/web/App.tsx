@@ -12,6 +12,7 @@ import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
+import { Settings } from './views/Settings.tsx';
 import { Templates } from './views/Templates.tsx';
 
 type View =
@@ -30,6 +31,7 @@ type View =
   | 'redes'
   | 'cola'
   | 'automatizacion'
+  | 'ajustes'
   | 'servidor';
 export type Draft = { scheduled_at: string | null };
 
@@ -64,6 +66,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     entries: [
       { id: 'cola', label: 'Cola', icon: 'activity', tone: 'green' },
       { id: 'automatizacion', label: 'Automatización', icon: 'bolt', tone: 'indigo' },
+      { id: 'ajustes', label: 'Ajustes', icon: 'link', tone: 'blue' },
       { id: 'servidor', label: 'Servidor', icon: 'server', tone: 'gray' },
     ],
   },
@@ -286,6 +289,7 @@ export function App() {
         {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" />}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
+        {view === 'ajustes' && <Settings />}
         {view === 'servidor' && <Server logs={logs} />}
       </main>
       <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />

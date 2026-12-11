@@ -31,6 +31,8 @@ import {
   type EditPlan,
   FIGURES_EVENT,
   FORMATS,
+  formatFits,
+  isVisual,
   type Format,
   type Guion,
   GUION_VARIANTS,
@@ -536,8 +538,9 @@ function ctaBrief(item: Item, recent: string[]): string {
     .join('\n');
 }
 
-/** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. */
+/** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. Un texto no lleva template. */
 function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, need: TemplateNeed, what = 'para este formato'): string {
+  if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
   const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
   return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
@@ -841,10 +844,13 @@ ${latest.content.slice(0, MAX_RESULT_CHARS)}
 </research>`;
 }
 
-/** Los formatos que el planner puede proponer al perfil: los que tienen template suyo para producirse sin video grabado. */
+/**
+ * Los formatos que el planner puede proponer al perfil: los visuales que tienen template suyo para producirse
+ * sin video grabado. El texto, solo de LinkedIn, se crea a mano.
+ */
 function plannableFormats(files: ProfileFiles): Format[] {
   const missing = files.missingTemplates().filter((need) => !need.footage);
-  return FORMATS.filter((format) => !missing.some((need) => need.format === format));
+  return FORMATS.filter((format) => isVisual(format) && !missing.some((need) => need.format === format));
 }
 
 /** Lo que el planner tiene en cuenta de un perfil: el perfil, sus archivos y los canales que sus ideas pueden activar. */
@@ -2073,7 +2079,9 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
     if (input.ok && input.item.scheduled_at && formats.includes(input.item.format)) {
       const asked = (Array.isArray(idea.channels) ? idea.channels : []).flatMap((name) => byName.get(String(name)) ?? []);
-      const chosen = [...new Set(asked.length ? asked : own)].map(({ profile, network }) => ({ profile, network }));
+      const chosen = [...new Set(asked.length ? asked : own)]
+        .filter((channel) => formatFits(input.item.format, channel.network))
+        .map(({ profile, network }) => ({ profile, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
       created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id }, chosen.length ? chosen : undefined));
       continue;

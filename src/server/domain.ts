@@ -13,8 +13,11 @@ export type Status = (typeof STATUSES)[number];
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
 
-export const FORMATS = ['post', 'carrusel', 'reel', 'story'] as const;
+export const FORMATS = ['post', 'carrusel', 'reel', 'story', 'texto'] as const;
 export type Format = (typeof FORMATS)[number];
+
+/** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
+export const isVisual = (format: Format): boolean => format !== 'texto';
 
 /** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
 export type MissingTemplate = { format: Format; footage: boolean };
@@ -607,9 +610,9 @@ export type ServerSnapshot = {
 };
 
 /** Las redes donde un perfil puede tener canal. */
-export const NETWORKS = ['instagram'] as const;
+export const NETWORKS = ['instagram', 'linkedin'] as const;
 export type Network = (typeof NETWORKS)[number];
-export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram' };
+export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
 export function isNetwork(value: string): value is Network {
   return (NETWORKS as readonly string[]).includes(value);
 }
@@ -697,7 +700,24 @@ export type ChannelInfo = {
   expiresAt: number | null;
   /** Publicaciones del canal esperando reconexión: salen al reconectarlo. */
   waiting: number;
+  /** El canal espera la aprobación de la red: no se conecta ni se activa. */
+  pending: boolean;
 };
+
+/**
+ * El LinkedIn de una empresa espera que LinkedIn apruebe la Community Management API: mientras tanto no se
+ * conecta ni una pieza sale en él.
+ */
+export function awaitingApproval(profile: Pick<ProfileIdentity, 'type'>, network: Network): boolean {
+  return network === 'linkedin' && profile.type === 'empresa';
+}
+
+/** Un dato de la app de una red que el admin carga en Ajustes: el secret se guarda pero nunca sale por la API. */
+export type AppField = { key: string; label: string; secret: boolean };
+/** Una app de una red como la ve Ajustes: de cada dato, el valor solo si no es secreto y si está cargado. */
+export type AppView = { id: string; label: string; fields: (AppField & { value?: string; configured: boolean })[] };
+
+export const AWAITING_APPROVAL = 'El LinkedIn de una empresa está pendiente de aprobación de LinkedIn.';
 
 /**
  * Estados de un aprendizaje: lo propone el revisor (pendiente) y una persona lo aprueba, lo
@@ -764,9 +784,12 @@ export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
-/** La red admite el formato: una story solo sale en Instagram. */
+/**
+ * La red admite el formato: Instagram todos menos el texto y LinkedIn, por ahora, solo el texto (una story
+ * nunca sale en LinkedIn).
+ */
 export function formatFits(format: Format, network: Network): boolean {
-  return format !== 'story' || network === 'instagram';
+  return network === 'linkedin' ? format === 'texto' : format !== 'texto';
 }
 
 /** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
@@ -911,6 +934,8 @@ const FORMAT_ALIASES: Record<string, Format> = {
   carousel: 'carrusel',
   imagen: 'post',
   image: 'post',
+  texto: 'texto',
+  text: 'texto',
   historia: 'story',
   historias: 'story',
   stories: 'story',
@@ -1021,6 +1046,7 @@ export function slideViolations(format: Format, slides: Slide[]): string[] {
   if ((format === 'post' || format === 'story') && slides.length !== 1) {
     problems.push('Un post o story necesita exactamente una lámina.');
   }
+  if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
   return problems;
 }

@@ -1,5 +1,16 @@
 import type { Context } from './context.ts';
-import { type Channel, type ChannelInfo, type Insights, isConnected, type Network, NETWORKS, SQUAI } from './domain.ts';
+import {
+  AWAITING_APPROVAL,
+  awaitingApproval,
+  type Channel,
+  type ChannelInfo,
+  InputError,
+  type Insights,
+  isConnected,
+  type Network,
+  NETWORKS,
+  SQUAI,
+} from './domain.ts';
 import { LEGACY_CONNECTION_KEY, type LegacyConnection } from './instagram.ts';
 
 const INSIGHTS_TTL_MS = 15 * 60 * 1000;
@@ -12,6 +23,7 @@ function insightsKey(channel: Channel): string {
 
 /** Cómo está cada red en el perfil: si el servidor puede conectarla y el canal, si lo hay. */
 export function infos(ctx: Deps, profile: string): ChannelInfo[] {
+  const owner = ctx.store.getProfile(profile);
   return NETWORKS.map((network) => {
     const client = ctx.networks[network];
     const channel = ctx.store.getChannel(profile, network);
@@ -24,6 +36,7 @@ export function infos(ctx: Deps, profile: string): ChannelInfo[] {
       avatar: channel?.avatar ?? '',
       expiresAt: channel?.expiresAt ?? null,
       waiting: ctx.store.countPublications(profile, network, 'esperando-reconexion'),
+      pending: owner ? awaitingApproval(owner, network) : false,
     };
   });
 }
@@ -37,6 +50,13 @@ export function connected(ctx: Deps, profile: string, network: Network): Channel
 /** El Instagram de la marca: donde se publican hoy las piezas y de donde sale la analítica. */
 export function brand(ctx: Deps): Channel | null {
   return connected(ctx, SQUAI.id, 'instagram');
+}
+
+/** La URL de la red para conectar el canal del perfil; falla si el canal espera la aprobación de la red. */
+export function authorizeUrl(ctx: Deps, profile: string, network: Network, state: string): string {
+  const owner = ctx.store.getProfile(profile);
+  if (owner && awaitingApproval(owner, network)) throw new InputError(AWAITING_APPROVAL, 409);
+  return ctx.networks[network].authorizeUrl(state);
 }
 
 /** Completa la conexión con el código que devolvió la red: la cuenta queda como canal del perfil. */

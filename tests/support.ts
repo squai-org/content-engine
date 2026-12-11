@@ -92,6 +92,54 @@ export function fakeInstagram(store: Store, now: () => Date) {
   return Object.assign(state, network);
 }
 
+const DAY_MS = 86400000;
+
+/** La cuenta de LinkedIn que entrega la conexión falsa: su token vence a los 60 días, como los de LinkedIn. */
+export const linkedinAccount = (now: Date, expiresAt = now.getTime() + 60 * DAY_MS) => ({
+  accountId: 'abc123',
+  username: 'Ana Funda',
+  avatar: 'https://cdn.test/ana.jpg',
+  token: 'li-tok',
+  expiresAt,
+});
+
+/**
+ * LinkedIn en memoria, con la misma forma que el Instagram falso: `failure` y `failures[perfil]` hacen fallar
+ * la publicación y `revoked` lista los perfiles cuyo token la red rechaza. El token vencido es el del canal:
+ * se guarda con `expiresAt` en el pasado. Guarda lo publicado en `published` y en qué canal en `channels`.
+ */
+export function fakeLinkedIn(now: () => Date) {
+  const state = {
+    failure: null as string | null,
+    failures: {} as Record<string, string>,
+    revoked: [] as string[],
+    warning: undefined as string | undefined,
+    published: [] as PublishRequest[],
+    channels: [] as Channel[],
+  };
+  const network: NetworkClient = {
+    configured: () => false,
+    redirectUri: () => '',
+    authorizeUrl: () => {
+      throw new InputError('Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes.');
+    },
+    connect: async () => linkedinAccount(now()),
+    publish: async (channel, publication) => {
+      const failure = state.failure ?? state.failures[channel.profile];
+      if (failure) throw new Error(failure);
+      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('LinkedIn: token revocado');
+      state.published.push(publication);
+      state.channels.push(channel);
+      const id = `urn:li:share:${state.published.length}`;
+      return { id, permalink: `https://www.linkedin.com/feed/update/${id}/`, warning: state.warning };
+    },
+    insights: async () => {
+      throw new Error('LinkedIn no entrega métricas de perfiles personales.');
+    },
+  };
+  return Object.assign(state, network);
+}
+
 /** Conecta el Instagram de squai: queda activo y se le pueden crear piezas a mano. */
 export function activate(ctx: Pick<Context, 'store'>) {
   ctx.store.saveChannel(SQUAI.id, 'instagram', FAKE_ACCOUNT);
@@ -137,6 +185,7 @@ export function setup(
   const now = () => new Date(clock.current);
   const store = createStore(':memory:', now);
   const instagram = fakeInstagram(store, now);
+  const linkedin = fakeLinkedIn(now);
   const output: string[] = [];
   const ctx = createContext({
     now,
@@ -174,12 +223,12 @@ export function setup(
       frames: async (_video, instants, folder) =>
         instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
     },
-    networks: { instagram },
+    networks: { instagram, linkedin },
     monitor: createMonitor(config, store),
     log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram, linkedin };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
