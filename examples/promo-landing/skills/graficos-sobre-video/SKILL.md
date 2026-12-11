@@ -13,7 +13,7 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 - Ritmo: algo nuevo cada 2 a 4 s; nunca dos ideas a la vez.
 - **Sin números ni enumeraciones**: ni "1, 2, 3" en pasos ni listas numeradas. Una secuencia se muestra con flechas o con escalones.
 - Sin anotaciones que repitan lo obvio (en este video sobraba un "Para todos" sobre personas diversas).
-- Íconos: Doodle Icons (línea a mano, recoloreados a Midnight), sueltos y grandes, sin círculo ni caja. Llevan un halo Canvas fino (2 px) para leerse sobre fondos oscuros y una sombra desplazada en el color del servicio (6 px, Periwinkle en Squai One).
+- Íconos: Doodle Icons (línea a mano, recoloreados a Midnight), sueltos y grandes, sin círculo ni caja. Su color depende del fondo que tienen detrás: blanco sobre fondos oscuros o con textura, gold `#F9C24D` sobre fondos claros (paredes, techos). `scripts/tonos.py` mide la luminancia de la zona de cada ícono en el video y escribe `tone` en `graficos.json`; corre después de colocar los gráficos y cada vez que muevas uno. Llevan una sombra desplazada en el color del servicio (6 px, Periwinkle en Squai One) y una sombra suave oscura que los separa del fondo. Los íconos dentro de una caja blanca (insignias) siguen en Midnight.
 - Personajes: Open Peeps mono sobre la forma "bloque" del isotipo en Periwinkle claro. Úsalos seguido: son los que integran la explicación.
   - **De medio cuerpo (busto)** para acompañar una emoción o una acción de quien habla (duda, pensar, el celular, la laptop, una idea): ~470 px de alto, apoyado sobre los subtítulos (base en y ≈ 1400), al costado de la cara de quien habla.
   - **De pie** para hablar de "personas", "tú" o "te acompañamos", en grupo o a los lados de la cara.
