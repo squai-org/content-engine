@@ -36,6 +36,8 @@ import {
   type Format,
   type Guion,
   GUION_VARIANTS,
+  GUION_TIMING_BRIEF,
+  REEL_SECONDS,
   guionViolations,
   type Insights,
   type Item,
@@ -433,7 +435,7 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
   if (!bases.length && !skills.length) return '';
   return [
-    'Contexto de la marca. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
+    'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
     ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
     ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
   ].join('\n\n');
@@ -462,9 +464,6 @@ function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFile
 function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
   return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
 }
-
-/** La carpeta del perfil de la marca en el workspace, para nombrar sus bases, templates y skills. */
-const PROFILE = profileDir(SQUAI.id);
 
 /** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */
 type ProfileFiles = ReturnType<Workspace['profile']>;
@@ -579,12 +578,21 @@ function photoSearchBrief(ctx: PromptContext, item: Item): string {
   return 'Si eliges una plantilla con foto, busca la foto en Pexels con WebSearch y WebFetch: en `photo` va una URL https://images.pexels.com/photos/<id>/... de una foto que apareció en los resultados, nunca vacía ni de otro sitio, y cada lámina lleva `align` y `position`.';
 }
 
+/**
+ * La skill de la plantilla con foto del perfil dueño, que se llama como la plantilla: la que dice cómo alinear y
+ * posicionar el texto sobre la foto.
+ */
+function photoSkill(ctx: PromptContext, item: Item): string {
+  const template = owner(ctx, item).templatesFor({ ...templateNeed(item), backdrop: true })[0];
+  return template ? template.name.replace(/\.html$/, '') : 'de la plantilla con foto';
+}
+
 /** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
   if (!hasBackdrop(item)) return '';
   return [
     `Esta pieza trae una foto de fondo subida por la persona: ${backdropFile(ctx, item)}. Es la foto de la lámina y ya se incrusta en el render.`,
-    'No busques fotos ni uses WebSearch ni WebFetch; deja `photo` vacío. Mírala con Read y decide solo `align` y `position` según la skill post-foto-squai.',
+    `No busques fotos ni uses WebSearch ni WebFetch; deja \`photo\` vacío. Mírala con Read y decide solo \`align\` y \`position\` según la skill ${photoSkill(ctx, item)}.`,
   ].join(' ');
 }
 
@@ -592,6 +600,7 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
 function guionCharacterBrief(item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
+    GUION_TIMING_BRIEF,
     'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
     characterCatalog(),
   ].join('\n\n');
@@ -624,6 +633,7 @@ const REEL_REVISION_BRIEF = [
   '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
   '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
   'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
+  `Si el guion actual no cabe entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
 ].join('\n');
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
@@ -649,13 +659,15 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     rulesBrief(item),
     ONLY_ANNOTATED,
     animatesGuion(item) ? REEL_REVISION_BRIEF : '',
-    onlyRecompose(item.annotations) ? RECOMPOSE_BRIEF : '',
+    onlyRecompose(item.annotations) ? recomposeBrief(ctx, item) : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
 
-const RECOMPOSE_BRIEF =
-  'La persona cambió la foto de fondo: mírala y recalcula solo `align` y `position` de la lámina según la skill post-foto-squai. El copy y el texto de las láminas (título, cuerpo y nota) quedan igual, palabra por palabra: el servidor solo toma la alineación y la posición. Deja learning vacío.';
+/** Con la foto cambiada, el agente solo recompone la lámina según la skill de la plantilla con foto del perfil dueño. */
+function recomposeBrief(ctx: PromptContext, item: Item): string {
+  return 'La persona cambió la foto de fondo: mírala y recalcula solo `align` y `position` de la lámina según la skill ' + photoSkill(ctx, item) + '. El copy y el texto de las láminas (título, cuerpo y nota) quedan igual, palabra por palabra: el servidor solo toma la alineación y la posición. Deja learning vacío.';
+}
 
 /**
  * La propuesta actual con solo la composición nueva del revisor: alineación y posición de cada lámina.
@@ -858,19 +870,14 @@ type PlanTarget = { profile: Profile; files: ProfileFiles; channels: Channel[] }
 
 /** Los canales conectados que una idea del perfil puede activar: los suyos y, si es empresa, los de las personas. */
 function plannableChannels(ctx: Context, profile: Profile): Channel[] {
-  return ctx.store.listChannels().filter((channel) => {
-    const channelOwner = ctx.store.getProfile(channel.profile);
-    return channelOwner !== null && isConnected(channel, ctx.now()) && canActivate(profile, channelOwner);
-  });
+  return ctx.store.listChannels().filter((channel) => channels.refusal(ctx, profile, channel) === null);
 }
-
-const channelName = (channel: Channel) => channelId({ profile_id: channel.profile, network: channel.network });
 
 /** Los canales que el planner puede activar en las ideas del perfil y cómo elegirlos. */
 function plannableChannelsBrief({ profile, channels: offered }: PlanTarget): string {
-  const label = (channel: Channel) => `${channelName(channel)} (${NETWORK_LABEL[channel.network]}${channel.username ? ` @${channel.username}` : ''})`;
-  const own = offered.filter((channel) => channel.profile === profile.id);
-  const others = offered.filter((channel) => channel.profile !== profile.id);
+  const label = (channel: Channel) => `${channelId(channel)} (${NETWORK_LABEL[channel.network]}${channel.username ? ` @${channel.username}` : ''})`;
+  const own = offered.filter((channel) => channel.profile_id === profile.id);
+  const others = offered.filter((channel) => channel.profile_id !== profile.id);
   return [
     `Canales de ${profile.name}: ${own.map(label).join(', ') || 'ninguno conectado'}.`,
     others.length
@@ -1720,7 +1727,7 @@ const MAX_CORRECTIONS = 2;
 
 const MARCO_BRIEF = [
   'Cómo funciona el marco:',
-  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (logo, squai.io, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
+  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (la marca del perfil si el marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
   '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
   '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
   '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
@@ -1887,21 +1894,23 @@ function lookedRender(run: Run, item: Item, template: Template, slides: Slide[])
   return async (files) => {
     const { assets } = await draw(files);
     if (!template.photo) return assets;
-    const composition = await look(run, item, slides[0], files.path(assets[0]));
+    const composition = await look(run, item, template, slides[0], files.path(assets[0]));
     if (!composition) return assets;
     slides[0] = { ...slides[0], ...composition };
     return (await draw(files)).assets;
   };
 }
 
-function lookPrompt(slide: Slide, image: string): string {
+/** La revisión del render con la referencia de la skill de su plantilla, en la carpeta del perfil dueño. */
+function lookPrompt(item: Item, template: Template, slide: Slide, image: string): string {
+  const skill = `${profileDir(item.profile_id)}/skills/${template.name.replace(/\.html$/, '')}`;
   return [
     `Revisión visual del post con foto de fondo. Mira con \`Read\` el render en \`${image}\` (JPG de 1080×1350).`,
     `Composición actual: align \`${slide.align}\`, position \`${slide.position}\`.`,
-    `Repasa el checklist de \`${PROFILE}/skills/post-foto-squai/references/composition-and-alignment.md\` sobre lo que ves:`,
+    `Repasa el checklist de \`${skill}/references/composition-and-alignment.md\` sobre lo que ves:`,
     '1. ¿El sujeto (cara, manos) queda visible y ninguna línea del título lo cubre?',
     '2. ¿La línea más ancha del título y del cuerpo se lee sobre la foto?',
-    '3. ¿Se leen el handle, el logo y `squai.io`? ¿Respetan 180 px a los lados y 80 px abajo?',
+    '3. ¿Se leen el handle, el logo y el sitio de la plantilla? ¿Respetan 180 px a los lados y 80 px abajo?',
     '4. ¿La foto se nota del lado del sujeto, o el scrim la apagó demasiado?',
     '5. ¿El resaltado se separa de la línea de arriba, aunque ocupe dos líneas?',
     'Si algo falla, devuelve la `align` y la `position` que lo corrigen, según la misma referencia; si todo está bien, devuelve las actuales. Solo cambias esas dos: ni el copy ni la foto.',
@@ -1915,12 +1924,12 @@ function lookPrompt(slide: Slide, image: string): string {
  * devuelve una composición nueva y válida; si no vio el render, propuso una inválida o falló, la
  * pieza sigue con el primer render y queda en su historial que la revisión visual está pendiente.
  */
-async function look(run: Run, item: Item, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
+async function look(run: Run, item: Item, template: Template, slide: Slide, image: string): Promise<Pick<Slide, 'align' | 'position'> | null> {
   const proposed = (output: Look): Slide => ({ ...slide, align: output.align, position: output.position });
   let reason: string;
   try {
     const { answers, problems } = await askChecked<Look>(run, {
-      prompt: lookPrompt(slide, image),
+      prompt: lookPrompt(item, template, slide, image),
       schema: LOOK_SCHEMA,
       dirs: [dirname(image)],
       failure: 'La revisión visual incumple reglas',
@@ -2069,8 +2078,8 @@ function planTargets(ctx: Context): PlanTarget[] {
 function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTarget, ideas: Record<string, unknown>[]) {
   const taxonomy = ctx.workspace.taxonomy(profile);
   const formats = plannableFormats(files);
-  const byName = new Map<string, Channel>(offered.map((channel) => [channelName(channel), channel]));
-  const own = offered.filter((channel) => channel.profile === profile.id);
+  const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
+  const own = offered.filter((channel) => channel.profile_id === profile.id);
   const created: Item[] = [];
   const rejected: string[] = [];
   for (const idea of ideas) {
@@ -2080,8 +2089,8 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
     if (input.ok && input.item.scheduled_at && formats.includes(input.item.format)) {
       const asked = (Array.isArray(idea.channels) ? idea.channels : []).flatMap((name) => byName.get(String(name)) ?? []);
       const chosen = [...new Set(asked.length ? asked : own)]
-        .filter((channel) => formatFits(input.item.format, channel.network))
-        .map(({ profile, network }) => ({ profile, network }));
+        .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
+        .map(({ profile_id, network }) => ({ profile_id, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
       created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id }, chosen.length ? chosen : undefined));
       continue;

@@ -10,7 +10,7 @@ import { Templates } from './Templates.tsx';
 type Props = {
   taxonomy: Taxonomy;
   sampling: boolean;
-  onSample: (name: string, content: string, service: string) => void;
+  onSample: (name: string, content: string, service: string, profile?: string) => void;
   onOpenItem: (itemId: string) => void;
   /** Al guardar la taxonomía o la planificación de un perfil (la de squai es la que usa el resto de la app). */
   onTaxonomySaved?: () => void;
@@ -35,8 +35,8 @@ function Avatar({ profile }: { profile: Profile }) {
 }
 
 /** Un documento del perfil (su ficha o su estrategia), editable y con historial; `optional` si puede no existir. */
-function ProfileDoc({ perfil, name, title, optional }: { perfil: string; name: string; title: string; optional?: boolean }) {
-  const path = inProfile(`/files/bases/${name}`, perfil);
+function ProfileDoc({ profile, name, title, optional }: { profile: string; name: string; title: string; optional?: boolean }) {
+  const path = inProfile(`/files/bases/${name}`, profile);
   const [content, setContent] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -100,7 +100,7 @@ function ProfileDoc({ perfil, name, title, optional }: { perfil: string; name: s
         <textarea className="editor" spellCheck value={content} onChange={(event) => setContent(event.target.value)} />
       )}
       {history && (
-        <History kind="bases" name={name} perfil={perfil} dirty={dirty} onClose={() => setHistory(false)} onRestored={load} />
+        <History kind="bases" name={name} profile={profile} dirty={dirty} onClose={() => setHistory(false)} onRestored={load} />
       )}
     </section>
   );
@@ -239,9 +239,9 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
             onChange={setTab}
           />
         </header>
-        {tab === 'ficha' && <ProfileDoc key={`${current.id}-ficha`} perfil={current.id} name="ficha.md" title="Ficha" />}
+        {tab === 'ficha' && <ProfileDoc key={`${current.id}-ficha`} profile={current.id} name="ficha.md" title="Ficha" />}
         {tab === 'estrategia' && (
-          <ProfileDoc key={`${current.id}-estrategia`} perfil={current.id} name="estrategia.md" title="Estrategia" optional />
+          <ProfileDoc key={`${current.id}-estrategia`} profile={current.id} name="estrategia.md" title="Estrategia" optional />
         )}
         {tab === 'canales' && (
           <Channels
@@ -267,7 +267,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
         {tab === 'templates' && (
           <Templates
             key={current.id}
-            perfil={current.id}
+            profile={current.id}
             services={services}
             sampling={sampling}
             onSample={onSample}

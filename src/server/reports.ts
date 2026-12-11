@@ -36,7 +36,7 @@ function reportText(performance: Performance): string {
 export async function weeklyReport(ctx: Pick<Context, 'store' | 'workspace' | 'networks' | 'now' | 'config'>): Promise<void> {
   const { date: to } = localClock(ctx.now(), ctx.config.timezone);
   const from = new Date(Date.parse(`${to}T00:00:00Z`) - REPORT_DAYS * DAY_MS).toISOString().slice(0, 10);
-  const channel = channels.brand(ctx);
+  const channel = channels.squaiInstagram(ctx);
   const body = channel
     ? reportText(performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), (await channels.insights(ctx, channel)).media, ctx.now(), REPORT_DAYS))
     : '> La cuenta de Instagram no está conectada: no hay métricas de la semana. Conéctala en la pestaña Canales del perfil Squai.';

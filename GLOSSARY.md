@@ -1,6 +1,6 @@
 # Content Engine
 
-Planea, produce, revisa y publica contenido de Instagram con agentes de Claude Code y una persona que aprueba.
+Planea, produce, revisa y publica contenido de los perfiles en Instagram y LinkedIn con agentes de Claude Code y una persona que aprueba.
 
 ## Lenguaje
 
@@ -58,11 +58,11 @@ La foto sobre la que se compone un post con plantilla con foto. La busca el agen
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
-Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. Hoy las piezas se publican en el Instagram de Squai, y de ahí sale la analítica.
+Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. La analítica sale del Instagram de Squai.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Perfil dueño**:
-El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner hoy son de Squai.
+El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
 _Avoid_: dueño de la cuenta, autor
 
 **Amplificación**:
@@ -86,7 +86,7 @@ Lo que escribe el productor para un reel animado, en lugar de láminas: una vari
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (logo de Squai, `squai.io`, `@heysquai`, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:

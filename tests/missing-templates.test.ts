@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { activate, login, proposal, setup } from './support.ts';
 
 const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
@@ -108,4 +109,36 @@ test('un reel con video grabado sin plantilla de video grabado recibe el mismo t
   await send('PUT', '/api/files/templates/video-hyperframes.html', { content: video });
   assert.equal((await send('POST', `/api/items/${reel.id}/run`, { action: 'produce' })).status, 200);
   assert.equal(ctx.store.listJobs().length, 1);
+});
+
+test('los formatos sin plantilla son los del perfil pedido: un perfil nuevo solo trae el marco del reel animado', async () => {
+  const { get, send, ctx } = await harness();
+  profiles.create(ctx, { name: 'Acme', type: 'empresa' });
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=acme')).missing, [
+    { format: 'post', footage: false },
+    { format: 'carrusel', footage: false },
+    { format: 'reel', footage: true },
+    { format: 'story', footage: false },
+  ]);
+  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
+  assert.equal((await send('GET', '/api/templates?profile=nadie')).status, 404);
+});
+
+test('la vista previa y la muestra de un template usan los tokens del perfil del template', async () => {
+  const { send, ctx, compositions } = await harness();
+  profiles.create(ctx, { name: 'Acme', type: 'empresa', copyFrom: 'squai' });
+  const acme = ctx.workspace.profile('acme');
+  acme.write('templates', 'tokens.css', ':root { --acme-tinta: #123456; }\n', 'archivos');
+  const editorial = acme.read('templates', 'editorial.html') as string;
+  const preview = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '', profile: 'acme' })).json()) as {
+    slides: string[];
+  };
+  assert.match(preview.slides[0], /--acme-tinta/);
+  const squai = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '' })).json()) as { slides: string[] };
+  assert.doesNotMatch(squai.slides[0], /--acme-tinta/);
+
+  const marco = acme.read('templates', 'reel-marco.html') as string;
+  assert.equal((await send('POST', '/api/templates/sample', { content: marco, service: '', profile: 'acme' })).status, 200);
+  assert.match(compositions[0].tokens, /--acme-tinta/);
+  assert.equal((await send('POST', '/api/templates/preview', { content: editorial, profile: 'nadie' })).status, 404);
 });

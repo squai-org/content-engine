@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -23,6 +23,7 @@ import {
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
@@ -187,7 +188,7 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const contract = `Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:\n\n${JSON.stringify(inputs[0].schema)}`;
   // Las bases del manifiesto abren el prompt, para aprovechar la caché.
-  assert.ok(inputs[0].prompt.startsWith('Contexto de la marca.'));
+  assert.ok(inputs[0].prompt.startsWith('Contexto del perfil.'));
   assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza: un visual y un copy por canal.'));
   assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
   assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
@@ -2921,4 +2922,71 @@ test('pase visual del reel grabado: una revisión pedida por la persona vuelve a
   await ctx.queue.work();
   assert.equal(looks.length, 2);
   assert.equal(ctx.store.listEvents(item.id).filter((event) => event.kind === 'revision-visual').length, 2);
+});
+
+test('los prompts de la foto subida y del pase visual nombran la skill y la carpeta del perfil dueño, no las de squai', async () => {
+  const inputs: ExecutorInput[] = [];
+  const { ctx, upload } = await photoApp(async (input) => {
+    inputs.push(input);
+    if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
+    return {
+      ...photoPost,
+      copies: copies('Tesis directa.', 'acme/instagram'),
+      template: 'post-foto-acme.html',
+      slides: [{ ...photoPost.slides[0], photo: undefined }],
+    };
+  });
+  profiles.create(ctx, { name: 'Acme', type: 'empresa', copyFrom: 'squai' });
+  const dir = join(ctx.workspace.root, 'bases/perfiles/acme');
+  renameSync(join(dir, 'templates/post-foto-squai.html'), join(dir, 'templates/post-foto-acme.html'));
+  renameSync(join(dir, 'skills/post-foto-squai'), join(dir, 'skills/post-foto-acme'));
+  const item = ctx.store.createItem({ title: 'Proceso', format: 'post', profile_id: 'acme' });
+  assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+
+  const produce = inputs.find((input) => !isVisualPass(input)) as ExecutorInput;
+  // Las bases copiadas de squai pueden nombrar su plantilla; la instrucción de la foto nombra la del perfil dueño.
+  assert.match(produce.prompt, /según la skill post-foto-acme\./);
+  assert.doesNotMatch(produce.prompt, /según la skill post-foto-squai/);
+  const look = inputs.find(isVisualPass) as ExecutorInput;
+  assert.match(look.prompt, /bases\/perfiles\/acme\/skills\/post-foto-acme\/references\/composition-and-alignment\.md/);
+  assert.doesNotMatch(look.prompt, /squai/);
+});
+
+test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cuánto recortar y los segundos de cada beat', async () => {
+  // Un guion de 9 beats de 10 palabras: con el ritmo de lectura del servidor dura 54,5 s.
+  const long = {
+    variant: 'concepto',
+    beats: [
+      { ...guiones.concepto.beats[0] },
+      ...['tension', 'definicion', 'mecanismo', 'mecanismo', 'ejemplo', 'ejemplo', 'remate'].map((role) => ({ ...guiones.concepto.beats[1], role, text: words(10) })),
+      guiones.concepto.beats[6],
+    ],
+  };
+  const prompts: string[] = [];
+  const answers = [{ ...reelProposal, guion: long }, reelProposal];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return answers.shift();
+  });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  await ctx.queue.work();
+  // El ritmo llega en el mensaje, no depende de que la skill del workspace esté al día.
+  assert.match(prompts[0], /1 s de entrada más el texto a 2 palabras por segundo, mínimo 2,5 s/);
+  assert.match(prompts[0], /manda sobre cualquier skill o base/);
+  // El reintento dice cuánto sobra y lo que dura cada beat.
+  assert.match(prompts[1], /El guion dura 54.5 s; tiene que durar entre 25 y 35 s\./);
+  assert.match(prompts[1], /Sobran 19.5 s\./);
+  assert.match(prompts[1], /1 gancho 4\.5 s · 2 tension 6 s · 3 definicion 6 s · 4 mecanismo 7 s/);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar beats sin anotación', async () => {
+  const { inputs, ask } = await reelInReview(() => revised('texto'));
+  await ask([{ target: 7, text: 'Se corta el nombre del programa' }]);
+  const revise = inputs.find((input) => input.agent === 'revisor');
+  assert.match(revise?.prompt ?? '', /1 s de entrada más el texto a 2 palabras por segundo/);
+  assert.match(revise?.prompt ?? '', /Si el guion actual no cabe entre 25 y 35 s, recorta o junta los beats que haga falta, aunque no tengan anotación\./);
 });

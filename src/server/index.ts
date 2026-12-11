@@ -33,7 +33,7 @@ const ctx = createContext({
   workspace,
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
-  compose: videoComposer(config, workspace.tokens),
+  compose: videoComposer(config),
   photos: downloadPhoto,
   media: mediaTools(config),
   networks: {

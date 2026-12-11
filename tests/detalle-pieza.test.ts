@@ -85,9 +85,9 @@ test('detalle: una pieza de empresa se amplifica en los canales de sus personas,
 test('detalle: el detalle ofrece los canales que se pueden activar', async () => {
   const { ctx, call } = await detail();
   ctx.store.disconnectChannel('ana', 'instagram');
-  const body = (await (await call('GET', '')).json()) as { channels: { profile: string; network: string; connected: boolean }[] };
+  const body = (await (await call('GET', '')).json()) as { channels: { profile_id: string; network: string; connected: boolean }[] };
   assert.deepEqual(
-    body.channels.map(({ profile, network, connected }) => [profile, network, connected]),
+    body.channels.map(({ profile_id, network, connected }) => [profile_id, network, connected]),
     [
       ['squai', 'instagram', true],
       ['ana', 'instagram', false],

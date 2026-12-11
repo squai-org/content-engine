@@ -100,8 +100,13 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   const state = authorize.searchParams.get('state') as string;
   const cookie = `${session}; ${(started.headers.get('set-cookie') ?? '').split(';')[0]}`;
 
+  // El estado de una conexión de LinkedIn no sirve para conectar otra red: la vuelta de esa red falla y no conecta nada.
+  const crossed = await app.request(`/api/connections/instagram/callback?code=c0de&state=${state}`, { headers: { cookie } });
+  assert.match(crossed.headers.get('location') ?? '', /^\/\?conexion=error/);
+  assert.equal(ctx.store.getChannel('ana', 'instagram'), null);
+
   const back = await app.request(`/api/connections/linkedin/callback?code=c0de&state=${state}`, { headers: { cookie } });
-  assert.equal(back.headers.get('location'), '/?conexion=ok&perfil=ana');
+  assert.equal(back.headers.get('location'), '/?conexion=ok&profile=ana');
   const token = calls.find((entry) => entry.url.endsWith('/accessToken')) as Call;
   assert.equal(token.method, 'POST');
   const form = new URLSearchParams(token.body);
@@ -116,7 +121,7 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   const channel = ctx.store.getChannel('ana', 'linkedin');
   assert.deepEqual(channel && { ...channel, id: 0 }, {
     id: 0,
-    profile: 'ana',
+    profile_id: 'ana',
     network: 'linkedin',
     accountId: 'abc123',
     username: 'Ana Funda',
@@ -164,7 +169,7 @@ test('linkedin: el canal de una empresa queda pendiente de aprobación y no se c
   // Aunque la empresa tuviera la cuenta guardada, una pieza no sale en ese canal mientras siga pendiente.
   ctx.store.saveChannel('acme', 'instagram', { accountId: '7', username: 'acme', avatar: '', token: 'tok', expiresAt: null });
   ctx.store.saveChannel('acme', 'linkedin', { accountId: 'org', username: 'Acme', avatar: '', token: 'tok', expiresAt: null });
-  const created = await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'texto', channels: [{ profile: 'acme', network: 'linkedin' }] });
+  const created = await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'texto', channels: [{ profile_id: 'acme', network: 'linkedin' }] });
   assert.equal(created.status, 400);
   assert.match(((await created.json()) as { error: string }).error, /pendiente de aprobación de LinkedIn/);
   const item = (await (await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'carrusel' })).json()) as { id: string };
@@ -216,7 +221,7 @@ test('linkedin: una pieza texto se produce sin template y se publica en el linke
     linkedin.published.map(({ format, caption, firstComment, mediaUrls }) => ({ format, caption, firstComment, mediaUrls })),
     [{ format: 'texto', caption: LINKEDIN_COPY, firstComment: 'Más en squai.com', mediaUrls: [] }],
   );
-  assert.deepEqual(linkedin.channels.map((channel) => `${channel.profile}/${channel.network}`), ['ana/linkedin']);
+  assert.deepEqual(linkedin.channels.map((channel) => `${channel.profile_id}/${channel.network}`), ['ana/linkedin']);
   assert.equal(instagram.published.length, 0);
   assert.deepEqual(
     ctx.store.listPublications(id).map(({ network, status, permalink }) => ({ network, status, permalink })),
@@ -274,7 +279,7 @@ test('linkedin: el formato texto no sale en instagram y la story no sale en link
     profile_id: 'ana',
     title: 'Texto en Instagram',
     format: 'texto',
-    channels: [{ profile: 'ana', network: 'instagram' }],
+    channels: [{ profile_id: 'ana', network: 'instagram' }],
   });
   assert.equal(onInstagram.status, 400);
   assert.match(((await onInstagram.json()) as { error: string }).error, /texto no sale en Instagram/);
@@ -290,13 +295,13 @@ test('linkedin: el formato texto no sale en instagram y la story no sale en link
     profile_id: 'ana',
     title: 'Story',
     format: 'story',
-    channels: [{ profile: 'ana', network: 'linkedin' }],
+    channels: [{ profile_id: 'ana', network: 'linkedin' }],
   });
   assert.equal(story.status, 400);
   assert.match(((await story.json()) as { error: string }).error, /story no sale en LinkedIn/);
 
   // Una pieza de Instagram no pasa a texto, ni un texto de LinkedIn a story.
-  const carrusel = (await (await call('/items', 'POST', { profile_id: 'ana', title: 'Carrusel', format: 'carrusel', channels: [{ profile: 'ana', network: 'instagram' }] })).json()) as { id: string };
+  const carrusel = (await (await call('/items', 'POST', { profile_id: 'ana', title: 'Carrusel', format: 'carrusel', channels: [{ profile_id: 'ana', network: 'instagram' }] })).json()) as { id: string };
   assert.equal((await call(`/items/${carrusel.id}`, 'PATCH', { format: 'texto' })).status, 409);
   assert.equal((await call(`/items/${draft.id}`, 'PATCH', { format: 'story' })).status, 409);
 });
@@ -385,8 +390,11 @@ function pdfPages(pdf: Buffer): { width: number; height: number; image: Buffer }
   });
 }
 
-/** LinkedIn que acepta el documento y el post: anota cada llamada en `calls`. */
+/** LinkedIn que acepta el documento, lo da por procesado y crea el post: anota cada llamada en `calls`. */
 const documents = (call: Call) => {
+  if (call.url === `https://api.linkedin.com/rest/documents/${encodeURIComponent('urn:li:document:D1')}`) {
+    return Response.json({ id: 'urn:li:document:D1', status: 'AVAILABLE' });
+  }
   if (call.url === 'https://api.linkedin.com/rest/documents?action=initializeUpload') {
     return Response.json({
       value: { uploadUrl: 'https://www.linkedin.com/dms-uploads/D1/0', uploadUrlExpiresAt: 1, document: 'urn:li:document:D1' },
@@ -411,7 +419,7 @@ test('linkedin: un carrusel sale como documento pdf con sus láminas en orden y 
   });
   assert.deepEqual(result, { id: 'urn:li:share:9', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/' });
 
-  const [initialize, upload, post] = calls;
+  const [initialize, upload, status, post] = calls;
   assert.equal(initialize.method, 'POST');
   assert.equal(initialize.headers['linkedin-version'], '202611');
   assert.deepEqual(JSON.parse(initialize.body), { initializeUploadRequest: { owner: 'urn:li:person:abc123' } });
@@ -421,6 +429,8 @@ test('linkedin: un carrusel sale como documento pdf con sus láminas en orden y 
     pdfPages(upload.bytes),
     SLIDES.map((image) => ({ width: 1080, height: 1350, image })),
   );
+  // El post sale cuando LinkedIn terminó de procesar el documento.
+  assert.deepEqual([status.method, status.url], ['GET', 'https://api.linkedin.com/rest/documents/urn%3Ali%3Adocument%3AD1']);
   assert.deepEqual(JSON.parse(post.body), {
     author: 'urn:li:person:abc123',
     commentary: 'Desliza para ver las cinco.',
@@ -430,7 +440,19 @@ test('linkedin: un carrusel sale como documento pdf con sus láminas en orden y 
     lifecycleState: 'PUBLISHED',
     isReshareDisabledByAuthor: false,
   });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
+});
+
+test('linkedin: si linkedin no puede procesar el documento el carrusel falla con el motivo y no se publica', async () => {
+  const { ctx, calls } = linkedin((call) =>
+    call.method === 'GET' ? Response.json({ status: 'PROCESSING_FAILED', processingFailureReason: 'PDF dañado' }) : documents(call),
+  );
+  const channel = ctx.store.saveChannel('ana', 'linkedin', linkedinAccount(ctx.now()));
+  await assert.rejects(
+    ctx.networks.linkedin.publish(channel, { format: 'carrusel', title: 'Roto', caption: 'Copy', mediaUrls: [], files: slideFiles(SLIDES) }),
+    { message: 'LinkedIn no pudo procesar el documento: PDF dañado.' },
+  );
+  assert.ok(!calls.some((call) => call.url.endsWith('/rest/posts')));
 });
 
 test('linkedin: reintentar un carrusel sube el mismo pdf', async () => {
@@ -531,6 +553,7 @@ function linkedinApi(call: Call): Response {
   if (url.host === 'upload.test') return new Response(null, { status: 201, headers: { etag: `etag-${url.pathname.split('/').pop()}` } });
   if (url.pathname === '/rest/videos' && action === 'finalizeUpload') return new Response(null, { status: 200 });
   if (url.pathname === `/rest/videos/${encodeURIComponent('urn:li:video:V1')}`) return Response.json({ id: 'urn:li:video:V1', status: 'AVAILABLE' });
+  if (url.pathname === `/rest/images/${encodeURIComponent('urn:li:image:I1')}`) return Response.json({ id: 'urn:li:image:I1', status: 'AVAILABLE' });
   if (url.pathname === '/rest/posts') return new Response(null, { status: 201, headers: { 'x-restli-id': 'urn:li:share:9' } });
   return Response.json({ message: `no esperado: ${call.method} ${call.url}` }, { status: 404 });
 }
@@ -571,7 +594,7 @@ test('linkedin: un post con imagen sube la imagen y se publica con el copy de su
   assert.deepEqual(publications, [
     { network: 'linkedin', status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/', error: null },
   ]);
-  const [init, upload, post] = calls;
+  const [init, upload, status, post] = calls;
   assert.equal(init.url, 'https://api.linkedin.com/rest/images?action=initializeUpload');
   assert.equal(init.headers['linkedin-version'], '202611');
   assert.deepEqual(JSON.parse(init.body), { initializeUploadRequest: { owner: 'urn:li:person:abc123' } });
@@ -579,11 +602,13 @@ test('linkedin: un post con imagen sube la imagen y se publica con el copy de su
     [upload.method, upload.url, upload.headers.authorization, upload.bytes.toString()],
     ['PUT', 'https://upload.test/image', 'Bearer li-tok', 'imagen-1'],
   );
+  // El post sale cuando LinkedIn terminó de procesar la imagen.
+  assert.deepEqual([status.method, status.url], ['GET', 'https://api.linkedin.com/rest/images/urn%3Ali%3Aimage%3AI1']);
   assert.equal(post.url, 'https://api.linkedin.com/rest/posts');
   const body = JSON.parse(post.body);
   assert.equal(body.commentary, LINKEDIN_COPY);
   assert.deepEqual(body.content, { media: { id: 'urn:li:image:I1' } });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 /** Un MP4 mínimo que dura `seconds`: su caja `moov` con el `mvhd` (escala 1000) y un `mdat` de relleno. */

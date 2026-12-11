@@ -17,6 +17,7 @@ export type {
   InsightsView,
   ItemChannel,
   ItemEvent,
+  FileLink,
   ItemView,
   Job,
   JobEvent,
@@ -50,6 +51,7 @@ export type {
 } from '../server/domain.ts';
 export {
   canActivate,
+  channelId,
   conversionsSummary,
   currentFigures,
   DAY_MS,
@@ -67,6 +69,7 @@ export {
   MAX_CAPTION,
   NETWORK_LABEL,
   PERFORMANCE_DIMENSIONS,
+  ruleFile,
   SQUAI,
   toZonedInput,
   zonedToUtc,
@@ -143,9 +146,9 @@ export class ApiError extends Error {
   }
 }
 
-/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de la marca. */
-export function inProfile(path: string, perfil?: string): string {
-  return perfil ? `${path}${path.includes('?') ? '&' : '?'}perfil=${encodeURIComponent(perfil)}` : path;
+/** La ruta de archivos de la API vista desde un perfil; sin perfil, la de squai. */
+export function inProfile(path: string, profile?: string): string {
+  return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {

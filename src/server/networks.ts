@@ -20,6 +20,8 @@ export type Published = { id: string; permalink: string | null; warning?: string
 export type NetworkClient = {
   /** El servidor tiene la app de la red: se pueden conectar cuentas. */
   configured(): boolean;
+  /** Qué configurar para que el servidor pueda conectar cuentas de la red: lo que se muestra mientras no lo esté. */
+  setup: string;
   /** A dónde vuelve la red después de autorizar. */
   redirectUri(): string;
   /** URL de la red para conectar una cuenta. Falla si el servidor no tiene la app de la red. */

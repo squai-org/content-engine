@@ -252,7 +252,7 @@ async function ensureAudio(ffmpeg: string, path: string, signal?: AbortSignal): 
   renameSync(silent, path);
 }
 
-export function videoComposer(config: Config, tokens: () => string): Composer {
+export function videoComposer(config: Config): Composer {
   const cache = join(config.dataDir, 'cache');
   const shell = headlessShell(config);
 
@@ -266,7 +266,7 @@ export function videoComposer(config: Config, tokens: () => string): Composer {
         symlinkSync(job.footage, join(project, 'footage.mp4'));
         data.footage = { ...data.footage, src: 'footage.mp4' };
       }
-      const page = buildCompositionHtml(job.template, tokens(), data, job.composition);
+      const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
       writeFileSync(
         join(project, 'index.html'),
         localGsap(job.composition === undefined ? page : withoutNetwork(page), '<script src="gsap.min.js"></script>'),
@@ -292,7 +292,7 @@ export function videoComposer(config: Config, tokens: () => string): Composer {
     // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
     if (job.composition !== undefined) {
       const page = localGsap(
-        withoutNetwork(buildCompositionHtml(job.template, tokens(), job.data, job.composition)),
+        withoutNetwork(buildCompositionHtml(job.template, job.tokens, job.data, job.composition)),
         `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
       );
       const verified = await verifyComposition(shell, page, job);

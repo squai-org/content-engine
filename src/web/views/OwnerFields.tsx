@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   api,
   canActivate,
+  channelId,
   type ChannelInfo,
   type ChannelKey,
   NETWORK_LABEL,
@@ -12,8 +13,6 @@ import {
 
 /** Lo elegido al crear una pieza a mano: su perfil dueño, sus canales y la taxonomía que ofrece ese perfil. */
 export type OwnerChoice = { profile_id: string; channels: ChannelKey[]; taxonomy: Taxonomy };
-
-const keyOf = ({ profile, network }: ChannelKey) => `${profile}/${network}`;
 
 /**
  * Perfil dueño y canales de una pieza nueva. Solo ofrece perfiles activos; los canales son los
@@ -34,7 +33,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
       const channels = Object.fromEntries(
         active.map((profile, index) => [
           profile.id,
-          infos[index].filter((info) => info.connected).map(({ network }) => ({ profile: profile.id, network })),
+          infos[index].filter((info) => info.connected).map(({ network }) => ({ profile_id: profile.id, network })),
         ]),
       );
       setConnected(channels);
@@ -42,7 +41,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
       const owner = active.find((profile) => profile.id === SQUAI.id) ?? active[0];
       if (owner) {
         setOwnerId(owner.id);
-        setSelected(channels[owner.id].map(keyOf));
+        setSelected(channels[owner.id].map(channelId));
       }
     })().catch((failure) => setError((failure as Error).message));
   }, []);
@@ -59,7 +58,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
     const options = Object.values(connected).flat();
     onChange(
       ownerId && taxonomy
-        ? { profile_id: ownerId, taxonomy, channels: options.filter((channel) => selected.includes(keyOf(channel))) }
+        ? { profile_id: ownerId, taxonomy, channels: options.filter((channel) => selected.includes(channelId(channel))) }
         : null,
     );
   }, [ownerId, taxonomy, selected, connected, onChange]);
@@ -82,7 +81,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
           value={ownerId}
           onChange={(event) => {
             setOwnerId(event.target.value);
-            setSelected(connected[event.target.value].map(keyOf));
+            setSelected(connected[event.target.value].map(channelId));
           }}
         >
           {profiles.map((profile) => (
@@ -96,7 +95,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
         <span>Canales</span>
         <div>
           {options.map((channel) => {
-            const key = keyOf(channel);
+            const key = channelId(channel);
             return (
               <label key={key}>
                 <input

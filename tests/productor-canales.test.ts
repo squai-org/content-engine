@@ -11,8 +11,8 @@ const MARCA = 'squai/instagram';
 const JOSE = 'jose-rico/instagram';
 /** Una pieza de Squai amplificada en el Instagram de José. */
 const AMPLIFICADA = [
-  { profile: 'squai', network: 'instagram' as const },
-  { profile: 'jose-rico', network: 'instagram' as const },
+  { profile_id: 'squai', network: 'instagram' as const },
+  { profile_id: 'jose-rico', network: 'instagram' as const },
 ];
 
 /** Lo que responde el productor: el visual de siempre y un copy por canal. */
@@ -95,7 +95,7 @@ test('la pieza de un perfil sin el template del formato no avanza de idea y dice
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   // Squai tiene templates de carrusel; José no.
-  const item = lifecycle.create(ctx, { title: 'Personal', format: 'carrusel', profile_id: 'jose-rico' }, [{ profile: 'jose-rico', network: 'instagram' }]);
+  const item = lifecycle.create(ctx, { title: 'Personal', format: 'carrusel', profile_id: 'jose-rico' }, [{ profile_id: 'jose-rico', network: 'instagram' }]);
   await ctx.queue.work();
 
   const view = (await (await app.request(`/api/items/${item.id}`, { headers })).json()) as ItemView & { events: ItemEvent[] };

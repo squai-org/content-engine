@@ -74,15 +74,16 @@ export function fakeInstagram(store: Store, now: () => Date) {
   };
   const network: NetworkClient = {
     configured: () => false,
+    setup: 'Falta la app de Instagram.',
     redirectUri: () => '',
     authorizeUrl: () => {
-      throw new InputError('Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.');
+      throw new InputError('Falta la app de Instagram.');
     },
     connect: async () => FAKE_ACCOUNT,
     publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile];
+      const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('Instagram: token revocado');
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('Instagram: token revocado');
       state.published.push(publication);
       state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
@@ -119,15 +120,16 @@ export function fakeLinkedIn(now: () => Date) {
   };
   const network: NetworkClient = {
     configured: () => false,
+    setup: 'Falta la app de LinkedIn.',
     redirectUri: () => '',
     authorizeUrl: () => {
-      throw new InputError('Falta configurar el Client ID y el Client Secret de LinkedIn en Ajustes.');
+      throw new InputError('Falta la app de LinkedIn.');
     },
     connect: async () => linkedinAccount(now()),
     publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile];
+      const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('LinkedIn: token revocado');
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('LinkedIn: token revocado');
       state.published.push(publication);
       state.channels.push(channel);
       const id = `urn:li:share:${state.published.length}`;

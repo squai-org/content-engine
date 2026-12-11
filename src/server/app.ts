@@ -155,7 +155,7 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: Boolean(channels.brand(ctx)),
+      instagram: Boolean(channels.squaiInstagram(ctx)),
       timezone: config.timezone,
       taxonomy: workspace.taxonomy(),
       planning: store.getPlanning(),
@@ -163,12 +163,15 @@ export function createApp(ctx: Context): Hono {
     } satisfies AppStatus),
   );
 
-  /** El perfil de la ruta, o 404 si no existe. */
-  function profileOf(c: Request) {
-    const profile = store.getProfile(c.req.param('id') ?? '');
-    if (!profile) throw new HTTPException(404, { res: Response.json({ error: 'Perfil no encontrado.' }, { status: 404 }) });
+  /** El perfil con ese id, o 404 si no existe: el único 404 de perfil de la API. */
+  function existing(id: string) {
+    const profile = store.getProfile(id);
+    if (!profile) throw new InputError('No existe ese perfil.', 404);
     return profile;
   }
+
+  /** El perfil de la ruta. */
+  const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
 
   async function savePlanning(c: Request, profile: string) {
     const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
@@ -199,7 +202,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
   }
 
-  // Las rutas sin perfil son las de squai, el perfil de la marca.
+  // Las rutas sin perfil son las de squai.
   app.put('/api/planning', (c) => savePlanning(c, SQUAI.id));
   app.put('/api/taxonomy', (c) => saveTaxonomy(c));
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
@@ -234,17 +237,24 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/insights', async (c) => {
-    const channel = channels.brand(ctx);
+    const channel = channels.squaiInstagram(ctx);
     if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
     return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
   });
 
-  app.get('/api/templates', (c) => c.json({ missing: ctx.workspace.missingTemplates() }));
+  /** Los templates del perfil de `?profile=` (squai si no viene). */
+  app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
+
+  /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
+  const enginesOf = (profile: unknown) => ({
+    ...ctx,
+    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
+  });
 
   app.post('/api/templates/preview', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
-    const result = preview(ctx, body.content ?? '', body.service ?? '');
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
+    const result = preview(enginesOf(body.profile), body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
@@ -257,20 +267,22 @@ export function createApp(ctx: Context): Hono {
   let sampling = false;
 
   app.post('/api/templates/sample', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string };
+    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
     const content = body.content ?? '';
     const service = body.service ?? '';
+    const engines = enginesOf(body.profile);
     const template = sampleTemplate(content);
     if (!template) {
       return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
     }
-    const files = media.sample(`${service}\n${content}`);
+    // Los mismos template y servicio con otros tokens son otra muestra.
+    const files = media.sample(`${engines.workspace.tokens()}\n${service}\n${content}`);
     const url = media.url(files.video);
     if (media.has(files.video)) return c.json({ url });
     if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
     sampling = true;
     try {
-      await renderSample(ctx, template, service, files);
+      await renderSample(engines, template, service, files);
       media.pruneSamples();
       return c.json({ url });
     } finally {
@@ -291,13 +303,14 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
 
-  // El estado viaja en una cookie firmada junto al perfil que conecta: el callback sabe a quién darle la cuenta.
+  // El estado viaja en una cookie firmada junto al perfil y la red que conecta: el callback sabe a quién darle
+  // la cuenta y rechaza la vuelta de otra red.
   app.post('/api/profiles/:id/channels/:network/start', async (c) => {
     const profile = profileOf(c).id;
     const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
     const url = channels.authorizeUrl(ctx, profile, network, state);
-    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}`, config.sessionSecret, {
+    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
@@ -312,13 +325,13 @@ export function createApp(ctx: Context): Hono {
     const network = networkOf(c);
     const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const [expected, profile = ''] = signed ? signed.split(':') : [];
-    const back = (query: string) => c.redirect(`/?${query}${profile ? `&perfil=${encodeURIComponent(profile)}` : ''}`);
+    const [expected, profile = '', started = ''] = signed ? signed.split(':') : [];
+    const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
     const code = c.req.query('code');
-    if (!expected || c.req.query('state') !== expected || !code || !store.getProfile(profile)) {
+    if (!expected || c.req.query('state') !== expected || started !== network || !code || !store.getProfile(profile)) {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
@@ -492,20 +505,16 @@ export function createApp(ctx: Context): Hono {
 
   app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
 
-  app.get('/api/profiles/:id', (c) => {
-    const profile = store.getProfile(c.req.param('id'));
-    return profile ? c.json(profile) : c.json({ error: 'No existe ese perfil.' }, 404);
-  });
+  app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
 
   /**
-   * El tipo de archivo de la ruta y los archivos del perfil de `?perfil=` (el de la marca si no viene),
+   * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
    * o null si el tipo no existe. Un perfil de persona no ofrece servicios.
    */
   const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
     const kind = c.req.param('kind') ?? '';
     if (!isKind(kind)) return null;
-    const profile = store.getProfile(c.req.query('perfil') ?? SQUAI.id);
-    if (!profile) throw new InputError('No existe ese perfil.', 404);
+    const profile = existing(c.req.query('profile') ?? SQUAI.id);
     if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
     return { kind, files: workspace.files(profile.id) };
   };
@@ -586,7 +595,7 @@ export function createApp(ctx: Context): Hono {
   /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
   app.get('/api/aprendizajes', (c) => {
     const profile = c.req.query('profile');
-    if (profile !== undefined && !store.getProfile(profile)) return c.json({ error: 'Perfil no encontrado.' }, 404);
+    if (profile !== undefined) existing(profile);
     const all = store.listLearnings();
     const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
     return c.json({ learnings: listed, limit: config.learningsLimit });

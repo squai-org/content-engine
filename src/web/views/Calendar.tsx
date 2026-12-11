@@ -1,6 +1,7 @@
 import { type DragEvent, useMemo, useState } from 'react';
 import {
   api,
+  channelId,
   DAY_MS,
   FORMAT_LABEL,
   type GridFilter,
@@ -28,10 +29,6 @@ type Props = {
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 const WAITING = 'esperando-reconexion';
 
-function channelKey(channel: Pick<ItemChannel, 'profile_id' | 'network'>): string {
-  return `${channel.profile_id}/${channel.network}`;
-}
-
 function channelLabel(channel: ItemChannel): string {
   return `${channel.profile_name} en ${NETWORK_LABEL[channel.network]}`;
 }
@@ -44,7 +41,7 @@ function filterOptions(items: ItemView[]) {
     profiles.set(item.profile_id, item.owner);
     for (const channel of item.active_channels) {
       profiles.set(channel.profile_id, channel.profile_name);
-      channels.set(channelKey(channel), channel);
+      channels.set(channelId(channel), channel);
     }
   }
   return { profiles: [...profiles], channels: [...channels.values()] };
@@ -94,8 +91,8 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   // Los canales con publicaciones esperando reconexión, con cuántas: el aviso para reconectarlos a tiempo.
   const waiting = new Map<string, { channel: ItemChannel; count: number }>();
   for (const entry of items.flatMap((item) => item.active_channels).filter((entry) => entry.status === WAITING)) {
-    const current = waiting.get(channelKey(entry));
-    waiting.set(channelKey(entry), { channel: entry, count: (current?.count ?? 0) + 1 });
+    const current = waiting.get(channelId(entry));
+    waiting.set(channelId(entry), { channel: entry, count: (current?.count ?? 0) + 1 });
   }
 
   const days = useMemo(() => {
@@ -192,7 +189,7 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
           {options.channels
             .filter((entry) => !profile || entry.profile_id === profile)
             .map((entry) => (
-              <option key={channelKey(entry)} value={channelKey(entry)}>
+              <option key={channelId(entry)} value={channelId(entry)}>
                 {channelLabel(entry)}
               </option>
             ))}
@@ -203,7 +200,7 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
         </button>
       </header>
       {[...waiting.values()].map(({ channel: entry, count }) => (
-        <p key={channelKey(entry)} className="banner warning flush">
+        <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.
           Reconéctalo en Perfiles: lo que lleve más de 24 horas de atraso pasa a error.
         </p>
@@ -287,7 +284,7 @@ function Chip({
         <span className="chip-channels">
           <span className="chip-owner">{item.owner}</span>
           {item.active_channels.map((channel) => (
-            <ChannelAvatar key={channelKey(channel)} channel={channel} />
+            <ChannelAvatar key={channelId(channel)} channel={channel} />
           ))}
         </span>
       </span>

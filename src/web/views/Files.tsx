@@ -3,8 +3,11 @@ import { api, inProfile } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
-/** `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `perfil`: de quién son; sin él, de la marca. */
-type Props = { kind: string; title: string; extension: string; initial?: string; perfil?: string };
+/**
+ * `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `profile`: de quién son; sin él, de
+ * squai. `picker`: el selector de perfil, en la barra.
+ */
+type Props = { kind: string; title: string; extension: string; initial?: string; profile?: string; picker?: React.ReactNode };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -67,8 +70,8 @@ const META_LABEL: Record<string, string> = {
   skills: 'Skills',
 };
 
-export function useFiles(kind: string, perfil?: string) {
-  const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, perfil), [kind, perfil]);
+export function useFiles(kind: string, profile?: string) {
+  const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, profile), [kind, profile]);
   const [names, setNames] = useState<string[]>([]);
   const [current, setCurrent] = useState<string | null>(null);
   const [content, setContent] = useState('');
@@ -142,8 +145,8 @@ export function useFiles(kind: string, perfil?: string) {
   };
 }
 
-export function Files({ kind, title, extension, initial, perfil }: Props) {
-  const files = useFiles(kind, perfil);
+export function Files({ kind, title, extension, initial, profile, picker }: Props) {
+  const files = useFiles(kind, profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
@@ -158,7 +161,7 @@ export function Files({ kind, title, extension, initial, perfil }: Props) {
       const first = initial && list.includes(initial) ? initial : list[0];
       if (first) open(first);
     });
-  }, [kind, perfil]);
+  }, [kind, profile]);
 
   function changeZoom(step: number) {
     const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round((zoom + step) * 100) / 100));
@@ -210,6 +213,7 @@ export function Files({ kind, title, extension, initial, perfil }: Props) {
     <section className="view">
       <header className="toolbar">
         <h1 className="title">{title}</h1>
+        {picker}
         <div className="spacer" />
         {files.error && <span className="error-text">{files.error}</span>}
         {files.current && (
@@ -345,7 +349,7 @@ export function Files({ kind, title, extension, initial, perfil }: Props) {
         <History
           kind={kind}
           name={files.current}
-          perfil={perfil}
+          profile={profile}
           dirty={files.dirty}
           onClose={() => setHistory(false)}
           onRestored={files.reload}

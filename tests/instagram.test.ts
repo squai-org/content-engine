@@ -13,6 +13,7 @@ import { login, proposal, reach, setup } from './support.ts';
 const SQUAI_LINKEDIN: ChannelInfo = {
   network: 'linkedin',
   configured: false,
+  setup: 'Falta la app de LinkedIn.',
   redirectUri: '',
   connected: false,
   username: null,
@@ -33,7 +34,7 @@ function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
   const { ctx, clock } = setup(async () => proposal, env);
   const instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
   ctx.networks.instagram = instagram;
-  return { ctx, clock, instagram, channel: () => channels.brand(ctx) as Channel };
+  return { ctx, clock, instagram, channel: () => channels.squaiInstagram(ctx) as Channel };
 }
 
 test('publica un carrusel en la graph api', async () => {
@@ -185,6 +186,7 @@ test('conexión de instagram con unified login desde la pestaña canales del per
     {
       network: 'instagram',
       configured: true,
+      setup: '',
       redirectUri: 'https://ce.test/api/connections/instagram/callback',
       connected: false,
       username: null,
@@ -227,11 +229,12 @@ test('conexión de instagram con unified login desde la pestaña canales del per
   const ok = await app.request(`/api/connections/instagram/callback?code=abc&state=${state}`, {
     headers,
   });
-  assert.equal(ok.headers.get('location'), '/?conexion=ok&perfil=squai');
+  assert.equal(ok.headers.get('location'), '/?conexion=ok&profile=squai');
   assert.deepEqual(await channelsOf(), [
     {
       network: 'instagram',
       configured: true,
+      setup: '',
       redirectUri: 'https://ce.test/api/connections/instagram/callback',
       connected: true,
       username: 'heysquai',
@@ -270,7 +273,7 @@ test('sin app de meta no se puede iniciar la conexión', async () => {
   });
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), {
-    error: 'Falta IG_APP_ID, IG_APP_SECRET o IG_CONFIG_ID en el servidor.',
+    error: 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.',
   });
   assert.equal(response.headers.get('set-cookie'), null);
 });
@@ -291,15 +294,17 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
   }) as typeof fetch;
   const restarted = createContext({ ...parts, store, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
-  const channel = channels.brand(restarted) as Channel;
+  const channel = channels.squaiInstagram(restarted) as Channel;
   await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
   assert.equal(channel.expiresAt, expiresAt);
+  // Ya migrada, la conexión de antes no queda copiada en la base.
+  assert.equal(store.getSetting('instagram', null), null);
   clock.advance(60_000);
-  assert.equal(channels.brand(restarted), null);
+  assert.equal(channels.squaiInstagram(restarted), null);
 });
 
 test('sin conexión ni credenciales del servidor no hay canal de instagram', () => {
   const { ctx } = graph(offline, {});
-  assert.equal(channels.brand(ctx), null);
+  assert.equal(channels.squaiInstagram(ctx), null);
 });

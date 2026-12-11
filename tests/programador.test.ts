@@ -28,7 +28,7 @@ test('programador: con dos canales publica en cada uno con su copy y la pieza qu
   clock.advance(DAY + 60000);
   await lifecycle.publishDue(ctx);
   assert.deepEqual(
-    instagram.published.map((sent, index) => [instagram.channels[index].profile, sent.caption, sent.firstComment]),
+    instagram.published.map((sent, index) => [instagram.channels[index].profile_id, sent.caption, sent.firstComment]),
     [
       ['squai', proposal.copies[0].copy, ''],
       ['ana', 'Copy de Ana', 'Comenta ANA'],
@@ -47,7 +47,7 @@ test('programador: si un canal falla el otro queda publicado y la pieza pasa a e
   instagram.failures.ana = 'Instagram: token vencido';
   clock.advance(DAY + 60000);
   await lifecycle.publishDue(ctx);
-  assert.deepEqual(instagram.channels.map((channel) => channel.profile), ['squai']);
+  assert.deepEqual(instagram.channels.map((channel) => channel.profile_id), ['squai']);
   assert.deepEqual(states(ctx, item.id), [
     ['squai', 'publicada'],
     ['ana', 'error'],
@@ -74,7 +74,7 @@ test('programador: reintentar la publicación fallida no vuelve a publicar en el
   assert.equal(((await retried.json()) as Item).status, 'aprobada');
 
   await lifecycle.publishDue(ctx);
-  assert.deepEqual(instagram.channels.map((channel) => channel.profile), ['squai', 'ana']);
+  assert.deepEqual(instagram.channels.map((channel) => channel.profile_id), ['squai', 'ana']);
   assert.deepEqual(states(ctx, item.id), [
     ['squai', 'publicada'],
     ['ana', 'publicada'],
@@ -99,7 +99,7 @@ test('programador: la publicación con más de 24 horas de atraso pasa a error s
   clock.advance(2 * DAY);
   ctx.store.saveChannel('ana', 'instagram', ANA);
   await lifecycle.publishDue(ctx);
-  assert.deepEqual(instagram.channels.map((channel) => channel.profile), ['squai']);
+  assert.deepEqual(instagram.channels.map((channel) => channel.profile_id), ['squai']);
   assert.deepEqual(states(ctx, item.id), [
     ['squai', 'publicada'],
     ['ana', 'error'],

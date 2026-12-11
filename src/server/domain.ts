@@ -619,11 +619,10 @@ export function isNetwork(value: string): value is Network {
 
 /** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
 export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+/** Qué canal: el perfil y la red. La misma forma en canales, publicaciones y lo que llega por la API. */
+export type ChannelKey = { profile_id: string; network: Network };
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
-export type Channel = Account & { id: number; profile: string; network: Network };
-
-/** Qué canal: el perfil y la red. */
-export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+export type Channel = Account & ChannelKey & { id: number };
 
 /**
  * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
@@ -636,7 +635,7 @@ export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channel
 /** Cómo se nombra un canal en los prompts, las anotaciones y los copies: `perfil/red`. */
 export type ChannelId = `${string}/${string}`;
 const CHANNEL_ID = /^[a-z0-9-]+\/[a-z]+$/;
-export const channelId = (channel: { profile_id: string; network: string }): ChannelId => `${channel.profile_id}/${channel.network}`;
+export const channelId = (channel: ChannelKey): ChannelId => `${channel.profile_id}/${channel.network}`;
 /** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
 export type ChannelCopy = { channel: string; copy: string; first_comment: string };
 
@@ -692,6 +691,8 @@ export type ChannelInfo = {
   network: Network;
   /** El servidor tiene la app de la red para conectar cuentas. */
   configured: boolean;
+  /** Sin configurar, qué falta para poder conectar; vacío si nada. */
+  setup: string;
   redirectUri: string;
   connected: boolean;
   /** La cuenta del canal; null si el perfil nunca conectó esa red. */
@@ -778,10 +779,10 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
  * canales) y está activo si tiene al menos un canal conectado.
  */
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
-/** El perfil de la marca: hoy todo el contenido es suyo. */
 /** Los perfiles que tiene en cuenta el planner y los activos, los únicos que se le pueden elegir. */
 export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 
+/** El perfil de Squai: dueño de las piezas de antes de los perfiles y de las rutas que no nombran perfil. */
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /**
@@ -796,10 +797,8 @@ export function formatFits(format: Format, network: Network): boolean {
 }
 
 /** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
-export type ChannelOption = {
-  profile: string;
+export type ChannelOption = ChannelKey & {
   profile_name: string;
-  network: Network;
   username: string;
   avatar: string;
   connected: boolean;
@@ -1112,6 +1111,22 @@ export function appliedRules(value: unknown): AppliedRule[] {
   });
 }
 
+/** Un archivo de Archivos: de qué tipo, cómo se llama y de qué perfil es (sin perfil, de squai). */
+export type FileLink = { kind: 'bases' | 'servicios' | 'redes'; name: string; profile?: string };
+
+/**
+ * La base de una regla aplicada como archivo de Archivos: una base o ficha de servicio de un perfil, o las reglas
+ * de una red. Las rutas de antes de los perfiles (`bases/x.md`) son de squai. null si la ruta no es de esas.
+ */
+export function ruleFile(path: string): FileLink | null {
+  const network = /^redes\/([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (network) return { kind: 'redes', name: network[1] };
+  const base = /^bases\/(?:perfiles\/([a-z0-9][a-z0-9-]*)\/)?(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
+  if (!base) return null;
+  const [, profile, service, name] = base;
+  return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
+}
+
 /** Problemas de la palabra de CTA de una pieza: obligatoria, una sola palabra y no repetida entre `recent`. */
 export function ctaWordViolations(word: string, recent: string[]): string[] {
   const normalized = normalizeCtaWord(word);
@@ -1152,6 +1167,17 @@ export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'c
   const seconds = reading + (beat.role === 'mecanismo' || beat.characters.length ? 1 : 0);
   return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
 }
+
+const decimal = (value: number) => String(value).replace('.', ',');
+
+/**
+ * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de las
+ * mismas constantes que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
+ */
+export const GUION_TIMING_BRIEF = [
+  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${WORDS_PER_SECOND} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
+  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND} s, así que caben unos 5 a 7 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
+].join(' ');
 
 /** La duración del guion: la suma de sus beats. */
 const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, beat) => sum + beat.seconds, 0));
@@ -1260,7 +1286,9 @@ export function guionViolations(guion: Guion): string[] {
   if (guion.beats.some((beat) => `${beat.text} ${beat.cta}`.match(EMOJI))) problems.push('La pieza visual no admite emojis.');
   const seconds = guionSeconds(guion);
   if (seconds < REEL_SECONDS.min || seconds > REEL_SECONDS.max) {
-    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. Ajusta los beats.`);
+    const gap = seconds > REEL_SECONDS.max ? `Sobran ${tenths(seconds - REEL_SECONDS.max)} s.` : `Faltan ${tenths(REEL_SECONDS.min - seconds)} s.`;
+    const perBeat = guion.beats.map((beat, index) => `${index + 1} ${beat.role} ${beat.seconds} s`).join(' · ');
+    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
   }
   return problems;
 }

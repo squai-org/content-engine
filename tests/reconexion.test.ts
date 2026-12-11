@@ -28,7 +28,7 @@ test('reconexión: el canal desconectado queda esperando reconexión y el otro c
   ctx.store.disconnectChannel('ana', 'instagram');
   clock.advance(DAY + 60000);
   await lifecycle.publishDue(ctx);
-  assert.deepEqual(instagram.channels.map((channel) => channel.profile), ['squai']);
+  assert.deepEqual(instagram.channels.map((channel) => channel.profile_id), ['squai']);
   assert.deepEqual(states(ctx, item.id), [
     ['squai', 'publicada'],
     ['ana', 'esperando-reconexion'],
@@ -46,7 +46,7 @@ test('reconexión: al reconectar el canal lo pendiente se publica y la pieza que
   ctx.store.saveChannel('ana', 'instagram', ANA);
   await lifecycle.publishDue(ctx);
   assert.deepEqual(
-    instagram.published.map((sent, index) => [instagram.channels[index].profile, sent.caption]),
+    instagram.published.map((sent, index) => [instagram.channels[index].profile_id, sent.caption]),
     [
       ['squai', proposal.copies[0].copy],
       ['ana', 'Copy de Ana'],

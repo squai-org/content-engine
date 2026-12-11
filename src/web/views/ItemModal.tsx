@@ -3,6 +3,8 @@ import {
   type Annotation,
   type AnnotationTarget,
   api,
+  type FileLink,
+  channelId,
   type ChannelOption,
   currentFigures,
   FORMAT_LABEL,
@@ -17,6 +19,7 @@ import {
   type ItemView,
   MAX_CAPTION,
   NETWORK_LABEL,
+  ruleFile,
   type Publication,
   type PublicationStatus,
   STATUS_LABEL,
@@ -46,7 +49,7 @@ type Props = {
   onCreated: (id: string) => void;
   onShowLogs: (scope: LogsScope) => void;
   /** Abre una base o ficha de servicio en Archivos. */
-  onShowFile: (kind: 'bases' | 'servicios', name: string) => void;
+  onShowFile: (file: FileLink) => void;
 };
 
 type Fields = {
@@ -84,22 +87,14 @@ function annotationsOf(notes: Notes): Annotation[] {
     .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
 }
 
-/** La base de una regla aplicada como archivo de Archivos; null si la ruta no es de una base ni de una ficha de servicio. */
-function baseLink(path: string): { kind: 'bases' | 'servicios'; name: string } | null {
-  const match = /^bases\/(servicios\/)?([a-z0-9][a-z0-9-]*\.md)$/.exec(path);
-  return match ? { kind: match[1] ? 'servicios' : 'bases', name: match[2] } : null;
-}
-
 /** El copy y el primer comentario de cada canal activo, por `perfil/red`. */
 type Texts = Record<string, Pick<Publication, 'copy' | 'first_comment'>>;
 
-const channelKey = (profile: string, network: string) => `${profile}/${network}`;
-const keyOf = (publication: Publication) => channelKey(publication.profile_id, publication.network);
 
 function textsOf(item: ItemView | null): Texts {
   return Object.fromEntries(
     (item?.publications ?? []).map((publication) => [
-      keyOf(publication),
+      channelId(publication),
       { copy: publication.copy, first_comment: publication.first_comment },
     ]),
   );
@@ -192,7 +187,7 @@ export function ItemModal({
   /** Guarda el copy y el primer comentario de los canales que cambiaron. */
   async function saveTexts() {
     for (const publication of item?.publications ?? []) {
-      const text = texts[keyOf(publication)];
+      const text = texts[channelId(publication)];
       if (!text || (text.copy === publication.copy && text.first_comment === publication.first_comment)) continue;
       await api(publicationPath(publication.profile_id, publication.network), 'PATCH', text);
     }
@@ -270,9 +265,9 @@ export function ItemModal({
   const toggleChannel = (option: ChannelOption, on: boolean) => {
     run(async () => {
       if (dirty) await persist();
-      await api(publicationPath(option.profile, option.network), on ? 'PUT' : 'DELETE');
+      await api(publicationPath(option.profile_id, option.network), on ? 'PUT' : 'DELETE');
     });
-    if (on) setTab(channelKey(option.profile, option.network));
+    if (on) setTab(channelId(option));
   };
 
   const retryPublication = (publication: Publication) =>
@@ -313,11 +308,11 @@ export function ItemModal({
   const guion = item?.spec ? guionText(item.spec) : '';
   const publications = item?.publications ?? [];
   const channelName = (profile: string, network: Publication['network']) => {
-    const name = item?.channels?.find((option) => option.profile === profile)?.profile_name ?? profile;
+    const name = item?.channels?.find((option) => option.profile_id === profile)?.profile_name ?? profile;
     return `${name} · ${NETWORK_LABEL[network]}`;
   };
-  const shown = publications.find((publication) => keyOf(publication) === tab) ?? publications[0];
-  const shownText = shown ? (texts[keyOf(shown)] ?? { copy: shown.copy, first_comment: shown.first_comment }) : null;
+  const shown = publications.find((publication) => channelId(publication) === tab) ?? publications[0];
+  const shownText = shown ? (texts[channelId(shown)] ?? { copy: shown.copy, first_comment: shown.first_comment }) : null;
   /** Las partes de la pieza que la persona puede anotar en la revisión. */
   const targets: [AnnotationTarget, string, string][] = [
     ['general', 'General', 'Qué debe cambiar en toda la pieza'],
@@ -608,13 +603,13 @@ export function ItemModal({
               <div className="group">
                 {(item.channels ?? []).map((option) => {
                   const publication = publications.find(
-                    (entry) => entry.profile_id === option.profile && entry.network === option.network,
+                    (entry) => entry.profile_id === option.profile_id && entry.network === option.network,
                   );
                   const out = publication?.status === 'publicada' || publication?.status === 'publicando';
                   const fixed = publication ? out || publications.length === 1 : !option.connected;
                   return (
-                    <div key={channelKey(option.profile, option.network)} className="row">
-                      <b>{channelName(option.profile, option.network)}</b>
+                    <div key={channelId(option)} className="row">
+                      <b>{channelName(option.profile_id, option.network)}</b>
                       {option.username && <small className="muted">@{option.username}</small>}
                       {!option.connected && <small className="muted">Desconectado</small>}
                       <div className="spacer" />
@@ -638,9 +633,9 @@ export function ItemModal({
             <section className="field" aria-label="Publicación por canal">
               {publications.length > 1 && (
                 <Segmented
-                  value={keyOf(shown)}
+                  value={channelId(shown)}
                   options={publications.map((publication) => ({
-                    value: keyOf(publication),
+                    value: channelId(publication),
                     label: channelName(publication.profile_id, publication.network),
                   }))}
                   onChange={setTab}
@@ -656,7 +651,7 @@ export function ItemModal({
                   rows={8}
                   value={shownText.copy}
                   disabled={locked}
-                  onChange={(event) => setText(keyOf(shown), 'copy', event.target.value)}
+                  onChange={(event) => setText(channelId(shown), 'copy', event.target.value)}
                 />
                 <small className="muted">
                   {shownText.copy.length} / {MAX_CAPTION}
@@ -670,7 +665,7 @@ export function ItemModal({
                     placeholder="Opcional. Se publica como comentario al salir la pieza, por ejemplo los hashtags."
                     value={shownText.first_comment}
                     disabled={locked}
-                    onChange={(event) => setText(keyOf(shown), 'first_comment', event.target.value)}
+                    onChange={(event) => setText(channelId(shown), 'first_comment', event.target.value)}
                   />
                 </label>
               )}
@@ -699,11 +694,11 @@ export function ItemModal({
               <span>Reglas aplicadas</span>
               <ul>
                 {item.spec.rules.map(({ base, rule }) => {
-                  const link = baseLink(base);
+                  const link = ruleFile(base);
                   return (
                     <li key={`${base}:${rule}`}>
                       {link ? (
-                        <button type="button" className="plain" onClick={() => onShowFile(link.kind, link.name)}>
+                        <button type="button" className="plain" onClick={() => onShowFile(link)}>
                           {base}
                         </button>
                       ) : (

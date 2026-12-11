@@ -11,6 +11,7 @@ import { login, proposal, reach, setup } from './support.ts';
 const SQUAI_LINKEDIN: ChannelInfo = {
   network: 'linkedin',
   configured: false,
+  setup: 'Falta la app de LinkedIn.',
   redirectUri: '',
   connected: false,
   username: null,
@@ -73,6 +74,7 @@ test('un workspace con instagram conectado arranca con ese canal en squai, conec
     {
       network: 'instagram',
       configured: true,
+      setup: '',
       redirectUri: 'https://ce.test/api/connections/instagram/callback',
       connected: true,
       username: 'heysquai',
@@ -120,8 +122,8 @@ test('se conecta una segunda cuenta de instagram en otro perfil sin tocar la de 
     body: JSON.stringify({ name: 'José', type: 'persona' }),
   });
 
-  assert.equal(await client.connect('squai', 'marca'), '/?conexion=ok&perfil=squai');
-  assert.equal(await client.connect('jose', 'jose'), '/?conexion=ok&perfil=jose');
+  assert.equal(await client.connect('squai', 'marca'), '/?conexion=ok&profile=squai');
+  assert.equal(await client.connect('jose', 'jose'), '/?conexion=ok&profile=jose');
   assert.deepEqual(
     (await client.channels('jose')).map((channel) => [channel.network, channel.connected, channel.username]),
     [

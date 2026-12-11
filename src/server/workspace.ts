@@ -48,7 +48,7 @@ export const RESEARCH_DIR = 'research';
 const RESEARCH_INDEX = 'indice.md';
 const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 
-/** La carpeta del perfil de la marca, dueño hoy de todo el contenido. */
+/** La carpeta de squai, dueño de lo que la versión anterior tenía en la raíz. */
 const PROFILE = profileDir(SQUAI.id);
 /** Las skills de los templates del perfil; las genéricas de formato siguen en `.claude/skills`. */
 const PROFILE_SKILLS = `${PROFILE}/skills`;
@@ -324,7 +324,7 @@ function moveVersioned(root: string, from: string, to: string): void {
 }
 
 /**
- * Pasa al perfil de la marca lo que la versión anterior tenía en la raíz: bases, fichas de servicio,
+ * Pasa a squai lo que la versión anterior tenía en la raíz: bases, fichas de servicio,
  * research semanal, templates con sus tokens y las skills de esos templates (las que se llaman como
  * uno). Lo compartido (agentes, skills genéricas, manifiesto) se queda. Cada archivo conserva su
  * historial y las rutas de la skill a sus propias referencias se ajustan a su nueva carpeta.
@@ -647,9 +647,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
   }
 
-  /** Lo de la marca: lo que no dice de qué perfil es, es de squai. */
-  const brand = profile(SQUAI.id);
-  const { read, write, writeResearchIndex } = brand;
+  /** Lo que no dice de qué perfil es, es de squai. */
+  const squai = profile(SQUAI.id);
+  const { read, write, writeResearchIndex } = squai;
 
   /** Mueve al histórico el research único que dejaba la versión anterior en las bases. */
   function migrateResearch(): void {
@@ -668,7 +668,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
   return {
     root,
-    ...brand,
+    ...squai,
     files,
     profile,
     createProfile,
