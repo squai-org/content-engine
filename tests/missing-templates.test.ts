@@ -62,7 +62,7 @@ test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y 
   assert.equal((ctx.store.getItem(item.id) as Item).status, 'revision');
 });
 
-test('el planner solo enumera los formatos con plantilla y sus ideas de un formato sin plantilla quedan como idea', async () => {
+test('el planner solo enumera los formatos con plantilla y descarta sus ideas de un formato sin plantilla', async () => {
   const prompts: string[] = [];
   const idea = (format: string, day: number) => ({
     title: `Idea ${format}`,
@@ -84,9 +84,10 @@ test('el planner solo enumera los formatos con plantilla y sus ideas de un forma
   await ctx.queue.work();
 
   assert.match(prompts[0], /\nFormatos: post, carrusel, reel\.\n/);
-  const [story, post] = ['Idea story', 'Idea post'].map((title) => ctx.store.listItems().find((item) => item.title === title) as Item);
-  assert.equal(story.status, 'idea');
-  assert.equal(post.status, 'produciendo');
+  assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.status]), [['Idea post', 'produciendo']]);
+  const plan = ctx.store.listJobs().find((job) => job.action === 'plan');
+  const discarded = ctx.store.listJobEvents(plan?.id as string).find((event) => event.name === 'Ideas descartadas');
+  assert.match(discarded?.body ?? '', /"Idea story" con formato "story", sin template en Squai/);
 });
 
 test('un reel con video grabado sin plantilla de video grabado recibe el mismo tratamiento', async () => {

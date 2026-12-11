@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ACTION_LABEL, type AppStatus, api, type Hook, SQUAI, STATUS_LABEL, WEEKDAYS } from '../api.ts';
+import { ACTION_LABEL, type AppStatus, api, type Hook, type PlannerProfiles, STATUS_LABEL, WEEKDAYS } from '../api.ts';
 import { Icon } from '../ui.tsx';
 import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
 
@@ -8,16 +8,19 @@ type Props = { status: AppStatus; onSaved: () => void };
 export function Automation({ status, onSaved }: Props) {
   const [hooks, setHooks] = useState<Hook[]>([]);
   const [agents, setAgents] = useState<string[]>([]);
+  const [planner, setPlanner] = useState<PlannerProfiles | null>(null);
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
   const flash = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const load = useCallback(async () => {
-    const [hookList, agentList] = await Promise.all([
+    const [hookList, agentList, plannerProfiles] = await Promise.all([
       api<Hook[]>('/hooks'),
       api<string[]>('/files/agents'),
+      api<PlannerProfiles>('/planner'),
     ]);
     setHooks(hookList);
+    setPlanner(plannerProfiles);
     setAgents(agentList.map((name) => name.replace(/\.md$/, '')));
   }, []);
 
@@ -40,6 +43,15 @@ export function Automation({ status, onSaved }: Props) {
 
   const patch = (id: string, body: Partial<Hook>) =>
     persist(() => api(`/hooks/${id}`, 'PATCH', body).then(load), 'Guardado');
+
+  function togglePlanner(id: string, on: boolean) {
+    if (!planner) return;
+    const profiles = on ? [...planner.profiles, id] : planner.profiles.filter((other) => other !== id);
+    persist(() => api<PlannerProfiles>('/planner', 'PUT', { profiles }).then(setPlanner), 'Perfiles del planner guardados');
+  }
+
+  // Solo se ofrecen los perfiles activos: la planificación de cada uno elegido va debajo.
+  const selected = planner ? planner.profiles.flatMap((id) => planner.options.find((option) => option.id === id) ?? []) : [];
 
   return (
     <section className="view">
@@ -124,7 +136,49 @@ export function Automation({ status, onSaved }: Props) {
           <p className="muted note">Zona horaria: {status.timezone}</p>
         </div>
 
-        <ProfileTaxonomy profile={SQUAI} onSaved={onSaved} />
+        {planner && (
+          <div className="list-section">
+            <h2>Perfiles del planner</h2>
+            <div className="list">
+              {planner.options.map((profile) => {
+                const on = planner.profiles.includes(profile.id);
+                return (
+                  <div key={profile.id} className="list-row static">
+                    <span className="list-main">
+                      <b>{profile.name}</b>
+                      <span className="muted">
+                        {profile.type === 'empresa' ? 'Empresa' : 'Persona'}: su research semanal, su taxonomía, su cantidad y sus horarios
+                      </span>
+                    </span>
+                    <label
+                      className="switch"
+                      title={on && planner.profiles.length === 1 ? 'El planner necesita al menos un perfil.' : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        aria-label={`Planificar ${profile.name}`}
+                        disabled={on && planner.profiles.length === 1}
+                        onChange={(event) => togglePlanner(profile.id, event.target.checked)}
+                      />
+                      <span />
+                    </label>
+                  </div>
+                );
+              })}
+              {!planner.options.length && <p className="muted note">Ningún perfil activo: conecta un canal en Perfiles.</p>}
+            </div>
+          </div>
+        )}
+
+        {selected.map((profile) => (
+          <div key={profile.id}>
+            <div className="list-section">
+              <h2>Planner de {profile.name}</h2>
+            </div>
+            <ProfileTaxonomy profile={profile} onSaved={onSaved} />
+          </div>
+        ))}
       </div>
     </section>
   );

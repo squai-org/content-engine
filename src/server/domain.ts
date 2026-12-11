@@ -759,6 +759,9 @@ export type ProfileIdentity = { id: string; name: string; type: ProfileType };
  */
 export type Profile = ProfileIdentity & { avatar: string; active: boolean };
 /** El perfil de la marca: hoy todo el contenido es suyo. */
+/** Los perfiles que tiene en cuenta el planner y los activos, los únicos que se le pueden elegir. */
+export type PlannerProfiles = { profiles: string[]; options: Profile[] };
+
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /** La red admite el formato: una story solo sale en Instagram. */
