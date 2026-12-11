@@ -484,7 +484,7 @@ export function channelOptions(ctx: Context, item: Item): ChannelOption[] {
       .listChannels(profile.id)
       .filter((channel) => formatFits(item.format, channel.network))
       .map((channel) => ({
-        profile: profile.id,
+        profile_id: profile.id,
         profile_name: profile.name,
         network: channel.network,
         username: channel.username,
@@ -516,17 +516,9 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   if (ctx.store.listPublications(id).some((entry) => entry.profile_id === profile && entry.network === network)) return item;
   const owner = ctx.store.getProfile(item.profile_id);
   const target = ctx.store.getProfile(profile);
-  if (!owner || !target) throw new LifecycleError('Perfil no encontrado.', 404);
-  if (!canActivate(owner, target)) {
-    throw new LifecycleError(`Una pieza de ${owner.name} no sale en los canales de ${target.name}.`, 409);
-  }
-  if (awaitingApproval(target, network)) throw new LifecycleError(AWAITING_APPROVAL, 409);
-  if (!formatFits(item.format, network)) {
-    throw new LifecycleError(`Una ${item.format} no sale en ${NETWORK_LABEL[network]}.`, 409);
-  }
-  if (!channels.connected(ctx, profile, network)) {
-    throw new LifecycleError(`${target.name} no tiene ${NETWORK_LABEL[network]} conectado.`, 409);
-  }
+  if (!owner || !target) throw new LifecycleError('No existe ese perfil.', 404);
+  const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, item.format);
+  if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
   ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
   return item;

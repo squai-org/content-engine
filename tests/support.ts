@@ -80,9 +80,9 @@ export function fakeInstagram(store: Store, now: () => Date) {
     },
     connect: async () => FAKE_ACCOUNT,
     publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile];
+      const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('Instagram: token revocado');
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('Instagram: token revocado');
       state.published.push(publication);
       state.channels.push(channel);
       return { id: '1', permalink: 'https://instagram.com/p/x', warning: state.warning };
@@ -125,9 +125,9 @@ export function fakeLinkedIn(now: () => Date) {
     },
     connect: async () => linkedinAccount(now()),
     publish: async (channel, publication) => {
-      const failure = state.failure ?? state.failures[channel.profile];
+      const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);
-      if (state.revoked.includes(channel.profile)) throw new ChannelDisconnected('LinkedIn: token revocado');
+      if (state.revoked.includes(channel.profile_id)) throw new ChannelDisconnected('LinkedIn: token revocado');
       state.published.push(publication);
       state.channels.push(channel);
       const id = `urn:li:share:${state.published.length}`;

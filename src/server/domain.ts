@@ -619,11 +619,10 @@ export function isNetwork(value: string): value is Network {
 
 /** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
 export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+/** Qué canal: el perfil y la red. La misma forma en canales, publicaciones y lo que llega por la API. */
+export type ChannelKey = { profile_id: string; network: Network };
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
-export type Channel = Account & { id: number; profile: string; network: Network };
-
-/** Qué canal: el perfil y la red. */
-export type ChannelKey = Pick<Channel, 'profile' | 'network'>;
+export type Channel = Account & ChannelKey & { id: number };
 
 /**
  * Si una pieza del perfil dueño puede activar un canal del otro perfil: los suyos siempre, y una pieza
@@ -636,7 +635,7 @@ export function canActivate(owner: Pick<ProfileIdentity, 'id' | 'type'>, channel
 /** Cómo se nombra un canal en los prompts, las anotaciones y los copies: `perfil/red`. */
 export type ChannelId = `${string}/${string}`;
 const CHANNEL_ID = /^[a-z0-9-]+\/[a-z]+$/;
-export const channelId = (channel: { profile_id: string; network: string }): ChannelId => `${channel.profile_id}/${channel.network}`;
+export const channelId = (channel: ChannelKey): ChannelId => `${channel.profile_id}/${channel.network}`;
 /** El copy y el primer comentario de una pieza en un canal, como los escribe el productor. */
 export type ChannelCopy = { channel: string; copy: string; first_comment: string };
 
@@ -796,10 +795,8 @@ export function formatFits(format: Format, network: Network): boolean {
 }
 
 /** Un canal donde la pieza puede salir, con lo que hace falta para mostrarlo en su detalle. */
-export type ChannelOption = {
-  profile: string;
+export type ChannelOption = ChannelKey & {
   profile_name: string;
-  network: Network;
   username: string;
   avatar: string;
   connected: boolean;

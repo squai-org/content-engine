@@ -50,6 +50,7 @@ export type {
 } from '../server/domain.ts';
 export {
   canActivate,
+  channelId,
   conversionsSummary,
   currentFigures,
   DAY_MS,

@@ -858,19 +858,14 @@ type PlanTarget = { profile: Profile; files: ProfileFiles; channels: Channel[] }
 
 /** Los canales conectados que una idea del perfil puede activar: los suyos y, si es empresa, los de las personas. */
 function plannableChannels(ctx: Context, profile: Profile): Channel[] {
-  return ctx.store.listChannels().filter((channel) => {
-    const channelOwner = ctx.store.getProfile(channel.profile);
-    return channelOwner !== null && isConnected(channel, ctx.now()) && canActivate(profile, channelOwner);
-  });
+  return ctx.store.listChannels().filter((channel) => channels.refusal(ctx, profile, channel) === null);
 }
-
-const channelName = (channel: Channel) => channelId({ profile_id: channel.profile, network: channel.network });
 
 /** Los canales que el planner puede activar en las ideas del perfil y cómo elegirlos. */
 function plannableChannelsBrief({ profile, channels: offered }: PlanTarget): string {
-  const label = (channel: Channel) => `${channelName(channel)} (${NETWORK_LABEL[channel.network]}${channel.username ? ` @${channel.username}` : ''})`;
-  const own = offered.filter((channel) => channel.profile === profile.id);
-  const others = offered.filter((channel) => channel.profile !== profile.id);
+  const label = (channel: Channel) => `${channelId(channel)} (${NETWORK_LABEL[channel.network]}${channel.username ? ` @${channel.username}` : ''})`;
+  const own = offered.filter((channel) => channel.profile_id === profile.id);
+  const others = offered.filter((channel) => channel.profile_id !== profile.id);
   return [
     `Canales de ${profile.name}: ${own.map(label).join(', ') || 'ninguno conectado'}.`,
     others.length
@@ -2069,8 +2064,8 @@ function planTargets(ctx: Context): PlanTarget[] {
 function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTarget, ideas: Record<string, unknown>[]) {
   const taxonomy = ctx.workspace.taxonomy(profile);
   const formats = plannableFormats(files);
-  const byName = new Map<string, Channel>(offered.map((channel) => [channelName(channel), channel]));
-  const own = offered.filter((channel) => channel.profile === profile.id);
+  const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
+  const own = offered.filter((channel) => channel.profile_id === profile.id);
   const created: Item[] = [];
   const rejected: string[] = [];
   for (const idea of ideas) {
@@ -2080,8 +2075,8 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
     if (input.ok && input.item.scheduled_at && formats.includes(input.item.format)) {
       const asked = (Array.isArray(idea.channels) ? idea.channels : []).flatMap((name) => byName.get(String(name)) ?? []);
       const chosen = [...new Set(asked.length ? asked : own)]
-        .filter((channel) => formatFits(input.item.format, channel.network))
-        .map(({ profile, network }) => ({ profile, network }));
+        .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
+        .map(({ profile_id, network }) => ({ profile_id, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
       created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id }, chosen.length ? chosen : undefined));
       continue;

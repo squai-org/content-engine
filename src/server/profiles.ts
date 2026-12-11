@@ -1,16 +1,12 @@
+import { NOT_CONNECTED, refusal } from './channels.ts';
 import type { Context } from './context.ts';
 import {
-  AWAITING_APPROVAL,
-  awaitingApproval,
-  canActivate,
-  type Channel,
+  type ChannelId,
+  channelId,
   type ChannelKey,
   type Format,
-  formatFits,
   InputError,
-  isConnected,
   isNetwork,
-  NETWORK_LABEL,
   PROFILE_TYPES,
   type PlannerProfiles,
   type Profile,
@@ -51,30 +47,27 @@ export function owner(ctx: Pick<Context, 'store'>, id: unknown): Profile {
 }
 
 /**
- * Los canales elegidos para una pieza nueva del perfil dueño: conectados, que la pieza puede activar y donde
- * sale su formato. Sin elegir, son esos canales del perfil dueño.
+ * Los canales elegidos para una pieza nueva del perfil dueño: los que la regla de activación deja
+ * (`channels.refusal`). Sin elegir, son esos canales del perfil dueño.
  */
 export function channels(ctx: Pick<Context, 'store' | 'now'>, owner: Profile, input: unknown, format: Format): ChannelKey[] {
-  const connected = (channel: Channel | null): channel is Channel => channel !== null && isConnected(channel, ctx.now());
   if (input === undefined || input === null) {
     const own = ctx.store
       .listChannels(owner.id)
-      .filter((channel) => connected(channel) && !awaitingApproval(owner, channel.network) && formatFits(format, channel.network))
-      .map(({ profile, network }) => ({ profile, network }));
+      .filter((channel) => refusal(ctx, owner, channel, format) === null)
+      .map(({ profile_id, network }) => ({ profile_id, network }));
     if (!own.length) throw new InputError(`${owner.name} no tiene un canal conectado donde salga un ${format}.`);
     return own;
   }
   if (!Array.isArray(input) || input.length === 0) throw new InputError('Elige al menos un canal.');
-  const chosen = new Map<string, ChannelKey>();
+  const chosen = new Map<ChannelId, ChannelKey>();
   for (const entry of input) {
-    const { profile, network } = (entry ?? {}) as Record<string, unknown>;
-    const channel = typeof profile === 'string' && typeof network === 'string' && isNetwork(network) ? ctx.store.getChannel(profile, network) : null;
-    if (!connected(channel)) throw new InputError('Ese canal no está conectado.');
-    const channelOwner = ctx.store.getProfile(channel.profile) as Profile;
-    if (!canActivate(owner, channelOwner)) throw new InputError(`${owner.name} no puede publicar en el canal de ${channelOwner.name}.`);
-    if (awaitingApproval(channelOwner, channel.network)) throw new InputError(AWAITING_APPROVAL);
-    if (!formatFits(format, channel.network)) throw new InputError(`El formato ${format} no sale en ${NETWORK_LABEL[channel.network]}.`);
-    chosen.set(`${channel.profile}/${channel.network}`, { profile: channel.profile, network: channel.network });
+    const { profile_id, network } = (entry ?? {}) as Record<string, unknown>;
+    if (typeof profile_id !== 'string' || typeof network !== 'string' || !isNetwork(network)) throw new InputError(NOT_CONNECTED);
+    const key = { profile_id, network };
+    const refused = refusal(ctx, owner, key, format);
+    if (refused) throw new InputError(refused);
+    chosen.set(channelId(key), key);
   }
   return [...chosen.values()];
 }

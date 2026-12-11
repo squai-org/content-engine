@@ -116,7 +116,7 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   const channel = ctx.store.getChannel('ana', 'linkedin');
   assert.deepEqual(channel && { ...channel, id: 0 }, {
     id: 0,
-    profile: 'ana',
+    profile_id: 'ana',
     network: 'linkedin',
     accountId: 'abc123',
     username: 'Ana Funda',
@@ -164,7 +164,7 @@ test('linkedin: el canal de una empresa queda pendiente de aprobación y no se c
   // Aunque la empresa tuviera la cuenta guardada, una pieza no sale en ese canal mientras siga pendiente.
   ctx.store.saveChannel('acme', 'instagram', { accountId: '7', username: 'acme', avatar: '', token: 'tok', expiresAt: null });
   ctx.store.saveChannel('acme', 'linkedin', { accountId: 'org', username: 'Acme', avatar: '', token: 'tok', expiresAt: null });
-  const created = await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'texto', channels: [{ profile: 'acme', network: 'linkedin' }] });
+  const created = await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'texto', channels: [{ profile_id: 'acme', network: 'linkedin' }] });
   assert.equal(created.status, 400);
   assert.match(((await created.json()) as { error: string }).error, /pendiente de aprobación de LinkedIn/);
   const item = (await (await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'carrusel' })).json()) as { id: string };
@@ -216,7 +216,7 @@ test('linkedin: una pieza texto se produce sin template y se publica en el linke
     linkedin.published.map(({ format, caption, firstComment, mediaUrls }) => ({ format, caption, firstComment, mediaUrls })),
     [{ format: 'texto', caption: LINKEDIN_COPY, firstComment: 'Más en squai.com', mediaUrls: [] }],
   );
-  assert.deepEqual(linkedin.channels.map((channel) => `${channel.profile}/${channel.network}`), ['ana/linkedin']);
+  assert.deepEqual(linkedin.channels.map((channel) => `${channel.profile_id}/${channel.network}`), ['ana/linkedin']);
   assert.equal(instagram.published.length, 0);
   assert.deepEqual(
     ctx.store.listPublications(id).map(({ network, status, permalink }) => ({ network, status, permalink })),
@@ -274,7 +274,7 @@ test('linkedin: el formato texto no sale en instagram y la story no sale en link
     profile_id: 'ana',
     title: 'Texto en Instagram',
     format: 'texto',
-    channels: [{ profile: 'ana', network: 'instagram' }],
+    channels: [{ profile_id: 'ana', network: 'instagram' }],
   });
   assert.equal(onInstagram.status, 400);
   assert.match(((await onInstagram.json()) as { error: string }).error, /texto no sale en Instagram/);
@@ -290,13 +290,13 @@ test('linkedin: el formato texto no sale en instagram y la story no sale en link
     profile_id: 'ana',
     title: 'Story',
     format: 'story',
-    channels: [{ profile: 'ana', network: 'linkedin' }],
+    channels: [{ profile_id: 'ana', network: 'linkedin' }],
   });
   assert.equal(story.status, 400);
   assert.match(((await story.json()) as { error: string }).error, /story no sale en LinkedIn/);
 
   // Una pieza de Instagram no pasa a texto, ni un texto de LinkedIn a story.
-  const carrusel = (await (await call('/items', 'POST', { profile_id: 'ana', title: 'Carrusel', format: 'carrusel', channels: [{ profile: 'ana', network: 'instagram' }] })).json()) as { id: string };
+  const carrusel = (await (await call('/items', 'POST', { profile_id: 'ana', title: 'Carrusel', format: 'carrusel', channels: [{ profile_id: 'ana', network: 'instagram' }] })).json()) as { id: string };
   assert.equal((await call(`/items/${carrusel.id}`, 'PATCH', { format: 'texto' })).status, 409);
   assert.equal((await call(`/items/${draft.id}`, 'PATCH', { format: 'story' })).status, 409);
 });

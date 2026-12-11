@@ -80,13 +80,13 @@ test('pieza a mano: los canales salen del perfil dueño y una pieza de empresa p
   const amplified = await call('/items', 'POST', {
     title: 'Amplificada',
     profile_id: 'squai',
-    channels: [{ profile: 'squai', network: 'instagram' }, { profile: 'ana', network: 'instagram' }],
+    channels: [{ profile_id: 'squai', network: 'instagram' }, { profile_id: 'ana', network: 'instagram' }],
   });
   assert.equal(amplified.status, 201);
   assert.deepEqual(channelsOf(amplified.body.id).sort(), ['ana/instagram', 'squai/instagram']);
 
   // Solo el canal de la persona también vale.
-  const onlyAna = await call('/items', 'POST', { title: 'Solo Ana', profile_id: 'squai', channels: [{ profile: 'ana', network: 'instagram' }] });
+  const onlyAna = await call('/items', 'POST', { title: 'Solo Ana', profile_id: 'squai', channels: [{ profile_id: 'ana', network: 'instagram' }] });
   assert.deepEqual(channelsOf(onlyAna.body.id), ['ana/instagram']);
 
   const before = ctx.store.listItems().length;
@@ -96,11 +96,11 @@ test('pieza a mano: los canales salen del perfil dueño y una pieza de empresa p
     assert.equal(response.body.error, error);
   };
   // Una pieza personal no se publica en la marca, ni una empresa en otra empresa.
-  await rejected({ title: 'X', profile_id: 'ana', channels: [{ profile: 'squai', network: 'instagram' }] }, 'ana no puede publicar en el canal de Squai.');
-  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile: 'acme', network: 'instagram' }] }, 'Squai no puede publicar en el canal de acme.');
+  await rejected({ title: 'X', profile_id: 'ana', channels: [{ profile_id: 'squai', network: 'instagram' }] }, 'ana no puede publicar en el canal de Squai.');
+  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile_id: 'acme', network: 'instagram' }] }, 'Squai no puede publicar en el canal de acme.');
   await rejected({ title: 'X', profile_id: 'squai', channels: [] }, 'Elige al menos un canal.');
-  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile: 'squai', network: 'tiktok' }] }, 'Ese canal no está conectado.');
+  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile_id: 'squai', network: 'tiktok' }] }, 'Ese canal no está conectado.');
   ctx.store.disconnectChannel('ana', 'instagram');
-  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile: 'ana', network: 'instagram' }] }, 'Ese canal no está conectado.');
+  await rejected({ title: 'X', profile_id: 'squai', channels: [{ profile_id: 'ana', network: 'instagram' }] }, 'Ese canal no está conectado.');
   assert.equal(ctx.store.listItems().length, before);
 });

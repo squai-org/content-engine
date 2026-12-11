@@ -361,7 +361,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     ) as Row[];
     return rows.map((row) => ({
       id: Number(row.id),
-      profile: String(row.profile_id),
+      profile_id: String(row.profile_id),
       network: row.network as Network,
       accountId: String(row.account_id),
       username: String(row.username),
@@ -453,8 +453,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const publish = db.prepare(
         'INSERT INTO publications (item_id, profile_id, network, first_comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
       );
-      for (const channel of channels ?? [{ profile: owner, network: 'instagram' }]) {
-        publish.run(id, channel.profile, channel.network, input.first_comment ?? '', at, at);
+      for (const channel of channels ?? [{ profile_id: owner, network: 'instagram' }]) {
+        publish.run(id, channel.profile_id, channel.network, input.first_comment ?? '', at, at);
       }
       addEvent(id, 'creada');
       return getItem(id) as Item;
