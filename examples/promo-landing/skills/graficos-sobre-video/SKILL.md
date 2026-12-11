@@ -36,12 +36,13 @@ Entregas `datos/graficos.json`: la zona segura y una lista de elementos, cada un
 
 ## Dónde
 
-1. Zona segura de Reels, Stories y Ads (1080×1920): 14 % arriba (y ≥ 270), 35 % abajo (y ≤ 1248) y 6 % a los lados (x de 65 a 1015). Todo, incluido el rebote y el flote, queda dentro.
+1. Zona segura de Reels y Stories 9:16 (1080×1920): 250 px arriba (encabezado), 340 px abajo (usuario, texto del post y audio) y 65 px a los lados: x de 65 a 1015, y de 250 a 1580. Todo, incluido el rebote y el flote, queda dentro. La columna de botones de la derecha ocupa la parte baja: no pongas gráficos a la derecha por debajo de y ≈ 1100. Si el video se pauta como anuncio, la zona de Ads deja 35 % abajo (y ≤ 1248).
+   El gestor de subida muestra el video completo: la zona segura no es un recorte, es lo que tapa la interfaz al reproducirse.
 2. Mira los frames de cada toma antes de ubicar: ninguna cara, ojos ni boca tapados.
 3. Preferencia: la franja de arriba, entre el margen superior y la cabeza de quien habla.
 4. Si la cabeza llega al margen superior (plano cerrado o dos personas), usa los costados de la cara o el pecho, arriba de los subtítulos.
 5. Si los costados son angostos, apila en columna a un lado (tarjetas 2 y 2, insignias en columna).
-6. Nada sobre la franja de subtítulos (y de ~1160 a 1248).
+6. Nada sobre la franja de subtítulos (y de ~1420 a 1500).
 7. Revisa con stills de cada gráfico con la zona segura dibujada (`hyperframes snapshot --at …`).
 
 ## Movimiento

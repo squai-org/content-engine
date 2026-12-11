@@ -27,7 +27,7 @@ No están en el repositorio (`.gitignore`): `composicion/footage.mp4` (el video 
 5. **Diseñar los gráficos.** Con el guion y frames de cada toma, cada idea se ancla a la palabra que la motiva y se ubica en la zona segura sin tapar caras. Resultado: `datos/graficos.json`. Skill: `graficos-sobre-video`.
 6. **Sonido.** `python scripts/sfx.py` sintetiza los efectos; `python scripts/musica.py PISTA.mp3 composicion/musica.wav --duration 81.56 --bpm 130 --at 44` alarga la música por compases. Skill: `diseno-sonoro`.
 7. **Componer.** `ffmpeg -i video_final_landing.mp4 -vf scale=1080:1920 -c:v libx264 -crf 18 -c:a aac composicion/footage.mp4`, luego `python scripts/armar.py` escribe `composicion/index.html`.
-8. **Revisar.** `npx hyperframes lint composicion` y `npx hyperframes snapshot composicion --at 1.5,7.6,20.5,…`: cada gráfico dentro de la zona segura, sin tapar caras, subtítulos legibles.
+8. **Revisar.** `npx hyperframes lint composicion` y `npx hyperframes snapshot composicion --at 1.5,7.6,20.5,…`: cada gráfico dentro de la zona segura (y 250–1580), sin tapar caras, subtítulos legibles.
 9. **Renderizar.** `npx hyperframes render composicion -o video.mp4 --fps 25`. Medir el audio: -14 LUFS integrado, pico ≤ -1,5 dBFS.
 
 Iteraciones con la persona que revisó, ya incorporadas en las skills:
@@ -36,13 +36,13 @@ Iteraciones con la persona que revisó, ya incorporadas en las skills:
 - Subtítulos sin caja, lo más abajo que permite la zona segura.
 - Gráficos arriba cuando las caras dejan espacio (al principio, con dos personas en plano, van sobre el pecho).
 - Sin numerar pasos, sin la nota "Para todos" y sin marca de agua en el margen superior.
-- Todo dentro de la zona segura de Reels y Ads.
+- Todo dentro de la zona segura de Reels y Stories 9:16 (250 px arriba, 340 abajo, 65 a los lados), con los subtítulos en y = 1500. Una versión intermedia usaba la zona de Ads (35 % abajo) y desperdiciaba espacio.
 
 ## Diferencias con la app hoy
 
 Para iterar sobre `bases/sistema-de-video.md`, `edicion-video` y `templates/video-hyperframes.html`:
 
-- **Zona segura.** Este video usa la de Reels y Ads con 35 % abajo (x 65–1015, y 270–1248). La app usa 90 px a los lados, 290 arriba y 460 abajo, con la franja de subtítulos en y 1150–1410: con 35 % esa franja queda bajo la interfaz de Ads.
+- **Zona segura.** Este video usa la de Reels y Stories 9:16: x 65–1015, y 250–1580, subtítulos con base en y 1500. La app usa 90 px a los lados, 290 arriba y 460 abajo, con la franja de subtítulos en y 1150–1410. Para anuncios, la zona de Ads deja 35 % abajo (y ≤ 1248).
 - **Fps.** 25 fps (el material); la app normaliza a 30.
 - **Calidad.** La app reescala el material a 1080×1920. Este video se entregó en 4K (2160×3840) para conservar la calidad del iPhone; con HyperFrames se puede renderizar la composición a 2160×3840 escalando `data-width`/`data-height` o con un `transform: scale(2)` en `#root`.
 - **Letra a mano.** `sistema-de-video` dice "Sin letra manuscrita"; aquí las notas usan Gloria Hallelujah, la tipografía de anotaciones humanas del brand guideline. Hay que decidir cuál regla manda.

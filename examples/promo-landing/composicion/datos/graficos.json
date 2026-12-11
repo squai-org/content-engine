@@ -4,8 +4,9 @@
  "safe": {
   "left": 65,
   "right": 1015,
-  "top": 270,
-  "bottom": 1248
+  "top": 250,
+  "bottom": 1580,
+  "caption": 1500
  },
  "elements": [
   {

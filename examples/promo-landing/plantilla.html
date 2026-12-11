@@ -334,7 +334,7 @@ chunks.forEach((chunk, index) => {
   const end = Math.min(chunk.end + 0.45, nextStart - 0.02, DATA.duration);
   const start = Math.max(0, chunk.start - 0.06);
   const box = h(`<div class="caption"><div class="line"></div></div>`);
-  Object.assign(box.style, { left: `${SAFE.left}px`, right: `${1080 - SAFE.right}px`, bottom: `${1920 - (SAFE.bottom - 8)}px` });
+  Object.assign(box.style, { left: `${SAFE.left}px`, right: `${1080 - SAFE.right}px`, bottom: `${1920 - SAFE.caption}px` });
   const line = box.querySelector(".line");
   captions.append(box);
   tl.set(box, { visibility: "visible" }, start);

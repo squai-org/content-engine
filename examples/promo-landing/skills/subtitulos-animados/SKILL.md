@@ -28,5 +28,6 @@ Los subtítulos salen de `datos/palabras.json` (`[inicio, fin, "palabra"]`); la 
 
 ## Ubicación
 
-- Centrada, con la base en el límite inferior de la zona segura (en 1080×1920: y = 1240). Es lo más abajo que permite la interfaz de Reels y Ads.
+- Centrada, con la base en `safe.caption` (en 1080×1920: y = 1500), 80 px sobre el límite inferior de la zona segura de Reels (y = 1580): queda bajo la cara y sobre el texto del post.
+- Si el video también se pauta como anuncio, la zona de Ads es más chica (35 % abajo): la base sube a y = 1240.
 - Ancho entre los márgenes laterales de la zona segura. Si una línea pasa a dos renglones, revisa que no tape un gráfico.
