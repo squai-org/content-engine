@@ -294,13 +294,14 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
 
-  // El estado viaja en una cookie firmada junto al perfil que conecta: el callback sabe a quién darle la cuenta.
+  // El estado viaja en una cookie firmada junto al perfil y la red que conecta: el callback sabe a quién darle
+  // la cuenta y rechaza la vuelta de otra red.
   app.post('/api/profiles/:id/channels/:network/start', async (c) => {
     const profile = profileOf(c).id;
     const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
     const url = channels.authorizeUrl(ctx, profile, network, state);
-    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}`, config.sessionSecret, {
+    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
@@ -315,13 +316,13 @@ export function createApp(ctx: Context): Hono {
     const network = networkOf(c);
     const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const [expected, profile = ''] = signed ? signed.split(':') : [];
+    const [expected, profile = '', started = ''] = signed ? signed.split(':') : [];
     const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
     const code = c.req.query('code');
-    if (!expected || c.req.query('state') !== expected || !code || !store.getProfile(profile)) {
+    if (!expected || c.req.query('state') !== expected || started !== network || !code || !store.getProfile(profile)) {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {

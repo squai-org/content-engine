@@ -100,6 +100,11 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   const state = authorize.searchParams.get('state') as string;
   const cookie = `${session}; ${(started.headers.get('set-cookie') ?? '').split(';')[0]}`;
 
+  // El estado de una conexión de LinkedIn no sirve para conectar otra red: la vuelta de esa red falla y no conecta nada.
+  const crossed = await app.request(`/api/connections/instagram/callback?code=c0de&state=${state}`, { headers: { cookie } });
+  assert.match(crossed.headers.get('location') ?? '', /^\/\?conexion=error/);
+  assert.equal(ctx.store.getChannel('ana', 'instagram'), null);
+
   const back = await app.request(`/api/connections/linkedin/callback?code=c0de&state=${state}`, { headers: { cookie } });
   assert.equal(back.headers.get('location'), '/?conexion=ok&profile=ana');
   const token = calls.find((entry) => entry.url.endsWith('/accessToken')) as Call;
