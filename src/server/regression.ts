@@ -98,6 +98,8 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
     approved_at: null,
+    music_id: null,
+    music_options: [],
     target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],

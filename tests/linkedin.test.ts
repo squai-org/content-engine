@@ -10,7 +10,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
-import { copies, linkedinAccount, login, proposal, reelProposal, setup, slide } from './support.ts';
+import { copies, linkedinAccount, login, produceNew, proposal, reelProposal, setup, slide } from './support.ts';
 
 const DAY = 86400000;
 
@@ -572,8 +572,8 @@ async function mediaPiece(format: 'post' | 'motion', answer: object, file: (asse
   const created = await call('/items', 'POST', { profile_id: 'ana', title: 'Con archivo', format });
   assert.equal(created.status, 201, await created.clone().text());
   const { id } = (await created.json()) as { id: string };
-  // Una pieza nueva con template se produce sola.
-  await ctx.queue.work();
+  // Una pieza nueva con template se produce sola; el reel, cuando la persona elige su música y aprueba.
+  await produceNew(ctx, id);
   const tomorrow = new Date(ctx.now().getTime() + DAY).toISOString();
   const approved = await call(`/items/${id}`, 'PATCH', { status: 'aprobada', scheduled_at: tomorrow });
   assert.equal(approved.status, 200, await approved.clone().text());

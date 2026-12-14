@@ -156,6 +156,10 @@ export type Item = {
   approved_at: string | null;
   /** La duración objetivo de una pieza de video, en segundos, dentro del rango de su formato; null sin proponer. */
   target_seconds: number | null;
+  /** La música de la pieza: el tema de la biblioteca de sonidos que eligió la persona; null sin elegir. */
+  music_id: string | null;
+  /** Los temas que el productor propuso en la preproducción y los que subió la persona desde la pieza, por id. */
+  music_options: string[];
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
@@ -199,15 +203,20 @@ export const materialNeed = (item: Pick<Item, 'format' | 'footage'>): MaterialNe
 export const missingMaterial = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   materialNeed(item) === 'video' && !hasRecordedVideo(item);
 
-/**
- * La preproducción es obligatoria cuando la pieza necesita material: nadie graba ni se edita su video sin
- * un guion aprobado. En las demás, la automatización «Aprobar preproducción» decide si se detiene a aprobar.
- */
-export const preproductionRequired = (item: Pick<Item, 'format' | 'footage'>): boolean => materialNeed(item) !== null;
-
 /** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
 export const durationKey = (item: Pick<Item, 'format' | 'footage'>): string | null =>
   item.format === 'reel' ? 'duracion.reel-grabado' : item.format === 'motion' ? 'duracion.motion' : null;
+
+/** Toda pieza de video lleva música de fondo, que elige la persona en la preproducción; las imágenes, no. */
+export const carriesMusic = (item: Pick<Item, 'format' | 'footage'>): boolean => durationKey(item) !== null;
+
+/**
+ * La preproducción es obligatoria cuando la pieza necesita material o lleva música: nadie graba ni se produce
+ * sin un guion aprobado y una música elegida. En las demás, la automatización «Aprobar preproducción» decide si
+ * se detiene a aprobar.
+ */
+export const preproductionRequired = (item: Pick<Item, 'format' | 'footage'>): boolean =>
+  materialNeed(item) !== null || carriesMusic(item);
 
 /** La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. */
 export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
@@ -314,6 +323,8 @@ export type Allowed = {
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
+  /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
+  music: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -323,6 +334,8 @@ export type ItemView = Item & {
   missing_template: boolean;
   /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
   duration_range: Range | null;
+  /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
+  music_choices: Music[];
   /** El nombre del perfil dueño. */
   owner: string;
   /** Solo en el detalle, para editar con las opciones del perfil dueño. */
@@ -1292,11 +1305,16 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'duracion.motion': 'rango',
     'duracion.reel-grabado': 'rango',
     'duracion.story-video': 'rango',
+    'musica.propuestas': 'numero',
   },
   check(values) {
     const problems: string[] = [];
     if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
       problems.push('guion.palabras_por_segundo es mayor que 0.');
+    }
+    if (values.has('musica.propuestas')) {
+      const count = values.number('musica.propuestas');
+      if (!Number.isSafeInteger(count) || count < 1) problems.push('musica.propuestas es un entero positivo.');
     }
     if (!values.has('guion.roles')) return problems;
     const roles = values.list('guion.roles');
@@ -1392,8 +1410,11 @@ export type GuionRules = {
   seconds: Range;
 };
 
-/** Las reglas del guion; falla con el nombre del valor y el documento si falta alguno. */
-export function guionRules(values: Values): GuionRules {
+/**
+ * Las reglas del guion; falla con el nombre del valor y el documento si falta alguno. La duración es la de
+ * `durationKey` (la del reel grabado, si el guion es para grabar) o, si el documento no la tiene, la del motion.
+ */
+export function guionRules(values: Values, durationKey = 'duracion.motion'): GuionRules {
   const variants = Object.fromEntries(values.names('guion.orden.').map((name) => [name, values.order(`guion.orden.${name}`)]));
   if (!Object.keys(variants).length) values.missing('guion.orden.<variante>');
   return {
@@ -1407,7 +1428,7 @@ export function guionRules(values: Values): GuionRules {
     hookMayAsk: values.flag('guion.gancho_puede_ser_pregunta'),
     roles: values.list('guion.roles'),
     variants,
-    seconds: values.range('duracion.motion'),
+    seconds: values.range(values.has(durationKey) ? durationKey : 'duracion.motion'),
   };
 }
 

@@ -6,7 +6,7 @@ import { createApp } from '../src/server/app.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, login, proposal, reelProposal, setup } from './support.ts';
+import { activate, login, produceNew, proposal, reelProposal, setup } from './support.ts';
 
 const RULES = WORKSPACE_UPDATES.find((update) => update.number === 117);
 const MANIFEST = 'contexto/manifiesto.md';
@@ -87,8 +87,7 @@ test('cada agente recibe por sus skills la palabra de CTA, el aprendizaje, el re
   activate(ctx);
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
-  lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' }).id);
   const of = (agent: string, mark = '') => prompts.find((entry) => entry.agent === agent && entry.prompt.includes(mark))?.prompt ?? '';
 
   const planner = of('planner');

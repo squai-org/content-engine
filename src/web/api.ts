@@ -189,8 +189,9 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
 }
 
 /** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
-export async function uploadMusic(file: File): Promise<void> {
-  const response = await fetch(`/api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+export async function uploadMusic(file: File, itemId?: string): Promise<void> {
+  const path = itemId ? `/api/items/${itemId}/music` : '/api/sonidos/musica';
+  const response = await fetch(`${path}?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
   await uploaded(response);
 }
 

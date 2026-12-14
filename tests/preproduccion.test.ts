@@ -11,7 +11,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { duracionPorFormato } from '../src/server/workspace-updates/120-duracion-por-formato.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
-import { activate, copies, login, proposal, reelProposal, setup } from './support.ts';
+import { activate, approveWithMusic, copies, login, proposal, reelProposal, setup } from './support.ts';
 
 /** Con la aprobación automática apagada, la pieza se detiene en preproducción para que la persona apruebe. */
 function stopAtPreproduction(ctx: Context): void {
@@ -132,7 +132,7 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
   assert.equal(rendered.length + compositions.length, 0);
   assert.ok(!events(ctx, reel.id).some((event) => event.startsWith('aprobacion')));
 
-  lifecycle.approve(ctx, reel.id);
+  await approveWithMusic(ctx, reel.id);
   await ctx.queue.work();
   const producido = ctx.store.getItem(reel.id) as Item;
   assert.equal(producido.status, 'revision');

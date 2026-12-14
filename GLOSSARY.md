@@ -5,23 +5,31 @@ Planea, produce, revisa y publica contenido de los perfiles en Instagram y Linke
 ## Lenguaje
 
 **Pieza**:
-Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
+Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
-La etapa en la que está una pieza: idea, preproduccion, produciendo, revision, ajustes, aprobada, publicando, publicada o error. Produciendo equivale a la postproducción: se compone y se renderiza lo que se aprobó en la preproducción.
+La etapa en la que está una pieza: idea, preproduccion, esperando-material, produciendo, revision, ajustes, aprobada, publicando, publicada o error. Produciendo equivale a la postproducción: se compone y se renderiza lo que se aprobó en la preproducción.
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material (hoy, el reel con video grabado); en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
+La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Duración objetivo**:
-Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; en el reel animado reemplaza al rango del formato al escribir el guion. Sin duración objetivo manda el rango.
+Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado si el guion es para grabar). Sin duración objetivo manda el rango.
 _Avoid_: largo, duración (a secas, para la meta)
 
+**Esperando material**:
+El estado de un reel con la preproducción aprobada que todavía no tiene su video grabado. La parrilla y la ventana de la pieza muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+_Avoid_: pendiente de video, sin material
+
+**Motion**:
+El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición sobre el marco, sin grabación de la persona. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
+_Avoid_: reel animado (para piezas nuevas), animación
+
 **Ciclo de vida de la pieza**:
-Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
@@ -54,7 +62,7 @@ El diseño con el que una pieza se convierte en láminas o en video. Declara su 
 _Avoid_: template (en prosa), diseño, tema
 
 **Formato sin plantilla**:
-Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un formato (post, carrusel, motion, story o reel, que necesita una plantilla de video grabado aunque el video todavía no llegue) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
@@ -62,7 +70,7 @@ El MP4 que se renderiza una vez para Instagram y LinkedIn. Mide 1080×1920 y usa
 _Avoid_: máster, versión 4K
 
 **Medios de la pieza**:
-Los archivos de una pieza: su material (el video grabado o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones.
+Los archivos de una pieza: su material (el video grabado del reel o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones ni se recorta por su duración: si sale del rango del perfil, la pieza avisa y se usa entero; solo bloquean los límites de cada red.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
 
 **Foto de fondo**:
@@ -163,6 +171,9 @@ _Avoid_: constantes, configuración (para estos valores), parámetros
 **Actualización del workspace**:
 Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
+
+**Música de la pieza**:
+El tema de fondo que la persona elige en preproducción para un reel, un motion o una story de video. El productor propone temas de la biblioteca de sonidos según el ánimo y la duración de la pieza. El sistema de video del perfil define cuántos propone (inicialmente tres). La persona los escucha en la tarjeta, marca uno o sube otro a la biblioteca y lo marca. Sin elección no se aprueba la preproducción. La elección queda en el historial y protege el tema contra borrado hasta que la pieza se publica o cambia de tema.
 
 **Biblioteca de sonidos**:
 Los temas de música y los efectos de sonido compartidos entre perfiles, en la vista Sonidos. La persona sube cada tema a mano y lo etiqueta con ánimo, BPM, duración y enlace de origen, que respalda la licencia. El ánimo sale de una lista editable de la biblioteca. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.

@@ -253,6 +253,8 @@ const ITEM_COLUMNS = [
   'keep_visible',
   'approved_at',
   'target_seconds',
+  'music_id',
+  'music_options',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -263,6 +265,7 @@ function toItem(row: Row): Item {
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
+    music_options: JSON.parse(row.music_options as string) as string[],
   };
 }
 
@@ -387,6 +390,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La preproducción aprobada y la duración objetivo: columnas nuevas, vacías en las piezas de antes.
   addColumn(db, 'items', 'approved_at', 'TEXT');
   addColumn(db, 'items', 'target_seconds', 'REAL');
+  // La música de la pieza y sus propuestas: columnas nuevas, vacías en las piezas de antes.
+  addColumn(db, 'items', 'music_id', 'TEXT');
+  addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -606,7 +612,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations' || column === 'music_options') params.push(JSON.stringify(value));
         else params.push(value as string | number | null);
       }
       sets.push('updated_at = ?');
@@ -1091,6 +1097,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     removeMusic(id: string): void {
       db.prepare('DELETE FROM music WHERE id = ?').run(id);
+    },
+
+    /** Los títulos de las piezas que tienen el tema como música y todavía no se publican. */
+    musicInUse(id: string): string[] {
+      const rows = db.prepare("SELECT title FROM items WHERE music_id = ? AND status != 'publicada' ORDER BY created_at").all(id) as Row[];
+      return rows.map((row) => String(row.title));
     },
 
     listWorkspaceUpdates(): WorkspaceUpdateInfo[] {

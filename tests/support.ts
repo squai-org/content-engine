@@ -1,6 +1,7 @@
 import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { ReadableStream } from 'node:stream/web';
 import type { Executor } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
@@ -8,6 +9,7 @@ import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import {
   type BeatRole,
+  carriesMusic,
   type Channel,
   guionRules,
   InputError,
@@ -261,6 +263,29 @@ export async function login(app: ReturnType<typeof createApp>): Promise<string> 
   return (response.headers.get('set-cookie') ?? '').split(';')[0];
 }
 
+/** Un audio mp3 mínimo: pasa la firma de bytes de la biblioteca de sonidos. */
+export const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 1)]);
+
+/** La persona sube un tema desde la tarjeta de la pieza en preproducción, lo marca como su música y aprueba. */
+export async function approveWithMusic(ctx: Context, id: string): Promise<Item> {
+  const uploaded = await lifecycle.uploadMusic(ctx, id, 'Tema.mp3', new Response(MP3).body as ReadableStream);
+  lifecycle.chooseMusic(ctx, id, uploaded.music_options[uploaded.music_options.length - 1]);
+  return lifecycle.approve(ctx, id);
+}
+
+/**
+ * Corre la cola sobre una pieza nueva y, si queda en preproducción esperando música, la persona elige un tema,
+ * aprueba y la cola produce: el camino real de un reel hasta su primera versión.
+ */
+export async function produceNew(ctx: Context, id: string): Promise<Item> {
+  await ctx.queue.work();
+  const item = ctx.store.getItem(id) as Item;
+  if (item.status !== 'preproduccion' || !item.spec || !carriesMusic(item)) return item;
+  await approveWithMusic(ctx, id);
+  await ctx.queue.work();
+  return ctx.store.getItem(id) as Item;
+}
+
 /** Lleva una pieza nueva hasta revision o aprobada por transiciones reales. */
 export async function reach(
   ctx: Context,
@@ -269,7 +294,7 @@ export async function reach(
   scheduledAt = new Date(ctx.now().getTime() + 86400000).toISOString(),
 ): Promise<Item> {
   const pieza = lifecycle.create(ctx, input);
-  await ctx.queue.work();
+  await produceNew(ctx, pieza.id);
   if (status === 'revision') return ctx.store.getItem(pieza.id) as Item;
   return lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: scheduledAt });
 }

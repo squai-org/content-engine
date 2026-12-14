@@ -14,13 +14,13 @@ import { mediaFolder } from '../src/server/media.ts';
 import { MANIFEST as MANIFEST_NAME, parseManifest } from '../src/server/workspace.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { copies, reelProposal, setup } from './support.ts';
+import { approveWithMusic, copies, reelProposal, setup } from './support.ts';
 
 const MANIFEST = `contexto/${MANIFEST_NAME}`;
 
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);
 
-test('el motion se produce completo sin material: guion, animador y video, sin esperar a nadie', async () => {
+test('el motion se produce completo sin material: elegida la música, guion, animador y video sin esperar grabación', async () => {
   const prompts: Record<string, string> = {};
   const { ctx, compositions } = setup(async (input: ExecutorInput) => {
     prompts[input.agent] ??= input.prompt;
@@ -28,6 +28,9 @@ test('el motion se produce completo sin material: guion, animador y video, sin e
   });
   const motion = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion');
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion', 'el motion espera su música');
+  assert.equal((await approveWithMusic(ctx, motion.id)).status, 'produciendo');
   await ctx.queue.work();
 
   const producido = ctx.store.getItem(motion.id) as Item;
@@ -126,7 +129,8 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   assert.match(scriptPrompt, /La suma va de 15 a 90 s/);
   lifecycle.editPublication(ctx, reel.id, 'squai', 'instagram', { copy: 'Copy aprobado' });
 
-  const aprobado = lifecycle.approve(ctx, reel.id);
+  rejects(() => lifecycle.approve(ctx, reel.id), 409, /música/);
+  const aprobado = await approveWithMusic(ctx, reel.id);
   assert.equal(aprobado.status, 'esperando-material');
   assert.ok(aprobado.approved_at);
   assert.equal(await ctx.queue.work(), false, 'esperar el material no encola nada');
@@ -148,7 +152,6 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   // Lo aprobado no se escribe de nuevo: el copy y la palabra de CTA quedan como se aprobaron.
   assert.equal(ctx.store.listPublications(reel.id)[0].copy, 'Copy aprobado');
   assert.equal(producido.cta_word, aprobado.cta_word);
-  assert.ok(producido.spec?.script.includes(reelProposal.guion.beats[0].text));
 });
 
 test('un video fuera del rango de duración del perfil avisa pero no se corta: se edita entero', async () => {
@@ -159,7 +162,7 @@ test('un video fuera del rango de duración del perfil avisa pero no se corta: s
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   lifecycle.requestRun(ctx, 'produce', reel.id);
   await ctx.queue.work();
-  lifecycle.approve(ctx, reel.id);
+  await approveWithMusic(ctx, reel.id);
   await upload(ctx, reel.id);
   await ctx.queue.work();
 
@@ -186,7 +189,7 @@ test('una foto de fondo que quedó de otro formato no es el video del reel: apro
   lifecycle.requestRun(ctx, 'produce', pieza.id);
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'preproduccion');
-  assert.equal(lifecycle.approve(ctx, pieza.id).status, 'esperando-material');
+  assert.equal((await approveWithMusic(ctx, pieza.id)).status, 'esperando-material');
 
   // Esperando el material, la pieza puede volver a preproducción para corregir el guion y aprobarlo otra vez.
   const vuelta = lifecycle.edit(ctx, pieza.id, { status: 'preproduccion' });

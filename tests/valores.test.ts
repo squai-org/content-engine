@@ -8,7 +8,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { createApp } from '../src/server/app.ts';
-import { animation, guiones, login, reelProposal, setup, words } from './support.ts';
+import { animation, guiones, login, produceNew, reelProposal, setup, words } from './support.ts';
 
 const VIDEO = 'sistema-de-video.md';
 
@@ -35,7 +35,7 @@ test('el ritmo del guion sale del sistema de video del perfil: el valor del docu
   });
   setValue(ctx, 'guion.palabras_por_segundo', '2');
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.match(prompts[0], /1 s de entrada más el texto a 2 palabras por segundo, mínimo 3,5 s/);
   const beats = ctx.store.getItem(item.id)?.spec?.guion?.beats ?? [];
   // 1 s de entrada más 6 palabras a 2 por segundo, sobre el mínimo de 3,5 s.
@@ -57,7 +57,7 @@ test('el límite de palabras del gancho sale del documento: 6 pasan, 7 se rechaz
     });
     edit?.(ctx);
     const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-    await ctx.queue.work();
+    await produceNew(ctx, item.id);
     return { prompts, status: ctx.store.getItem(item.id)?.status };
   };
 
@@ -101,6 +101,10 @@ test('Archivos no guarda un bloque de valores mal formado o con un valor del tip
   const before = ctx.workspace.profile(SQUAI.id).read('bases', VIDEO) ?? '';
   const save = (content: string) =>
     app.request(`/api/files/bases/${VIDEO}`, { method: 'PUT', headers, body: JSON.stringify({ content }) });
+
+  const fractional = await save(before.replace(/^musica\.propuestas:.*$/m, 'musica.propuestas: 1,5'));
+  assert.equal(fractional.status, 400);
+  assert.match(((await fractional.json()) as { error: string }).error, /musica\.propuestas es un entero positivo/);
 
   const wrongType = await save(before.replace(/^guion\.palabras_por_segundo:.*$/m, 'guion.palabras_por_segundo: rápido'));
   assert.equal(wrongType.status, 400);
@@ -178,7 +182,7 @@ test('la actualización 115 escribe los valores iniciales en el sistema de video
 
   // Con los valores de la actualización el reel se produce: un beat dura máx(3,5; 1 + palabras / 1,5) s.
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   const beats = ctx.store.getItem(item.id)?.spec?.guion?.beats ?? [];
   assert.deepEqual(beats.map((beat) => beat.seconds), [5.3, 5, 5, 6, 5, 5, 7.7]);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
