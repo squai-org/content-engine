@@ -25,6 +25,7 @@ import {
   type MissingTemplate,
   needLabel,
   type ProfileIdentity,
+  PROFILES_DIR,
   profileDir,
   requiresCtaWord,
   SAFE_TOOLS,
@@ -412,9 +413,24 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   return created;
 }
 
+/** Solo agrega la lista de CTA marcadas. Conserva las demás claves y las listas ausentes de #117. */
+function migrateCtaWords(root: string, versioning: Versioning): void {
+  const profiles = join(root, PROFILES_DIR);
+  if (!existsSync(profiles)) return;
+  for (const profile of readdirSync(profiles, { withFileTypes: true })) {
+    if (!profile.isDirectory()) continue;
+    const file = taxonomyFile(profile.name);
+    const saved = readJson<Partial<Taxonomy> | null>(join(root, file), null);
+    if (!Array.isArray(saved?.ctas) || !saved.ctas.length || 'ctasWithWord' in saved) continue;
+    const migrated = { ...saved, ctasWithWord: saved.ctas };
+    writeVersioned(root, file, `${JSON.stringify(migrated, null, 2)}\n`, 'migracion', versioning);
+  }
+}
+
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
+  migrateCtaWords(root, versioning);
   ensureInitialFiles(root, versioning);
 
   /**
