@@ -28,6 +28,8 @@ export type {
   LogLevel,
   MediaInsight,
   MissingTemplate,
+  Music,
+  SoundLibrary,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
@@ -177,6 +179,12 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
     { method: 'POST', body: file },
   );
   return uploaded(response);
+}
+
+/** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
+export async function uploadMusic(file: File): Promise<void> {
+  const response = await fetch(`/api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+  await uploaded(response);
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */

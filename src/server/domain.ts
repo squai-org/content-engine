@@ -767,6 +767,14 @@ export type VersionOrigin =
   | 'copia';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
+/** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
+export type MusicTags = { title: string; mood: string; bpm: number | null; duration: number | null; source: string };
+/** Un tema de música de la biblioteca de sonidos, compartida entre perfiles. `file` es su asset en medios. */
+export type MusicTrack = MusicTags & { id: string; file: string; created_at: string };
+export type Music = MusicTrack & { url: string };
+export type SoundEffect = { name: string; url: string };
+/** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
+export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[] };
 export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
 export type FileVersion = {
