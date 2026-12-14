@@ -1,0 +1,43 @@
+/** Especificación técnica común a Instagram y LinkedIn. Tasas en bits/s, tamaño en bytes. */
+export const MAX_VIDEO_BITRATE = 25_000_000;
+export const MAX_VIDEO_BYTES = 300_000_000;
+export const AUDIO_BITRATE = 128_000;
+
+export type VideoInfo = {
+  width: number;
+  height: number;
+  codec: string;
+  profile: string;
+  pixelFormat: string;
+  fps: number;
+  bitrate: number;
+  audioCodec: string;
+  sampleRate: number;
+  audioBitrate: number;
+  faststart: boolean;
+  bytes: number;
+};
+
+export function fpsNumber(rate: string): number {
+  const [numerator, denominator = 1] = rate.split('/').map(Number);
+  return numerator / denominator;
+}
+
+/** Se conserva la fracción exacta de ffprobe, por ejemplo 30000/1001. */
+export function outputRate(source = ''): string {
+  const fps = fpsNumber(source);
+  return fps >= 23 && fps <= 60 ? source : '30';
+}
+
+export function verifyOutput(video: VideoInfo, fps: number): void {
+  if (video.width !== 1080 || video.height !== 1920) throw new Error('El video debe medir 1080×1920.');
+  if (video.codec !== 'h264' || video.profile !== 'High') throw new Error('El video debe usar H.264 High.');
+  if (video.pixelFormat !== 'yuv420p') throw new Error('El video debe usar yuv420p.');
+  if (video.fps !== fps) throw new Error(`El video debe tener ${fps} fps.`);
+  if (!(video.bitrate > 0 && video.bitrate <= MAX_VIDEO_BITRATE)) throw new Error('El video debe tener hasta 25 Mbps.');
+  if (video.audioCodec !== 'aac' || video.sampleRate !== 48000 || video.audioBitrate !== AUDIO_BITRATE) {
+    throw new Error('El video debe tener audio AAC a 48 kHz y 128 kbps.');
+  }
+  if (!video.faststart) throw new Error('El MP4 debe tener faststart.');
+  if (!(video.bytes > 0 && video.bytes <= MAX_VIDEO_BYTES)) throw new Error('El video debe pesar hasta 300 MB.');
+}

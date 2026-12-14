@@ -11,10 +11,12 @@ import {
   compositionData,
   gsapPath,
   localGsap,
+  type MediaTools,
   type Photos,
   type Renderer,
 } from './render.ts';
 import { templateMeta, type TemplateInfo } from './workspace.ts';
+import { outputRate } from './video-output.ts';
 
 /**
  * Template rendering: turns a template plus content into láminas or a video. The template's own
@@ -34,7 +36,13 @@ export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: strin
  */
 export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
 
-export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
+export type Engines = {
+  renderer: Renderer;
+  compose: Composer;
+  photos: Photos;
+  media: Pick<MediaTools, 'frameRate'>;
+  workspace: { tokens(): string };
+};
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
 /** Lo que deja un render: los assets de la versión y, en un reel animado, el frame clave de cada beat (rutas). */
 export type Rendered = { assets: string[]; frames: string[] };
@@ -120,6 +128,7 @@ export async function render(
   if (planned.engine === 'hyperframes') {
     assets = [files.video];
     const verified = await engines.compose({
+      fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
       template: template.html,
       tokens: engines.workspace.tokens(),
       data: planned.data,

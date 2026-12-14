@@ -3,10 +3,35 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { login, proposal, reach, setup } from './support.ts';
+import { login, proposal, reach, reelProposal, setup, standardVideo } from './support.ts';
 
 const ANA = { accountId: '2', username: 'ana.funda', avatar: '', token: 'tok-ana', expiresAt: null };
 const DAY = 86400000;
+
+async function scheduledVideo() {
+  const env = setup(async () => structuredClone(reelProposal));
+  const { ctx, instagram, clock } = env;
+  instagram.connected = true;
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  ctx.store.saveChannel('ana', 'linkedin', ANA);
+  const item = await reach(ctx, 'aprobada', { title: 'Video', format: 'reel' });
+  ctx.store.addPublication(item.id, 'ana', 'linkedin', { copy: 'Video de Ana', first_comment: '' });
+  clock.advance(DAY + 60000);
+  return { ...env, item };
+}
+
+test('un video fuera de la salida estándar queda en error antes de llegar a Instagram y LinkedIn', async () => {
+  const { ctx, instagram, linkedin, item } = await scheduledVideo();
+  ctx.media.inspectVideo = async () => ({ ...standardVideo, width: 720 });
+  await lifecycle.publishDue(ctx);
+  assert.deepEqual([instagram.published, linkedin.published], [[], []]);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+  assert.match(ctx.store.getItem(item.id)?.error ?? '', /1080×1920/);
+  for (const publication of ctx.store.listPublications(item.id)) {
+    assert.equal(publication.status, 'error');
+    assert.match(publication.error ?? '', /1080×1920/);
+  }
+});
 
 /** Una pieza aprobada de squai que también sale en el Instagram de Ana, con su propio copy. */
 async function twoChannels() {
@@ -22,6 +47,50 @@ async function twoChannels() {
 function states(ctx: ReturnType<typeof setup>['ctx'], id: string) {
   return ctx.store.listPublications(id).map(({ profile_id, status }) => [profile_id, status]);
 }
+
+test('salida estándar también para versiones anteriores con un MOV aprobado', async () => {
+  const { ctx, instagram, linkedin, item } = await scheduledVideo();
+  ctx.store.updateItem(item.id, { assets: [`${item.id}/anterior.mov`] });
+  await lifecycle.publishDue(ctx);
+  assert.deepEqual([instagram.published, linkedin.published], [[], []]);
+  assert.match(ctx.store.getItem(item.id)?.error ?? '', /MP4/);
+});
+
+test('salida estándar comprobada sobre el archivo de la versión en cada reintento hasta que cumple', async () => {
+  const { ctx, instagram, linkedin, item, compositions } = await scheduledVideo();
+  const invalid: [Partial<typeof standardVideo>, RegExp][] = [
+    [{ codec: 'hevc' }, /H\.264/],
+    [{ profile: 'Main' }, /High/],
+    [{ pixelFormat: 'yuv444p' }, /yuv420p/],
+    [{ fps: 60 }, /30 fps/], // Animado, sin material.
+    [{ bitrate: 25_000_001 }, /25 Mbps/],
+    [{ audioCodec: 'mp3' }, /AAC/],
+    [{ sampleRate: 44100 }, /48 kHz/],
+    [{ audioBitrate: 192000 }, /128 kbps/],
+    [{ faststart: false }, /faststart/],
+    [{ bytes: 300_000_001 }, /300 MB/],
+  ];
+  const retry = () => {
+    for (const channel of ctx.store.listPublications(item.id)) {
+      lifecycle.retryPublication(ctx, item.id, channel.profile_id, channel.network);
+    }
+  };
+  for (const [fields, reason] of invalid) {
+    ctx.media.inspectVideo = async () => ({ ...standardVideo, ...fields });
+    await lifecycle.publishDue(ctx);
+    assert.match(ctx.store.getItem(item.id)?.error ?? '', reason);
+    retry();
+  }
+  ctx.media.inspectVideo = async (path) => {
+    assert.equal(path, compositions[0].path);
+    return standardVideo;
+  };
+  await lifecycle.publishDue(ctx);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'publicada');
+  for (const network of [instagram, linkedin]) {
+    assert.deepEqual(network.published.map((request) => request.files), [[compositions[0].path]]);
+  }
+});
 
 test('programador: con dos canales publica en cada uno con su copy y la pieza queda publicada', async () => {
   const { ctx, clock, instagram, item } = await twoChannels();

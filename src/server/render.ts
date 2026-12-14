@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
+import type { VideoInfo } from './video-output.ts';
 import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
@@ -29,6 +30,7 @@ export type CompositionData = {
  * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
  */
 export type CompositionJob = {
+  fps: string;
   template: string;
   /** Los tokens del perfil dueño de la plantilla: sus colores y fuentes. */
   tokens: string;
@@ -45,6 +47,8 @@ export type { Face, FrameInstant };
 /** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
 export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 export type MediaTools = {
+  frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
+  inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden. */
@@ -66,7 +70,6 @@ export class CompositionErrors extends Error {
   }
 }
 
-export const VIDEO_FPS = 30;
 const FONT_WAIT_MS = 8000;
 /** Lo que puede diferir la duración del timeline de la del guion sin contar como error (redondeo de los beats). */
 const DURATION_TOLERANCE = 0.05;
