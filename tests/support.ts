@@ -158,6 +158,11 @@ export const animation = {
   composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
 };
 
+export const standardVideo = {
+  width: 1080, height: 1920, codec: 'h264', profile: 'High', pixelFormat: 'yuv420p', fps: 30,
+  bitrate: 25_000_000, audioCodec: 'aac', sampleRate: 48000, audioBitrate: 128000, faststart: true, bytes: 300_000_000,
+};
+
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
@@ -219,6 +224,8 @@ export function setup(
     },
     photos: ports.photos ?? (async () => PHOTO),
     media: {
+      inspectVideo: async () => standardVideo,
+      frameRate: async () => '30/1',
       normalize: async () => 20,
       transcribe: async () => transcript,
       // Los frames marcados, donde el motor los dejaría, sin caras.

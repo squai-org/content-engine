@@ -23,6 +23,7 @@ import {
   type ItemView,
   type Job,
   hasRecordedVideo,
+  isVideo,
   isNetwork,
   NETWORK_LABEL,
   type Network,
@@ -40,6 +41,7 @@ import {
 import * as channels from './channels.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
+import { fpsNumber, outputRate, verifyOutput } from './video-output.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'revision', 'error'],
@@ -414,6 +416,16 @@ export async function publishDue(ctx: Context): Promise<void> {
     if (!due.length) continue;
     const stale = now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS;
     const publishing = stale ? item : enter(ctx, item, 'publicando');
+    const files = publishing.assets.map(media.path);
+    const verify = async () => {
+      for (const path of files) {
+        if (!isVideo(path)) continue;
+        if (!/\.mp4$/i.test(path)) throw new Error('La salida estándar de video requiere un archivo MP4.');
+        const source = hasRecordedVideo(publishing) ? await ctx.media.frameRate(media.path(publishing.footage)) : undefined;
+        verifyOutput(await ctx.media.inspectVideo(path), fpsNumber(outputRate(source)));
+      }
+    };
+    let verified: Promise<void> | undefined;
     for (const { publication, channel } of due) {
       if (stale) {
         publicationFailed(ctx, item, publication, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
@@ -424,13 +436,14 @@ export async function publishDue(ctx: Context): Promise<void> {
         attempts: publication.attempts + 1,
       });
       try {
+        await (verified ??= verify());
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
           title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
           mediaUrls: publishing.assets.map(media.publicUrl),
-          files: publishing.assets.map(media.path),
+          files,
         });
         publicationDone(ctx, publishing, publication, result);
       } catch (error) {

@@ -49,6 +49,10 @@ _Avoid_: template (en prosa), diseño, tema
 Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
+**Salida estándar**:
+El MP4 que se renderiza una vez para Instagram y LinkedIn. Mide 1080×1920 y usa H.264 High, yuv420p y bitrate variable de hasta 25 Mbps. Conserva los fps del material entre 23 y 60 inclusive. Fuera de ese rango o sin grabación usa 30 fps. Lleva audio AAC a 48 kHz y 128 kbps, el índice al principio (`faststart`) y pesa hasta 300 MB. El servidor verifica el archivo antes de publicarlo. Si falla, deja la pieza en error con el motivo.
+_Avoid_: máster, versión 4K
+
 **Medios de la pieza**:
 Los archivos de una pieza: su material (el video grabado o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
