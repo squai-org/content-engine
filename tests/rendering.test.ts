@@ -38,6 +38,7 @@ function ports(verdicts: Verification[] = []) {
   return {
     rendered,
     composed,
+    media: { frameRate: async () => '30/1' },
     renderer: async (jobs: RenderJob[]) => {
       rendered.push(...jobs);
     },
@@ -131,6 +132,22 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
     render(broken, template(html('hyperframes', 'reel')), { service: 'One', ...reel }, files),
     (error) => error instanceof CompositionErrors && error.errors.length === 2 && /boom/.test(error.errors[0]),
   );
+});
+
+test('la salida estándar conserva los fps del material entre 23 y 60, incluidas fracciones', async () => {
+  const video = template(html('hyperframes', 'reel', '<meta name="footage" content="si">'));
+  const built = buildEdit(
+    { duration: 20, words: transcript },
+    { trim: { start: 0, end: 15 }, fixes: [], emphasis: [], hook: '', cta: '', moments: [] },
+  );
+  for (const [source, fps] of [
+    ['23/1', '23/1'], ['30000/1001', '30000/1001'], ['25/1', '25/1'], ['60/1', '60/1'],
+    ['22/1', '30'], ['120/1', '30'], ['0/0', '30'],
+  ]) {
+    const engines = { ...ports(), media: { frameRate: async () => source } };
+    await render(engines, video, { service: '', footage: { ...built, start: 0, path: 'material.mp4' } }, files);
+    assert.deepEqual(engines.composed.map((job) => job.fps), [fps]);
+  }
 });
 
 test('un video grabado se compone sobre su material con la edición', async () => {

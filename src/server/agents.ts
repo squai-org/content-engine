@@ -1341,7 +1341,7 @@ async function propose<T extends Proposal>(
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
   const { ctx } = run;
   const video = await lifecycle.normalizeFootage(ctx, item, (source, target) => {
-    log(run, 'step', 'Preparando el video', 'Se convierte a 1080×1920, 30 fps.');
+    log(run, 'step', 'Preparando el video', 'Se prepara a 1080×1920 con los fps del material entre 23 y 60.');
     return logged(run, 'normalizar.error', 'No se preparó el video', () =>
       ctx.media.normalize(source, target, run.signal),
     );

@@ -5,6 +5,7 @@ import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
 import { type Account, type Channel, InputError } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
+import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
 
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
@@ -27,34 +28,6 @@ const MAX_PAGES = 300;
 const MAX_MB = 100;
 
 type Payload = Record<string, unknown>;
-
-/**
- * La duración de un MP4 en segundos, leída de la caja `mvhd` dentro de `moov`, o null si el archivo no la
- * tiene. Una caja empieza con su tamaño (32 bits; 1 = 64 bits a continuación; 0 = hasta el final) y su tipo.
- */
-function mp4Seconds(bytes: Buffer): number | null {
-  const box = (type: string, start: number, end: number) => {
-    for (let at = start; at + 8 <= end; ) {
-      let size = bytes.readUInt32BE(at);
-      let header = 8;
-      if (size === 1 && at + 16 <= end) [size, header] = [Number(bytes.readBigUInt64BE(at + 8)), 16];
-      else if (size === 0) size = end - at;
-      if (size < header) return null;
-      if (bytes.toString('latin1', at + 4, at + 8) === type) return { start: at + header, end: Math.min(at + size, end) };
-      at += size;
-    }
-    return null;
-  };
-  const moov = box('moov', 0, bytes.length);
-  const mvhd = moov && box('mvhd', moov.start, moov.end);
-  if (!mvhd) return null;
-  // Versión 0: fechas de 32 bits, escala en el byte 12 y duración de 32 bits; versión 1: de 64 bits, escala en el 20.
-  const long = bytes[mvhd.start] === 1;
-  if (mvhd.end - mvhd.start < (long ? 32 : 20)) return null;
-  const scale = bytes.readUInt32BE(mvhd.start + (long ? 20 : 12));
-  const duration = long ? Number(bytes.readBigUInt64BE(mvhd.start + 24)) : bytes.readUInt32BE(mvhd.start + 16);
-  return scale ? duration / scale : null;
-}
 
 /** «2 s», «2,6 s» o «30 min 0,5 s». */
 function length(seconds: number): string {
