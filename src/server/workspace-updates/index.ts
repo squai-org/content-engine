@@ -3,7 +3,8 @@ import { valoresDelGuion } from './115-valores-del-guion.ts';
 import { valoresDelDiseno } from './116-valores-del-diseno.ts';
 import { reglasEnSkills } from './117-reglas-en-skills.ts';
 import { duracionPorFormato } from './120-duracion-por-formato.ts';
+import { motion } from './121-motion.ts';
 import { bibliotecaDeSonidos } from './122-biblioteca-de-sonidos.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, bibliotecaDeSonidos];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos];

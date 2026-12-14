@@ -336,6 +336,32 @@ function dropColumns(db: DatabaseSync, table: string, names: string[]): void {
   }
 }
 
+/**
+ * La marca de que los reels animados de antes ya pasaron a motion. Se migra una sola vez: después, un reel sin
+ * video es uno que espera su grabación.
+ */
+export const MOTION_MIGRATION = 'migracion:motion';
+
+/** Un reel sin video grabado (vacío o con una foto de otro formato) era un reel animado: ahora es un motion. */
+const ANIMATED_REEL = "format = 'reel' AND (footage = '' OR lower(footage) GLOB '*.jpg' OR lower(footage) GLOB '*.jpeg' OR lower(footage) GLOB '*.png' OR lower(footage) GLOB '*.webp')";
+
+/** Los reels animados de antes, y los aprendizajes de su formato que salieron de ellos, pasan a motion. */
+function migrateMotion(db: DatabaseSync): void {
+  if (db.prepare('SELECT 1 FROM settings WHERE key = ?').get(MOTION_MIGRATION)) return;
+  db.exec('BEGIN');
+  try {
+    const animated = (db.prepare(`SELECT id FROM items WHERE ${ANIMATED_REEL}`).all() as Row[]).map((row) => String(row.id));
+    db.exec(`UPDATE items SET format = 'motion' WHERE ${ANIMATED_REEL}`);
+    const learning = db.prepare("UPDATE learnings SET scope_value = 'motion' WHERE scope = 'formato' AND scope_value = 'reel' AND item_id = ?");
+    for (const id of animated) learning.run(id);
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(MOTION_MIGRATION, new Date().toISOString());
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 /** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
 const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 
@@ -402,6 +428,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   for (const row of db.prepare('SELECT id FROM profiles').all() as Row[]) {
     keep.run(planningKey(row.id as string), JSON.stringify(LEGACY_PLANNING));
   }
+  migrateMotion(db);
   const now = () => clock().toISOString();
 
   /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */

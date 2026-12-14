@@ -128,7 +128,6 @@ function hyperframesCli(): string {
 }
 
 const HYPERFRAMES_ENV = { HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_SKIP_SKILLS: '1' };
-const MAX_FOOTAGE_SECONDS = 180;
 
 /** El Chromium sin interfaz que usan HyperFrames y las marcas de los frames: el de la config o el de Playwright. */
 function headlessShell(config: Config): string | undefined {
@@ -147,7 +146,6 @@ export function mediaTools(config: Config): MediaTools {
         [
           '-y', '-hide_banner',
           '-i', source,
-          '-t', String(MAX_FOOTAGE_SECONDS),
           '-map', '0:v:0', '-map', '0:a:0?',
           '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
           '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '30',

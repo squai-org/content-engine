@@ -38,6 +38,7 @@ import {
   type Guion,
   type GuionRules,
   guionRules,
+  guionText,
   decimal,
   durationKey,
   withTargetSeconds,
@@ -259,8 +260,11 @@ const reelRevisionSchema = (rules: GuionRules) => ({
   additionalProperties: false,
 });
 
-/** Un reel animado se produce con guion; el resto de las piezas sin video grabado, con láminas. */
-const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVideo(item);
+/**
+ * La pieza se escribe con un guion por beats: el motion, que se anima desde él, y el reel que todavía espera su
+ * video, cuyo guion es lo que la persona graba. Las demás piezas sin video grabado van con láminas.
+ */
+const animatesGuion = (item: Item) => item.format === 'motion' || (item.format === 'reel' && !hasRecordedVideo(item));
 
 /** Las reglas del guion del motion de la pieza: las del sistema de video de su perfil dueño. */
 function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
@@ -790,12 +794,20 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
+    approvedGuionBrief(item),
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+/** El guion aprobado en la preproducción que la persona leyó al grabar: el plan de edición parte de él. */
+function approvedGuionBrief(item: Item): string {
+  if (!item.approved_at || !item.spec) return '';
+  const text = guionText(item.spec).trim();
+  return text ? `Guion aprobado que la persona leyó al grabar; el copy y la palabra de CTA ya están aprobados:\n${text}` : '';
 }
 
 function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript): string {
@@ -889,13 +901,19 @@ ${latest.content.slice(0, MAX_RESULT_CHARS)}
 }
 
 /**
- * Los formatos que el planner puede proponer al perfil: los visuales que tienen template suyo para producirse
- * sin video grabado. El texto, solo de LinkedIn, se crea a mano.
+ * Los formatos que el planner puede proponer al perfil: los visuales que tienen template suyo. El texto, solo de
+ * LinkedIn, se crea a mano.
  */
 function plannableFormats(files: ProfileFiles): Format[] {
-  const missing = files.missingTemplates().filter((need) => !need.footage);
+  const missing = files.missingTemplates();
   return FORMATS.filter((format) => isVisual(format) && !missing.some((need) => need.format === format));
 }
+
+/** Lo que distingue al planner un formato de video de otro: quién pone el material. */
+const FORMAT_NOTES: Partial<Record<Format, string>> = {
+  reel: 'reel (lo graba la persona a cámara con el guion aprobado)',
+  motion: 'motion (video animado que producen los agentes, sin grabación)',
+};
 
 /** Lo que el planner tiene en cuenta de un perfil: el perfil, sus archivos y los canales que sus ideas pueden activar. */
 type PlanTarget = { profile: Profile; files: ProfileFiles; channels: Channel[] };
@@ -948,7 +966,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Ganchos: ${list(taxonomy.hooks)}.`,
     `Situaciones: ${list(taxonomy.situations)}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
-    `Formatos: ${plannableFormats(files).join(', ') || 'ninguno'}.`,
+    `Formatos: ${plannableFormats(files).map((format) => FORMAT_NOTES[format] ?? format).join(', ') || 'ninguno'}.`,
     durationBrief(files),
     `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
@@ -962,13 +980,17 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
   ].filter(Boolean).join('\n\n');
 }
 
-/** Lo que el planner sabe de la duración de un reel: el rango del sistema de video del perfil. */
+/** Lo que el planner sabe de la duración de cada formato de video: el rango del sistema de video del perfil. */
 function durationBrief(files: ProfileFiles): string {
   const values = files.values(SISTEMA_DE_VIDEO);
-  const key = durationKey({ format: 'reel', footage: '' });
-  if (!key || !values.has(key)) return '';
-  const { min, max } = values.range(key);
-  return `En target_seconds de cada reel propone su duración objetivo en segundos, entre ${decimal(min)} y ${decimal(max)}; en los demás formatos, null.`;
+  const ranges = FORMATS.flatMap((format) => {
+    const key = durationKey({ format, footage: '' });
+    if (!key || !values.has(key)) return [];
+    const { min, max } = values.range(key);
+    return [`${format}, entre ${decimal(min)} y ${decimal(max)}`];
+  });
+  if (!ranges.length) return '';
+  return `En target_seconds de cada pieza de video propone su duración objetivo en segundos: ${ranges.join('; ')}. En los demás formatos, null.`;
 }
 
 /** La duración objetivo que propuso el planner, llevada al rango del formato; null si la pieza no es de video. */
@@ -1377,7 +1399,11 @@ async function askEdit(run: Run, item: Item, transcript: Transcript, revising: b
 async function editFootage(run: Run, item: Item, revising: boolean, approved?: EditProposal): Promise<{ updated: Item; output: EditProposal }> {
   const { ctx } = run;
   const { video, transcript } = await prepareFootage(run, item);
-  const output = approved ?? (await askEdit(run, item, transcript, revising));
+  const plan = approved ?? (await askEdit(run, item, transcript, revising));
+  // El video llegó después de aprobar la preproducción: el plan es nuevo, el copy y la palabra de CTA son los aprobados.
+  const output = !approved && !revising && item.iteration === 0 && item.approved_at
+    ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
+    : plan;
   const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
 
   const template = withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(output.template ?? '', { format: 'reel', footage: true }));

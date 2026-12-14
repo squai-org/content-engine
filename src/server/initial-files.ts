@@ -89,7 +89,7 @@ export const INITIAL_FILES: Record<string, string> = {
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
-Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`story\`) o \`reel-grabado\`. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
+Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`motion\`, \`story\`) o \`reel-grabado\`. Con \`reel\` el productor escribe el guion que la persona va a grabar. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
 
 ## planner
 
@@ -99,17 +99,19 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 
 - todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
 - reel: sistema-de-video.md
+- motion: sistema-de-video.md
 - reel-grabado: sistema-de-video.md
 
 ## revisor
 
 - todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
 - reel: sistema-de-video.md
+- motion: sistema-de-video.md
 - reel-grabado: sistema-de-video.md
 
 ## animador
 
-- reel: sistema-de-video.md, aprendizajes.md, animador-reel
+- motion: sistema-de-video.md, aprendizajes.md, animador-reel
 `,
   [`${squai}/estrategia.md`]: base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
   ...profileFiles(SQUAI.id),

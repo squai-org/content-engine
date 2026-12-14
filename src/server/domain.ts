@@ -1,6 +1,7 @@
 export const STATUSES = [
   'idea',
   'preproduccion',
+  'esperando-material',
   'produciendo',
   'revision',
   'ajustes',
@@ -14,17 +15,21 @@ export type Status = (typeof STATUSES)[number];
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
 
-export const FORMATS = ['post', 'carrusel', 'reel', 'story', 'texto'] as const;
+/** `reel`: el video que graba la persona; `motion`: el video animado que producen los agentes sin grabación. */
+export const FORMATS = ['post', 'carrusel', 'reel', 'motion', 'story', 'texto'] as const;
 export type Format = (typeof FORMATS)[number];
+
+/** El formato sale como video: el reel grabado y el motion. */
+export const isVideoFormat = (format: Format): boolean => format === 'reel' || format === 'motion';
 
 /** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
 export const isVisual = (format: Format): boolean => format !== 'texto';
 
-/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+/** Un formato para el que no hay plantilla utilizable; `footage` es la de video grabado (el reel). */
 export type MissingTemplate = { format: Format; footage: boolean };
 
 /**
- * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (reel); con
+ * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (el reel); con
  * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
@@ -173,16 +178,26 @@ const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test
 export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   item.format === 'post' && isBackdropFile(item.footage);
 
-/** Un reel con video grabado: se edita en lugar de animarse desde el guion. */
+/** Un reel con su video grabado ya subido: se edita sobre ese video. */
 export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
 
-/** El material que la persona aporta a la pieza: hoy, el video grabado de un reel. */
+/** El material que la persona aporta a la pieza: el video grabado del reel. */
 export type MaterialNeed = 'video';
 
-/** El material que necesita la pieza, o null si se produce sin material de la persona. */
+/**
+ * El material que necesita la pieza, o null si se produce sin material de la persona. Es la única fuente de esa
+ * decisión: el reel siempre se graba; el motion, el post, el carrusel, la story y el texto no esperan material.
+ */
 export const materialNeed = (item: Pick<Item, 'format' | 'footage'>): MaterialNeed | null =>
-  hasRecordedVideo(item) ? 'video' : null;
+  item.format === 'reel' ? 'video' : null;
+
+/**
+ * Le falta a la pieza el material que necesita. Cuenta solo el del tipo pedido: una foto de fondo que quedó de
+ * otro formato no es el video del reel.
+ */
+export const missingMaterial = (item: Pick<Item, 'format' | 'footage'>): boolean =>
+  materialNeed(item) === 'video' && !hasRecordedVideo(item);
 
 /**
  * La preproducción es obligatoria cuando la pieza necesita material: nadie graba ni se edita su video sin
@@ -192,12 +207,12 @@ export const preproductionRequired = (item: Pick<Item, 'format' | 'footage'>): b
 
 /** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
 export const durationKey = (item: Pick<Item, 'format' | 'footage'>): string | null =>
-  item.format !== 'reel' ? null : hasRecordedVideo(item) ? 'duracion.reel-grabado' : 'duracion.motion';
+  item.format === 'reel' ? 'duracion.reel-grabado' : item.format === 'motion' ? 'duracion.motion' : null;
 
-/** La plantilla que necesita producir la pieza. */
+/** La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. */
 export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
   format: item.format,
-  footage: hasRecordedVideo(item),
+  footage: item.format === 'reel',
   backdrop: hasBackdrop(item),
 });
 
@@ -852,10 +867,10 @@ export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /**
- * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel como video y el carrusel como
+ * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel y el motion como video y el carrusel como
  * documento PDF. Una story nunca sale ahí.
  */
-const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'carrusel'];
+const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'motion', 'carrusel'];
 
 /** La red admite el formato: Instagram todos menos el texto y LinkedIn los suyos. */
 export function formatFits(format: Format, network: Network): boolean {
@@ -971,6 +986,10 @@ const FORMAT_ALIASES: Record<string, Format> = {
   stories: 'story',
   video: 'reel',
   reels: 'reel',
+  animado: 'motion',
+  animacion: 'motion',
+  'animación': 'motion',
+  'reel animado': 'motion',
 };
 
 export function normalizeFormat(value: unknown): Format | null {

@@ -15,6 +15,7 @@ import {
   decimal,
   durationKey,
   guionRules,
+  missingMaterial,
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
@@ -100,6 +101,8 @@ function fireAutomations(ctx: Context, item: Item): void {
   for (const hook of automations.onStatus(ctx.store, item.status)) {
     const current = ctx.store.getItem(item.id);
     if (!current || !RUNNABLE_FROM[hook.action].includes(current.status)) continue;
+    // Una idea que espera material de la persona (un reel sin video) no se produce sola: la persona la preproduce.
+    if (current.status === 'idea' && missingMaterial(current)) continue;
     // La de preproducción aprueba, no encola: se decide al terminar de preproducir (recordPreproduction).
     if (current.status === 'preproduccion') continue;
     // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
@@ -147,6 +150,10 @@ function queueRun(
   }
   const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
+  // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
+  if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
+    throw new LifecycleError('La pieza espera su material: sube el video para producirla.', 409);
+  }
   const job = ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, runningStatus(action, item));
   return job;
@@ -160,11 +167,11 @@ export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): 
 }
 
 /**
- * La etapa que sigue a una preproducción aprobada. Hoy siempre produciendo; esperar el material de la persona
- * se decide aquí.
+ * La etapa que sigue a una preproducción aprobada: esperando material si a la pieza le falta el que necesita
+ * (el video del reel), si no produciendo.
  */
-function approvedStage(_item: Item): Status {
-  return 'produciendo';
+function approvedStage(item: Item): Status {
+  return missingMaterial(item) ? 'esperando-material' : 'produciendo';
 }
 
 /** Deja la preproducción aprobada, con quién la aprobó en el historial. */
@@ -251,6 +258,8 @@ export function editPreproduction(ctx: Context, id: string, edit: PreproductionE
 const HUMAN_MOVES: Record<Status, Status[]> = {
   idea: [],
   preproduccion: [],
+  // Esperando el material, la persona puede volver a corregir el guion (y aprobarlo de nuevo) o dejarla en idea.
+  'esperando-material': ['idea', 'preproduccion'],
   produciendo: [],
   revision: ['ajustes', 'aprobada'],
   ajustes: [],
@@ -261,7 +270,8 @@ const HUMAN_MOVES: Record<Status, Status[]> = {
   error: ['idea', 'preproduccion', 'revision', 'aprobada'],
 };
 
-const CONTENT_LOCKED: Status[] = ['produciendo', 'ajustes', 'publicando', 'publicada'];
+/** Lo aprobado no se toca mientras espera su material: para cambiarlo, la pieza vuelve a preproducción. */
+const CONTENT_LOCKED: Status[] = ['esperando-material', 'produciendo', 'ajustes', 'publicando', 'publicada'];
 const DATE_LOCKED: Status[] = ['publicando', 'publicada'];
 
 export type Changes = ItemPatch & { status?: Status };
@@ -809,7 +819,8 @@ export async function recordVersion(
 
 /**
  * Deja el video grabado de un reel listo para editar y devuelve su asset. Solo lo normaliza la
- * primera vez: después la pieza ya apunta al video normalizado y el original se descarta.
+ * primera vez: después la pieza ya apunta al video normalizado y el original se descarta. El video se usa
+ * entero: si dura fuera del rango del perfil, la pieza avisa; solo los límites de cada red lo bloquean.
  */
 export async function normalizeFootage(
   ctx: Context,
@@ -819,8 +830,16 @@ export async function normalizeFootage(
   const media = mediaFolder(ctx.config);
   const video = media.footage(item.id);
   if (item.footage === video) return video;
-  await media.normalizeFootage(item.id, item.footage, normalize);
+  const seconds = await media.normalizeFootage(item.id, item.footage, normalize);
   ctx.store.updateItem(item.id, { footage: video });
+  const range = durationRange(ctx, item);
+  if (range && (seconds < range.min || seconds > range.max)) {
+    ctx.store.addEvent(
+      item.id,
+      'aviso',
+      `El video dura ${decimal(Math.round(seconds * 10) / 10)} s, fuera del rango de ${decimal(range.min)} a ${decimal(range.max)} s del ${item.format}: se usa entero.`,
+    );
+  }
   media.discard(item.footage);
   return video;
 }
@@ -837,8 +856,11 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   const spec = item.iteration === 0 && item.spec?.edit ? { ...item.spec, edit: undefined } : item.spec;
   ctx.store.updateItem(id, { footage, spec });
   ctx.store.addEvent(id, 'material', 'Video grabado subido');
+  // Con el material que esperaba, la pieza aprobada pasa a producirse sola.
   const current = ctx.store.getItem(id);
-  if (current && RUNNABLE_FROM.produce.includes(current.status)) tryQueueRun(ctx, 'produce', current);
+  if (current && (RUNNABLE_FROM.produce.includes(current.status) || current.status === 'esperando-material')) {
+    tryQueueRun(ctx, 'produce', current);
+  }
   return ctx.store.getItem(id) as Item;
 }
 

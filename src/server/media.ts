@@ -211,10 +211,11 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
       id: string,
       source: string,
       normalize: (source: string, target: string) => Promise<number>,
-    ): Promise<void> {
+    ): Promise<number> {
       rmSync(transcriptPath(id), { force: true });
       const duration = await normalize(path(source), path(footage(id)));
       writeFileSync(transcriptPath(id), JSON.stringify({ duration, words: null } satisfies CachedTranscript));
+      return duration;
     },
 
     /** The transcript of the normalized footage; `transcribe` runs only when it is not cached yet. */

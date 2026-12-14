@@ -19,6 +19,8 @@ import {
   EFFORTS,
   FORMATS,
   isVisual,
+  isVideoFormat,
+  templateNeed,
   type FileVersion,
   type Format,
   InputError,
@@ -563,32 +565,34 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /**
      * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
-     * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+     * foto. El motion solo se hace con un marco (las de antes lo declaran como reel); el reel grabado, con una
+     * plantilla de video que no lo es.
      */
     function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
+      const video = isVideoFormat(format);
       return list('templates')
         .map(templateInfo)
         .filter(
           (info): info is TemplateInfo =>
-            (info?.formats.includes(format) ?? false) &&
-            info?.footage === footage &&
-            (!info?.photo || format === 'post') &&
-            (!backdrop || info?.photo === true) &&
-            (format === 'reel') === (info?.engine === 'hyperframes') &&
-            (format !== 'reel' || info?.marco === !footage),
+            info !== null &&
+            (info.formats.includes(format) || (format === 'motion' && info.formats.includes('reel'))) &&
+            info.footage === footage &&
+            (!info.photo || format === 'post') &&
+            (!backdrop || info.photo === true) &&
+            video === (info.engine === 'hyperframes') &&
+            (!video || info.marco === (format === 'motion')),
         );
     }
 
     /**
-     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
-     * dos veces: sin video grabado (animado desde el guion) y con video grabado. El texto no lleva plantilla.
+     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel pide
+     * la de video grabado; el motion, un marco. El texto no lleva plantilla.
      */
     function missingTemplates(): MissingTemplate[] {
-      return FORMATS.filter(isVisual).flatMap((format) =>
-        (format === 'reel' ? [false, true] : [false])
-          .filter((footage) => templatesFor({ format, footage }).length === 0)
-          .map((footage) => ({ format, footage })),
-      );
+      return FORMATS.filter(isVisual)
+        .map((format) => templateNeed({ format, footage: '' }))
+        .filter((need) => templatesFor(need).length === 0)
+        .map(({ format, footage = false }) => ({ format, footage }));
     }
 
     /** El índice del histórico del perfil: apunta al último research y lista todos, del más nuevo al más viejo. */
