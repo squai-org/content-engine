@@ -79,7 +79,7 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
   assert.equal(result.label, 'antes');
   assert.deepEqual(
     { id: piece.id, violations: piece.violations, costUsd: piece.costUsd, durationMs: piece.durationMs, error: piece.error },
-    { id: 'post-a', violations: ['Un post o story necesita exactamente una lámina.'], costUsd: 0.05, durationMs: 2000, error: null },
+    { id: 'post-a', violations: ['Un post necesita exactamente una lámina.'], costUsd: 0.05, durationMs: 2000, error: null },
   );
   // El agente real recibe lo mismo que en producción: el prompt de la pieza más el contrato.
   assert.match(seen[0].prompt, /La IA no piensa por ti/);

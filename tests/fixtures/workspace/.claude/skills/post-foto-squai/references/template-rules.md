@@ -32,7 +32,7 @@ El template es `templates/post-foto-squai.html`. Todo lo de esta página es fijo
 | Learn | dorado `#f9c24d` |
 | One | pervinca `#8a8ef9` |
 
-- **Un solo resaltado por título, de 1 a 3 palabras**: la que lleva la idea o el dolor. El servidor rechaza el título sin resaltado, con dos o con uno de más de tres palabras.
+- **Resaltado del título**: lo que lleva la idea o el dolor. Cuántos y de cuántas palabras lo dice el bloque de valores de `sistema-de-diseno.md` (llega en el mensaje); el servidor rechaza el título que no lo cumple.
 
 ## Scrim (capa oscura)
 Dos capas: una vertical fija y una horizontal que cambia con `align`.

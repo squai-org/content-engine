@@ -25,7 +25,9 @@ import {
   CAPTION_BAND,
   compositionViolations,
   conversionsSummary,
-  CTA_WORD_WINDOW,
+  designBrief,
+  designRules,
+  type DesignRules,
   ctaWordViolations,
   type EditPlan,
   FIGURES_EVENT,
@@ -47,6 +49,7 @@ import {
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeGuion,
+  SISTEMA_DE_DISENO,
   SISTEMA_DE_VIDEO,
   normalizeNewItem,
   normalizePlan,
@@ -70,6 +73,7 @@ import {
   FinalError,
   hasRecordedVideo,
   highlightViolations,
+  visualEmojiViolations,
   photoViolations,
   slideViolations,
   rankedLine,
@@ -258,6 +262,17 @@ const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVide
 /** Las reglas del guion del motion de la pieza: las del sistema de video de su perfil dueño. */
 function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
   return guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO));
+}
+
+/** Las reglas de copy y láminas de la pieza: las del sistema de diseño de su perfil dueño. */
+function designRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): DesignRules {
+  return designRules(owner(ctx, item).values(SISTEMA_DE_DISENO));
+}
+
+/** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
+function designBriefOf(ctx: Pick<Context, 'workspace'>, item: Item): string {
+  const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
+  return designBrief(item.format, designRulesOf(ctx, item), photo);
 }
 
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
@@ -469,8 +484,8 @@ function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFile
 }
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
-function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
-  return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
+function recentCtaWords(ctx: Pick<Context, 'store' | 'workspace'>, item: Item): string[] {
+  return ctx.store.recentCtaWords(item.id, designRulesOf(ctx, item).ctaWordWindow);
 }
 
 /** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */
@@ -534,7 +549,7 @@ function rulesBrief(item: Item): string {
   return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, bases/perfiles/<perfil>/ficha.md (el perfil del canal) o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
 }
 
-function ctaBrief(item: Item, recent: string[]): string {
+function ctaBrief(ctx: Pick<Context, 'workspace'>, item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
     item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.',
@@ -543,7 +558,7 @@ function ctaBrief(item: Item, recent: string[]): string {
     item.cta_word
       ? `- La versión anterior usaba la palabra ${item.cta_word}: consérvala solo si la CTA sigue pidiendo palabra clave y las anotaciones no piden otra.`
       : '',
-    recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
+    recent.length ? `- No repitas las de las últimas ${designRulesOf(ctx, item).ctaWordWindow} piezas: ${recent.join(', ')}.` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -629,7 +644,8 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -667,7 +683,8 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     ONLY_ANNOTATED,
     animatesGuion(item) ? reelRevisionBrief(guionRulesOf(ctx, item)) : '',
@@ -687,13 +704,13 @@ function recomposeBrief(ctx: PromptContext, item: Item): string {
  * del revisor, y solo si mueve el resaltado sin cambiar las palabras.
  * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
  */
-function recomposed(item: Item, current: ChannelCopy[], output: Revision): Revision {
+function recomposed(item: Item, current: ChannelCopy[], output: Revision, rules: DesignRules): Revision {
   const plain = (title: string) => title.replace(/\[\[|\]\]/g, '');
   const proposed = slidesOf(output);
   const slides = (item.spec?.slides ?? []).map((slide, index) => {
     const next = proposed[index];
     if (!next) return slide;
-    const fixes = highlightViolations(slide.title).length > 0 && plain(next.title) === plain(slide.title);
+    const fixes = highlightViolations(slide.title, rules).length > 0 && plain(next.title) === plain(slide.title);
     const title = fixes ? next.title : slide.title;
     return { ...slide, title, align: next.align, position: next.position, ...(hasBackdrop(item) ? { photo: '' } : {}) };
   });
@@ -752,7 +769,8 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    designBriefOf(ctx, item),
     `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -772,7 +790,8 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -789,7 +808,8 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
@@ -1058,23 +1078,28 @@ function proposalProblems(
   format: Format,
   output: Proposal,
   recent: string[],
+  design: DesignRules,
   guion: GuionRules | null,
   photo?: { backdrop: boolean },
 ): string[] {
   const slides = slidesOf(output);
-  const problems = [...copiesProblems(output.copies), ...slideViolations(format, slides)];
-  if (photo) problems.push(...photoViolations(slides, photo.backdrop));
+  const problems = [...copiesProblems(output.copies, design), ...slideViolations(format, slides, design)];
+  if (photo) problems.push(...photoViolations(slides, photo.backdrop, design));
   if (guion) {
     const beats = normalizeGuion(output.guion, guion);
-    problems.push(...guionViolations(beats, guion), ...guionCharacterViolations(beats));
+    problems.push(
+      ...guionViolations(beats, guion),
+      ...visualEmojiViolations(beats.beats.map((beat) => `${beat.text} ${beat.cta}`).join(' '), design),
+      ...guionCharacterViolations(beats),
+    );
   }
-  problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
+  problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design));
   return problems;
 }
 
 /** Las reglas del copy de cada canal; con más de un canal, cada problema dice de qué canal es. */
-function copiesProblems(copies: ChannelCopy[]): string[] {
-  return copies.flatMap(({ channel, copy }) => copyViolations(copy).map((problem) => (copies.length > 1 ? `${channel}: ${problem}` : problem)));
+function copiesProblems(copies: ChannelCopy[], design: DesignRules): string[] {
+  return copies.flatMap(({ channel, copy }) => copyViolations(copy, design).map((problem) => (copies.length > 1 ? `${channel}: ${problem}` : problem)));
 }
 
 /** La respuesta con un copy por canal activo de la pieza, en su orden. */
@@ -1084,11 +1109,11 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
 }
 
 /** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
-function editProblems(output: EditProposal, transcript: Transcript, recent: string[]): string[] {
+function editProblems(output: EditProposal, transcript: Transcript, recent: string[], design: DesignRules): string[] {
   return [
-    ...copiesProblems(output.copies),
-    ...planViolations(normalizePlan(output, transcript)),
-    ...ctaWordViolations(output.cta_word ?? '', recent),
+    ...copiesProblems(output.copies, design),
+    ...planViolations(normalizePlan(output, transcript), design),
+    ...ctaWordViolations(output.cta_word ?? '', recent, design),
   ];
 }
 
@@ -1169,10 +1194,11 @@ function proposalReview<T extends Proposal>(
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
   const guion = animatesGuion(item) ? guionRulesOf(ctx, item) : null;
+  const design = designRulesOf(ctx, item);
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, guion, photoRules(ctx, item, proposal));
+      return proposalProblems(item.format, proposal, recentCtaWords, design, guion, photoRules(ctx, item, proposal));
     },
     figures: (output) => proposalFigures(ctx, item, part(scope(output)), guion),
     version: (output) => proposalFigures(ctx, item, scope(output), guion),
@@ -1188,8 +1214,9 @@ function editReview(
   scope: (output: EditProposal) => EditProposal = (output) => output,
 ): Review<EditProposal> {
   const copies = withCopies<EditProposal>(ctx, item);
+  const design = designRulesOf(ctx, item);
   return {
-    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords),
+    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design),
     figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
   };
 }
@@ -1953,7 +1980,7 @@ async function look(run: Run, item: Item, template: Template, slide: Slide, imag
       dirs: [dirname(image)],
       failure: 'La revisión visual incumple reglas',
       // La foto ya pasó la revisión de la propuesta: aquí solo cuentan alineación y posición.
-      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true) : []),
+      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true, designRulesOf(run.ctx, item)) : []),
     });
     const output = answers[answers.length - 1];
     if (output.seen === true && !problems.length) {
@@ -2052,7 +2079,7 @@ async function revise(run: Run): Promise<void> {
     const scope = animatesGuion(item)
       ? (output: Revision) => guionScoped(item, current, output)
       : onlyRecompose(item.annotations)
-        ? (output: Revision) => recomposed(item, current, output)
+        ? (output: Revision) => recomposed(item, current, output, designRulesOf(ctx, item))
         : (output: Revision) => output;
     const revision = await propose<Revision>(
       run,

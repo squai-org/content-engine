@@ -14,7 +14,9 @@ import {
   type Insights,
   isConnected,
   type Item,
+  SISTEMA_DE_DISENO,
   SISTEMA_DE_VIDEO,
+  designRules,
   SQUAI,
 } from '../src/server/domain.ts';
 import { readValues } from '../src/server/valores.ts';
@@ -330,6 +332,12 @@ export const guiones = {
 export function fixtureGuionRules() {
   const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
   return guionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
+}
+
+/** Las reglas de copy y láminas del sistema de diseño del workspace de ejemplo, para lo que no pasa por una ejecución. */
+export function fixtureDesignRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-diseno.md';
+  return designRules(readValues(SISTEMA_DE_DISENO, path, readFileSync(resolve(path), 'utf8')));
 }
 
 export const reelProposal = {
