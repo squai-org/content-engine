@@ -167,7 +167,7 @@ test('un perfil sin estrategia se planifica igual con su taxonomía y sus bases'
   const [only] = plans;
   assert.equal(only.profile, ana);
   assert.doesNotMatch(only.prompt, /estrategia\.md/);
-  assert.match(only.prompt, /Cantidad: \d+ piezas\./);
+  assert.match(only.prompt, /Cantidad: \d+ piezas; nunca más de \d+\./);
   assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.profile_id]), [[`Idea de ${ana}`, ana]]);
   assert.equal(ctx.store.listJobs().find((job) => job.action === 'plan')?.status, 'done');
 });

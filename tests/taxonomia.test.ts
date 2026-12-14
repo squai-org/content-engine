@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { activate, login, proposal, setup } from './support.ts';
 
 /** La app con sesión y atajos para leer y escribir por la API. */
@@ -43,7 +44,7 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
   });
   const taxonomy = { pillars: ['Logística'], services: ['Envíos'], funnel: ['TOFU'], ctas: ['Cotizar'], hooks: ['Mito roto'], situations: ['Bodega llena'] };
   assert.deepEqual((await call('/profiles/acme/taxonomy', 'PUT', taxonomy)).body, taxonomy);
-  const planning = { pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
+  const planning = { ...INITIAL_PLANNING, pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
   assert.deepEqual((await call('/profiles/acme/planning', 'PUT', planning)).body, planning);
 
   assert.deepEqual(await get<Taxonomy>('/profiles/acme/taxonomy'), taxonomy);
@@ -81,13 +82,16 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
   const path = join(mkdtempSync(join(tmpdir(), 'ce-')), 'content.db');
   const before = createStore(path);
   const saved = { pieces: 7, slots: [{ weekday: 6, time: '08:00' }] };
+  // Una base de antes de los perfiles solo tenía la planificación de todos.
+  before.deleteSetting('planning:squai');
   before.setSetting('planning', saved);
   before.close();
 
   const store = createStore(path);
   const { get } = await api({ ...ctx, store });
-  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), saved);
-  assert.deepEqual((await get<AppStatus>('/status')).planning, saved);
+  // Con los números que no guardaba, los iniciales.
+  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), { ...INITIAL_PLANNING, ...saved });
+  assert.deepEqual((await get<AppStatus>('/status')).planning, { ...INITIAL_PLANNING, ...saved });
   // Ya migrada, la planificación de antes no queda copiada en la base.
   assert.equal(store.getSetting('planning', null), null);
 });

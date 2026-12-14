@@ -420,9 +420,6 @@ function itemBrief(item: Item): string {
   );
 }
 
-const SHEET_RULES =
-  'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
-
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
 export type PromptContext = Pick<Context, 'workspace'> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
@@ -459,13 +456,13 @@ function todayBrief(ctx: PromptContext): string {
   return `Hoy es ${today}.`;
 }
 
-/** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
+/** La fecha de hoy y las fichas de esos servicios que existan; cómo usarlas lo dicen las skills del agente. */
 function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles = ctx.workspace): string {
   const sheets = services.map((service) => {
     const sheet = service ? profile.serviceSheet(service) : null;
     return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
   });
-  return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
+  return [todayBrief(ctx), ...sheets].filter(Boolean).join('\n\n');
 }
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
@@ -538,7 +535,7 @@ function ctaBrief(item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
     item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.',
-    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${profileDir(item.profile_id)}/voz-y-tono.md, solo si la CTA de la pieza pide escribir una palabra clave. Entonces el cierre de cada copy y el cierre del reel se la piden al lector.`,
+    '- cta_word: una sola palabra por mensaje directo, solo si la CTA de la pieza pide escribir una palabra clave.',
     '- Si la CTA de la pieza no pide palabra clave (un enlace, una CTA suave o sin CTA), deja cta_word vacío y no pidas ninguna palabra en el copy ni en el cierre.',
     item.cta_word
       ? `- La versión anterior usaba la palabra ${item.cta_word}: consérvala solo si la CTA sigue pidiendo palabra clave y las anotaciones no piden otra.`
@@ -637,7 +634,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
 
 const ONLY_ANNOTATED = [
   'Cambia solo los destinos anotados: el copy de todos los canales (Copy) o el de uno (Copy de perfil/red), las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
-  'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
+  'En learning, el aprendizaje de esta corrección o vacío si no hay; en learning_scope, a qué piezas aplica: global, formato o servicio.',
 ].join(' ');
 
 const reelRevisionBrief = (rules: GuionRules) => [
@@ -833,7 +830,6 @@ function performanceText(performance: Performance): string {
     performance.worst.length ? `Peores:\n${performance.worst.map((piece) => rankedLine(piece)).join('\n')}` : '',
     `Tasa y piezas por valor:\n${groups.join('\n')}`,
     conversionsSummary(performance),
-    'Repite los ángulos de las mejores y cambia los de las peores. Con muestra chica, no descartes nada solo por estos números.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -853,7 +849,7 @@ async function performanceBrief(ctx: Context, profile: Profile): Promise<string>
     return none(`no se pudo leer la analítica (${message(error)})`);
   }
   const owned = ctx.store.listItems().filter((item) => item.profile_id === profile.id);
-  const performance = performanceOf(owned, ctx.store.listPermalinks(), insights.media, ctx.now());
+  const performance = performanceOf(owned, ctx.store.listPermalinks(), insights.media, ctx.now(), ctx.store.getPlanning(profile.id));
   if (!performance.pieces) return none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`);
   return performanceText(performance);
 }
@@ -929,12 +925,12 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Situaciones: ${list(taxonomy.situations)}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${plannableFormats(files).join(', ') || 'ninguno'}.`,
-    `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}.`,
+    `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     plannableChannelsBrief(target),
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
     performance,
-    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(40).join('\n') || 'ninguno'}`,
+    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(planning.recent_titles).join('\n') || 'ninguno'}`,
     `En research escribe, en Markdown, lo que investigaste para esta semana de ${profile.name}${strategy ? `, guiado por ${strategy}` : ''}: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.`,
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
@@ -1486,6 +1482,12 @@ const FOOTAGE_LOOK_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Lo que devuelven los pases visuales del reel; cómo redactar el aprendizaje lo dicen las skills del agente. */
+const LOOK_ANSWER = [
+  'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, el aprendizaje de este error o vacío si no hay.',
+  'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+].join('\n\n');
+
 function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements }: PlacedPlan, frames: MarkedFrame[]): string {
   const current = planBoxes(plan);
   const box = (element: Placeable) => {
@@ -1497,19 +1499,12 @@ function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elem
     'Revisión visual del reel grabado ya renderizado. Aplica tus skills y las de este mensaje.',
     `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${FRAME_MARKS}`,
     `Textos:\n${elementList(elements, frames, box)}`,
-    [
-      'Repasa este checklist sobre lo que ves:',
-      '1. ¿Algún texto tapa una cara u otra cosa que no se debe tapar?',
-      '2. ¿Algún texto desborda su rectángulo, queda cortado o fuera del lienzo?',
-      '3. ¿Algún texto pisa los subtítulos u otro texto?',
-      '4. ¿Se lee cada texto sobre lo que tiene detrás?',
-    ].join('\n'),
+    'Repasa sobre lo que ves el checklist del pase visual del reel grabado de tus skills.',
     [
       'Si algo falla, devuelve en `boxes` todos los rectángulos `{element, x, y, w, h}` corregidos, uno por texto; si todo está bien, deja `boxes` vacío. Solo cambias rectángulos: no cambias los textos ni los tiempos. Cada rectángulo:',
       ...boxRules(item),
     ].join('\n'),
-    'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, la regla general que se aprende, sin cifras, solo si el error se repetiría en otros reels; si no, vacío. Una persona lo aprueba antes de usarlo.',
-    'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+    LOOK_ANSWER,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -1852,17 +1847,9 @@ function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): s
     contextBrief(reel.run.ctx, ANIMATOR, reel.item),
     `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
     `Composición actual:\n${composition}`,
-    [
-      'Repasa este checklist sobre lo que ves:',
-      '1. ¿Hay texto desbordado, cortado o fuera del lienzo?',
-      '2. ¿Hay elementos encimados que no deberían estarlo?',
-      '3. ¿Se lee todo: tamaño, contraste con el fondo y respeto de las zonas seguras?',
-      '4. ¿La jerarquía guía la vista: lo principal del beat domina y lo demás lo acompaña?',
-      '5. ¿Hay continuidad entre beats: mismo lenguaje de color, tipografía y movimiento?',
-    ].join('\n'),
+    'Repasa sobre lo que ves el checklist del pase visual del reel animado de tus skills.',
     'Si algo falla, devuelve en `composition` la composición completa corregida; si todo está bien, déjala vacía. Cambias solo lo visual: el guion no cambia.',
-    'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, la regla general que se aprende, sin cifras, solo si el error se repetiría en otros reels; si no, vacío. Una persona lo aprueba antes de usarlo.',
-    'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+    LOOK_ANSWER,
   ].join('\n\n');
 }
 
@@ -2159,7 +2146,10 @@ async function planProfile(run: Run, target: PlanTarget, from: string, to: strin
   if (output.research?.trim()) files.saveResearch(from, to, output.research);
   const ideas = Array.isArray(output.items) ? output.items : [];
   run.signal?.throwIfAborted();
-  const { created, rejected } = createIdeas(ctx, target, ideas);
+  // Lo que pasa del máximo de la planificación del perfil no se crea.
+  const { max_pieces: max } = ctx.store.getPlanning(profile.id);
+  const { created, rejected } = createIdeas(ctx, target, ideas.slice(0, max));
+  rejected.push(...ideas.slice(max).map((idea) => `"${String(idea.title ?? '').trim()}" pasa del máximo de ${max} piezas`));
   const of = named ? ` de ${profile.name}` : '';
   if (rejected.length) log(run, 'step', `Ideas descartadas${of}`, rejected.join('\n'));
   if (!created.length) {

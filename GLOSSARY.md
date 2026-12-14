@@ -38,7 +38,7 @@ La palabra única que la persona escribe por mensaje directo para pedir más inf
 _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
 
 **Perfil**:
-Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios); un perfil nuevo arranca con la taxonomía vacía y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
+Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la taxonomía vacía y la planificación inicial, sin las de Squai, y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
@@ -118,7 +118,7 @@ El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos 28 días, cruzadas con las métricas de Instagram por permalink: las 5 mejores y las 5 peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica (menos de 10 piezas). El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas con las métricas de Instagram por permalink: las mejores y las peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:

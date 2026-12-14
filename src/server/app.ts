@@ -34,6 +34,8 @@ import {
   normalizeCtaWord,
   normalizeNewItem,
   performanceOf,
+  type Planning,
+  PLANNING_NUMBERS,
   type Publication,
   SQUAI,
   weekStart,
@@ -76,7 +78,6 @@ const TEXT_FIELDS = [
   'cta',
   'keep_visible',
 ] as const;
-const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
 function digest(value: string): Buffer {
@@ -178,8 +179,18 @@ export function createApp(ctx: Context): Hono {
   const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
 
   async function savePlanning(c: Request, profile: string) {
-    const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
-    const pieces = Math.min(MAX_PIECES, Math.max(1, Math.round(Number(body.pieces) || 1)));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const saved = store.getPlanning(profile);
+    // Los números que no vienen quedan como estaban; los que vienen son enteros mayores que 0.
+    const numbers = Object.fromEntries(
+      PLANNING_NUMBERS.map((key) => {
+        if (body[key] === undefined) return [key, saved[key]];
+        const value = Number(body[key]);
+        if (!Number.isInteger(value) || value < 1) throw new InputError(`${key} debe ser un entero mayor que 0.`);
+        return [key, value];
+      }),
+    ) as Pick<Planning, (typeof PLANNING_NUMBERS)[number]>;
+    const pieces = Math.min(numbers.max_pieces, Math.max(1, Math.round(Number(body.pieces) || 1)));
     const slots = (Array.isArray(body.slots) ? body.slots : [])
       .map((slot: { weekday?: unknown; time?: unknown }) => ({
         weekday: Number(slot.weekday),
@@ -187,7 +198,7 @@ export function createApp(ctx: Context): Hono {
       }))
       .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
-    store.setPlanning(profile, { pieces, slots });
+    store.setPlanning(profile, { pieces, slots, ...numbers });
     return c.json(store.getPlanning(profile));
   }
 
@@ -244,7 +255,8 @@ export function createApp(ctx: Context): Hono {
     const channel = channels.squaiInstagram(ctx);
     if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
+    const performance = performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now(), store.getPlanning(SQUAI.id));
+    return c.json({ ...insights, performance });
   });
 
   /** Los templates del perfil de `?profile=` (squai si no viene). */

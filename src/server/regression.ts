@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
 import {
   type Annotation,
-  DEFAULT_TAXONOMY,
   guionRules,
   type Format,
   type Item,
@@ -83,8 +82,9 @@ function transcriptOf(text: string, workspace: Workspace): Transcript {
   return { duration: (words.at(-1)?.end ?? 0) + 1, words };
 }
 
-function itemOf(fixture: Fixture): Item {
-  const input = normalizeNewItem(fixture, DEFAULT_TAXONOMY);
+/** La pieza con la taxonomía de squai, la misma que usa la ejecución real. */
+function itemOf(fixture: Fixture, workspace: Workspace): Item {
+  const input = normalizeNewItem(fixture, workspace.taxonomy());
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
   const revising = fixture.agent === 'revisor';
   if (revising && (!fixture.proposal || !fixture.annotations?.length || fixture.transcript)) {
@@ -148,7 +148,7 @@ export async function runRegression(options: {
   const { label, fixtures, workspace, run, store, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
   const pieces: PieceResult[] = [];
   for (const fixture of fixtures) {
-    const item = itemOf(fixture);
+    const item = itemOf(fixture, workspace);
     const ctx: PromptContext = {
       workspace,
       config: { timezone },
