@@ -97,6 +97,8 @@ function itemOf(fixture: Fixture): Item {
     id: fixture.id,
     profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
+    approved_at: null,
+    target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
     annotations: revising ? (fixture.annotations ?? []) : [],

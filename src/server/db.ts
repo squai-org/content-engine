@@ -40,7 +40,7 @@ import {
 
 
 /** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string };
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; target_seconds?: number | null };
 
 type Row = Record<string, unknown>;
 
@@ -251,6 +251,8 @@ const ITEM_COLUMNS = [
   'iteration',
   'footage',
   'keep_visible',
+  'approved_at',
+  'target_seconds',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -356,6 +358,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     }
   });
   for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
+  // La preproducción aprobada y la duración objetivo: columnas nuevas, vacías en las piezas de antes.
+  addColumn(db, 'items', 'approved_at', 'TEXT');
+  addColumn(db, 'items', 'target_seconds', 'REAL');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -484,8 +489,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -499,6 +504,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.hook ?? '',
         input.situation ?? '',
         input.scheduled_at ?? null,
+        input.target_seconds ?? null,
         at,
         at,
       );

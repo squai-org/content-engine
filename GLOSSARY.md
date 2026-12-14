@@ -9,11 +9,19 @@ Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta q
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
-La etapa en la que está una pieza: idea, produciendo, revision, ajustes, aprobada, publicando, publicada o error.
+La etapa en la que está una pieza: idea, preproduccion, produciendo, revision, ajustes, aprobada, publicando, publicada o error. Produciendo equivale a la postproducción: se compone y se renderiza lo que se aprobó en la preproducción.
 _Avoid_: status (en prosa), fase
 
+**Preproducción**:
+La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material (hoy, el reel con video grabado); en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
+_Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
+
+**Duración objetivo**:
+Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; en el reel animado reemplaza al rango del formato al escribir el guion. Sin duración objetivo manda el rango.
+_Avoid_: largo, duración (a secas, para la meta)
+
 **Ciclo de vida de la pieza**:
-Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar).
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:

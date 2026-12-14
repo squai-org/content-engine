@@ -36,6 +36,9 @@ import {
   type Guion,
   type GuionRules,
   guionRules,
+  decimal,
+  durationKey,
+  withTargetSeconds,
   guionTimingBrief,
   guionViolations,
   type Insights,
@@ -257,7 +260,7 @@ const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVide
 
 /** Las reglas del guion del motion de la pieza: las del sistema de video de su perfil dueño. */
 function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
-  return guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO));
+  return withTargetSeconds(guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO)), item.target_seconds);
 }
 
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
@@ -370,6 +373,7 @@ const PLAN_SCHEMA = {
           situation: { type: 'string' },
           scheduled_at: { type: 'string' },
           channels: { type: 'array', items: { type: 'string' } },
+          target_seconds: { type: ['number', 'null'] },
         },
         required: [
           'title',
@@ -929,6 +933,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Situaciones: ${list(taxonomy.situations)}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${plannableFormats(files).join(', ') || 'ninguno'}.`,
+    durationBrief(files),
     `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     plannableChannelsBrief(target),
@@ -939,6 +944,24 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+/** Lo que el planner sabe de la duración de un reel: el rango del sistema de video del perfil. */
+function durationBrief(files: ProfileFiles): string {
+  const values = files.values(SISTEMA_DE_VIDEO);
+  const key = durationKey({ format: 'reel', footage: '' });
+  if (!key || !values.has(key)) return '';
+  const { min, max } = values.range(key);
+  return `En target_seconds de cada reel propone su duración objetivo en segundos, entre ${decimal(min)} y ${decimal(max)}; en los demás formatos, null.`;
+}
+
+/** La duración objetivo que propuso el planner, llevada al rango del formato; null si la pieza no es de video. */
+function plannedSeconds(files: ProfileFiles, item: Pick<Item, 'format' | 'footage'>, proposed: unknown): number | null {
+  const key = durationKey(item);
+  const values = files.values(SISTEMA_DE_VIDEO);
+  if (!key || typeof proposed !== 'number' || !Number.isFinite(proposed) || !values.has(key)) return null;
+  const { min, max } = values.range(key);
+  return Math.min(max, Math.max(min, proposed));
 }
 
 function normalizeSlides(slides: Slide[]): Slide[] {
@@ -1309,9 +1332,9 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   return { video, transcript };
 }
 
-async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; output: EditProposal }> {
+/** Pide el plan de edición del video grabado sobre su transcripción y lo revisa con las reglas de siempre. */
+async function askEdit(run: Run, item: Item, transcript: Transcript, revising: boolean): Promise<EditProposal> {
   const { ctx } = run;
-  const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising
     ? editRevisePrompt(ctx, run.job.agent, item, transcript)
     : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
@@ -1324,7 +1347,14 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     failure: 'La edición incumple reglas',
     review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), scope),
   });
-  const output = scope(withCopies<EditProposal>(ctx, item)(answer));
+  return scope(withCopies<EditProposal>(ctx, item)(answer));
+}
+
+/** Edita el video grabado: con `approved`, el plan aprobado en la preproducción; sin él, uno nuevo del agente. */
+async function editFootage(run: Run, item: Item, revising: boolean, approved?: EditProposal): Promise<{ updated: Item; output: EditProposal }> {
+  const { ctx } = run;
+  const { video, transcript } = await prepareFootage(run, item);
+  const output = approved ?? (await askEdit(run, item, transcript, revising));
   const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
 
   const template = withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
@@ -1981,18 +2011,69 @@ function requireItem(ctx: Context, job: Job): Item {
   return item;
 }
 
+/**
+ * Preproduce la pieza: el productor escribe guion o láminas, copy y palabra de CTA, sin renderizar. Con video
+ * grabado, el plan de edición sobre la transcripción. Devuelve la pieza tal como quedó: produciendo si la
+ * automatización la aprobó, en preproducción si espera a la persona.
+ */
+async function preproduce(run: Run, item: Item): Promise<Item> {
+  const { ctx, job } = run;
+  if (hasRecordedVideo(item)) {
+    const { transcript } = await prepareFootage(run, item);
+    const output = await askEdit(run, item, transcript, false);
+    const edit = normalizePlan(output, transcript);
+    const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) };
+    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+  }
+  const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
+  const { guion } = output;
+  const spec: Spec = {
+    template: output.template ?? '',
+    slides: [...output.slides],
+    script: output.script ?? '',
+    rules: appliedRules(output.rules),
+    ...(guion ? { guion } : {}),
+  };
+  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+}
+
+/** La preproducción aprobada como propuesta: lo que se produce sin pedirlo de nuevo al productor. */
+function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal {
+  return {
+    copies: channelsOf(ctx, item),
+    rules: spec.rules ?? [],
+    cta_word: item.cta_word,
+    template: spec.template,
+    slides: spec.slides,
+    script: spec.script,
+    ...(spec.guion ? { guion: spec.guion } : {}),
+  };
+}
+
+/** El plan de edición aprobado en la preproducción de un reel grabado, con su copy y su palabra de CTA. */
+function approvedEdit(ctx: PromptContext, item: Item, spec: Spec & { edit: EditPlan }): EditProposal {
+  return { ...spec.edit, copies: channelsOf(ctx, item), rules: spec.rules ?? [], cta_word: item.cta_word, template: spec.template, script: spec.script };
+}
+
 async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
-  const item = requireItem(ctx, job);
+  let item = requireItem(ctx, job);
+  if (item.status === 'preproduccion') {
+    item = await preproduce(run, item);
+    if (item.status === 'preproduccion') return log(run, 'step', 'Preproducción lista', 'Espera la aprobación de la persona.');
+  }
   if (item.status !== 'produciendo') return;
-  const updated =
-    hasRecordedVideo(item)
-      ? (await editFootage(run, item, false)).updated
-      : await applyProposal(
-          run,
-          item,
-          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
-        );
+  // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
+  const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
+  const updated = hasRecordedVideo(item)
+    ? (await editFootage(run, item, false, approved?.edit ? approvedEdit(ctx, item, { ...approved, edit: approved.edit }) : undefined)).updated
+    : await applyProposal(
+        run,
+        item,
+        approved
+          ? approvedProposal(ctx, item, approved)
+          : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
+      );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
@@ -2111,7 +2192,8 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
         .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
         .map(({ profile_id, network }) => ({ profile_id, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
-      created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id }, chosen.length ? chosen : undefined));
+      const target_seconds = plannedSeconds(files, { format: input.item.format, footage: '' }, idea.target_seconds);
+      created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
       continue;
     }
     const field = input.ok ? (input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;

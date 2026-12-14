@@ -438,7 +438,8 @@ test('cancelar una ejecución en curso y en cola', async () => {
   const [job] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await running;
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  // La primera ejecución preproduce: la pieza está en preproducción mientras el productor escribe.
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
   const response = await app.request(`/api/jobs/${job?.id}/cancel`, { method: 'POST', headers });
   assert.equal(response.status, 200);
   await work;
@@ -824,8 +825,22 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const uploaded = await upload(item.id, 'KGBQ2465.MOV');
   assert.equal(uploaded.status, 200);
   assert.equal(ctx.store.getItem(item.id)?.footage, `${item.id}/material-original.mov`);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
 
+  // Con video grabado la preproducción es obligatoria: el plan de edición espera la aprobación sin renderizar.
+  await ctx.queue.work();
+  const preproduced = ctx.store.getItem(item.id);
+  assert.equal(preproduced?.status, 'preproduccion');
+  assert.equal(compositions.length, 0);
+  const preproduction = ctx.store.listJobEvents(ctx.store.latestJob(item.id)?.id as string).filter((event) => event.kind === 'step');
+  assert.deepEqual(preproduction.map((event) => event.name), [
+    'Preparando el video',
+    'Transcribiendo el audio',
+    'Transcripción lista',
+    'La edición incumple reglas',
+    'Preproducción lista',
+  ]);
+  assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 200);
   await ctx.queue.work();
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
@@ -852,10 +867,6 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     .filter((event) => event.kind === 'step')
     .map((event) => event.name);
   assert.deepEqual(steps, [
-    'Preparando el video',
-    'Transcribiendo el audio',
-    'Transcripción lista',
-    'La edición incumple reglas',
     'Ubicando los textos',
     'Ubicación',
     'Renderizando video',
@@ -2550,6 +2561,9 @@ async function recordedReel(
     await app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ keep_visible: keepVisible }) });
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
+  // Con video grabado la preproducción es obligatoria: la persona aprueba el plan antes de editarlo.
+  await env.ctx.queue.work();
+  await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers });
   await env.ctx.queue.work();
   return { ...env, app, headers, item, prompts, placements, looks, instants };
 }

@@ -1,5 +1,6 @@
 export const STATUSES = [
   'idea',
+  'preproduccion',
   'produciendo',
   'revision',
   'ajustes',
@@ -143,6 +144,13 @@ export type Item = {
   profile_id: string;
   scheduled_at: string | null;
   status: Status;
+  /**
+   * Cuándo se aprobó la preproducción (guion, mensaje, copy y campos); null mientras no se aprueba. Producir
+   * la primera versión exige esta aprobación: sin ella, producir la pieza es preproducirla.
+   */
+  approved_at: string | null;
+  /** La duración objetivo de una pieza de video, en segundos, dentro del rango de su formato; null sin proponer. */
+  target_seconds: number | null;
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
@@ -168,6 +176,23 @@ export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean =>
 /** Un reel con video grabado: se edita en lugar de animarse desde el guion. */
 export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
+
+/** El material que la persona aporta a la pieza: hoy, el video grabado de un reel. */
+export type MaterialNeed = 'video';
+
+/** El material que necesita la pieza, o null si se produce sin material de la persona. */
+export const materialNeed = (item: Pick<Item, 'format' | 'footage'>): MaterialNeed | null =>
+  hasRecordedVideo(item) ? 'video' : null;
+
+/**
+ * La preproducción es obligatoria cuando la pieza necesita material: nadie graba ni se edita su video sin
+ * un guion aprobado. En las demás, la automatización «Aprobar preproducción» decide si se detiene a aprobar.
+ */
+export const preproductionRequired = (item: Pick<Item, 'format' | 'footage'>): boolean => materialNeed(item) !== null;
+
+/** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
+export const durationKey = (item: Pick<Item, 'format' | 'footage'>): string | null =>
+  item.format !== 'reel' ? null : hasRecordedVideo(item) ? 'duracion.reel-grabado' : 'duracion.motion';
 
 /** La plantilla que necesita producir la pieza. */
 export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
@@ -196,9 +221,13 @@ export const FIGURES_EVENT = 'cifras';
  */
 export function currentFigures(events: ItemEvent[]): string | null {
   const version = events.findIndex((event) => event.kind === 'propuesta' || event.kind === 'ajustes');
-  const previous = version < 0 ? undefined : events[version + 1];
+  // Entre las cifras de la preproducción y su versión quedan la aprobación y el paso de etapa.
+  const previous = version < 0 ? undefined : events.slice(version + 1).find((event) => !STAGE_EVENTS.includes(event.kind));
   return previous?.kind === FIGURES_EVENT ? previous.detail : null;
 }
+
+/** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
+const STAGE_EVENTS = ['preproduccion', 'aprobacion', 'estado'];
 
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -268,6 +297,8 @@ export type Allowed = {
   /** Se puede regenerar solo una lámina o el copy. */
   regenerate: boolean;
   conversions: boolean;
+  /** La preproducción está lista para aprobarse. */
+  approve: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -275,6 +306,8 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
+  duration_range: Range | null;
   /** El nombre del perfil dueño. */
   owner: string;
   /** Dónde sale la pieza: un canal por publicación, con su estado. */
@@ -1202,6 +1235,8 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'guion.roles': 'lista',
     'guion.orden.*': 'orden',
     'duracion.motion': 'rango',
+    'duracion.reel-grabado': 'rango',
+    'duracion.story-video': 'rango',
   },
   check(values) {
     const problems: string[] = [];
@@ -1278,7 +1313,7 @@ export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'c
   return tenths(beat.role === CLOSING ? Math.max(rules.minClosingSeconds, seconds) : seconds);
 }
 
-const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
+export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
 
 /**
  * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de los mismos
@@ -1300,6 +1335,16 @@ function guionWordsBrief(rules: GuionRules): string {
   const question = rules.hookMayAsk ? '' : ' y nunca es una pregunta retórica';
   const orders = Object.entries(rules.variants).map(([variant, steps]) => `${variant}: ${orderLabel(steps)}`);
   return `El gancho lleva máximo ${rules.maxHookWords} palabras${question}; los demás beats, máximo ${rules.maxBeatWords}. Variantes y orden de roles: ${orders.join('; ')}.`;
+}
+
+/**
+ * Con una duración objetivo el guion se ajusta a ella y no al rango del formato: medio beat mínimo hacia cada
+ * lado, lo que deja margen para que la suma de beats llegue.
+ */
+export function withTargetSeconds(rules: GuionRules, target: number | null): GuionRules {
+  if (target === null) return rules;
+  const slack = rules.minBeatSeconds / 2;
+  return { ...rules, seconds: { min: tenths(target - slack), max: tenths(target + slack) } };
 }
 
 /** La duración del guion: la suma de sus beats. */

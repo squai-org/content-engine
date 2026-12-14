@@ -91,6 +91,7 @@ export type TemplatePreview = {
 export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
+  preproduccion: 'Preproducción',
   produciendo: 'Produciendo',
   revision: 'En revisión',
   ajustes: 'Ajustes',

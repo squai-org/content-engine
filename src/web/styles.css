@@ -677,6 +677,9 @@ a:focus-visible {
 .s-idea {
   --tone: var(--gray);
 }
+.s-preproduccion {
+  --tone: var(--yellow);
+}
 .s-produciendo,
 .s-ajustes,
 .j-running {

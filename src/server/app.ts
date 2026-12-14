@@ -79,6 +79,27 @@ const TEXT_FIELDS = [
 const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
+/** Las correcciones de la preproducción que trae el cuerpo: guion, láminas y texto de cada beat. Null si no tienen forma. */
+function preproductionEdit(body: Record<string, unknown>): lifecycle.PreproductionEdit | null {
+  const edit: lifecycle.PreproductionEdit = {};
+  const text = (value: unknown) => typeof value === 'string';
+  if (body.script !== undefined) {
+    if (!text(body.script)) return null;
+    edit.script = body.script as string;
+  }
+  if (body.slides !== undefined) {
+    const slides = body.slides;
+    const valid = Array.isArray(slides) && slides.every((slide) => slide && typeof slide === 'object' && ['kicker', 'title', 'body'].every((key) => text(slide[key])));
+    if (!valid) return null;
+    edit.slides = (slides as Record<string, string>[]).map(({ kicker, title, body: content }) => ({ kicker, title, body: content }));
+  }
+  if (body.beats !== undefined) {
+    if (!Array.isArray(body.beats) || !body.beats.every(text)) return null;
+    edit.beats = body.beats as string[];
+  }
+  return edit;
+}
+
 function digest(value: string): Buffer {
   return createHash('sha256').update(value).digest();
 }
@@ -449,6 +470,7 @@ export function createApp(ctx: Context): Hono {
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
+    if (body.target_seconds === null || typeof body.target_seconds === 'number') patch.target_seconds = body.target_seconds;
     if (body.conversions === null) patch.conversions = null;
     if (body.conversions !== undefined && body.conversions !== null) {
       if (!Number.isInteger(body.conversions) || (body.conversions as number) < 0) {
@@ -456,10 +478,15 @@ export function createApp(ctx: Context): Hono {
       }
       patch.conversions = body.conversions as number;
     }
+    const preproduction = preproductionEdit(body);
+    if (!preproduction) return c.json({ error: 'Guion inválido.' }, 400);
+    if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
     return c.json(
       lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
     );
   });
+
+  app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
 
   app.delete('/api/items/:id', async (c) => {
     await lifecycle.remove(ctx, c.req.param('id'));

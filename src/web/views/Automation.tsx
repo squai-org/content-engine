@@ -76,9 +76,10 @@ export function Automation({ status, onSaved }: Props) {
                   <b>{hook.name}</b>
                   <span className="muted">
                     {hook.trigger === 'weekly'
-                      ? 'Cada semana'
-                      : `Cuando una pieza pasa a ${STATUS_LABEL[hook.status ?? 'idea']}`}{' '}
-                    → {ACTION_LABEL[hook.action]}
+                      ? `Cada semana → ${ACTION_LABEL[hook.action]}`
+                      : hook.status === 'preproduccion'
+                        ? 'Cuando termina la preproducción de una pieza que no necesita material → la aprueba y la produce. Apagada, espera tu aprobación.'
+                        : `Cuando una pieza pasa a ${STATUS_LABEL[hook.status ?? 'idea']} → ${ACTION_LABEL[hook.action]}`}
                   </span>
                 </span>
                 {hook.trigger === 'weekly' && (
