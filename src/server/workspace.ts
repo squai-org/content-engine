@@ -16,7 +16,6 @@ import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
-  DEFAULT_TAXONOMY,
   EFFORTS,
   FORMATS,
   isVisual,
@@ -66,7 +65,7 @@ const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
 function taxonomyFile(profile: string): string {
   return `${profileDir(profile)}/taxonomia.json`;
 }
-/** Con lo que arranca un perfil nuevo: nada; squai conserva la taxonomía de siempre. */
+/** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
 /** Una persona no vende servicios: su taxonomía nunca los tiene. */
@@ -734,14 +733,14 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return existsSync(dir) ? readdirSync(dir).sort() : [];
     },
 
-    /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
+    /** La taxonomía del perfil: lo que no guardó queda vacío. */
     taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
-      const defaults = profile.id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
-      return forProfile(profile, { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
+      return forProfile(profile, { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
     },
 
-    hasTaxonomy(profile = SQUAI.id): boolean {
-      return existsSync(join(root, taxonomyFile(profile)));
+    /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */
+    storedTaxonomy(profile = SQUAI.id): Partial<Taxonomy> | null {
+      return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
     },
 
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */

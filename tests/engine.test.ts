@@ -34,24 +34,28 @@ import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
+import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+
+const design = fixtureDesignRules();
 
 test('reglas de la propuesta', () => {
-  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
-  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides).length, 1);
-  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }]).length, 1);
-  assert.equal(proposalViolations('carrusel', 'Copy', [slide]).length, 1);
-  assert.equal(proposalViolations('post', '', [slide]).length, 1);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides, design), []);
+  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides, design).length, 1);
+  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }], design).length, 1);
+  assert.equal(proposalViolations('carrusel', 'Copy', [slide], design).length, 1);
+  assert.equal(proposalViolations('post', '', [slide], design).length, 1);
 });
 
 test('un carrusel lleva entre 4 y 8 láminas', () => {
   const slides = (count: number) => Array.from({ length: count }, () => slide);
   const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3), design), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9), design), [rule]);
 });
 
 test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
@@ -295,7 +299,7 @@ test('api: estado, conexión y analítica de instagram', async () => {
   assert.equal(await status(), true);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
     ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now()),
+    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning()),
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
@@ -385,7 +389,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       ? { items: [], research: '# Research semanal: Instagram' }
       : { items: [planned], research: '' };
   });
-  ctx.store.setPlanning('squai', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
+  ctx.store.setPlanning('squai', { ...ctx.store.getPlanning('squai'), pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
   const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
@@ -628,7 +632,9 @@ test('api: vista previa de template, planificación y servidor', async () => {
       ],
     }),
   });
+  // El máximo de piezas es el de la planificación del perfil: 21 al nacer.
   assert.deepEqual(await planning.json(), {
+    ...INITIAL_PLANNING,
     pieces: 21,
     slots: [
       { weekday: 1, time: '08:00' },
@@ -988,12 +994,15 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
     'Dato verificable de la ficha',
   ]);
   assert.ok(seeded.situations.length > 0);
-  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe por defecto.
+  // Una taxonomía de squai guardada antes de que existieran las listas nuevas las recibe al arrancar.
   writeFileSync(
     join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'),
     JSON.stringify({ pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] }),
   );
+  const { queue: _, ...parts } = ctx;
+  createContext(parts);
   assert.deepEqual((await status()).hooks, seeded.hooks);
+  assert.deepEqual((await status()).pillars, ['Anti-humo']);
   const saved = await app.request('/api/taxonomy', {
     method: 'PUT',
     headers,

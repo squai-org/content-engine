@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEFAULT_TAXONOMY, fromZonedInput, normalizeNewItem, toZonedInput, zonedToUtc } from '../src/server/domain.ts';
+import { fromZonedInput, normalizeNewItem, toZonedInput, zonedToUtc } from '../src/server/domain.ts';
+import { SQUAI_TAXONOMY } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -53,7 +54,7 @@ test('las fechas de la web van y vuelven por la zona del servidor', () => {
 test('una pieza nueva se normaliza igual venga de donde venga', () => {
   const ok = normalizeNewItem(
     { title: '  Hola ', format: 'video', scheduled_at: '2026-11-17T12:00:00-05:00', cta: 3, hook: ' Creencia corregida ', situation: 'Otra' },
-    DEFAULT_TAXONOMY,
+    SQUAI_TAXONOMY,
   );
   assert.deepEqual(ok, {
     ok: true,
@@ -72,10 +73,10 @@ test('una pieza nueva se normaliza igual venga de donde venga', () => {
       keep_visible: '',
     },
   });
-  const bare = normalizeNewItem({ title: 'Sin más', scheduled_at: null }, DEFAULT_TAXONOMY);
+  const bare = normalizeNewItem({ title: 'Sin más', scheduled_at: null }, SQUAI_TAXONOMY);
   assert.ok(bare.ok && bare.item.format === 'post' && bare.item.scheduled_at === null);
   const field = (input: unknown) => {
-    const result = normalizeNewItem(input, DEFAULT_TAXONOMY);
+    const result = normalizeNewItem(input, SQUAI_TAXONOMY);
     return result.ok ? null : result.field;
   };
   assert.equal(field(null), 'title');

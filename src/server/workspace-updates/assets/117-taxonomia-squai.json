@@ -1,0 +1,21 @@
+{
+  "pillars": ["Entender la IA", "IA en el trabajo", "Anti-humo", "Adopción en organizaciones", "Detrás de Squai"],
+  "services": ["One", "Grow", "Learn"],
+  "funnel": ["TOFU", "MOFU", "BOFU"],
+  "ctas": ["Lista de espera", "Inscripción", "Diagnóstico"],
+  "hooks": [
+    "Situación vivida",
+    "Creencia corregida",
+    "Error común con su corrección",
+    "Antes/después de una instrucción",
+    "Pregunta con respuesta inmediata",
+    "Dato verificable de la ficha"
+  ],
+  "situations": [
+    "Usa IA a ratos y sin criterio",
+    "Quiere empezar y no sabe por dónde",
+    "Dueño de pyme con datos dispersos",
+    "Directivo de colegio que decide cómo adoptar IA",
+    "Docente que debe enseñar con IA"
+  ]
+}

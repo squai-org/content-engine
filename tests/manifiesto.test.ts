@@ -144,7 +144,7 @@ test('las reglas de formato y de edición no se repiten en el prompt y la verifi
     assert.ok(!first.prompt.includes(rule), rule);
   }
   // El post de dos láminas incumple: se reintenta con la lista y, si insiste, la ejecución falla.
-  assert.match(second.prompt, /Un post o story necesita exactamente una lámina/);
+  assert.match(second.prompt, /Un post necesita exactamente una lámina/);
   assert.match(ctx.store.latestJob(id)?.error ?? '', /La propuesta incumple reglas/);
 });
 

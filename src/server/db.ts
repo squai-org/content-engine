@@ -7,7 +7,6 @@ import {
   type Channel,
   type ChannelKey,
   DAY_MS,
-  DEFAULT_PLANNING,
   type Hook,
   type Item,
   type ItemEvent,
@@ -37,6 +36,7 @@ import {
   type Usage,
   type WorkspaceUpdateInfo,
 } from './domain.ts';
+import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
 /** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
@@ -395,6 +395,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
+  }
+  // Hasta #117 el perfil que no guardaba su planificación tomaba la de squai del código: la conserva guardada.
+  // Un perfil creado después nace con la suya, así que esto solo agrega la de los que ya existían.
+  const keep = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const row of db.prepare('SELECT id FROM profiles').all() as Row[]) {
+    keep.run(planningKey(row.id as string), JSON.stringify(LEGACY_PLANNING));
   }
   const now = () => clock().toISOString();
 
@@ -996,8 +1002,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row ? withChannels(row) : null;
     },
 
+    /** Crea el perfil con la planificación inicial: no hereda la cantidad ni los horarios de squai. */
     createProfile(profile: ProfileIdentity): void {
       db.prepare('INSERT INTO profiles (id, name, type) VALUES (?, ?, ?)').run(profile.id, profile.name, profile.type);
+      setSetting(planningKey(profile.id), INITIAL_PLANNING);
     },
 
     withWorkspaceTransaction(run: () => void): void {
@@ -1088,9 +1096,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
     },
 
-    /** Cuántas piezas y en qué horarios planifica el perfil; lo que no guardó toma el valor por defecto. */
+    /**
+     * La planificación del perfil. Un número que no guardó (porque se agregó después) toma el inicial del
+     * documento de la actualización 117.
+     */
     getPlanning(profile = SQUAI.id): Planning {
-      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
+      return { ...INITIAL_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
     },
 
     setPlanning(profile: string, planning: Planning): void {
