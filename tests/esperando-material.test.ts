@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import * as automations from '../src/server/automations.ts';
 import type { Context } from '../src/server/context.ts';
 import { createStore, MOTION_MIGRATION } from '../src/server/db.ts';
-import type { ExecutorInput } from '../src/server/claude.ts';
+import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
@@ -99,13 +99,18 @@ function rejects(fn: () => unknown, code: number, message: RegExp): void {
 test('el reel se preproduce, espera el video con su guion aprobado y al subirlo se produce solo', async () => {
   const asked: string[] = [];
   let editPrompt = '';
+  let scriptPrompt = '';
   const { ctx, compositions } = setup(async (input) => {
     if (editing(input)) editPrompt = input.prompt;
     const properties = (input.schema as { properties?: object }).properties ?? {};
     if (editing(input)) asked.push('edicion');
-    else if ('guion' in properties) asked.push('guion');
+    else if ('guion' in properties) {
+      asked.push('guion');
+      scriptPrompt = input.prompt;
+    }
     return editing(input) ? structuredClone(edit) : structuredClone(reelProposal);
   });
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
   const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   // Sin video, crear el reel no encola nada: la automatización de producir no se dispara.
   assert.equal(ctx.store.getItem(reel.id)?.status, 'idea');
@@ -118,6 +123,7 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   assert.equal(preproducido.status, 'preproduccion');
   assert.ok(preproducido.spec?.guion?.beats.length, 'el guion por beats para grabar');
   assert.equal(compositions.length, 0);
+  assert.match(scriptPrompt, /La suma va de 15 a 90 s/);
   lifecycle.editPublication(ctx, reel.id, 'squai', 'instagram', { copy: 'Copy aprobado' });
 
   const aprobado = lifecycle.approve(ctx, reel.id);
@@ -142,13 +148,14 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   // Lo aprobado no se escribe de nuevo: el copy y la palabra de CTA quedan como se aprobaron.
   assert.equal(ctx.store.listPublications(reel.id)[0].copy, 'Copy aprobado');
   assert.equal(producido.cta_word, aprobado.cta_word);
+  assert.ok(producido.spec?.script.includes(reelProposal.guion.beats[0].text));
 });
 
 test('un video fuera del rango de duración del perfil avisa pero no se corta: se edita entero', async () => {
-  const { ctx } = setup(async (input) => (editing(input) ? structuredClone(edit) : structuredClone(reelProposal)));
+  const { ctx, compositions } = setup(async (input) => (editing(input) ? structuredClone(edit) : structuredClone(reelProposal)));
   // El rango del reel grabado llega con la actualización 120: 15 a 90 s.
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
-  ctx.media.normalize = async () => 200;
+  ctx.media.normalize = async () => 200.5;
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   lifecycle.requestRun(ctx, 'produce', reel.id);
   await ctx.queue.work();
@@ -158,7 +165,10 @@ test('un video fuera del rango de duración del perfil avisa pero no se corta: s
 
   const producido = ctx.store.getItem(reel.id) as Item;
   assert.equal(producido.status, 'revision');
-  assert.ok(events(ctx, reel.id).includes('aviso: El video dura 200 s, fuera del rango de 15 a 90 s del reel: se usa entero.'));
+  assert.ok(events(ctx, reel.id).includes('aviso: El video dura 200,5 s, fuera del rango de 15 a 90 s del reel: se usa entero.'));
+
+  assert.equal(compositions[0].data.duration, 200.5);
+  assert.equal(compositions[0].data.footage?.start, 0);
 
   // Dentro del rango no hay aviso.
   ctx.media.normalize = async () => 30;

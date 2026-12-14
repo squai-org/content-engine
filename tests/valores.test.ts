@@ -34,7 +34,7 @@ test('el ritmo del guion sale del sistema de video del perfil: el valor del docu
     return reelProposal;
   });
   setValue(ctx, 'guion.palabras_por_segundo', '2');
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await ctx.queue.work();
   assert.match(prompts[0], /1 s de entrada más el texto a 2 palabras por segundo, mínimo 3,5 s/);
   const beats = ctx.store.getItem(item.id)?.spec?.guion?.beats ?? [];
@@ -56,7 +56,7 @@ test('el límite de palabras del gancho sale del documento: 6 pasan, 7 se rechaz
       return answers.shift();
     });
     edit?.(ctx);
-    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
     await ctx.queue.work();
     return { prompts, status: ctx.store.getItem(item.id)?.status };
   };
@@ -82,7 +82,7 @@ test('si falta un valor del guion, la ejecución falla con el nombre del valor y
     return reelProposal;
   });
   editVideo(ctx, (text) => text.replace(/^guion\.palabras_por_segundo:.*\r?\n/m, ''));
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   // La cola reintenta la ejecución hasta su máximo; después la pieza queda en error.
   for (let attempt = 0; attempt < 3; attempt++) {
     await ctx.queue.work();
@@ -177,7 +177,7 @@ test('la actualización 115 escribe los valores iniciales en el sistema de video
   assert.ok(ctx.store.listWorkspaceUpdates().some((update) => update.number === 115));
 
   // Con los valores de la actualización el reel se produce: un beat dura máx(3,5; 1 + palabras / 1,5) s.
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await ctx.queue.work();
   const beats = ctx.store.getItem(item.id)?.spec?.guion?.beats ?? [];
   assert.deepEqual(beats.map((beat) => beat.seconds), [5.3, 5, 5, 6, 5, 5, 7.7]);

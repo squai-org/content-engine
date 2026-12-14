@@ -5,6 +5,7 @@ import {
   DAY_MS,
   FORMAT_LABEL,
   type GridFilter,
+  guionText,
   inGrid,
   type ItemChannel,
   type ItemView,
@@ -263,12 +264,13 @@ function Chip({
   timezone: string;
   large?: boolean;
 }) {
+  const script = item.status === 'esperando-material' && item.spec ? guionText(item.spec) : '';
   return (
     <button
       type="button"
       draggable
       className={`chip s-${item.status}${large ? ' large' : ''}`}
-      title={`${item.title} · ${STATUS_LABEL[item.status]} · ${FORMAT_LABEL[item.format]}`}
+      title={`${item.title} · ${STATUS_LABEL[item.status]} · ${FORMAT_LABEL[item.format]}${script ? '\n' + script : ''}`}
       onDragStart={(event) => event.dataTransfer.setData('text/plain', item.id)}
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={() => onOpen(item.id)}
@@ -279,8 +281,10 @@ function Chip({
         <span className="chip-meta">
           <span className="chip-dot" />
           {item.scheduled_at && localClock(new Date(item.scheduled_at), timezone).time}
-          {large && ` · ${FORMAT_LABEL[item.format]} · ${STATUS_LABEL[item.status]}`}
+          {large && ` · ${FORMAT_LABEL[item.format]}`}
+          {(large || script) && ` · ${STATUS_LABEL[item.status]}`}
         </span>
+        {large && script && <span className="chip-title">{item.spec?.guion?.beats[0]?.text ?? script}</span>}
         <span className="chip-channels">
           <span className="chip-owner">{item.owner}</span>
           {item.active_channels.map((channel) => (

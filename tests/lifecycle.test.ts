@@ -273,6 +273,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
 test('reemplazar el video grabado cancela la ejecución en cola y produce de nuevo', async () => {
   const { ctx } = setup(async () => proposal);
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  lifecycle.requestRun(ctx, 'produce', reel.id);
   const [first] = ctx.store.listJobs();
   const updated = await lifecycle.replaceFootage(ctx, reel.id, async () => `${reel.id}/material-original.mov`);
   assert.equal(updated.footage, `${reel.id}/material-original.mov`);
@@ -289,6 +290,7 @@ test('reemplazar el video grabado cancela la ejecución en cola y produce de nue
 test('la pieza dice qué permite su estado', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const nueva = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  lifecycle.requestRun(ctx, 'produce', nueva.id);
   // Mientras el productor la preproduce, su contenido espera y no hay nada que aprobar.
   assert.deepEqual(lifecycle.view(ctx, ctx.store.getItem(nueva.id) as Item).allowed, {
     moves: [],
@@ -365,6 +367,7 @@ test('reemplazar el video durante una ejecución en curso la cancela y produce d
   const { executor, started } = blocking();
   const { ctx } = setup(executor);
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  lifecycle.requestRun(ctx, 'produce', reel.id);
   const [first] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await started;

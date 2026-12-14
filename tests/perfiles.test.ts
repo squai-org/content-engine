@@ -133,7 +133,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);
-  assert.ok(workspace.templatesFor({ format: 'reel' }).some((template) => template.name === 'reel-marco.html'));
+  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'reel-marco.html'));
 });
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {

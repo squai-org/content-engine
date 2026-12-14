@@ -1396,7 +1396,11 @@ async function askEdit(run: Run, item: Item, transcript: Transcript, revising: b
     : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
   const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
   const current = channelsOf(ctx, item);
-  const scope = (output: EditProposal) => (revising ? channelScoped(item, current, output) : output);
+  const fullLength = lifecycle.exceededRange(ctx, item, transcript.duration);
+  const scope = (output: EditProposal) => {
+    const plan = revising ? channelScoped(item, current, output) : output;
+    return fullLength ? { ...plan, trim: { start: 0, end: transcript.duration } } : plan;
+  };
   const answer = await askVersion<EditProposal>(run, item, {
     prompt,
     schema,

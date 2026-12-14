@@ -20,7 +20,7 @@ const workspace = () => fixtureWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')))
 const base = { origen: 'reconstruida' as const, pillar: 'Anti-humo', service: 'One', funnel: 'TOFU', cta: 'Lista de espera' };
 const carrusel: Fixture = { ...base, id: 'carrusel-a', title: 'Qué delegar a un agente', message: 'Tres tareas.', format: 'carrusel' };
 const post: Fixture = { ...base, id: 'post-a', title: 'La IA no piensa por ti', message: 'Tesis.', format: 'post' };
-const reel: Fixture = { ...base, id: 'reel-a', title: 'Qué es un agente', message: 'Explicación.', format: 'reel' };
+const reel: Fixture = { ...base, id: 'reel-a', title: 'Qué es un agente', message: 'Explicación.', format: 'motion' };
 const grabado: Fixture = {
   ...base,
   id: 'reel-grabado-a',
@@ -58,7 +58,7 @@ function fakeRun(answers: Record<string, unknown>, tick: { now: number }, costUs
   return { run, seen };
 }
 
-test('las piezas de regresión cubren carrusel, post, reel y reel con video grabado', () => {
+test('las piezas de regresión cubren carrusel, post, motion y reel con video grabado', () => {
   const fixtures = loadFixtures();
   assert.ok(fixtures.length >= 8 && fixtures.length <= 12, `hay ${fixtures.length} fixtures`);
   assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
@@ -67,7 +67,7 @@ test('las piezas de regresión cubren carrusel, post, reel y reel con video grab
     assert.ok(fixture.origen, fixture.id);
   }
   const kinds = new Set(fixtures.map((fixture) => `${fixture.format}${fixture.transcript ? '+video' : ''}`));
-  for (const kind of ['carrusel', 'post', 'reel', 'reel+video']) assert.ok(kinds.has(kind), kind);
+  for (const kind of ['carrusel', 'post', 'motion', 'reel+video']) assert.ok(kinds.has(kind), kind);
   assert.ok(fixtures.some((fixture) => fixture.agent === 'revisor'), 'una fixture del revisor');
   assert.ok(fixtures.filter((fixture) => fixture.transcript).every((fixture) => fixture.format === 'reel'));
 });

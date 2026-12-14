@@ -16,6 +16,8 @@ import {
   hasRecordedVideo,
   isBusy,
   isVideo,
+  isVideoFormat,
+  missingMaterial,
   type ItemView,
   MAX_CAPTION,
   NETWORK_LABEL,
@@ -421,7 +423,7 @@ export function ItemModal({
                 />
                 <button type="button" onClick={() => fileInput.current?.click()}>
                   <Icon name="upload" size={14} />
-                  {item.format === 'reel' ? 'Subir video propio' : 'Reemplazar con archivo propio'}
+                  {isVideoFormat(item.format) ? 'Subir video propio' : 'Reemplazar con archivo propio'}
                 </button>
               </div>
             )}
@@ -473,6 +475,13 @@ export function ItemModal({
             </p>
           )}
 
+          {status === 'esperando-material' && (
+            <div className="field">
+              <span>Guion aprobado para grabar</span>
+              <pre className="script">{guion}</pre>
+            </div>
+          )}
+
           {status === 'preproduccion' && (
             <p className="banner working">
               {activeJob ? (
@@ -484,6 +493,8 @@ export function ItemModal({
                   </span>
                   El productor está escribiendo la preproducción: guion, copy y campos.
                 </>
+              ) : item && missingMaterial(item) ? (
+                'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el reel quedará esperando tu grabación.'
               ) : (
                 'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
               )}
@@ -670,7 +681,9 @@ export function ItemModal({
                         : 'Sube tu foto (jpg, png o webp, hasta 15 MB). Sin foto, el agente busca una en Pexels.'
                       : hasRecordedVideo(item)
                         ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
-                        : 'Sube tu grabación y el agente la edita: subtítulos, títulos y animaciones. Sin video, el reel se anima desde el guion.'}
+                        : status === 'esperando-material'
+                          ? 'Sube el video completo. La producción empezará automáticamente.'
+                          : 'El reel requiere una grabación. Puedes aprobar el guion antes de subir el video.'}
                 </span>
               </span>
               <button

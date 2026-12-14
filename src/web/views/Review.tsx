@@ -5,6 +5,7 @@ type Props = { items: ItemView[]; timezone: string; onOpen: (id: string) => void
 
 const SECTIONS: { title: string; statuses: Status[] }[] = [
   { title: 'Esperan tu aprobación', statuses: ['preproduccion'] },
+  { title: 'Esperando material', statuses: ['esperando-material'] },
   { title: 'Esperan tu revisión', statuses: ['revision'] },
   { title: 'Con error', statuses: ['error'] },
   { title: 'En proceso', statuses: ['idea', 'produciendo', 'ajustes', 'publicando'] },

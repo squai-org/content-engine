@@ -37,6 +37,24 @@ function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
   return { ctx, clock, instagram, channel: () => channels.squaiInstagram(ctx) as Channel };
 }
 
+test('Instagram publica tanto el motion como el reel en Reels con su video y copy', async () => {
+  const containers: URLSearchParams[] = [];
+  const { instagram, channel } = graph(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/media')) containers.push(new URLSearchParams(String(init?.body)));
+    if (url.includes('status_code')) return Response.json({ status_code: 'FINISHED' });
+    return Response.json({ id: 'm1', permalink: 'https://instagram.com/p/z' });
+  });
+  for (const format of ['motion', 'reel'] as const) {
+    const video = 'https://a/' + format + '.mp4';
+    await instagram.publish(channel(), { format, caption: 'Hola', mediaUrls: [video], files: [] });
+    const params = containers.at(-1);
+    assert.equal(params?.get('media_type'), 'REELS');
+    assert.equal(params?.get('video_url'), video);
+    assert.equal(params?.get('caption'), 'Hola');
+  }
+});
+
 test('publica un carrusel en la graph api', async () => {
   const calls: string[] = [];
   let next = 0;

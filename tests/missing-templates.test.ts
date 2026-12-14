@@ -84,7 +84,7 @@ test('el planner solo enumera los formatos con plantilla y descarta sus ideas de
   lifecycle.requestRun(ctx, 'plan', null);
   await ctx.queue.work();
 
-  assert.match(prompts[0], /\nFormatos: post, carrusel, reel\.\n/);
+  assert.match(prompts[0], /\nFormatos: post, carrusel, reel \([^)]+\), motion \([^)]+\)\.\n/);
   assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.status]), [['Idea post', 'preproduccion']]);
   const plan = ctx.store.listJobs().find((job) => job.action === 'plan');
   const discarded = ctx.store.listJobEvents(plan?.id as string).find((event) => event.name === 'Ideas descartadas');

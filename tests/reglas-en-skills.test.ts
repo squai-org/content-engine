@@ -83,10 +83,11 @@ test('cada agente recibe por sus skills la palabra de CTA, el aprendizaje, el re
   const { ctx, prompts } = await withRules((agent) =>
     agent === 'planner' ? { items: [], research: '' } : agent === 'productor' ? structuredClone(reelProposal) : { ...proposal, learning: '' },
   );
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 121));
   activate(ctx);
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
-  lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await ctx.queue.work();
   const of = (agent: string, mark = '') => prompts.find((entry) => entry.agent === agent && entry.prompt.includes(mark))?.prompt ?? '';
 

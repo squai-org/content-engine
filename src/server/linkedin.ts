@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
-import { type Account, type Channel, InputError } from './domain.ts';
+import { type Account, type Channel, InputError, isVideoFormat } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
@@ -154,8 +154,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       if (!file) throw new Error('Un post necesita su imagen.');
       return { id: await image(channel, author, file) };
     }
-    if (publication.format === 'reel') {
-      if (!file?.toLowerCase().endsWith('.mp4')) throw new Error('Un reel en LinkedIn necesita un video MP4.');
+    if (isVideoFormat(publication.format)) {
+      if (!file?.toLowerCase().endsWith('.mp4')) throw new Error(`Un ${publication.format} en LinkedIn necesita un video MP4.`);
       return { id: await video(channel, author, file) };
     }
     throw new Error(`LinkedIn todavía no publica ${publication.format}.`);

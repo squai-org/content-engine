@@ -680,6 +680,9 @@ a:focus-visible {
 .s-preproduccion {
   --tone: var(--yellow);
 }
+.s-esperando-material {
+  --tone: var(--teal);
+}
 .s-produciendo,
 .s-ajustes,
 .j-running {

@@ -66,6 +66,8 @@ export {
   inGrid,
   interactionsOf,
   isVideo,
+  isVideoFormat,
+  missingMaterial,
   localClock,
   LOG_LEVELS,
   logLine,
@@ -94,6 +96,7 @@ export type Notice = { id: number; text: string; busy?: boolean; error?: boolean
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
   preproduccion: 'Preproducción',
+  'esperando-material': 'Esperando material',
   produciendo: 'Produciendo',
   revision: 'En revisión',
   ajustes: 'Ajustes',
@@ -106,6 +109,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   post: 'Post',
   carrusel: 'Carrusel',
   reel: 'Reel',
+  motion: 'Motion',
   story: 'Story',
   texto: 'Texto',
 };

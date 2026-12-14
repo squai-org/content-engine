@@ -259,7 +259,7 @@ test('la duración objetivo de una pieza de video cae dentro del rango de su for
   const carrusel = ctx.store.createItem({ title: 'c', format: 'carrusel' });
   rejects(() => lifecycle.edit(ctx, carrusel.id, { target_seconds: 40 }), 400, /Solo una pieza de video/);
 
-  const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await ctx.queue.work();
   const preproducido = ctx.store.getItem(reel.id) as Item;
   // Creada a mano, sin planner, nadie propuso duración: manda el rango del formato.
@@ -275,10 +275,10 @@ test('la duración objetivo de una pieza de video cae dentro del rango de su for
   assert.deepEqual(sums, ['La suma va de 30 a 45 s', 'La suma va de 38,3 a 41,8 s']);
 });
 
-test('el planner propone la duración objetivo de cada reel dentro del rango', async () => {
+test('el planner propone la duración objetivo de cada motion dentro del rango', async () => {
   const { ctx } = setup(async ({ agent }) => {
     if (agent !== 'planner') return structuredClone(reelProposal);
-    const idea = { message: 'm', pillar: '', format: 'reel', service: '', funnel: '', cta: '', hook: '', situation: '', channels: [] };
+    const idea = { message: 'm', pillar: '', format: 'motion', service: '', funnel: '', cta: '', hook: '', situation: '', channels: [] };
     return {
       research: '',
       items: [

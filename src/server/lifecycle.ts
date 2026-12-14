@@ -419,6 +419,12 @@ function durationRange(ctx: Pick<Context, 'workspace'>, item: Item): Range | nul
   return values.has(key) ? values.range(key) : null;
 }
 
+/** El rango que motiva el aviso y obliga a conservar la grabación completa, incluso si el agente sugiere recortes. */
+export function exceededRange(ctx: Pick<Context, 'workspace'>, item: Item, seconds: number): Range | null {
+  const range = durationRange(ctx, item);
+  return range && (seconds < range.min || seconds > range.max) ? range : null;
+}
+
 /** La duración objetivo es de una pieza de video y cae dentro del rango de su formato. */
 function checkTargetSeconds(ctx: Pick<Context, 'workspace'>, item: Item): void {
   const target = item.target_seconds;
@@ -854,8 +860,8 @@ export async function normalizeFootage(
   if (item.footage === video) return video;
   const seconds = await media.normalizeFootage(item.id, item.footage, normalize);
   ctx.store.updateItem(item.id, { footage: video });
-  const range = durationRange(ctx, item);
-  if (range && (seconds < range.min || seconds > range.max)) {
+  const range = exceededRange(ctx, item, seconds);
+  if (range) {
     ctx.store.addEvent(
       item.id,
       'aviso',

@@ -23,7 +23,7 @@ async function harness() {
   const { ctx } = setup(async (input) => {
     inputs.push(input);
     if (input.agent === 'planner') return { items: [], research: '' };
-    const reel = input.prompt.includes('"formato": "reel"');
+    const reel = input.prompt.includes('"formato": "motion"');
     const answer = reel
       ? structuredClone(reelProposal)
       : structuredClone(proposal);
@@ -75,7 +75,7 @@ test('el productor de un carrusel recibe las bases del manifiesto para productor
 
 test('el revisor y el planner reciben las bases de su manifiesto; el research semanal solo llega al planner', async () => {
   const { app, headers, ctx, inputs, produce } = await harness();
-  const id = await produce('reel');
+  const id = await produce('motion');
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,

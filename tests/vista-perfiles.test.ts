@@ -137,7 +137,7 @@ test('un perfil nuevo nace con un marco de reel sin la marca de Squai; squai con
   assert.equal((await call('/profiles', 'POST', { name: 'Ana', type: 'persona' })).status, 201);
   const marco = (profile: string) => ctx.workspace.profile(profile).read('templates', 'reel-marco.html') ?? '';
   assert.doesNotMatch(marco('ana'), /squai\.io|@heysquai|aria-label="Squai"/);
-  assert.ok(ctx.workspace.profile('ana').templatesFor({ format: 'reel' }).length > 0, 'el marco nuevo sigue siendo un marco');
+  assert.ok(ctx.workspace.profile('ana').templatesFor({ format: 'motion' }).length > 0, 'el marco nuevo sigue siendo un marco');
   const fresh = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
   assert.match(fresh, /squai\.io/);
   assert.match(fresh, /@heysquai/);

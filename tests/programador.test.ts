@@ -14,7 +14,7 @@ async function scheduledVideo() {
   instagram.connected = true;
   ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
   ctx.store.saveChannel('ana', 'linkedin', ANA);
-  const item = await reach(ctx, 'aprobada', { title: 'Video', format: 'reel' });
+  const item = await reach(ctx, 'aprobada', { title: 'Video', format: 'motion' });
   ctx.store.addPublication(item.id, 'ana', 'linkedin', { copy: 'Video de Ana', first_comment: '' });
   clock.advance(DAY + 60000);
   return { ...env, item };
