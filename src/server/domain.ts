@@ -325,6 +325,8 @@ export type ItemView = Item & {
   duration_range: Range | null;
   /** El nombre del perfil dueño. */
   owner: string;
+  /** Solo en el detalle, para editar con las opciones del perfil dueño. */
+  taxonomy?: Taxonomy;
   /** Dónde sale la pieza: un canal por publicación, con su estado. */
   active_channels: ItemChannel[];
   events?: ItemEvent[];
@@ -552,9 +554,17 @@ export type Taxonomy = {
   services: string[];
   funnel: string[];
   ctas: string[];
+  /** Subconjunto que pide palabra por mensaje directo. Las taxonomías anteriores las marcaban todas. */
+  ctasWithWord?: string[];
   hooks: string[];
   situations: string[];
 };
+
+export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
+  const value = cta.trim();
+  return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? true);
+}
+
 export type Slot = { weekday: number; time: string };
 /**
  * La planificación de un perfil: cuántas piezas y en qué horarios, y los números del planner y del análisis.
@@ -1216,13 +1226,11 @@ export function ruleFile(path: string): FileLink | null {
   return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
 }
 
-/**
- * Problemas de la palabra de CTA de una pieza: una sola palabra y no repetida entre `recent`. Puede faltar:
- * solo la lleva una pieza cuya CTA pide escribir una palabra por mensaje directo.
- */
-export function ctaWordViolations(word: string, recent: string[], rules: DesignRules): string[] {
+/** Solo una CTA marcada exige una palabra, única entre las piezas recientes. */
+export function ctaWordViolations(word: string, recent: string[], rules: DesignRules, required: boolean): string[] {
+  if (!required) return [];
   const normalized = normalizeCtaWord(word);
-  if (!normalized) return [];
+  if (!normalized) return ['Falta la palabra de CTA.'];
   if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
   if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
     return [`La palabra de CTA ${normalized} ya se usó en las últimas ${rules.ctaWordWindow} piezas; elige otra.`];

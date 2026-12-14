@@ -27,7 +27,9 @@ import {
   type MissingTemplate,
   needLabel,
   type ProfileIdentity,
+  PROFILES_DIR,
   profileDir,
+  requiresCtaWord,
   SAFE_TOOLS,
   SQUAI,
   type Taxonomy,
@@ -70,9 +72,14 @@ function taxonomyFile(profile: string): string {
 /** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
-/** Una persona no vende servicios: su taxonomía nunca los tiene. */
+/** Migración aditiva al leer o guardar. Una lista explícitamente vacía desmarca todas las CTA. */
 function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  return profile.type === 'persona' ? { ...taxonomy, services: [] } : taxonomy;
+  const { ctas, ctasWithWord = ctas } = taxonomy;
+  return {
+    ...taxonomy,
+    ...(profile.type === 'persona' && { services: [] }),
+    ...(ctas.length > 0 && { ctasWithWord: ctas.filter((cta) => ctasWithWord.includes(cta)) }),
+  };
 }
 
 /** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, templates) en la carpeta de `profile`. */
@@ -408,9 +415,24 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   return created;
 }
 
+/** Solo agrega la lista de CTA marcadas. Conserva las demás claves y las listas ausentes de #117. */
+function migrateCtaWords(root: string, versioning: Versioning): void {
+  const profiles = join(root, PROFILES_DIR);
+  if (!existsSync(profiles)) return;
+  for (const profile of readdirSync(profiles, { withFileTypes: true })) {
+    if (!profile.isDirectory()) continue;
+    const file = taxonomyFile(profile.name);
+    const saved = readJson<Partial<Taxonomy> | null>(join(root, file), null);
+    if (!Array.isArray(saved?.ctas) || !saved.ctas.length || 'ctasWithWord' in saved) continue;
+    const migrated = { ...saved, ctasWithWord: saved.ctas };
+    writeVersioned(root, file, `${JSON.stringify(migrated, null, 2)}\n`, 'migracion', versioning);
+  }
+}
+
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
+  migrateCtaWords(root, versioning);
   ensureInitialFiles(root, versioning);
 
   /**
@@ -686,6 +708,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
   }
 
+  function readTaxonomy(id: string): Taxonomy {
+    return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
+  }
+
   /** Lo que no dice de qué perfil es, es de squai. */
   const squai = profile(SQUAI.id);
   const { read, write, writeResearchIndex } = squai;
@@ -739,7 +765,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** La taxonomía del perfil: lo que no guardó queda vacío. */
     taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
-      return forProfile(profile, { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
+      return forProfile(profile, readTaxonomy(profile.id));
+    },
+
+    requiresCtaWord({ profile_id, cta }: { profile_id: string; cta: string }): boolean {
+      return requiresCtaWord(readTaxonomy(profile_id), cta);
     },
 
     /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */

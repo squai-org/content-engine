@@ -85,6 +85,40 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
   assert.equal(rendered.length, renders);
 });
 
+test('regenerar una lámina respeta el borrado manual y el copy sin palabra no la recupera', async () => {
+  const { ctx, patch, regenerate, read } = await inReview(producedThen(() => ({ ...rewriteAll(), cta_word: 'GUIA' })));
+  await patch({ cta: 'Diagnóstico', cta_word: 'guía' });
+  assert.equal((await read()).cta_word, 'GUIA');
+  await patch({ cta_word: '' });
+  await regenerate({ target: 2 });
+  await ctx.queue.work();
+  const slide = await read();
+  assert.equal(slide.status, 'revision');
+  assert.equal(slide.spec?.slides[1].title, 'Nuevo 2');
+  assert.equal(slide.cta_word, '');
+
+  await patch({ cta: '' });
+  await regenerate({ target: 'copy' });
+  await ctx.queue.work();
+  const copy = await read();
+  assert.equal(copy.publications?.[0].copy, 'Copy reescrito.');
+  assert.equal(copy.cta_word, '');
+});
+
+test('al regenerar el cierre con CTA sin palabra el revisor recibe la restricción de la taxonomía', async () => {
+  const prompts: string[] = [];
+  const { ctx, patch, regenerate, read } = await inReview(producedThen((prompt) => {
+    prompts.push(prompt);
+    return rewriteAll();
+  }));
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctas: ['Guardar'], ctasWithWord: [] }, 'archivos');
+  await patch({ cta: 'Guardar' });
+  await regenerate({ target: 4 });
+  await ctx.queue.work();
+  assert.match(prompts[0], /no pidas ninguna palabra en el copy ni en el cierre/);
+  assert.equal((await read()).cta_word, '');
+});
+
 test('la regeneración queda en el hilo de la pieza y en su historial', async () => {
   const { ctx, regenerate, read } = await inReview(producedThen(rewriteAll));
   await regenerate({ target: 2 });

@@ -1,11 +1,15 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
+import { mp4Index } from './mp4.ts';
+import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
 import {
   buildCompositionHtml,
   type Composer,
@@ -17,7 +21,6 @@ import {
   markFrames,
   verifyComposition,
   withoutNetwork,
-  VIDEO_FPS,
 } from './render.ts';
 
 const PHOTO_HOST = 'images.pexels.com';
@@ -137,19 +140,61 @@ function headlessShell(config: Config): string | undefined {
   );
 }
 
+const execute = promisify(execFile);
+
+async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
+  const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
+  try {
+    const { stdout } = await execute(ffprobe, ['-v', 'error', ...entries, path], { signal, windowsHide: true });
+    return stdout.trim();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Falta ffprobe junto a ffmpeg en el servidor.');
+    throw new Error(`No pude verificar el video: ${(error as Error).message.slice(-400)}`);
+  }
+}
+
 export function mediaTools(config: Config): MediaTools {
+  const frameRate = (path: string, signal?: AbortSignal) =>
+    probe(config, path, ['-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0'], signal);
   return {
+    frameRate,
+
+    async inspectVideo(path) {
+      const { size: bytes } = await stat(path);
+      if (bytes > MAX_VIDEO_BYTES) throw new Error('El video debe pesar hasta 300 MB.');
+      const { faststart, audioBitrate, videoMaxBitrate } = await mp4Index(path, bytes);
+      const data = await probe(config, path, [
+        '-show_entries', 'stream=codec_type,codec_name,profile,width,height,pix_fmt,avg_frame_rate,bit_rate,sample_rate',
+        '-of', 'json',
+      ]);
+      const { streams } = JSON.parse(data) as { streams: Record<string, string | number>[] };
+      const video = streams.find((stream) => stream.codec_type === 'video');
+      const audio = streams.find((stream) => stream.codec_type === 'audio');
+      if (!video) throw new Error('El MP4 no tiene pista de video.');
+      if (!audio) throw new Error('El MP4 no tiene audio AAC.');
+      return {
+        bytes, faststart,
+        width: Number(video.width), height: Number(video.height),
+        codec: String(video.codec_name), profile: String(video.profile), pixelFormat: String(video.pix_fmt),
+        fps: fpsNumber(String(video.avg_frame_rate)), bitrate: Math.max(Number(video.bit_rate), videoMaxBitrate ?? 0),
+        audioCodec: String(audio.codec_name), sampleRate: Number(audio.sample_rate),
+        audioBitrate: audioBitrate ?? Number(audio.bit_rate),
+      };
+    },
+
     async normalize(source, target, signal) {
       mkdirSync(dirname(target), { recursive: true });
+      const fps = outputRate(await frameRate(source, signal));
       const result = await run(
         config.ffmpegPath,
         [
           '-y', '-hide_banner',
           '-i', source,
           '-map', '0:v:0', '-map', '0:a:0?',
-          '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
-          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '30',
-          '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${fps}`,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', String(Math.round(fpsNumber(fps))),
+          '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
           '-movflags', '+faststart',
           target,
         ],
@@ -231,23 +276,24 @@ export function mediaTools(config: Config): MediaTools {
   };
 }
 
-async function ensureAudio(ffmpeg: string, path: string, signal?: AbortSignal): Promise<void> {
-  const probe = await run(ffmpeg, ['-hide_banner', '-i', path], { signal });
-  if (/Stream #\d+:\d+.*Audio:/.test(probe.output)) return;
-  const silent = `${path}.audio.mp4`;
+/** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan. */
+async function muxVideo(config: Config, picture: string, job: CompositionJob) {
+  const source = job.footage ?? picture;
+  const audio = await probe(config, source, ['-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0'], job.signal);
+  const input = audio
+    ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]
+    : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
   const mixed = await run(
-    ffmpeg,
+    config.ffmpegPath,
     [
-      '-y', '-loglevel', 'error',
-      '-i', path,
-      '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-      '-shortest', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
-      silent,
+      '-y', '-loglevel', 'error', '-i', picture, ...input,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+      '-af', 'apad', '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE),
+      '-movflags', '+faststart', job.path,
     ],
-    { signal },
+    { signal: job.signal },
   );
   if (mixed.code !== 0) throw new Error(`ffmpeg falló: ${mixed.output.trim()}`);
-  renameSync(silent, path);
 }
 
 export function videoComposer(config: Config): Composer {
@@ -261,25 +307,39 @@ export function videoComposer(config: Config): Composer {
       copyFileSync(gsapPath(), join(project, 'gsap.min.js'));
       const data = { ...job.data };
       if (job.footage && data.footage) {
-        symlinkSync(job.footage, join(project, 'footage.mp4'));
+        const attach = process.platform === 'win32' ? copyFileSync : symlinkSync;
+        attach(job.footage, join(project, 'footage.mp4'));
         data.footage = { ...data.footage, src: 'footage.mp4' };
       }
       const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
+      // El audio del material se incorpora directamente en muxVideo, sin pasar por el AAC de HyperFrames.
+      const html = job.footage ? page.replace(/<video\b(?=[^>]*\bsrc=["']footage\.mp4["'])/gi, '<video muted') : page;
       writeFileSync(
         join(project, 'index.html'),
-        localGsap(job.composition === undefined ? page : withoutNetwork(page), '<script src="gsap.min.js"></script>'),
+        localGsap(job.composition === undefined ? html : withoutNetwork(html), '<script src="gsap.min.js"></script>'),
       );
+      const picture = join(project, 'picture.mp4');
+      // Reservar espacio para el búfer VBR, el audio y las tablas del MP4, también en videos largos.
+      const budget = Math.floor(MAX_VIDEO_BYTES * 8 * 0.98 / (job.data.duration + 1) - AUDIO_BITRATE);
+      const cap = String(Math.min(MAX_VIDEO_BITRATE, budget));
       const result = await run(
         process.execPath,
-        [hyperframesCli(), 'render', project, '-o', job.path, '--fps', String(VIDEO_FPS), '--workers', String(WORKERS), '--quiet'],
+        [
+          hyperframesCli(), 'render', project, '-o', picture, '--fps', job.fps,
+          '--resolution', 'portrait', '--sdr', '--chroma-subsampling', '420',
+          '--crf', '18', '--max-bitrate', cap, '--buffer-size', cap,
+          '--workers', String(WORKERS), '--quiet',
+        ],
         {
           signal: job.signal,
           env: { ...process.env, ...HYPERFRAMES_ENV, ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}) },
         },
       );
-      if (result.code !== 0 || !existsSync(job.path)) {
+      if (result.code !== 0 || !existsSync(picture)) {
         throw new Error(`HyperFrames no pudo renderizar: ${result.output.trim().slice(-600) || result.code}`);
       }
+      await muxVideo(config, picture, job);
+      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
@@ -298,7 +358,6 @@ export function videoComposer(config: Config): Composer {
       if ('errors' in verified) return verified;
     }
     await hyperframes(job);
-    await ensureAudio(config.ffmpegPath, job.path, job.signal);
     return { frames: job.composition !== undefined ? job.frames : [] };
   };
 }
