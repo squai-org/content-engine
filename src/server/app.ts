@@ -9,6 +9,7 @@ import * as automations from './automations.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
   ACTIONS,
@@ -526,6 +527,12 @@ export function createApp(ctx: Context): Hono {
     return { kind, files: workspace.files(profile.id) };
   };
   const NO_KIND = { error: 'Tipo inválido.' };
+
+  app.get('/api/workspace-updates', (c) => c.json(store.listWorkspaceUpdates()));
+  app.post('/api/workspace-updates/:number/revert', (c) => {
+    revertWorkspaceUpdate(ctx, Number(c.req.param('number')));
+    return c.json({ ok: true });
+  });
 
   app.get('/api/files/:kind', (c) => {
     const scope = filesOf(c);

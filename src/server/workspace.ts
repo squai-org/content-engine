@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import {
   copyFileSync,
   existsSync,
@@ -200,7 +201,7 @@ const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VE
 
 type StoredVersion = FileVersion & { content: string };
 
-function historyPath(root: string, file: string): string {
+export function historyPath(root: string, file: string): string {
   return join(root, VERSIONS_DIR, `${file}.json`);
 }
 
@@ -210,47 +211,65 @@ function readHistory(root: string, file: string): StoredVersion[] {
 
 function version(
   history: StoredVersion[],
-  content: string,
+  content: string | Uint8Array,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
 ): StoredVersion {
+  const binary = typeof content !== 'string' && !isUtf8(content);
   return {
     id: (history.at(-1)?.id ?? 0) + 1,
     at: versioning.now().toISOString(),
     origin,
     size: Buffer.byteLength(content),
     ...(source && { source }),
-    content,
+    ...(binary && { encoding: 'base64' as const }),
+    content: typeof content === 'string' ? content : Buffer.from(content).toString(binary ? 'base64' : 'utf8'),
   };
 }
 
 /**
  * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
  * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
- * como `previa`, para poder volver atrás. Escribir lo mismo que la última versión no agrega otra.
+ * como `previa`, para poder volver atrás. Los lotes numerados siempre dejan versión. Devuelve si
+ * se reemplazó una edición manual en Archivos o directamente en disco.
  */
 function writeVersioned(
   root: string,
   file: string,
-  content: string,
+  content: string | Uint8Array | null,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
-): void {
+  update?: number,
+): boolean {
   const target = join(root, file);
   const history = readHistory(root, file);
-  if (!history.length && existsSync(target)) {
-    const previous = readFileSync(target, 'utf8');
-    if (previous !== content) history.push(version(history, previous, 'previa', versioning));
+  const last = history.at(-1);
+  let manual = false;
+  if ((!last || update) && existsSync(target)) {
+    const previous = readFileSync(target);
+    const changed = content === null || !previous.equals(Buffer.from(content));
+    const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
+    if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
+    manual = changed && (!!outside || last?.origin === 'archivos' || (last?.origin === 'restauracion' && !last.update));
   }
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-  if (history.at(-1)?.content === content) return;
-  history.push(version(history, content, origin, versioning, source));
+  if (content === null) {
+    if (origin === 'actualizacion' && !existsSync(target)) return false;
+    rmSync(target, { force: true });
+  } else {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+    if (!update && !last?.deleted && last?.content === content) return false;
+  }
+  const entry = version(history, content ?? '', origin, versioning, source);
+  if (content === null) entry.deleted = true;
+  if (update) entry.update = update;
+  history.push(entry);
   const path = historyPath(root, file);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
+  return manual;
 }
 
 function readJson<T>(path: string, fallback: T): T {
@@ -374,7 +393,7 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   mkdirSync(root, { recursive: true });
   const created: string[] = [];
   for (const [file, content] of Object.entries(INITIAL_FILES)) {
-    if (existsSync(join(root, file))) continue;
+    if (existsSync(join(root, file)) || readHistory(root, file).at(-1)?.deleted) continue;
     writeVersioned(root, file, content, 'inicial', versioning);
     created.push(file);
   }
@@ -474,7 +493,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
       restore(kind: Kind, name: string, id: number): boolean {
         const found = findVersion(kind, name, id);
-        if (!found) return false;
+        if (!found || found.deleted || found.encoding) return false;
         write(kind, name, found.content, 'restauracion');
         return true;
       },
@@ -672,6 +691,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     files,
     profile,
     createProfile,
+
+    writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
+      return writeVersioned(root, file, content, origin, versioning, undefined, number);
+    },
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {

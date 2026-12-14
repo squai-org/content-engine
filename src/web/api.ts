@@ -48,6 +48,7 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
   canActivate,

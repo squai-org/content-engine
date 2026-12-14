@@ -6,6 +6,7 @@ import { Icon, Modal } from '../ui.tsx';
 type Props = { kind: string; name: string; profile?: string; dirty: boolean; onClose: () => void; onRestored: () => void };
 
 const ORIGIN_LABEL: Record<VersionOrigin, string> = {
+  actualizacion: 'Actualización',
   archivos: 'Editado en Archivos',
   inicial: 'Archivo inicial',
   semilla: 'Actualización de la semilla',
@@ -18,7 +19,8 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   copia: 'Copiado de otro perfil',
 };
 
-function originLabel({ origin, source }: FileVersion): string {
+function originLabel({ origin, source, update }: FileVersion): string {
+  if (update) return origin === 'restauracion' ? `Reversión de actualización ${update}` : `Actualización ${update}`;
   if (!source) return ORIGIN_LABEL[origin] ?? origin;
   return `Copiado de ${source.profile}${source.version ? ` (versión ${source.version})` : ''}`;
 }
@@ -71,6 +73,7 @@ export function History({ kind, name, profile, dirty, onClose, onRestored }: Pro
   }
 
   const current = versions[0]?.id;
+  const chosen = versions.find(version => version.id === selected);
   const changed = diff.some((line) => line.op !== 'same');
 
   return (
@@ -101,7 +104,7 @@ export function History({ kind, name, profile, dirty, onClose, onRestored }: Pro
                     {version.id === current ? ' · actual' : ''}
                   </b>
                   <span className="muted">
-                    {originLabel(version)} · {version.size.toLocaleString('es')} bytes
+                    {originLabel(version)} · {version.deleted ? 'Eliminado' : `${version.size.toLocaleString('es')} bytes`}
                   </span>
                 </span>
               </button>
@@ -137,7 +140,7 @@ export function History({ kind, name, profile, dirty, onClose, onRestored }: Pro
       <footer className="sheet-foot">
         <span className="muted note">− solo en la versión elegida · + solo en la comparada</span>
         <div className="spacer" />
-        <button type="button" className="primary" disabled={selected === null || selected === current} onClick={restore}>
+        <button type="button" className="primary" disabled={!chosen || selected === current || chosen.deleted || !!chosen.encoding} onClick={restore}>
           <Icon name="refresh" size={14} />
           Restaurar esta versión
         </button>

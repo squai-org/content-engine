@@ -33,6 +33,7 @@ import {
   type Spec,
   type Status,
   type Usage,
+  type WorkspaceUpdateInfo,
 } from './domain.ts';
 
 
@@ -107,6 +108,19 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workspace_updates (
+  number INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  applied TEXT NOT NULL,
+  manual TEXT NOT NULL,
+  reverted TEXT
+);
+CREATE TABLE IF NOT EXISTS workspace_backups (
+  number INTEGER NOT NULL REFERENCES workspace_updates (number),
+  path TEXT NOT NULL,
+  content BLOB,
+  PRIMARY KEY (number, path)
+);
 CREATE TABLE IF NOT EXISTS profiles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -953,6 +967,45 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     createProfile(profile: ProfileIdentity): void {
       db.prepare('INSERT INTO profiles (id, name, type) VALUES (?, ?, ?)').run(profile.id, profile.name, profile.type);
+    },
+
+    withWorkspaceTransaction(run: () => void): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        run();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+
+    hasWorkspaceUpdate(number: number): boolean {
+      return !!db.prepare('SELECT 1 FROM workspace_updates WHERE number = ?').get(number);
+    },
+
+    registerWorkspaceUpdate(number: number, title: string, manual: string[], backups: Map<string, Buffer | null>): void {
+      db.prepare('INSERT INTO workspace_updates (number, title, applied, manual) VALUES (?, ?, ?, ?)')
+        .run(number, title, now(), JSON.stringify(manual));
+      const insert = db.prepare('INSERT INTO workspace_backups (number, path, content) VALUES (?, ?, ?)');
+      for (const [path, content] of backups) insert.run(number, path, content);
+    },
+
+    workspaceBackups(number: number) {
+      return db.prepare('SELECT path, content FROM workspace_backups WHERE number = ?').all(number) as
+        { path: string; content: Uint8Array | null }[];
+    },
+
+    markWorkspaceUpdateReverted(number: number): void {
+      db.prepare('UPDATE workspace_updates SET reverted = ? WHERE number = ?').run(now(), number);
+    },
+
+    listWorkspaceUpdates(): WorkspaceUpdateInfo[] {
+      const rows = db.prepare('SELECT number, title, applied, manual, reverted FROM workspace_updates ORDER BY number DESC').all();
+      return rows.map(row => ({
+        number: Number(row.number), title: String(row.title), applied: String(row.applied), manual: JSON.parse(String(row.manual)),
+        reverted: row.reverted as string | null,
+      }));
     },
 
     listChannels,

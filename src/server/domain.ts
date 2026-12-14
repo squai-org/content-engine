@@ -754,6 +754,7 @@ export type Learning = {
  * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
  */
 export type VersionOrigin =
+  | 'actualizacion'
   | 'archivos'
   | 'inicial'
   | 'semilla'
@@ -766,8 +767,18 @@ export type VersionOrigin =
   | 'copia';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
+export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
-export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number; source?: VersionSource };
+export type FileVersion = {
+  id: number;
+  at: string;
+  origin: VersionOrigin;
+  size: number;
+  source?: VersionSource;
+  update?: number;
+  deleted?: boolean;
+  encoding?: 'base64';
+};
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 
 export const PROFILE_TYPES = ['empresa', 'persona'] as const;
