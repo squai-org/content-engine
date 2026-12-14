@@ -6,13 +6,27 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { activate, login, proposal, reach, setup } from './support.ts';
 
 test('reglas de la palabra de CTA', () => {
-  assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA']), []);
+  assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA'], true), []);
   // Sin palabra es válido: la CTA de la pieza puede no pedirla (enlace, suave o sin CTA).
-  assert.deepEqual(ctaWordViolations('', []), []);
-  assert.equal(ctaWordViolations('dos palabras', []).length, 1);
-  const repeated = ctaWordViolations('agénte', ['PROMPT', 'AGENTE']);
+  assert.deepEqual(ctaWordViolations('', [], false), []);
+  assert.equal(ctaWordViolations('dos palabras', [], true).length, 1);
+  const repeated = ctaWordViolations('agénte', ['PROMPT', 'AGENTE'], true);
   assert.equal(repeated.length, 1);
   assert.match(repeated[0], /AGENTE/);
+});
+
+test('una CTA marcada exige palabra al productor y permite cambiarla al revisar', async () => {
+  const prompts: string[] = [];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return { ...proposal, cta_word: ['', 'guía', 'mapa'][prompts.length - 1], learning: '' };
+  });
+  const item = await reach(ctx, 'revision', { title: 'Guía', format: 'carrusel', cta: 'Diagnóstico' });
+  assert.equal(item.cta_word, 'GUIA');
+  assert.match(prompts[1], /Falta la palabra de CTA/);
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Cambia la palabra a MAPA.' }], status: 'ajustes' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.cta_word, 'MAPA');
 });
 
 test('la propuesta del productor trae la palabra de CTA y la API la devuelve', async () => {
@@ -27,7 +41,7 @@ test('la propuesta del productor trae la palabra de CTA y la API la devuelve', a
   const created = await app.request('/api/items', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel' }),
+    body: JSON.stringify({ profile_id: 'squai', title: 'Mito del reemplazo', format: 'carrusel', cta: 'Diagnóstico' }),
   });
   const { id, cta_word, conversions } = (await created.json()) as Record<string, unknown>;
   assert.equal(cta_word, '');
@@ -50,7 +64,7 @@ test('una palabra de CTA repetida en las últimas piezas provoca un reintento co
   const earlier = ctx.store.createItem({ title: 'Anterior' });
   ctx.store.updateItem(earlier.id, { cta_word: 'AGENTE', scheduled_at: ctx.now().toISOString() });
 
-  const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel' });
+  const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel', cta: 'Diagnóstico' });
   await ctx.queue.work();
 
   assert.match(prompts[0], /No repitas las de las últimas piezas: AGENTE/);
@@ -63,7 +77,7 @@ test('una palabra de CTA repetida en las últimas piezas provoca un reintento co
 
 test('una pieza puede conservar su palabra al revisarse y no se compara consigo misma', async () => {
   const { ctx } = setup(async () => ({ ...proposal, cta_word: 'Agente', learning: '' }));
-  const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel' });
+  const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel', cta: 'Diagnóstico' });
   assert.equal(item.cta_word, 'AGENTE');
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto.' }], status: 'ajustes' });
   await ctx.queue.work();
@@ -77,7 +91,7 @@ test('las conversiones se cargan a mano solo en una pieza publicada', async () =
   const patch = (id: string, body: object) =>
     app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
 
-  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 60000).toISOString());
+  const item = await reach(ctx, 'aprobada', { title: 'x', format: 'carrusel', cta: 'Diagnóstico' }, new Date(ctx.now().getTime() - 60000).toISOString());
   const early = await patch(item.id, { conversions: 3 });
   assert.equal(early.status, 409);
 
@@ -100,7 +114,7 @@ test('las conversiones se cargan a mano solo en una pieza publicada', async () =
 
 test('al cambiar la CTA la palabra vieja no se queda pegada: el panel la borra y el agente puede dejarla vacía', async () => {
   const prompts: string[] = [];
-  const answers = [{ ...proposal, cta_word: 'Agente', learning: '' }, { ...proposal, cta_word: '', learning: '' }];
+  const answers = [{ ...proposal, cta_word: 'Agente', learning: '' }, { ...proposal, cta_word: 'palabra sobrante', learning: '' }];
   const { ctx } = setup(async ({ prompt }) => {
     prompts.push(prompt);
     return answers.shift();
@@ -110,6 +124,9 @@ test('al cambiar la CTA la palabra vieja no se queda pegada: el panel la borra y
   const patch = (id: string, body: object) =>
     app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
 
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctas: ['Palabra clave', 'Enlace', 'Diagnóstico'], ctasWithWord: ['Palabra clave', 'Diagnóstico'] }, 'archivos');
+  const earlier = ctx.store.createItem({ title: 'Anterior', cta: 'Diagnóstico' });
+  ctx.store.updateItem(earlier.id, { cta_word: 'RECIENTE', scheduled_at: ctx.now().toISOString() });
   const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel', cta: 'Palabra clave' });
   assert.equal(item.cta_word, 'AGENTE');
   assert.match(prompts[0], /La CTA de esta pieza es Palabra clave/);
@@ -119,15 +136,16 @@ test('al cambiar la CTA la palabra vieja no se queda pegada: el panel la borra y
   assert.equal(moved.status, 200);
   await ctx.queue.work();
   assert.match(prompts[1], /La CTA de esta pieza es Enlace/);
-  assert.doesNotMatch(prompts[1], /consérvala salvo/);
+  assert.doesNotMatch(prompts[1], /AGENTE|RECIENTE|palabra_cta/);
   assert.match(prompts[1], /deja cta_word vacío/);
-  // El revisor la deja vacía y el servidor la guarda vacía.
+  // Aunque el agente devuelva dos palabras, se descartan sin pedir reintento.
+  assert.equal(prompts.length, 2);
   const revised = ctx.store.getItem(item.id);
   assert.equal(revised?.status, 'revision');
   assert.equal(revised?.cta_word, '');
 
   // El panel la edita y la borra.
-  const set = (await (await patch(item.id, { cta_word: 'guía' })).json()) as { cta_word: string };
+  const set = (await (await patch(item.id, { cta: 'Diagnóstico', cta_word: 'guía' })).json()) as { cta_word: string };
   assert.equal(set.cta_word, 'GUIA');
   const cleared = (await (await patch(item.id, { cta_word: '' })).json()) as { cta_word: string };
   assert.equal(cleared.cta_word, '');

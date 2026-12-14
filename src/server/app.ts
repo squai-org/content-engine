@@ -30,7 +30,6 @@ import {
   isNetwork,
   isRegenerationTarget,
   normalizeAnnotations,
-  normalizeCtaWord,
   normalizeNewItem,
   performanceOf,
   type Publication,
@@ -71,6 +70,7 @@ const TEXT_FIELDS = [
   'service',
   'funnel',
   'cta',
+  'cta_word',
   'keep_visible',
 ] as const;
 const MAX_PIECES = 21;
@@ -192,11 +192,18 @@ export function createApp(ctx: Context): Hono {
     const body = (await c.req.json()) as Record<string, unknown>;
     const clean = (value: unknown) =>
       Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
+    const ctas = clean(body.ctas);
+    const previous = workspace.taxonomy(profile);
+    // Clientes anteriores no envían las marcas. Conserva las existentes y marca sus altas.
+    const ctasWithWord = Array.isArray(body.ctasWithWord)
+      ? clean(body.ctasWithWord)
+      : ctas.filter((cta) => !previous.ctas.includes(cta) || previous.ctasWithWord?.includes(cta));
     const taxonomy = {
       pillars: clean(body.pillars),
       services: clean(body.services),
       funnel: clean(body.funnel),
-      ctas: clean(body.ctas),
+      ctas,
+      ...(ctas.length > 0 && { ctasWithWord }),
       hooks: clean(body.hooks),
       situations: clean(body.situations),
     };
@@ -387,7 +394,12 @@ export function createApp(ctx: Context): Hono {
 
   /** La pieza con sus publicaciones y los canales que puede activar. */
   function withChannels(item: Item): ItemView {
-    return { ...lifecycle.view(ctx, item), publications: store.listPublications(item.id), channels: lifecycle.channelOptions(ctx, item) };
+    return {
+      ...lifecycle.view(ctx, item),
+      taxonomy: workspace.taxonomy(existing(item.profile_id)),
+      publications: store.listPublications(item.id),
+      channels: lifecycle.channelOptions(ctx, item),
+    };
   }
 
   const PUBLICATION = '/api/items/:id/publications/:profile/:network';
@@ -421,13 +433,7 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
-    // La palabra de CTA se edita y se borra a mano: al cambiar la CTA la vieja no se queda pegada.
-    if (typeof body.cta_word === 'string') {
-      const word = normalizeCtaWord(body.cta_word);
-      if (/\s/.test(word)) return c.json({ error: 'La palabra de CTA es una sola palabra.' }, 400);
-      patch.cta_word = word;
-    }
-    const taxonomy = workspace.taxonomy();
+    const taxonomy = workspace.taxonomy(existing(item.profile_id));
     for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
       const value = body[field];
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();

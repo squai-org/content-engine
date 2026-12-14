@@ -29,6 +29,7 @@ import {
   type Publication,
   isRecompose,
   needLabel,
+  normalizeCtaWord,
   RECOMPOSE,
   isPieceAction,
   type PieceAction,
@@ -161,6 +162,14 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
   const can = allowed(item);
+  if (can.content && (patch.cta !== undefined || patch.cta_word !== undefined)) {
+    if (!ctx.workspace.requiresCtaWord({ ...item, ...patch })) {
+      patch.cta_word = '';
+    } else if (patch.cta_word !== undefined) {
+      patch.cta_word = normalizeCtaWord(patch.cta_word);
+      if (/\s/.test(patch.cta_word)) throw new LifecycleError('La palabra de CTA es una sola palabra.', 400);
+    }
+  }
   const unit = annotationUnit(item);
   const parts = (unit === 'Beat' ? item.spec?.guion?.beats.length : item.spec?.slides.length) ?? 0;
   const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);

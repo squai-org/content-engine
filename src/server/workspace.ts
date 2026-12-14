@@ -26,6 +26,7 @@ import {
   needLabel,
   type ProfileIdentity,
   profileDir,
+  requiresCtaWord,
   SAFE_TOOLS,
   SQUAI,
   type Taxonomy,
@@ -64,9 +65,14 @@ function taxonomyFile(profile: string): string {
 /** Con lo que arranca un perfil nuevo: nada; squai conserva la taxonomía de siempre. */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
-/** Una persona no vende servicios: su taxonomía nunca los tiene. */
+/** Migración aditiva al leer o guardar. Una lista explícitamente vacía desmarca todas las CTA. */
 function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  return profile.type === 'persona' ? { ...taxonomy, services: [] } : taxonomy;
+  const { ctas, ctasWithWord = ctas } = taxonomy;
+  return {
+    ...taxonomy,
+    ...(profile.type === 'persona' && { services: [] }),
+    ...(ctas.length > 0 && { ctasWithWord: ctas.filter((cta) => ctasWithWord.includes(cta)) }),
+  };
 }
 
 /** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, templates) en la carpeta de `profile`. */
@@ -647,6 +653,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
   }
 
+  function readTaxonomy(id: string): Taxonomy {
+    const defaults = id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
+    return { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
+  }
+
   /** Lo que no dice de qué perfil es, es de squai. */
   const squai = profile(SQUAI.id);
   const { read, write, writeResearchIndex } = squai;
@@ -681,8 +692,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
     taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
-      const defaults = profile.id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
-      return forProfile(profile, { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
+      return forProfile(profile, readTaxonomy(profile.id));
+    },
+
+    requiresCtaWord({ profile_id, cta }: { profile_id: string; cta: string }): boolean {
+      return requiresCtaWord(readTaxonomy(profile_id), cta);
     },
 
     hasTaxonomy(profile = SQUAI.id): boolean {

@@ -70,6 +70,7 @@ export {
   NETWORK_LABEL,
   PERFORMANCE_DIMENSIONS,
   ruleFile,
+  requiresCtaWord,
   SQUAI,
   toZonedInput,
   zonedToUtc,

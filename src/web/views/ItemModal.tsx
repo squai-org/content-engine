@@ -20,6 +20,7 @@ import {
   MAX_CAPTION,
   NETWORK_LABEL,
   ruleFile,
+  requiresCtaWord,
   type Publication,
   type PublicationStatus,
   STATUS_LABEL,
@@ -151,7 +152,7 @@ export function ItemModal({
   const [error, setError] = useState('');
   /** Al crear: el perfil dueño elegido, sus canales y su taxonomía. */
   const [owner, setOwner] = useState<OwnerChoice | null>(null);
-  const offered = itemId ? taxonomy : (owner?.taxonomy ?? taxonomy);
+  const offered = (itemId ? item?.taxonomy : owner?.taxonomy) ?? taxonomy;
   const fileInput = useRef<HTMLInputElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -685,11 +686,11 @@ export function ItemModal({
             </section>
           )}
 
-          {item && (
+          {item && requiresCtaWord(offered, fields.cta) && (
             <label className="field">
               <span>Palabra de CTA</span>
               <input
-                placeholder="Vacía si la CTA no pide escribir una palabra clave."
+                placeholder="Una palabra por mensaje directo"
                 value={fields.cta_word}
                 disabled={locked}
                 onChange={(event) => set('cta_word', event.target.value)}
