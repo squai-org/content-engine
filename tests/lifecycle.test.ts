@@ -8,7 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { copies, login, proposal, reach, setup } from './support.ts';
+import { approveWithMusic, copies, login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja en preproducción mientras el productor escribe', () => {
   const { ctx } = setup(async () => proposal);
@@ -242,9 +242,9 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   await lifecycle.replaceFootage(ctx, reel.id, () =>
     media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
   );
-  // Con video grabado la preproducción es obligatoria: se aprueba antes de editar.
+  // Con video grabado la preproducción es obligatoria: se elige la música y se aprueba antes de editar.
   await ctx.queue.work();
-  lifecycle.approve(ctx, reel.id);
+  await approveWithMusic(ctx, reel.id);
   await ctx.queue.work();
   const produced = ctx.store.getItem(reel.id) as Item;
   const [copyProduced] = ctx.store.listPublications(reel.id);
@@ -300,6 +300,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: true,
     regenerate: false,
     approve: false,
+    music: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
@@ -312,6 +313,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: false,
     regenerate: true,
     approve: false,
+    music: false,
   });
 });
 

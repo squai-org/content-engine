@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, produciendo, revision, 
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material (hoy, el reel con video grabado); en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
+La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Duración objetivo**:
@@ -159,6 +159,9 @@ _Avoid_: constantes, configuración (para estos valores), parámetros
 **Actualización del workspace**:
 Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
+
+**Música de la pieza**:
+El tema de fondo que la persona elige en preproducción para un reel, un motion o una story de video. El productor propone temas de la biblioteca de sonidos según el ánimo y la duración de la pieza. El sistema de video del perfil define cuántos propone (inicialmente tres). La persona los escucha en la tarjeta, marca uno o sube otro a la biblioteca y lo marca. Sin elección no se aprueba la preproducción. La elección queda en el historial y protege el tema contra borrado hasta que la pieza se publica o cambia de tema.
 
 **Biblioteca de sonidos**:
 Los temas de música y los efectos de sonido compartidos entre perfiles, en la vista Sonidos. La persona sube cada tema a mano y lo etiqueta con ánimo, BPM, duración y enlace de origen, que respalda la licencia. El ánimo sale de una lista editable de la biblioteca. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.

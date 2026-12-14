@@ -4,7 +4,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
 import { valueBlock } from '../src/server/valores.ts';
-import { activate, login, proposal, reelProposal, setup } from './support.ts';
+import { activate, login, produceNew, proposal, reelProposal, setup } from './support.ts';
 
 const BASES = [
   'aprendizajes.md',
@@ -50,7 +50,7 @@ async function harness() {
       body: JSON.stringify({ profile_id: 'squai', title: `Pieza ${format}`, format, service: 'Grow' }),
     });
     const { id } = (await created.json()) as { id: string };
-    await ctx.queue.work();
+    await produceNew(ctx, id);
     return id;
   };
   return { ctx, app, headers, inputs, put, produce };

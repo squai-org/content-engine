@@ -8,8 +8,10 @@ import {
   type AgentSettings,
   type AppliedRule,
   canActivate,
+  carriesMusic,
   type Channel,
   DAY_MS,
+  type Music,
   annotationLabel,
   annotationList,
   annotationUnit,
@@ -99,6 +101,7 @@ import {
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
+import * as sounds from './sounds.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { weeklyReport } from './reports.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
@@ -2025,10 +2028,70 @@ function requireItem(ctx: Context, job: Job): Item {
   return item;
 }
 
+/** El esquema de la respuesta del productor al proponer música: `count` temas distintos de la biblioteca, por id. */
+const musicSchema = (ids: string[], count: number) => ({
+  type: 'object',
+  properties: { music: { type: 'array', items: { type: 'string', enum: ids }, minItems: count, maxItems: count, uniqueItems: true } },
+  required: ['music'],
+  additionalProperties: false,
+});
+
+/** Un tema de la biblioteca como lo lee el productor: id, título y sus etiquetas. */
+function musicLine(track: Music): string {
+  const tags = [track.mood || 'sin ánimo', track.duration ? `${decimal(track.duration)} s` : 'duración desconocida', track.bpm ? `${track.bpm} BPM` : ''];
+  return `- ${track.id}: ${track.title} (${tags.filter(Boolean).join(', ')})`;
+}
+
+/** Los temas propuestos que existen en la biblioteca, sin repetir y hasta `count`. */
+const proposedMusic = (music: unknown, library: Music[], count: number): string[] =>
+  [...new Set(Array.isArray(music) ? music : [])].filter((id) => library.some((track) => track.id === id)).slice(0, count);
+
+/**
+ * El productor propone la música de una pieza que la lleva: tantos temas de la biblioteca como dice el sistema de
+ * video del perfil, según el ánimo y la duración de la pieza. Con la biblioteca vacía no hay qué proponer: la
+ * persona sube un tema desde la pieza.
+ */
+async function proposeMusic(run: Run, item: Item, spec: Spec, seconds: number | null): Promise<string[]> {
+  const { ctx } = run;
+  if (!carriesMusic(item)) return [];
+  const library = sounds.music(ctx);
+  if (!library.length) return [];
+  const count = Math.min(library.length, owner(ctx, item).values(SISTEMA_DE_VIDEO).number('musica.propuestas'));
+  const text = spec.guion ? spec.guion.beats.map((beat) => beat.text).join(' ') : spec.script;
+  const prompt = [
+    `Propón la música de fondo de la pieza «${item.title}» (${item.format}): elige ${count} temas de la biblioteca de sonidos que acompañen su ánimo y su duración, del más adecuado al menos. La persona elige uno escuchándolos.`,
+    `Mensaje: ${item.message || 'sin mensaje'}`,
+    text ? `Guion: ${text}` : '',
+    seconds ? `Duración de la pieza: ${decimal(seconds)} s. Prefiere temas que duren al menos eso.` : '',
+    `Biblioteca (id: título (ánimo, duración, BPM)):\n${library.map(musicLine).join('\n')}`,
+    `Responde en music los ids de los ${count} temas, sin repetir.`,
+  ].filter(Boolean).join('\n\n');
+  const schema = musicSchema(library.map((track) => track.id), count);
+  const { answers } = await askChecked<{ music?: unknown }>(run, {
+    prompt: withContract(prompt, schema),
+    schema,
+    failure: 'La música propuesta no sirve',
+    check: (output) => {
+      const valid = proposedMusic(output?.music, library, count).length;
+      return valid === count ? [] : [`Propón ${count} temas distintos de la biblioteca, por id.`];
+    },
+  });
+  // Lo que sirva de la última respuesta: la persona igual puede elegir otro tema o subir uno.
+  return proposedMusic(answers[answers.length - 1]?.music, library, count);
+}
+
+/** La duración de una pieza para elegir su música: la objetivo, la del guion o la del video grabado. */
+function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number | null {
+  if (item.target_seconds) return item.target_seconds;
+  if (spec.guion) return spec.guion.beats.reduce((total, beat) => total + beat.seconds, 0);
+  return transcript?.duration ?? null;
+}
+
 /**
  * Preproduce la pieza: el productor escribe guion o láminas, copy y palabra de CTA, sin renderizar. Con video
- * grabado, el plan de edición sobre la transcripción. Devuelve la pieza tal como quedó: produciendo si la
- * automatización la aprobó, en preproducción si espera a la persona.
+ * grabado, el plan de edición sobre la transcripción. Si la pieza lleva música, propone temas de la biblioteca.
+ * Devuelve la pieza tal como quedó: produciendo si la automatización la aprobó, en preproducción si espera a la
+ * persona.
  */
 async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
@@ -2037,7 +2100,8 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     const output = await askEdit(run, item, transcript, false);
     const edit = normalizePlan(output, transcript);
     const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) };
-    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+    const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
+    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec, music }, run.signal);
   }
   const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
   const { guion } = output;
@@ -2048,7 +2112,8 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     rules: appliedRules(output.rules),
     ...(guion ? { guion } : {}),
   };
-  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+  const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
+  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec, music }, run.signal);
 }
 
 /** La preproducción aprobada como propuesta: lo que se produce sin pedirlo de nuevo al productor. */

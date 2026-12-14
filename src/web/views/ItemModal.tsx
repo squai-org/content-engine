@@ -29,6 +29,7 @@ import {
   toZonedInput,
   upload,
   uploadMaterial,
+  uploadMusic,
   usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
@@ -165,6 +166,8 @@ export function ItemModal({
   const offered = itemId ? taxonomy : (owner?.taxonomy ?? taxonomy);
   const fileInput = useRef<HTMLInputElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
+  const musicInput = useRef<HTMLInputElement>(null);
+  const [savingMusic, setSavingMusic] = useState(false);
   const [uploading, setUploading] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -212,17 +215,27 @@ export function ItemModal({
     await api(`/items/${itemId}`, 'PATCH', status ? { ...payload(), status } : payload());
   }
 
-  async function run(action: () => Promise<unknown>) {
+  async function run(action: () => Promise<unknown>, keepEdits = false) {
     setError('');
     try {
       await action();
-      setDirty(false);
-      dirtyRef.current = false;
+      if (!keepEdits) {
+        setDirty(false);
+        dirtyRef.current = false;
+      }
       await load();
       onChanged();
     } catch (failure) {
       setError((failure as Error).message);
     }
+  }
+
+  /** Cambiar música no descarta las correcciones pendientes del guion y del copy. */
+  async function changeMusic(action: () => Promise<unknown>) {
+    setSavingMusic(true);
+    setError('');
+    await run(action, true);
+    setSavingMusic(false);
   }
 
   const payload = () => {
@@ -490,6 +503,48 @@ export function ItemModal({
           )}
 
           {!itemId && <OwnerFields onChange={setOwner} />}
+
+          {item?.allowed.music && (
+            <section className="sound-track glass" aria-label="Música de la pieza">
+              <strong>Música de la pieza</strong>
+              {!item.music_id && (
+                <span>{item.music_choices.length ? 'Elige un tema antes de aprobar.' : 'Sube un tema y elígelo antes de aprobar.'}</span>
+              )}
+              {item.music_choices.map((track) => {
+                const chosen = item.music_id === track.id;
+                return (
+                  <div className="field" key={track.id}>
+                    <button
+                      type="button"
+                      className={chosen ? 'primary' : undefined}
+                      aria-pressed={chosen}
+                      disabled={savingMusic}
+                      onClick={() => !chosen && changeMusic(() => api(`/items/${item.id}/music`, 'PUT', { music_id: track.id }))}
+                    >
+                      {chosen && <Icon name="check" size={14} />}
+                      {track.title}{track.mood && ` · ${track.mood}`}{track.duration && ` · ${track.duration} s`}
+                    </button>
+                    <audio controls preload="none" aria-label={track.title} src={track.url} />
+                  </div>
+                );
+              })}
+              <input
+                hidden
+                type="file"
+                ref={musicInput}
+                accept=".mp3,.wav,.m4a,.ogg"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) changeMusic(() => uploadMusic(file, item.id));
+                }}
+              />
+              <button type="button" disabled={savingMusic} onClick={() => musicInput.current?.click()}>
+                <Icon name="upload" size={14} />
+                Subir otro tema
+              </button>
+            </section>
+          )}
 
           {item?.duration_range && (
             <label className="field">
@@ -945,7 +1000,7 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" onClick={approve}>
+              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={approve}>
                 <Icon name="check" size={14} />
                 Aprobar preproducción
               </button>

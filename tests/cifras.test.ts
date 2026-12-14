@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ItemEvent } from '../src/server/domain.ts';
-import { activate, copies, login, proposal, setup } from './support.ts';
+import { activate, copies, login, produceNew, proposal, setup } from './support.ts';
 
 type Answer = Record<string, unknown>;
 
@@ -136,10 +136,8 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
   const headers = { cookie: await login(app) };
   const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
-  // Con video grabado la preproducción es obligatoria: el plan se revisa al preproducir y se aprueba.
-  await ctx.queue.work();
-  await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers });
-  await ctx.queue.work();
+  // Con video grabado la preproducción es obligatoria: el plan se revisa al preproducir, se elige la música y se aprueba.
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /Cifras sin respaldo[^\n]*"8 horas"/);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');

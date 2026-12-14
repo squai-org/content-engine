@@ -9,6 +9,7 @@ import {
   type ChannelCopy,
   DAY_MS,
   type Allowed,
+  carriesMusic,
   type Channel,
   type ChannelKey,
   beatSeconds,
@@ -32,6 +33,7 @@ import {
   type ItemView,
   type Job,
   hasRecordedVideo,
+  type Music,
   isNetwork,
   NETWORK_LABEL,
   type Network,
@@ -47,8 +49,10 @@ import {
   templateNeed,
 } from './domain.ts';
 import * as channels from './channels.ts';
+import * as sounds from './sounds.ts';
 import { type Files, mediaFolder } from './media.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
+import type { ReadableStream } from 'node:stream/web';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'preproduccion', 'revision', 'error'],
@@ -185,6 +189,7 @@ export function approve(ctx: Context, id: string): Item {
   if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; solo se aprueba en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
+  if (carriesMusic(item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
   const noTemplate = missingTemplate(ctx, item);
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   const approved = markApproved(ctx, item, 'la persona');
@@ -194,8 +199,11 @@ export function approve(ctx: Context, id: string): Item {
   return ctx.store.getItem(id) as Item;
 }
 
-/** Lo que escribe el productor en la preproducción: guion o láminas, copy por canal y palabra de CTA, sin render. */
-export type Preproduction = Omit<Version, 'render'>;
+/**
+ * Lo que escribe el productor en la preproducción: guion o láminas, copy por canal y palabra de CTA, sin render; y
+ * los temas que propone como música de la pieza, por id.
+ */
+export type Preproduction = Omit<Version, 'render'> & { music: string[] };
 
 /**
  * Guarda la preproducción de la pieza sin crear una versión. Si la pieza no la necesita aprobar a mano y la
@@ -204,7 +212,8 @@ export type Preproduction = Omit<Version, 'render'>;
  */
 export function recordPreproduction(ctx: Context, job: Job, item: Item, preproduction: Preproduction, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
-  const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec });
+  // Las propuestas nuevas reemplazan a las anteriores; la música ya elegida queda elegida.
+  const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec, music_options: preproduction.music });
   saveCopies(ctx, item.id, preproduction.copies);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
   const hook = preproductionRequired(saved)
@@ -214,6 +223,38 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   const approved = markApproved(ctx, saved, `la automatización ${hook.name}`);
   automations.logFired(ctx, hook, { item_id: item.id, job_id: job.id });
   return enter(ctx, approved, approvedStage(approved));
+}
+
+/** La pieza en la que se elige la música o se sube un tema: lleva música y está en preproducción, sin ejecución activa. */
+function musicItem(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!carriesMusic(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva música.`, 409);
+  if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
+  if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
+  return item;
+}
+
+/** La persona elige con un check la música de la pieza: un tema de la biblioteca, propuesto o no. */
+export function chooseMusic(ctx: Context, id: string, musicId: string): Item {
+  const item = musicItem(ctx, id);
+  const track = sounds.track(ctx, musicId);
+  if (!track) throw new LifecycleError('Ese tema ya no está en la biblioteca de sonidos.', 404);
+  if (item.music_id === track.id) return item;
+  const chosen = ctx.store.updateItem(id, { music_id: track.id });
+  ctx.store.addEvent(id, 'musica', `Música elegida: ${track.title}`);
+  return chosen;
+}
+
+/**
+ * La persona sube otro tema desde la pieza cuando ninguna propuesta le sirve: entra a la biblioteca de sonidos y
+ * queda como opción elegible de la pieza.
+ */
+export async function uploadMusic(ctx: Context, id: string, name: string, body: ReadableStream | null): Promise<Item> {
+  const item = musicItem(ctx, id);
+  const track = await sounds.addMusic(ctx, name, body);
+  ctx.store.addEvent(id, 'musica', `Tema subido a la biblioteca: ${track.title}`);
+  return ctx.store.updateItem(id, { music_options: [...item.music_options, track.id] });
 }
 
 /** Lo que la persona corrige de la preproducción: el texto de las láminas, el guion del video o el texto de cada beat. */
@@ -314,7 +355,9 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     }
   }
   // La preproducción de otro formato ya no sirve: se aprueba de nuevo la que se escriba para el formato nuevo.
-  if (changed(item, patch).includes('format') && item.iteration === 0) Object.assign(patch, { spec: null, approved_at: null });
+  if (changed(item, patch).includes('format') && item.iteration === 0) {
+    Object.assign(patch, { spec: null, approved_at: null, music_id: null, music_options: [] });
+  }
   // Volver a idea o a preproducción deja la pieza sin aprobar: producirla otra vez pide aprobación.
   if (moved === 'idea' || moved === 'preproduccion') patch.approved_at = null;
   // Al cambiar el formato el material queda: solo cuenta como foto de fondo o video grabado si es del formato.
@@ -362,11 +405,12 @@ export function allowed(item: Item, working = false): Allowed {
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
+    music: carriesMusic(item) && item.status === 'preproduccion' && !working,
   };
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(ctx: Pick<Context, 'workspace' | 'store'>, item: Item): ItemView {
+export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
   const can = allowed(item, busy(ctx, item.id));
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
@@ -375,6 +419,7 @@ export function view(ctx: Pick<Context, 'workspace' | 'store'>, item: Item): Ite
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
     duration_range: durationRange(ctx, item),
+    music_choices: musicChoices(ctx, item),
     owner: name(item.profile_id),
     active_channels: ctx.store.listPublications(item.id).map((publication) => {
       const channel = ctx.store.getChannel(publication.profile_id, publication.network);
@@ -388,6 +433,12 @@ export function view(ctx: Pick<Context, 'workspace' | 'store'>, item: Item): Ite
       };
     }),
   };
+}
+
+/** Los temas de la biblioteca entre los que se elige la música de la pieza, sin los que ya no están en ella. */
+function musicChoices(ctx: Pick<Context, 'config' | 'store'>, item: Item): Music[] {
+  const ids = [...new Set([...item.music_options, ...(item.music_id ? [item.music_id] : [])])];
+  return ids.flatMap((id) => sounds.track(ctx, id) ?? []);
 }
 
 /** El rango de duración del formato de video de la pieza, del sistema de video de su perfil dueño; null si no es de video o falta. */

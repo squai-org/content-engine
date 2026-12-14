@@ -37,13 +37,19 @@ export function library(ctx: SoundsContext): SoundLibrary {
   return { moods: ctx.workspace.moods(), music: music(ctx), effects: effects(ctx) };
 }
 
+/** Un tema de la biblioteca, o null si no está (o se borró). */
+export function track(ctx: Pick<Context, 'config' | 'store'>, id: string): Music | null {
+  const found = ctx.store.getMusic(id);
+  return found ? view(ctx, found) : null;
+}
+
 function found(ctx: SoundsContext, id: string): MusicTrack {
   const track = ctx.store.getMusic(id);
   if (!track) throw new InputError('No existe ese tema.', 404);
   return track;
 }
 
-function view(ctx: SoundsContext, track: MusicTrack): Music {
+function view(ctx: Pick<Context, 'config'>, track: MusicTrack): Music {
   return { ...track, url: mediaFolder(ctx.config).url(track.file) };
 }
 
@@ -95,8 +101,14 @@ export function tagMusic(ctx: SoundsContext, id: string, body: Record<string, un
   return view(ctx, found(ctx, id));
 }
 
+/**
+ * Borra un tema y su audio. No se borra el que es la música de una pieza sin publicar: su producción o su mezcla
+ * lo necesitan. Las piezas ya publicadas conservan en su historial cuál fue.
+ */
 export function removeMusic(ctx: SoundsContext, id: string): void {
   const track = found(ctx, id);
+  const pieces = ctx.store.musicInUse(id);
+  if (pieces.length) throw new InputError(`El tema es la música de ${pieces.map((title) => `«${title}»`).join(', ')}: elige otra antes de borrarlo.`, 409);
   ctx.store.removeMusic(id);
   mediaFolder(ctx.config).discard(track.file);
 }

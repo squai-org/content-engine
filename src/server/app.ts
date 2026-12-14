@@ -498,6 +498,16 @@ export function createApp(ctx: Context): Hono {
     );
   });
 
+  app.post('/api/items/:id/music', async (c) => {
+    const body = c.req.raw.body as import('node:stream/web').ReadableStream | null;
+    return c.json(withChannels(await lifecycle.uploadMusic(ctx, c.req.param('id'), c.req.query('name') ?? '', body)), 201);
+  });
+  app.put('/api/items/:id/music', async (c) => {
+    const { music_id } = (await c.req.json()) as { music_id?: unknown };
+    if (typeof music_id !== 'string') return c.json({ error: 'Falta el tema elegido.' }, 400);
+    return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
+  });
+
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
 
   app.delete('/api/items/:id', async (c) => {

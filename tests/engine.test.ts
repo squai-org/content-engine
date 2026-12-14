@@ -23,6 +23,7 @@ import {
   normalizePlan,
   performanceOf,
   proposalViolations,
+  type ItemView,
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -37,7 +38,7 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 const design = fixtureDesignRules();
 
@@ -660,7 +661,7 @@ test('un reel pasa del guion al animador y se compone dentro del marco con su ci
   ctx.store.addLearning({ text: 'Nada se encima con el texto del beat.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: null });
   ctx.store.addLearning({ text: 'El carrusel cierra con una pregunta.', scope: { kind: 'formato', value: 'carrusel' }, status: 'aprobado', item_id: null });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador']);
   assert.match(inputs[0].prompt, /para este formato: reel-marco\.html\./);
 
@@ -846,6 +847,15 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     'La edición incumple reglas',
     'Preproducción lista',
   ]);
+  // Sin música elegida no se aprueba; la persona sube un tema desde la tarjeta y lo marca.
+  assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 409);
+  const withTrack = (await (await app.request(`/api/items/${item.id}/music?name=tema.mp3`, { method: 'POST', headers, body: MP3 })).json()) as ItemView;
+  const chosen = await app.request(`/api/items/${item.id}/music`, {
+    method: 'PUT',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ music_id: withTrack.music_choices[0].id }),
+  });
+  assert.equal(chosen.status, 200);
   assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 200);
   await ctx.queue.work();
   const produced = ctx.store.getItem(item.id);
@@ -1838,7 +1848,7 @@ test('un guion válido de cada variante llega a revisión con los segundos de ca
     const guion = guiones[variant as keyof typeof guiones];
     const { ctx, compositions } = setup(async () => ({ ...reelProposal, guion }));
     const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    await produceNew(ctx, item.id);
     const produced = ctx.store.getItem(item.id);
     assert.equal(produced?.status, 'revision', variant);
     assert.equal(produced?.spec?.guion?.variant, variant);
@@ -1875,7 +1885,7 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
       return { ...reelProposal, guion: { variant: 'concepto', beats: broken } };
     });
     const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    await produceNew(ctx, item.id);
     assert.equal(prompts.length, 2, name);
     assert.match(prompts[1], reason, name);
     // La cola reintenta la ejecución hasta su máximo; después la pieza queda en error.
@@ -1893,7 +1903,7 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
   const answers = [{ ...reelProposal, guion: { variant: 'concepto', beats: at(0, { text: '¿Qué es un agente?' }) } }, reelProposal];
   const { ctx } = setup(async () => answers.shift());
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
 
@@ -1903,8 +1913,7 @@ test('el esquema del reel animado es el guion, sin láminas', async () => {
     inputs.push(input);
     return reelProposal;
   });
-  lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' }).id);
   const schema = inputs[0].schema as { properties: Record<string, { properties: Record<string, { items: { properties: object } }> }> };
   assert.equal('slides' in schema.properties, false);
   assert.deepEqual(Object.keys(schema.properties.guion.properties.beats.items.properties), ['role', 'text', 'visual', 'characters', 'cta']);
@@ -1990,7 +1999,7 @@ test('una composición vacía se reintenta con el motivo y, si insiste, la pieza
     return { composition: '  ' };
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /La composición está vacía/);
   const failed = ctx.store.getItem(item.id);
@@ -2017,7 +2026,7 @@ test('un personaje declarado en la composición llega ensamblado como SVG en lí
     return agent === 'animador' ? { composition: `<section class="beat">${peep}</section>` } : reelProposal;
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   for (const agent of ['productor', 'animador']) {
     assert.match(prompts[agent], /Catálogo de personajes/, agent);
@@ -2057,7 +2066,7 @@ test('un personaje, pose, cara o accesorio inexistente en la composición se rec
     return { composition: answers[prompts.length - 1] };
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   for (const reason of [
     /No existe el personaje "lucas"\. Personajes de marca: sofi, tomas, nico\./,
@@ -2086,7 +2095,7 @@ test('un guion con un personaje, cara o pose inexistente se reintenta con el mot
     return prompts.length === 1 ? invalid : reelProposal;
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"\. Personajes de marca: sofi, tomas, nico\./);
   assert.match(prompts[1], /El beat 2 \(tension\): "volando" no es una cara ni una pose del catálogo/);
@@ -2111,7 +2120,7 @@ test('un error técnico del render vuelve al animador con el mensaje exacto y el
     compose: async (job) => verdicts.shift() ?? { frames: job.frames },
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   const done = ctx.store.getItem(item.id);
   assert.equal(done?.status, 'revision');
   assert.equal(prompts.length, 3);
@@ -2141,7 +2150,7 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   // así la persona pide un ajuste concreto del movimiento (o la vuelve a producir).
   broken = true;
   const first = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, first.id);
   const failed = ctx.store.getItem(first.id) as Item;
   assert.equal(failed.status, 'error');
   assert.match(failed.error ?? '', /El reel no se pudo renderizar tras 2 correcciones automáticas: El timeline main no está registrado/);
@@ -2184,7 +2193,7 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
 test('un render correcto entrega un frame clave por beat, en la carpeta de la versión', async () => {
   const { ctx, compositions } = setup(async () => reelProposal);
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const [job] = compositions;
   assert.equal(job.frames.length, guiones.concepto.beats.length);
@@ -2222,7 +2231,7 @@ for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS
       return { composition: prompts.length === 1 ? composition : VALID_COMPOSITION };
     });
     const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    await produceNew(ctx, item.id);
     assert.equal(prompts.length, 2);
     assert.match(prompts[1], reason);
     assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
@@ -2236,7 +2245,7 @@ test('una composición que sigue con un script externo deja la pieza en error co
     agent === 'animador' ? { composition: '<script src="https://cdn.example.com/x.js"></script>' } : reelProposal,
   );
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.match(failed?.error ?? '', /La composición incumple reglas: .*<script src>/);
@@ -2350,7 +2359,7 @@ async function reelLook(look: (input: ExecutorInput) => object, ports: Parameter
     return look(input);
   }, {}, ports);
   const created = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, created.id);
   return { ctx, item: ctx.store.getItem(created.id), passes, compositions, animations };
 }
 
@@ -2455,12 +2464,10 @@ test('pase visual del reel: un error generalizable queda como aprendizaje pendie
   assert.equal(pending.item_id, item?.id);
   assert.equal(item?.spec?.composition, CORRECTED);
   // Nada se aplica sin aprobación: el animador de la siguiente pieza no lo ve hasta entonces.
-  lifecycle.create(ctx, { title: 'Otro reel', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Otro reel', format: 'reel', service: 'One' }).id);
   assert.ok(!animations[1].includes(learning));
   learnings.approve(ctx, pending.id, { scope: 'formato', value: 'reel' });
-  lifecycle.create(ctx, { title: 'Un tercer reel', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Un tercer reel', format: 'reel', service: 'One' }).id);
   assert.ok(animations[2].includes(learning));
 });
 
@@ -2570,10 +2577,8 @@ async function recordedReel(
     await app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ keep_visible: keepVisible }) });
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
-  // Con video grabado la preproducción es obligatoria: la persona aprueba el plan antes de editarlo.
-  await env.ctx.queue.work();
-  await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers });
-  await env.ctx.queue.work();
+  // Con video grabado la preproducción es obligatoria: la persona elige la música y aprueba el plan antes de editarlo.
+  await produceNew(env.ctx, item.id);
   return { ...env, app, headers, item, prompts, placements, looks, instants };
 }
 
@@ -2998,7 +3003,7 @@ test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cu
     return answers.shift();
   });
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, item.id);
   // El ritmo llega en el mensaje, no depende de que la skill del workspace esté al día.
   assert.match(prompts[0], /1 s de entrada más el texto a 1,5 palabras por segundo, mínimo 3,5 s/);
   assert.match(prompts[0], /manda sobre cualquier skill o base/);

@@ -12,6 +12,7 @@ guion.orden.concepto: gancho, tension*, definicion+, mecanismo+, ejemplo*, remat
 guion.orden.mito-verdad: gancho, mito+, verdad+, mecanismo*, ejemplo*, remate, cierre
 guion.orden.antes-despues: gancho, tension*, antes+, despues+, ejemplo*, remate, cierre
 duracion.motion: 30 a 45
+musica.propuestas: 3
 ---
 
 # Sistema de video
