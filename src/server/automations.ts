@@ -48,6 +48,19 @@ export const DEFAULT_AUTOMATIONS: Omit<Hook, 'last_fired'>[] = [
     enabled: true,
   },
   {
+    // Al terminar la preproducción de una pieza que no necesita material, la aprueba sola y la produce.
+    // Apagada, la pieza se detiene en preproducción hasta que la persona apruebe.
+    id: 'aprobar-preproduccion',
+    name: 'Aprobar preproducción',
+    trigger: 'status',
+    status: 'preproduccion',
+    weekday: null,
+    time: null,
+    action: 'produce',
+    agent: 'productor',
+    enabled: true,
+  },
+  {
     id: 'aplicar-ajustes',
     name: 'Aplicar ajustes',
     trigger: 'status',

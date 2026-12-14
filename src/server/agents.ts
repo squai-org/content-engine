@@ -19,14 +19,15 @@ import {
   type ChannelCopy,
   channelId,
   copyViolations,
-  BEAT_ROLES,
   boxViolations,
   buildEdit,
   CANVAS,
   CAPTION_BAND,
   compositionViolations,
   conversionsSummary,
-  CTA_WORD_WINDOW,
+  designBrief,
+  designRules,
+  type DesignRules,
   ctaWordViolations,
   type EditPlan,
   FIGURES_EVENT,
@@ -35,9 +36,12 @@ import {
   isVisual,
   type Format,
   type Guion,
-  GUION_VARIANTS,
-  GUION_TIMING_BRIEF,
-  REEL_SECONDS,
+  type GuionRules,
+  guionRules,
+  decimal,
+  durationKey,
+  withTargetSeconds,
+  guionTimingBrief,
   guionViolations,
   type Insights,
   type Item,
@@ -48,6 +52,8 @@ import {
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeGuion,
+  SISTEMA_DE_DISENO,
+  SISTEMA_DE_VIDEO,
   normalizeNewItem,
   normalizePlan,
   onlyRecompose,
@@ -70,6 +76,7 @@ import {
   FinalError,
   hasRecordedVideo,
   highlightViolations,
+  visualEmojiViolations,
   photoViolations,
   slideViolations,
   rankedLine,
@@ -184,17 +191,20 @@ const PROPOSAL_SCHEMA = {
   additionalProperties: false,
 };
 
-/** El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. */
-const GUION_SCHEMA = {
+/**
+ * El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. Las
+ * variantes y los roles son los del sistema de video del perfil.
+ */
+const guionSchema = (rules: GuionRules) => ({
   type: 'object',
   properties: {
-    variant: { type: 'string', enum: [...GUION_VARIANTS] },
+    variant: { type: 'string', enum: Object.keys(rules.variants) },
     beats: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
-          role: { type: 'string', enum: [...BEAT_ROLES] },
+          role: { type: 'string', enum: rules.roles },
           text: { type: 'string' },
           visual: { type: 'string' },
           characters: { type: 'array', items: { type: 'string' } },
@@ -207,23 +217,23 @@ const GUION_SCHEMA = {
   },
   required: ['variant', 'beats'],
   additionalProperties: false,
-};
+});
 
-const REEL_PROPERTIES = {
+const reelProperties = (rules: GuionRules) => ({
   copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
-  guion: GUION_SCHEMA,
-};
+  guion: guionSchema(rules),
+});
 const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'guion'];
 
-const REEL_SCHEMA = {
+const reelSchema = (rules: GuionRules) => ({
   type: 'object',
-  properties: REEL_PROPERTIES,
+  properties: reelProperties(rules),
   required: REEL_REQUIRED,
   additionalProperties: false,
-};
+});
 
 /** El aprendizaje que propone el revisor y el alcance que sugiere: lo aprueba una persona. */
 const LEARNING_PROPERTIES = {
@@ -242,19 +252,35 @@ const REVISION_SCHEMA = {
 const REVISION_SCOPES = ['visual', 'texto'] as const;
 type RevisionScope = (typeof REVISION_SCOPES)[number];
 
-const REEL_REVISION_SCHEMA = {
+const reelRevisionSchema = (rules: GuionRules) => ({
   type: 'object',
-  properties: { ...REEL_PROPERTIES, ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
+  properties: { ...reelProperties(rules), ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
   required: [...REEL_REQUIRED, 'learning', 'learning_scope', 'scope'],
   additionalProperties: false,
-};
+});
 
 /** Un reel animado se produce con guion; el resto de las piezas sin video grabado, con láminas. */
 const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVideo(item);
 
+/** Las reglas del guion del motion de la pieza: las del sistema de video de su perfil dueño. */
+function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
+  return withTargetSeconds(guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO)), item.target_seconds);
+}
+
+/** Las reglas de copy y láminas de la pieza: las del sistema de diseño de su perfil dueño. */
+function designRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): DesignRules {
+  return designRules(owner(ctx, item).values(SISTEMA_DE_DISENO));
+}
+
+/** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
+function designBriefOf(ctx: Pick<Context, 'workspace'>, item: Item): string {
+  const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
+  return designBrief(item.format, designRulesOf(ctx, item), photo);
+}
+
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
-function proposalSchema(item: Item, revising = false): object {
-  if (animatesGuion(item)) return revising ? REEL_REVISION_SCHEMA : REEL_SCHEMA;
+function proposalSchema(ctx: Pick<Context, 'workspace'>, item: Item, revising = false): object {
+  if (animatesGuion(item)) return revising ? reelRevisionSchema(guionRulesOf(ctx, item)) : reelSchema(guionRulesOf(ctx, item));
   return revising ? REVISION_SCHEMA : PROPOSAL_SCHEMA;
 }
 
@@ -362,6 +388,7 @@ const PLAN_SCHEMA = {
           situation: { type: 'string' },
           scheduled_at: { type: 'string' },
           channels: { type: 'array', items: { type: 'string' } },
+          target_seconds: { type: ['number', 'null'] },
         },
         required: [
           'title',
@@ -412,9 +439,6 @@ function itemBrief(item: Item): string {
   );
 }
 
-const SHEET_RULES =
-  'No uses ningún dato cuya vigencia ya venció: compara cada "vigente hasta" con la fecha de hoy. Usa los datos de la ficha solo si la pieza los necesita.';
-
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
 export type PromptContext = Pick<Context, 'workspace'> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
@@ -451,18 +475,18 @@ function todayBrief(ctx: PromptContext): string {
   return `Hoy es ${today}.`;
 }
 
-/** La fecha de hoy, las fichas de esos servicios que existan y cómo usarlas. */
+/** La fecha de hoy y las fichas de esos servicios que existan; cómo usarlas lo dicen las skills del agente. */
 function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles = ctx.workspace): string {
   const sheets = services.map((service) => {
     const sheet = service ? profile.serviceSheet(service) : null;
     return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
   });
-  return [todayBrief(ctx), ...sheets, SHEET_RULES].filter(Boolean).join('\n\n');
+  return [todayBrief(ctx), ...sheets].filter(Boolean).join('\n\n');
 }
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
-function recentCtaWords(ctx: Pick<Context, 'store'>, item: Item): string[] {
-  return ctx.store.recentCtaWords(item.id, CTA_WORD_WINDOW);
+function recentCtaWords(ctx: Pick<Context, 'store' | 'workspace'>, item: Item): string[] {
+  return ctx.store.recentCtaWords(item.id, designRulesOf(ctx, item).ctaWordWindow);
 }
 
 /** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */
@@ -526,16 +550,16 @@ function rulesBrief(item: Item): string {
   return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, bases/perfiles/<perfil>/ficha.md (el perfil del canal) o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
 }
 
-function ctaBrief(item: Item, recent: string[]): string {
+function ctaBrief(ctx: Pick<Context, 'workspace'>, item: Item, recent: string[]): string {
   return [
     'Palabra de CTA:',
     item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.',
-    `- cta_word: una sola palabra que la persona escribe por mensaje directo para pedir más información, en el tono de ${profileDir(item.profile_id)}/voz-y-tono.md, solo si la CTA de la pieza pide escribir una palabra clave. Entonces el cierre de cada copy y el cierre del reel se la piden al lector.`,
+    '- cta_word: una sola palabra por mensaje directo, solo si la CTA de la pieza pide escribir una palabra clave.',
     '- Si la CTA de la pieza no pide palabra clave (un enlace, una CTA suave o sin CTA), deja cta_word vacío y no pidas ninguna palabra en el copy ni en el cierre.',
     item.cta_word
       ? `- La versión anterior usaba la palabra ${item.cta_word}: consérvala solo si la CTA sigue pidiendo palabra clave y las anotaciones no piden otra.`
       : '',
-    recent.length ? `- No repitas las de las últimas piezas: ${recent.join(', ')}.` : '',
+    recent.length ? `- No repitas las de las últimas ${designRulesOf(ctx, item).ctaWordWindow} piezas: ${recent.join(', ')}.` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -601,10 +625,10 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
 }
 
 /** Los personajes que puede declarar el guion de un reel animado: el servidor valida que existan. */
-function guionCharacterBrief(item: Item): string {
+function guionCharacterBrief(ctx: PromptContext, item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
-    GUION_TIMING_BRIEF,
+    guionTimingBrief(guionRulesOf(ctx, item)),
     'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
     characterCatalog(),
   ].join('\n\n');
@@ -618,10 +642,11 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(item),
+    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -629,15 +654,15 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
 
 const ONLY_ANNOTATED = [
   'Cambia solo los destinos anotados: el copy de todos los canales (Copy) o el de uno (Copy de perfil/red), las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
-  'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
+  'En learning, el aprendizaje de esta corrección o vacío si no hay; en learning_scope, a qué piezas aplica: global, formato o servicio.',
 ].join(' ');
 
-const REEL_REVISION_BRIEF = [
+const reelRevisionBrief = (rules: GuionRules) => [
   'Esta pieza es un reel animado: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
   '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
   '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
   'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
-  `Si el guion actual no cabe entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
+  `Si el guion actual no cabe entre ${String(rules.seconds.min).replace('.', ',')} y ${String(rules.seconds.max).replace('.', ',')} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
 ].join('\n');
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
@@ -656,13 +681,14 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Propuesta actual:\n${currentProposal(ctx, item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(item),
+    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     ONLY_ANNOTATED,
-    animatesGuion(item) ? REEL_REVISION_BRIEF : '',
+    animatesGuion(item) ? reelRevisionBrief(guionRulesOf(ctx, item)) : '',
     onlyRecompose(item.annotations) ? recomposeBrief(ctx, item) : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -679,13 +705,13 @@ function recomposeBrief(ctx: PromptContext, item: Item): string {
  * del revisor, y solo si mueve el resaltado sin cambiar las palabras.
  * Con foto subida la lámina no lleva URL de foto: la foto es la subida.
  */
-function recomposed(item: Item, current: ChannelCopy[], output: Revision): Revision {
+function recomposed(item: Item, current: ChannelCopy[], output: Revision, rules: DesignRules): Revision {
   const plain = (title: string) => title.replace(/\[\[|\]\]/g, '');
   const proposed = slidesOf(output);
   const slides = (item.spec?.slides ?? []).map((slide, index) => {
     const next = proposed[index];
     if (!next) return slide;
-    const fixes = highlightViolations(slide.title).length > 0 && plain(next.title) === plain(slide.title);
+    const fixes = highlightViolations(slide.title, rules).length > 0 && plain(next.title) === plain(slide.title);
     const title = fixes ? next.title : slide.title;
     return { ...slide, title, align: next.align, position: next.position, ...(hasBackdrop(item) ? { photo: '' } : {}) };
   });
@@ -744,7 +770,8 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    designBriefOf(ctx, item),
     `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -764,7 +791,8 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
-    ctaBrief(item, recent),
+    ctaBrief(ctx, item, recent),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -781,7 +809,8 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations)}`,
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
-    ctaBrief(item, recentCtaWords(ctx, item)),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    designBriefOf(ctx, item),
     rulesBrief(item),
     ONLY_ANNOTATED,
     'Devuelve solo el JSON pedido.',
@@ -825,7 +854,6 @@ function performanceText(performance: Performance): string {
     performance.worst.length ? `Peores:\n${performance.worst.map((piece) => rankedLine(piece)).join('\n')}` : '',
     `Tasa y piezas por valor:\n${groups.join('\n')}`,
     conversionsSummary(performance),
-    'Repite los ángulos de las mejores y cambia los de las peores. Con muestra chica, no descartes nada solo por estos números.',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -845,7 +873,7 @@ async function performanceBrief(ctx: Context, profile: Profile): Promise<string>
     return none(`no se pudo leer la analítica (${message(error)})`);
   }
   const owned = ctx.store.listItems().filter((item) => item.profile_id === profile.id);
-  const performance = performanceOf(owned, ctx.store.listPermalinks(), insights.media, ctx.now());
+  const performance = performanceOf(owned, ctx.store.listPermalinks(), insights.media, ctx.now(), ctx.store.getPlanning(profile.id));
   if (!performance.pieces) return none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`);
   return performanceText(performance);
 }
@@ -921,16 +949,35 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Situaciones: ${list(taxonomy.situations)}.`,
     'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
     `Formatos: ${plannableFormats(files).join(', ') || 'ninguno'}.`,
-    `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}.`,
+    durationBrief(files),
+    `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     plannableChannelsBrief(target),
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
     performance,
-    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(40).join('\n') || 'ninguno'}`,
+    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(planning.recent_titles).join('\n') || 'ninguno'}`,
     `En research escribe, en Markdown, lo que investigaste para esta semana de ${profile.name}${strategy ? `, guiado por ${strategy}` : ''}: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.`,
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+/** Lo que el planner sabe de la duración de un reel: el rango del sistema de video del perfil. */
+function durationBrief(files: ProfileFiles): string {
+  const values = files.values(SISTEMA_DE_VIDEO);
+  const key = durationKey({ format: 'reel', footage: '' });
+  if (!key || !values.has(key)) return '';
+  const { min, max } = values.range(key);
+  return `En target_seconds de cada reel propone su duración objetivo en segundos, entre ${decimal(min)} y ${decimal(max)}; en los demás formatos, null.`;
+}
+
+/** La duración objetivo que propuso el planner, llevada al rango del formato; null si la pieza no es de video. */
+function plannedSeconds(files: ProfileFiles, item: Pick<Item, 'format' | 'footage'>, proposed: unknown): number | null {
+  const key = durationKey(item);
+  const values = files.values(SISTEMA_DE_VIDEO);
+  if (!key || typeof proposed !== 'number' || !Number.isFinite(proposed) || !values.has(key)) return null;
+  const { min, max } = values.range(key);
+  return Math.min(max, Math.max(min, proposed));
 }
 
 function normalizeSlides(slides: Slide[]): Slide[] {
@@ -1046,21 +1093,32 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { backdrop: boolean }): string[] {
+function proposalProblems(
+  format: Format,
+  output: Proposal,
+  recent: string[],
+  design: DesignRules,
+  guion: GuionRules | null,
+  photo?: { backdrop: boolean },
+): string[] {
   const slides = slidesOf(output);
-  const problems = [...copiesProblems(output.copies), ...slideViolations(format, slides)];
-  if (photo) problems.push(...photoViolations(slides, photo.backdrop));
-  if (format === 'reel') {
-    const guion = normalizeGuion(output.guion);
-    problems.push(...guionViolations(guion), ...guionCharacterViolations(guion));
+  const problems = [...copiesProblems(output.copies, design), ...slideViolations(format, slides, design)];
+  if (photo) problems.push(...photoViolations(slides, photo.backdrop, design));
+  if (guion) {
+    const beats = normalizeGuion(output.guion, guion);
+    problems.push(
+      ...guionViolations(beats, guion),
+      ...visualEmojiViolations(beats.beats.map((beat) => `${beat.text} ${beat.cta}`).join(' '), design),
+      ...guionCharacterViolations(beats),
+    );
   }
-  problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
+  problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design));
   return problems;
 }
 
 /** Las reglas del copy de cada canal; con más de un canal, cada problema dice de qué canal es. */
-function copiesProblems(copies: ChannelCopy[]): string[] {
-  return copies.flatMap(({ channel, copy }) => copyViolations(copy).map((problem) => (copies.length > 1 ? `${channel}: ${problem}` : problem)));
+function copiesProblems(copies: ChannelCopy[], design: DesignRules): string[] {
+  return copies.flatMap(({ channel, copy }) => copyViolations(copy, design).map((problem) => (copies.length > 1 ? `${channel}: ${problem}` : problem)));
 }
 
 /** La respuesta con un copy por canal activo de la pieza, en su orden. */
@@ -1070,11 +1128,11 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
 }
 
 /** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
-function editProblems(output: EditProposal, transcript: Transcript, recent: string[]): string[] {
+function editProblems(output: EditProposal, transcript: Transcript, recent: string[], design: DesignRules): string[] {
   return [
-    ...copiesProblems(output.copies),
-    ...planViolations(normalizePlan(output, transcript)),
-    ...ctaWordViolations(output.cta_word ?? '', recent),
+    ...copiesProblems(output.copies, design),
+    ...planViolations(normalizePlan(output, transcript), design),
+    ...ctaWordViolations(output.cta_word ?? '', recent, design),
   ];
 }
 
@@ -1091,11 +1149,11 @@ function figureSources(ctx: PromptContext, item: Item): string[] {
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
-function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
+function proposalFigures(ctx: PromptContext, item: Item, output: Proposal, guion: GuionRules | null): Figure[] {
   const slides = slidesOf(output)
     .filter((slide) => !slide.source?.trim())
     .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
-  const beats = output.guion ? normalizeGuion(output.guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
+  const beats = output.guion && guion ? normalizeGuion(output.guion, guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
   return unsupportedFigures([...output.copies.map((copy) => copy.copy), output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
 }
 
@@ -1154,13 +1212,15 @@ function proposalReview<T extends Proposal>(
   scope: (output: T) => T = withCopies(ctx, item),
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
+  const guion = animatesGuion(item) ? guionRulesOf(ctx, item) : null;
+  const design = designRulesOf(ctx, item);
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, photoRules(ctx, item, proposal));
+      return proposalProblems(item.format, proposal, recentCtaWords, design, guion, photoRules(ctx, item, proposal));
     },
-    figures: (output) => proposalFigures(ctx, item, part(scope(output))),
-    version: (output) => proposalFigures(ctx, item, scope(output)),
+    figures: (output) => proposalFigures(ctx, item, part(scope(output)), guion),
+    version: (output) => proposalFigures(ctx, item, scope(output), guion),
   };
 }
 
@@ -1173,8 +1233,9 @@ function editReview(
   scope: (output: EditProposal) => EditProposal = (output) => output,
 ): Review<EditProposal> {
   const copies = withCopies<EditProposal>(ctx, item);
+  const design = designRulesOf(ctx, item);
   return {
-    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords),
+    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design),
     figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
   };
 }
@@ -1220,7 +1281,7 @@ export function productionRequest(
     };
   }
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(item);
+  const schema = proposalSchema(ctx, item);
   return {
     prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), schema),
     schema,
@@ -1239,7 +1300,7 @@ export function revisionRequest(
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(item, true);
+  const schema = proposalSchema(ctx, item, true);
   return {
     prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), schema),
     schema,
@@ -1271,7 +1332,7 @@ async function propose<T extends Proposal>(
     tools: photoSearchTools(run, item),
   });
   const output = scoped(answer);
-  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion) } : {}) };
+  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion, guionRulesOf(run.ctx, item)) } : {}) };
 }
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
@@ -1294,9 +1355,9 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   return { video, transcript };
 }
 
-async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ updated: Item; output: EditProposal }> {
+/** Pide el plan de edición del video grabado sobre su transcripción y lo revisa con las reglas de siempre. */
+async function askEdit(run: Run, item: Item, transcript: Transcript, revising: boolean): Promise<EditProposal> {
   const { ctx } = run;
-  const { video, transcript } = await prepareFootage(run, item);
   const prompt = revising
     ? editRevisePrompt(ctx, run.job.agent, item, transcript)
     : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
@@ -1309,7 +1370,14 @@ async function editFootage(run: Run, item: Item, revising: boolean): Promise<{ u
     failure: 'La edición incumple reglas',
     review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), scope),
   });
-  const output = scope(withCopies<EditProposal>(ctx, item)(answer));
+  return scope(withCopies<EditProposal>(ctx, item)(answer));
+}
+
+/** Edita el video grabado: con `approved`, el plan aprobado en la preproducción; sin él, uno nuevo del agente. */
+async function editFootage(run: Run, item: Item, revising: boolean, approved?: EditProposal): Promise<{ updated: Item; output: EditProposal }> {
+  const { ctx } = run;
+  const { video, transcript } = await prepareFootage(run, item);
+  const output = approved ?? (await askEdit(run, item, transcript, revising));
   const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
 
   const template = withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
@@ -1471,6 +1539,12 @@ const FOOTAGE_LOOK_SCHEMA = {
   additionalProperties: false,
 };
 
+/** Lo que devuelven los pases visuales del reel; cómo redactar el aprendizaje lo dicen las skills del agente. */
+const LOOK_ANSWER = [
+  'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, el aprendizaje de este error o vacío si no hay.',
+  'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+].join('\n\n');
+
 function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements }: PlacedPlan, frames: MarkedFrame[]): string {
   const current = planBoxes(plan);
   const box = (element: Placeable) => {
@@ -1482,19 +1556,12 @@ function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elem
     'Revisión visual del reel grabado ya renderizado. Aplica tus skills y las de este mensaje.',
     `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${FRAME_MARKS}`,
     `Textos:\n${elementList(elements, frames, box)}`,
-    [
-      'Repasa este checklist sobre lo que ves:',
-      '1. ¿Algún texto tapa una cara u otra cosa que no se debe tapar?',
-      '2. ¿Algún texto desborda su rectángulo, queda cortado o fuera del lienzo?',
-      '3. ¿Algún texto pisa los subtítulos u otro texto?',
-      '4. ¿Se lee cada texto sobre lo que tiene detrás?',
-    ].join('\n'),
+    'Repasa sobre lo que ves el checklist del pase visual del reel grabado de tus skills.',
     [
       'Si algo falla, devuelve en `boxes` todos los rectángulos `{element, x, y, w, h}` corregidos, uno por texto; si todo está bien, deja `boxes` vacío. Solo cambias rectángulos: no cambias los textos ni los tiempos. Cada rectángulo:',
       ...boxRules(item),
     ].join('\n'),
-    'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, la regla general que se aprende, sin cifras, solo si el error se repetiría en otros reels; si no, vacío. Una persona lo aprueba antes de usarlo.',
-    'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+    LOOK_ANSWER,
   ].filter(Boolean).join('\n\n');
 }
 
@@ -1837,17 +1904,9 @@ function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): s
     contextBrief(reel.run.ctx, ANIMATOR, reel.item),
     `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
     `Composición actual:\n${composition}`,
-    [
-      'Repasa este checklist sobre lo que ves:',
-      '1. ¿Hay texto desbordado, cortado o fuera del lienzo?',
-      '2. ¿Hay elementos encimados que no deberían estarlo?',
-      '3. ¿Se lee todo: tamaño, contraste con el fondo y respeto de las zonas seguras?',
-      '4. ¿La jerarquía guía la vista: lo principal del beat domina y lo demás lo acompaña?',
-      '5. ¿Hay continuidad entre beats: mismo lenguaje de color, tipografía y movimiento?',
-    ].join('\n'),
+    'Repasa sobre lo que ves el checklist del pase visual del reel animado de tus skills.',
     'Si algo falla, devuelve en `composition` la composición completa corregida; si todo está bien, déjala vacía. Cambias solo lo visual: el guion no cambia.',
-    'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, la regla general que se aprende, sin cifras, solo si el error se repetiría en otros reels; si no, vacío. Una persona lo aprueba antes de usarlo.',
-    'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
+    LOOK_ANSWER,
   ].join('\n\n');
 }
 
@@ -1938,7 +1997,7 @@ async function look(run: Run, item: Item, template: Template, slide: Slide, imag
       dirs: [dirname(image)],
       failure: 'La revisión visual incumple reglas',
       // La foto ya pasó la revisión de la propuesta: aquí solo cuentan alineación y posición.
-      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true) : []),
+      check: (output) => (output.seen === true ? photoViolations([proposed(output)], true, designRulesOf(run.ctx, item)) : []),
     });
     const output = answers[answers.length - 1];
     if (output.seen === true && !problems.length) {
@@ -1966,18 +2025,69 @@ function requireItem(ctx: Context, job: Job): Item {
   return item;
 }
 
+/**
+ * Preproduce la pieza: el productor escribe guion o láminas, copy y palabra de CTA, sin renderizar. Con video
+ * grabado, el plan de edición sobre la transcripción. Devuelve la pieza tal como quedó: produciendo si la
+ * automatización la aprobó, en preproducción si espera a la persona.
+ */
+async function preproduce(run: Run, item: Item): Promise<Item> {
+  const { ctx, job } = run;
+  if (hasRecordedVideo(item)) {
+    const { transcript } = await prepareFootage(run, item);
+    const output = await askEdit(run, item, transcript, false);
+    const edit = normalizePlan(output, transcript);
+    const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) };
+    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+  }
+  const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
+  const { guion } = output;
+  const spec: Spec = {
+    template: output.template ?? '',
+    slides: [...output.slides],
+    script: output.script ?? '',
+    rules: appliedRules(output.rules),
+    ...(guion ? { guion } : {}),
+  };
+  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec }, run.signal);
+}
+
+/** La preproducción aprobada como propuesta: lo que se produce sin pedirlo de nuevo al productor. */
+function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal {
+  return {
+    copies: channelsOf(ctx, item),
+    rules: spec.rules ?? [],
+    cta_word: item.cta_word,
+    template: spec.template,
+    slides: spec.slides,
+    script: spec.script,
+    ...(spec.guion ? { guion: spec.guion } : {}),
+  };
+}
+
+/** El plan de edición aprobado en la preproducción de un reel grabado, con su copy y su palabra de CTA. */
+function approvedEdit(ctx: PromptContext, item: Item, spec: Spec & { edit: EditPlan }): EditProposal {
+  return { ...spec.edit, copies: channelsOf(ctx, item), rules: spec.rules ?? [], cta_word: item.cta_word, template: spec.template, script: spec.script };
+}
+
 async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
-  const item = requireItem(ctx, job);
+  let item = requireItem(ctx, job);
+  if (item.status === 'preproduccion') {
+    item = await preproduce(run, item);
+    if (item.status === 'preproduccion') return log(run, 'step', 'Preproducción lista', 'Espera la aprobación de la persona.');
+  }
   if (item.status !== 'produciendo') return;
-  const updated =
-    hasRecordedVideo(item)
-      ? (await editFootage(run, item, false)).updated
-      : await applyProposal(
-          run,
-          item,
-          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(item)),
-        );
+  // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
+  const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
+  const updated = hasRecordedVideo(item)
+    ? (await editFootage(run, item, false, approved?.edit ? approvedEdit(ctx, item, { ...approved, edit: approved.edit }) : undefined)).updated
+    : await applyProposal(
+        run,
+        item,
+        approved
+          ? approvedProposal(ctx, item, approved)
+          : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
+      );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
@@ -2009,7 +2119,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     run,
     item,
     regeneratePrompt(run.ctx, run.job.agent, item, target),
-    proposalSchema(item),
+    proposalSchema(run.ctx, item),
     (output) => ({
       ...withRegenerated(current, { copies: output.copies, cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
@@ -2037,13 +2147,13 @@ async function revise(run: Run): Promise<void> {
     const scope = animatesGuion(item)
       ? (output: Revision) => guionScoped(item, current, output)
       : onlyRecompose(item.annotations)
-        ? (output: Revision) => recomposed(item, current, output)
+        ? (output: Revision) => recomposed(item, current, output, designRulesOf(ctx, item))
         : (output: Revision) => output;
     const revision = await propose<Revision>(
       run,
       item,
       revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
-      proposalSchema(item, true),
+      proposalSchema(ctx, item, true),
       (output) => channelScoped(item, current, scope(output)),
     );
     if (animatesGuion(item)) {
@@ -2096,7 +2206,8 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
         .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
         .map(({ profile_id, network }) => ({ profile_id, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
-      created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id }, chosen.length ? chosen : undefined));
+      const target_seconds = plannedSeconds(files, { format: input.item.format, footage: '' }, idea.target_seconds);
+      created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
       continue;
     }
     const field = input.ok ? (input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;
@@ -2144,7 +2255,10 @@ async function planProfile(run: Run, target: PlanTarget, from: string, to: strin
   if (output.research?.trim()) files.saveResearch(from, to, output.research);
   const ideas = Array.isArray(output.items) ? output.items : [];
   run.signal?.throwIfAborted();
-  const { created, rejected } = createIdeas(ctx, target, ideas);
+  // Lo que pasa del máximo de la planificación del perfil no se crea.
+  const { max_pieces: max } = ctx.store.getPlanning(profile.id);
+  const { created, rejected } = createIdeas(ctx, target, ideas.slice(0, max));
+  rejected.push(...ideas.slice(max).map((idea) => `"${String(idea.title ?? '').trim()}" pasa del máximo de ${max} piezas`));
   const of = named ? ` de ${profile.name}` : '';
   if (rejected.length) log(run, 'step', `Ideas descartadas${of}`, rejected.join('\n'));
   if (!created.length) {

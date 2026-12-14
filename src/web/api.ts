@@ -28,6 +28,8 @@ export type {
   LogLevel,
   MediaInsight,
   MissingTemplate,
+  Music,
+  SoundLibrary,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
@@ -48,6 +50,7 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
   canActivate,
@@ -69,6 +72,7 @@ export {
   MAX_CAPTION,
   NETWORK_LABEL,
   PERFORMANCE_DIMENSIONS,
+  PLANNING_NUMBERS,
   ruleFile,
   SQUAI,
   toZonedInput,
@@ -88,6 +92,7 @@ export type TemplatePreview = {
 export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
+  preproduccion: 'Preproducción',
   produciendo: 'Produciendo',
   revision: 'En revisión',
   ajustes: 'Ajustes',
@@ -176,6 +181,12 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
     { method: 'POST', body: file },
   );
   return uploaded(response);
+}
+
+/** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
+export async function uploadMusic(file: File): Promise<void> {
+  const response = await fetch(`/api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+  await uploaded(response);
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */

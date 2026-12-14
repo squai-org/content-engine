@@ -32,7 +32,7 @@ Sigue `references/composition-and-alignment.md`: decide `align` (`left`, `right`
 ### 5. Escribe la lámina
 Una sola lámina. El JSON lleva:
 - `template`: `post-foto-squai.html`.
-- `slides[0].title`: corto (unos 60 caracteres o menos) con **un solo** resaltado de 1 a 3 palabras escrito `[[así]]`.
+- `slides[0].title`: corto (unos 60 caracteres o menos) con el resaltado que dice el bloque de valores de `sistema-de-diseno.md` (llega en el mensaje), escrito `[[así]]`.
 - `slides[0].body` y `slides[0].note`: opcionales (una o dos líneas; una frase corta). Vacíos se ocultan. `source` solo si hay un dato.
 - `slides[0].photo`: con foto subida, vacío (la foto es la subida). Si no, `https://images.pexels.com/photos/ID/pexels-photo-ID.jpeg?auto=compress&cs=tinysrgb&w=1600`.
 - `slides[0].align`: `left`, `right` o `center`.

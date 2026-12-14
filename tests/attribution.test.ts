@@ -3,14 +3,16 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { ctaWordViolations } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { activate, login, proposal, reach, setup } from './support.ts';
+import { activate, fixtureDesignRules, login, proposal, reach, setup } from './support.ts';
+
+const design = fixtureDesignRules();
 
 test('reglas de la palabra de CTA', () => {
-  assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA']), []);
+  assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA'], design), []);
   // Sin palabra es válido: la CTA de la pieza puede no pedirla (enlace, suave o sin CTA).
-  assert.deepEqual(ctaWordViolations('', []), []);
-  assert.equal(ctaWordViolations('dos palabras', []).length, 1);
-  const repeated = ctaWordViolations('agénte', ['PROMPT', 'AGENTE']);
+  assert.deepEqual(ctaWordViolations('', [], design), []);
+  assert.equal(ctaWordViolations('dos palabras', [], design).length, 1);
+  const repeated = ctaWordViolations('agénte', ['PROMPT', 'AGENTE'], design);
   assert.equal(repeated.length, 1);
   assert.match(repeated[0], /AGENTE/);
 });
@@ -53,7 +55,7 @@ test('una palabra de CTA repetida en las últimas piezas provoca un reintento co
   const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel' });
   await ctx.queue.work();
 
-  assert.match(prompts[0], /No repitas las de las últimas piezas: AGENTE/);
+  assert.match(prompts[0], /No repitas las de las últimas 10 piezas: AGENTE/);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /La palabra de CTA AGENTE ya se usó/);
   const saved = ctx.store.getItem(item.id);

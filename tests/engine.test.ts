@@ -10,7 +10,6 @@ import {
   beatSeconds,
   guionViolations,
   normalizeGuion,
-  REEL_SECONDS,
   type Format,
   type Item,
   buildEdit,
@@ -35,24 +34,28 @@ import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
+import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+
+const design = fixtureDesignRules();
 
 test('reglas de la propuesta', () => {
-  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
-  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides).length, 1);
-  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }]).length, 1);
-  assert.equal(proposalViolations('carrusel', 'Copy', [slide]).length, 1);
-  assert.equal(proposalViolations('post', '', [slide]).length, 1);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides, design), []);
+  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides, design).length, 1);
+  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }], design).length, 1);
+  assert.equal(proposalViolations('carrusel', 'Copy', [slide], design).length, 1);
+  assert.equal(proposalViolations('post', '', [slide], design).length, 1);
 });
 
 test('un carrusel lleva entre 4 y 8 láminas', () => {
   const slides = (count: number) => Array.from({ length: count }, () => slide);
   const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3), design), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9), design), [rule]);
 });
 
 test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
@@ -296,7 +299,7 @@ test('api: estado, conexión y analítica de instagram', async () => {
   assert.equal(await status(), true);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
     ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now()),
+    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning()),
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
@@ -386,7 +389,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       ? { items: [], research: '# Research semanal: Instagram' }
       : { items: [planned], research: '' };
   });
-  ctx.store.setPlanning('squai', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
+  ctx.store.setPlanning('squai', { ...ctx.store.getPlanning('squai'), pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
   const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
@@ -439,7 +442,8 @@ test('cancelar una ejecución en curso y en cola', async () => {
   const [job] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await running;
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  // La primera ejecución preproduce: la pieza está en preproducción mientras el productor escribe.
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
   const response = await app.request(`/api/jobs/${job?.id}/cancel`, { method: 'POST', headers });
   assert.equal(response.status, 200);
   await work;
@@ -628,7 +632,9 @@ test('api: vista previa de template, planificación y servidor', async () => {
       ],
     }),
   });
+  // El máximo de piezas es el de la planificación del perfil: 21 al nacer.
   assert.deepEqual(await planning.json(), {
+    ...INITIAL_PLANNING,
     pieces: 21,
     slots: [
       { weekday: 1, time: '08:00' },
@@ -825,8 +831,22 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const uploaded = await upload(item.id, 'KGBQ2465.MOV');
   assert.equal(uploaded.status, 200);
   assert.equal(ctx.store.getItem(item.id)?.footage, `${item.id}/material-original.mov`);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
 
+  // Con video grabado la preproducción es obligatoria: el plan de edición espera la aprobación sin renderizar.
+  await ctx.queue.work();
+  const preproduced = ctx.store.getItem(item.id);
+  assert.equal(preproduced?.status, 'preproduccion');
+  assert.equal(compositions.length, 0);
+  const preproduction = ctx.store.listJobEvents(ctx.store.latestJob(item.id)?.id as string).filter((event) => event.kind === 'step');
+  assert.deepEqual(preproduction.map((event) => event.name), [
+    'Preparando el video',
+    'Transcribiendo el audio',
+    'Transcripción lista',
+    'La edición incumple reglas',
+    'Preproducción lista',
+  ]);
+  assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 200);
   await ctx.queue.work();
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
@@ -853,10 +873,6 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     .filter((event) => event.kind === 'step')
     .map((event) => event.name);
   assert.deepEqual(steps, [
-    'Preparando el video',
-    'Transcribiendo el audio',
-    'Transcripción lista',
-    'La edición incumple reglas',
     'Ubicando los textos',
     'Ubicación',
     'Renderizando video',
@@ -978,12 +994,15 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
     'Dato verificable de la ficha',
   ]);
   assert.ok(seeded.situations.length > 0);
-  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe por defecto.
+  // Una taxonomía de squai guardada antes de que existieran las listas nuevas las recibe al arrancar.
   writeFileSync(
     join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'),
     JSON.stringify({ pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] }),
   );
+  const { queue: _, ...parts } = ctx;
+  createContext(parts);
   assert.deepEqual((await status()).hooks, seeded.hooks);
+  assert.deepEqual((await status()).pillars, ['Anti-humo']);
   const saved = await app.request('/api/taxonomy', {
     method: 'PUT',
     headers,
@@ -2551,6 +2570,9 @@ async function recordedReel(
     await app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ keep_visible: keepVisible }) });
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
+  // Con video grabado la preproducción es obligatoria: la persona aprueba el plan antes de editarlo.
+  await env.ctx.queue.work();
+  await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers });
   await env.ctx.queue.work();
   return { ...env, app, headers, item, prompts, placements, looks, instants };
 }
@@ -2996,20 +3018,22 @@ test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar b
 });
 
 test('el ritmo del reel animado deja leer el texto con las animaciones: 1,5 palabras por segundo, mínimo 3,5 s y de 30 a 45 s', () => {
-  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion' as const, text, characters, cta: '' });
+  const rules = fixtureGuionRules();
+  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion', text, characters, cta: '' });
   // 1 s de entrada más 6 palabras a 1,5 por segundo.
-  assert.equal(beatSeconds(beat(words(6))), 5);
+  assert.equal(beatSeconds(beat(words(6)), rules), 5);
   // Un beat corto dura al menos 3,5 s.
-  assert.equal(beatSeconds(beat(words(2))), 3.5);
+  assert.equal(beatSeconds(beat(words(2)), rules), 3.5);
   // Con personaje, 1 s más.
-  assert.equal(beatSeconds(beat(words(6), ['Ana'])), 6);
-  assert.deepEqual(REEL_SECONDS, { min: 30, max: 45 });
+  assert.equal(beatSeconds(beat(words(6), ['Ana']), rules), 6);
+  assert.deepEqual(rules.seconds, { min: 30, max: 45 });
 });
 
 test('el gancho del reel animado admite 6 palabras y no 7', () => {
   const { beats } = guiones.concepto;
-  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) });
-  const hookProblems = (text: string) => guionViolations(withHook(text)).filter((problem) => /gancho admite/.test(problem));
+  const rules = fixtureGuionRules();
+  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) }, rules);
+  const hookProblems = (text: string) => guionViolations(withHook(text), rules).filter((problem) => /gancho admite/.test(problem));
   assert.deepEqual(hookProblems(words(6)), []);
   assert.deepEqual(hookProblems(words(7)), ['El beat 1 (gancho) tiene 7 palabras; el gancho admite máximo 6.']);
 });

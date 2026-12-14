@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type Planning, type ProfileIdentity, type Taxonomy, WEEKDAYS } from '../api.ts';
+import { api, type Planning, PLANNING_NUMBERS, type ProfileIdentity, type Taxonomy, WEEKDAYS } from '../api.ts';
 import { Icon, TokenInput } from '../ui.tsx';
 
 type Props = { profile: ProfileIdentity; onSaved?: () => void };
@@ -11,6 +11,16 @@ const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string
   { key: 'ctas', label: 'Llamadas a la acción', hint: 'Qué se le pide al lector', tone: 'pink' },
   { key: 'hooks', label: 'Ganchos', hint: 'Cómo abre la pieza', tone: 'blue' },
   { key: 'situations', label: 'Situaciones', hint: 'En qué momento está el lector', tone: 'green' },
+];
+
+/** Los números del planner y del análisis que se editan en la planificación del perfil. */
+const NUMBERS: { key: (typeof PLANNING_NUMBERS)[number]; label: string; hint: string }[] = [
+  { key: 'max_pieces', label: 'Máximo de piezas', hint: 'Tope por planificación, aunque la estrategia pida más' },
+  { key: 'recent_titles', label: 'Títulos recientes', hint: 'Cuántos recibe el planner para no repetirlos' },
+  { key: 'performance_days', label: 'Días del rendimiento', hint: 'Cuántos días mira hacia atrás el rendimiento reciente' },
+  { key: 'performance_ranking', label: 'Mejores y peores', hint: 'Cuántas piezas van en cada lista del rendimiento' },
+  { key: 'performance_min_sample', label: 'Muestra mínima', hint: 'Con menos piezas medidas, el rendimiento avisa que la muestra es chica' },
+  { key: 'report_days', label: 'Días del informe', hint: 'Cuántos días mira hacia atrás el informe semanal' },
 ];
 
 /** La pestaña Taxonomía de un perfil: cuántas piezas planifica, en qué horarios y con qué listas. */
@@ -94,12 +104,35 @@ export function ProfileTaxonomy({ profile, onSaved }: Props) {
               <button
                 type="button"
                 aria-label="Más"
+                disabled={planning.pieces >= planning.max_pieces}
                 onClick={() => savePlanning({ ...planning, pieces: planning.pieces + 1 })}
               >
                 +
               </button>
             </div>
           </div>
+          {NUMBERS.map((number) => (
+            <div key={number.key} className="list-row static">
+              <span className="list-main">
+                <b>{number.label}</b>
+                <span className="muted">{number.hint}</span>
+              </span>
+              <input
+                key={planning[number.key]}
+                type="number"
+                min={1}
+                step={1}
+                defaultValue={planning[number.key]}
+                aria-label={number.label}
+                onBlur={(event) => {
+                  const value = Number(event.target.value);
+                  // Son enteros mayores que 0: lo demás vuelve al valor guardado.
+                  if (!Number.isInteger(value) || value < 1) event.target.value = String(planning[number.key]);
+                  else if (value !== planning[number.key]) savePlanning({ ...planning, [number.key]: value });
+                }}
+              />
+            </div>
+          ))}
           <div className="list-row static tall">
             <span className="list-main">
               <b>Horarios de publicación</b>

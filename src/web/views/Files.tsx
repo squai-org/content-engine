@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, inProfile } from '../api.ts';
+import { api, inProfile, type WorkspaceUpdateInfo } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
 import { History } from './History.tsx';
 
@@ -145,6 +145,55 @@ export function useFiles(kind: string, profile?: string) {
   };
 }
 
+function WorkspaceUpdates({ dirty, onReverted }: { dirty: boolean; onReverted: () => Promise<void> }) {
+  const [updates, setUpdates] = useState<WorkspaceUpdateInfo[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api<WorkspaceUpdateInfo[]>('/workspace-updates').then(setUpdates).catch(e => setError(e.message));
+  }, []);
+
+  async function revert(number: number) {
+    const message = `¿Revertir actualización ${number}? Todos los archivos afectados en todos los perfiles volverán a su estado anterior, incluso si hubo cambios posteriores.`;
+    if (!window.confirm(message)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/workspace-updates/${number}/revert`, 'POST');
+      await Promise.all([onReverted(), api<WorkspaceUpdateInfo[]>('/workspace-updates').then(setUpdates)]);
+    } catch (failure) {
+      setError((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!updates.length) return error ? <p className="banner error">{error}</p> : null;
+  const warnings = updates.some(update => !update.reverted && update.manual.length);
+  return (
+    <details className="workspace-updates" open={warnings}>
+      <summary>Actualizaciones del workspace ({updates.length})</summary>
+      {error && <p className="banner error">{error}</p>}
+      {updates.map(update => (
+        <div key={update.number}>
+          <div className="banner">
+            <b>{update.number} · {update.title}</b>
+            <div className="spacer" />
+            {update.reverted ? <span>Revertida</span> : (
+              <button type="button" disabled={busy || dirty} onClick={() => revert(update.number)}>
+                Revertir actualización {update.number}
+              </button>
+            )}
+          </div>
+          {!update.reverted && update.manual.map(path => (
+            <p key={path} className="banner warning">Esta actualización reemplazó cambios manuales en {path}.</p>
+          ))}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 export function Files({ kind, title, extension, initial, profile, picker }: Props) {
   const files = useFiles(kind, profile);
   const [mode, setMode] = useState<Mode>('vista');
@@ -153,14 +202,17 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
   const [history, setHistory] = useState(false);
   const { loadList, open, close } = files;
 
-  useEffect(() => {
+  async function loadFiles(preferred?: string) {
     close();
     setMode('vista');
     setEditing(null);
-    loadList().then((list) => {
-      const first = initial && list.includes(initial) ? initial : list[0];
-      if (first) open(first);
-    });
+    const list = await loadList();
+    const first = preferred && list.includes(preferred) ? preferred : list[0];
+    if (first) await open(first);
+  }
+
+  useEffect(() => {
+    void loadFiles(initial);
   }, [kind, profile]);
 
   function changeZoom(step: number) {
@@ -264,6 +316,7 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
           </button>
         )}
       </header>
+      <WorkspaceUpdates dirty={files.dirty || !!editing} onReverted={() => loadFiles(files.current ?? undefined)} />
       <div className="split">
         <div className="file-list">
           {files.names.map((name) => (
