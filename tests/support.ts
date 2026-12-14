@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Executor } from '../src/server/agents.ts';
@@ -6,7 +6,18 @@ import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
-import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
+import {
+  type BeatRole,
+  type Channel,
+  guionRules,
+  InputError,
+  type Insights,
+  isConnected,
+  type Item,
+  SISTEMA_DE_VIDEO,
+  SQUAI,
+} from '../src/server/domain.ts';
+import { readValues } from '../src/server/valores.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
@@ -315,6 +326,12 @@ export const guiones = {
 };
 
 /** La propuesta de un reel animado: el guion en lugar de las láminas. */
+/** Las reglas del guion del sistema de video del workspace de ejemplo, para lo que no pasa por una ejecución. */
+export function fixtureGuionRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
+  return guionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
+}
+
 export const reelProposal = {
   copies: proposal.copies,
   cta_word: proposal.cta_word,

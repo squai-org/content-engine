@@ -222,3 +222,19 @@ test('con un store, los prompts del set de regresión llevan los aprendizajes ap
   await runRegression({ label: 'x', fixtures: [post], workspace: workspace(), run, store, clock: () => tick.now });
   assert.match(seen[0].prompt, /Nunca abras con una pregunta retórica\./);
 });
+
+test('el set de regresión usa los valores del sistema de video de squai: el límite del gancho y el ritmo de la transcripción', async () => {
+  const tick = { now: 0 };
+  const files = workspace();
+  const squai = files.profile('squai');
+  const video = squai.read('bases', 'sistema-de-video.md') ?? '';
+  const edited = video
+    .replace(/^guion\.palabras_maximas_del_gancho:.*$/m, 'guion.palabras_maximas_del_gancho: 4')
+    .replace(/^guion\.palabras_por_segundo:.*$/m, 'guion.palabras_por_segundo: 4');
+  squai.write('bases', 'sistema-de-video.md', edited, 'archivos');
+  const { run, seen } = fakeRun({ 'Qué es un agente': reelProposal, 'Mi primer agente': goodPlan }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [reel, grabado], workspace: files, run, clock: () => tick.now });
+  assert.ok(result.pieces[0].violations.includes('El beat 1 (gancho) tiene 5 palabras; el gancho admite máximo 4.'));
+  // La transcripción del video grabado avanza al mismo ritmo: una palabra cada cuarto de segundo con 4 por segundo.
+  assert.match(seen[1].prompt, /\n0\t1\.00\tHoy\n1\t1\.25\tles\n/);
+});

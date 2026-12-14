@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Edit, normalizeGuion, type Slide } from './domain.ts';
+import { type Beat, buildEdit, type Edit, type Slide } from './domain.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
 import {
@@ -247,19 +247,19 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
   position: 'center',
 };
 
-/** El guion de muestra de un reel animado: un concepto completo que dura entre 30 y 45 s (41,7 s). */
-const SAMPLE_GUION = normalizeGuion({
-  variant: 'concepto',
-  beats: [
-    { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['sofi: sorpresa'] },
-    { role: 'tension', text: 'Le pides algo y solo responde texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['sofi: preocupacion'] },
-    { role: 'definicion', text: 'Un agente [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.' },
-    { role: 'mecanismo', text: 'Mira, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.' },
-    { role: 'ejemplo', text: 'Ordena tu bandeja y agenda reuniones', visual: 'Tarjetas de correo que se clasifican solas.' },
-    { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['sofi: alegria'] },
-    { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', cta: 'Escribe AGENTE por mensaje' },
-  ],
-}).beats;
+/**
+ * El guion de muestra de un reel animado: un concepto completo de 41,7 s, con los segundos de cada beat ya
+ * escritos, como los dejó el servidor, porque la composición de muestra está cortada a esos tiempos.
+ */
+const SAMPLE_GUION: Beat[] = [
+  { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['sofi: sorpresa'], cta: '', seconds: 5.3 },
+  { role: 'tension', text: 'Le pides algo y solo responde texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['sofi: preocupacion'], cta: '', seconds: 6.7 },
+  { role: 'definicion', text: 'Un agente [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.', characters: [], cta: '', seconds: 5 },
+  { role: 'mecanismo', text: 'Mira, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.', characters: [], cta: '', seconds: 6 },
+  { role: 'ejemplo', text: 'Ordena tu bandeja y agenda reuniones', visual: 'Tarjetas de correo que se clasifican solas.', characters: [], cta: '', seconds: 5 },
+  { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['sofi: alegria'], cta: '', seconds: 6 },
+  { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', characters: [], cta: 'Escribe AGENTE por mensaje', seconds: 7.7 },
+];
 
 /** La composición del reel de ejemplo para el guion de muestra: lo que el animador escribe dentro del marco. */
 const SAMPLE_COMPOSITION = readFileSync(new URL('./reel-sample.html', import.meta.url), 'utf8');

@@ -82,7 +82,7 @@ La forma en que abre una pieza (situación vivida, creencia corregida, error com
 _Avoid_: hook (en prosa), arquetipo
 
 **Guion**:
-Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (6 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 30 a 45 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
+Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras del gancho y de cada beat y la duración, y calcula los segundos de cada beat, con los valores del **bloque de valores** del sistema de video del perfil; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
@@ -143,6 +143,10 @@ _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+
+**Bloque de valores**:
+Los números y las listas de una regla de copy, guion o diseño, al inicio de `sistema-de-video.md` o `sistema-de-diseno.md` del perfil, una línea `clave: valor` cada uno. El servidor calcula, valida y arma la regla del agente con ellos; el texto del documento explica la regla sin repetirlos. Archivos no guarda un bloque mal formado y, si falta un valor, la ejecución falla con su nombre y su documento.
+_Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:
 Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.

@@ -5,6 +5,8 @@
 
 import { readFileSync } from 'node:fs';
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
+import { addValues } from './valores.ts';
+import { GUION_VALUES } from './workspace-updates/115-valores-del-guion.ts';
 
 const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
@@ -43,7 +45,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'),
-    [`${dir}/sistema-de-video.md`]: base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'),
+    [`${dir}/sistema-de-video.md`]: addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES),
     [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
 }

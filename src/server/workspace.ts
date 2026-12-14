@@ -34,7 +34,11 @@ import {
   slug,
   type VersionOrigin,
   type VersionSource,
+  VALUE_SCHEMAS,
+  type Values,
+  type ValueSchema,
 } from './domain.ts';
+import { readValues, valueBlockProblems } from './valores.ts';
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -441,6 +445,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const { problems } = agentSettings(content);
         if (problems.length) throw new InputError(problems.join(' '));
       }
+      const schema = kind === 'bases' ? VALUE_SCHEMAS.find((candidate) => candidate.document === name) : undefined;
+      if (schema) {
+        const problems = valueBlockProblems(schema, content);
+        if (problems.length) throw new InputError(problems.join(' '));
+      }
       writeVersioned(root, fileFor(kind, name), content, origin, versioning);
     }
 
@@ -598,6 +607,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       templatesFor,
       missingTemplates,
       writeResearchIndex,
+
+      /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
+      values(schema: ValueSchema): Values {
+        return readValues(schema, `${profileDir(id)}/${schema.document}`, read('bases', schema.document));
+      },
 
       /** Guarda el research del perfil de la semana que empieza `from` y actualiza su índice. */
       saveResearch(from: string, to: string, text: string): void {

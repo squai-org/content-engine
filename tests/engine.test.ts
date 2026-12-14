@@ -10,7 +10,6 @@ import {
   beatSeconds,
   guionViolations,
   normalizeGuion,
-  REEL_SECONDS,
   type Format,
   type Item,
   buildEdit,
@@ -36,7 +35,7 @@ import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 test('reglas de la propuesta', () => {
   assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
@@ -2996,20 +2995,22 @@ test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar b
 });
 
 test('el ritmo del reel animado deja leer el texto con las animaciones: 1,5 palabras por segundo, mínimo 3,5 s y de 30 a 45 s', () => {
-  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion' as const, text, characters, cta: '' });
+  const rules = fixtureGuionRules();
+  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion', text, characters, cta: '' });
   // 1 s de entrada más 6 palabras a 1,5 por segundo.
-  assert.equal(beatSeconds(beat(words(6))), 5);
+  assert.equal(beatSeconds(beat(words(6)), rules), 5);
   // Un beat corto dura al menos 3,5 s.
-  assert.equal(beatSeconds(beat(words(2))), 3.5);
+  assert.equal(beatSeconds(beat(words(2)), rules), 3.5);
   // Con personaje, 1 s más.
-  assert.equal(beatSeconds(beat(words(6), ['Ana'])), 6);
-  assert.deepEqual(REEL_SECONDS, { min: 30, max: 45 });
+  assert.equal(beatSeconds(beat(words(6), ['Ana']), rules), 6);
+  assert.deepEqual(rules.seconds, { min: 30, max: 45 });
 });
 
 test('el gancho del reel animado admite 6 palabras y no 7', () => {
   const { beats } = guiones.concepto;
-  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) });
-  const hookProblems = (text: string) => guionViolations(withHook(text)).filter((problem) => /gancho admite/.test(problem));
+  const rules = fixtureGuionRules();
+  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) }, rules);
+  const hookProblems = (text: string) => guionViolations(withHook(text), rules).filter((problem) => /gancho admite/.test(problem));
   assert.deepEqual(hookProblems(words(6)), []);
   assert.deepEqual(hookProblems(words(7)), ['El beat 1 (gancho) tiene 7 palabras; el gancho admite máximo 6.']);
 });

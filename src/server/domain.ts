@@ -86,23 +86,13 @@ export type Edit = {
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
 export type AppliedRule = { base: string; rule: string };
-/** El rol narrativo de un beat del guion de un reel animado. */
-export const BEAT_ROLES = [
-  'gancho',
-  'tension',
-  'definicion',
-  'mecanismo',
-  'ejemplo',
-  'remate',
-  'cierre',
-  'mito',
-  'verdad',
-  'antes',
-  'despues',
-] as const;
-export type BeatRole = (typeof BEAT_ROLES)[number];
-export const GUION_VARIANTS = ['concepto', 'mito-verdad', 'antes-despues'] as const;
-export type GuionVariant = (typeof GUION_VARIANTS)[number];
+/**
+ * El rol narrativo de un beat del guion de un reel animado. Los roles y las variantes los declara el bloque de
+ * valores del sistema de video del perfil; el código solo conoce el gancho, que abre, el cierre, que termina, y el
+ * mecanismo, que suma segundos.
+ */
+export type BeatRole = string;
+export type GuionVariant = string;
 /**
  * Un beat del guion: su rol, el texto en pantalla (con `[[ ]]` para el resaltado), la intención visual
  * y los personajes que aparecen. El cierre lleva además la llamada a la acción corta. `seconds` lo
@@ -1153,45 +1143,156 @@ export function ctaWordViolations(word: string, recent: string[]): string[] {
 }
 
 /**
- * El ritmo de lectura en pantalla: 1,5 palabras por segundo, más lento que un subtítulo (unas 2,8 en
- * español a 17 caracteres por segundo), porque el texto compite con la ilustración y sus animaciones y
- * quien mira no lo espera. A 2 palabras por segundo no alcanzaba a leerse.
+ * Los tipos de un valor: `numero` (1,5 o 1.5), `si-no`, `lista` (separada por comas), `rango` (`30 a 45`) y
+ * `orden` (una lista cuyos pasos pueden llevar `?` si pueden faltar, `+` si se repiten o `*` si las dos).
  */
-const WORDS_PER_SECOND = 1.5;
-/** Lo que tarda el texto en entrar y en que el ojo lo encuentre, antes de poder leerlo. */
-const ENTRY_SECONDS = 1;
-const MIN_BEAT_SECONDS = 3.5;
-const MIN_CLOSING_SECONDS = 5;
-const MAX_HOOK_BEAT_WORDS = 6;
-const MAX_BEAT_WORDS = 10;
-export const REEL_SECONDS = { min: 30, max: 45 };
+export type ValueType = 'numero' | 'si-no' | 'lista' | 'rango' | 'orden';
+export type Range = { min: number; max: number };
+/** Un paso de un `orden`: su nombre, si puede faltar y si puede repetirse seguido. */
+export type OrderStep = { name: string; optional: boolean; repeat: boolean };
+
+/**
+ * Lo que lleva el bloque de valores de un documento del perfil. Una clave que termina en `.*` admite
+ * cualquier nombre después del punto (`guion.orden.*` → `guion.orden.concepto`). `check` revisa lo que un
+ * valor dice de otro; solo mira los valores presentes.
+ */
+export type ValueSchema = {
+  document: string;
+  keys: Record<string, ValueType>;
+  check?: (values: Values) => string[];
+};
+
+/** Los valores de un documento, ya validados. Pedir uno que falta lanza un error con su nombre y su documento. */
+export type Values = {
+  has(key: string): boolean;
+  /** Las claves presentes que empiezan con `prefix`, sin el prefijo: `names('guion.orden.')` → `['concepto', …]`. */
+  names(prefix: string): string[];
+  number(key: string): number;
+  flag(key: string): boolean;
+  list(key: string): string[];
+  range(key: string): Range;
+  order(key: string): OrderStep[];
+  /** Falla como un valor que falta: para una clave con `.*` de la que no hay ninguna. */
+  missing(key: string): never;
+};
+
+/**
+ * El bloque de valores del sistema de video de cada perfil (`sistema-de-video.md`): el ritmo, las palabras, las
+ * variantes y la duración del guion del motion. El documento explica la regla sin repetir los números.
+ */
+export const SISTEMA_DE_VIDEO: ValueSchema = {
+  document: 'sistema-de-video.md',
+  keys: {
+    'guion.palabras_por_segundo': 'numero',
+    'guion.segundos_de_entrada': 'numero',
+    'guion.segundos_minimos_por_beat': 'numero',
+    'guion.segundos_extra_con_personaje_o_mecanismo': 'numero',
+    'guion.segundos_minimos_del_cierre': 'numero',
+    'guion.palabras_maximas_del_gancho': 'numero',
+    'guion.palabras_maximas_por_beat': 'numero',
+    'guion.gancho_puede_ser_pregunta': 'si-no',
+    'guion.roles': 'lista',
+    'guion.orden.*': 'orden',
+    'duracion.motion': 'rango',
+  },
+  check(values) {
+    const problems: string[] = [];
+    if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
+      problems.push('guion.palabras_por_segundo es mayor que 0.');
+    }
+    if (!values.has('guion.roles')) return problems;
+    const roles = values.list('guion.roles');
+    for (const role of [HOOK, CLOSING]) if (!roles.includes(role)) problems.push(`guion.roles incluye ${role}.`);
+    for (const variant of values.names('guion.orden.')) {
+      const unknown = values.order(`guion.orden.${variant}`).filter((step) => !roles.includes(step.name));
+      if (unknown.length) problems.push(`guion.orden.${variant} usa roles que no están en guion.roles: ${unknown.map((step) => step.name).join(', ')}.`);
+    }
+    return problems;
+  },
+};
+
+/** Los bloques de valores que se validan al guardar su documento desde Archivos. */
+export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
+
+/** Los roles que el código reconoce por nombre: el gancho abre, el cierre termina y el mecanismo suma segundos. */
+const HOOK = 'gancho';
+const CLOSING = 'cierre';
+const MECHANISM = 'mecanismo';
+
+/** Las reglas del guion del motion de un perfil, leídas del bloque de valores de su sistema de video. */
+export type GuionRules = {
+  wordsPerSecond: number;
+  entrySeconds: number;
+  minBeatSeconds: number;
+  extraSeconds: number;
+  minClosingSeconds: number;
+  maxHookWords: number;
+  maxBeatWords: number;
+  hookMayAsk: boolean;
+  roles: string[];
+  /** El orden de roles de cada variante. */
+  variants: Record<string, OrderStep[]>;
+  seconds: Range;
+};
+
+/** Las reglas del guion; falla con el nombre del valor y el documento si falta alguno. */
+export function guionRules(values: Values): GuionRules {
+  const variants = Object.fromEntries(values.names('guion.orden.').map((name) => [name, values.order(`guion.orden.${name}`)]));
+  if (!Object.keys(variants).length) values.missing('guion.orden.<variante>');
+  return {
+    wordsPerSecond: values.number('guion.palabras_por_segundo'),
+    entrySeconds: values.number('guion.segundos_de_entrada'),
+    minBeatSeconds: values.number('guion.segundos_minimos_por_beat'),
+    extraSeconds: values.number('guion.segundos_extra_con_personaje_o_mecanismo'),
+    minClosingSeconds: values.number('guion.segundos_minimos_del_cierre'),
+    maxHookWords: values.number('guion.palabras_maximas_del_gancho'),
+    maxBeatWords: values.number('guion.palabras_maximas_por_beat'),
+    hookMayAsk: values.flag('guion.gancho_puede_ser_pregunta'),
+    roles: values.list('guion.roles'),
+    variants,
+    seconds: values.range('duracion.motion'),
+  };
+}
 
 /** Las palabras de un texto, sin contar las marcas de resaltado. */
 const wordCount = (text: string): number => text.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /**
- * Los segundos de un beat: 1 s de entrada más su texto a 1,5 palabras por segundo, mínimo 3,5 s; +1 s si
- * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA,
- * y dura al menos 5 s.
+ * Los segundos de un beat: la entrada más su texto al ritmo de lectura, con un mínimo; más los segundos extra si
+ * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA, y tiene
+ * su propio mínimo.
  */
-export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>): number {
-  const words = wordCount(beat.text) + (beat.role === 'cierre' ? wordCount(beat.cta) + 1 : 0);
-  const reading = Math.max(MIN_BEAT_SECONDS, ENTRY_SECONDS + words / WORDS_PER_SECOND);
-  const seconds = reading + (beat.role === 'mecanismo' || beat.characters.length ? 1 : 0);
-  return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
+export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>, rules: GuionRules): number {
+  const words = wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
+  const reading = Math.max(rules.minBeatSeconds, rules.entrySeconds + words / rules.wordsPerSecond);
+  const seconds = reading + (beat.role === MECHANISM || beat.characters.length ? rules.extraSeconds : 0);
+  return tenths(beat.role === CLOSING ? Math.max(rules.minClosingSeconds, seconds) : seconds);
 }
 
 const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
 
 /**
- * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de las
- * mismas constantes que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
+ * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de los mismos
+ * valores que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
  */
-export const GUION_TIMING_BRIEF = [
-  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${decimal(WORDS_PER_SECOND)} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
-  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${decimal(tenths(ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND))} s, así que caben unos 5 a 8 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
-].join(' ');
+export function guionTimingBrief(rules: GuionRules): string {
+  const longest = tenths(rules.entrySeconds + rules.maxBeatWords / rules.wordsPerSecond);
+  const fewest = Math.max(1, Math.ceil(rules.seconds.min / Math.max(longest, rules.minBeatSeconds)));
+  const most = Math.max(fewest, Math.floor(rules.seconds.max / rules.minBeatSeconds));
+  return [
+    `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${decimal(rules.entrySeconds)} s de entrada más el texto a ${decimal(rules.wordsPerSecond)} palabras por segundo, mínimo ${decimal(rules.minBeatSeconds)} s; +${decimal(rules.extraSeconds)} s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${decimal(rules.minClosingSeconds)} s.`,
+    `La suma va de ${decimal(rules.seconds.min)} a ${decimal(rules.seconds.max)} s. Un beat de ${rules.maxBeatWords} palabras dura ${decimal(longest)} s, así que caben unos ${fewest} a ${most} beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / rules.wordsPerSecond)} s).`,
+    guionWordsBrief(rules),
+  ].join(' ');
+}
+
+/** Las palabras del guion como se le dicen al agente, desde los mismos valores con que se validan. */
+function guionWordsBrief(rules: GuionRules): string {
+  const question = rules.hookMayAsk ? '' : ' y nunca es una pregunta retórica';
+  const orders = Object.entries(rules.variants).map(([variant, steps]) => `${variant}: ${orderLabel(steps)}`);
+  return `El gancho lleva máximo ${rules.maxHookWords} palabras${question}; los demás beats, máximo ${rules.maxBeatWords}. Variantes y orden de roles: ${orders.join('; ')}.`;
+}
 
 /** La duración del guion: la suma de sus beats. */
 const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, beat) => sum + beat.seconds, 0));
@@ -1200,57 +1301,23 @@ const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, b
  * El guion que devolvió el agente, con las entradas mal formadas vacías y los segundos de cada beat
  * calculados aquí: el agente no los decide.
  */
-export function normalizeGuion(input: unknown): Guion {
+export function normalizeGuion(input: unknown, rules: GuionRules): Guion {
   const raw = (input ?? {}) as Record<string, unknown>;
   const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   const beats = (Array.isArray(raw.beats) ? raw.beats : []).map((entry): Beat => {
     const beat = (entry ?? {}) as Record<string, unknown>;
     const characters = (Array.isArray(beat.characters) ? beat.characters : []).map(text).filter(Boolean);
-    const shaped = { role: text(beat.role) as BeatRole, text: text(beat.text), visual: text(beat.visual), characters, cta: text(beat.cta) };
-    return { ...shaped, seconds: beatSeconds(shaped) };
+    const shaped = { role: text(beat.role), text: text(beat.text), visual: text(beat.visual), characters, cta: text(beat.cta) };
+    return { ...shaped, seconds: beatSeconds(shaped, rules) };
   });
-  return { variant: text(raw.variant) as GuionVariant, beats };
+  return { variant: text(raw.variant), beats };
 }
 
-/** Un paso del orden de una variante: si puede faltar y si puede repetirse en beats seguidos. */
-type Step = { role: BeatRole; optional?: boolean; repeat?: boolean };
-const many = (role: BeatRole, optional = false): Step => ({ role, optional, repeat: true });
-/** El orden de roles de cada variante. El gancho abre y el cierre termina, una sola vez cada uno. */
-const VARIANT_ORDER: Record<GuionVariant, Step[]> = {
-  concepto: [
-    { role: 'gancho' },
-    many('tension', true),
-    many('definicion'),
-    many('mecanismo'),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-  'mito-verdad': [
-    { role: 'gancho' },
-    many('mito'),
-    many('verdad'),
-    many('mecanismo', true),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-  'antes-despues': [
-    { role: 'gancho' },
-    many('tension', true),
-    many('antes'),
-    many('despues'),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-};
-
-function followsOrder(roles: BeatRole[], steps: Step[]): boolean {
+function followsOrder(roles: BeatRole[], steps: OrderStep[]): boolean {
   let next = 0;
   for (const step of steps) {
     let count = 0;
-    while (next < roles.length && roles[next] === step.role && (count === 0 || step.repeat)) {
+    while (next < roles.length && roles[next] === step.name && (count === 0 || step.repeat)) {
       next += 1;
       count += 1;
     }
@@ -1259,8 +1326,8 @@ function followsOrder(roles: BeatRole[], steps: Step[]): boolean {
   return next === roles.length;
 }
 
-const orderLabel = (steps: Step[]) =>
-  steps.map((step) => `${step.role}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
+const orderLabel = (steps: OrderStep[]) =>
+  steps.map((step) => `${step.name}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
 
 /**
  * El guion de la pieza como se lee en la revisión: los beats de un reel animado, uno por párrafo con
@@ -1274,14 +1341,14 @@ export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
 }
 
 /** Las reglas del guion de un reel animado; vacío si sirve. */
-export function guionViolations(guion: Guion): string[] {
+export function guionViolations(guion: Guion, rules: GuionRules): string[] {
   const problems: string[] = [];
-  const order = VARIANT_ORDER[guion.variant];
-  if (!order) problems.push(`La variante del guion es una de: ${GUION_VARIANTS.join(', ')}.`);
-  const unknown = guion.beats.filter((beat) => !BEAT_ROLES.includes(beat.role));
-  if (unknown.length) problems.push(`Roles que no existen: ${unknown.map((beat) => `"${beat.role}"`).join(', ')}. Usa: ${BEAT_ROLES.join(', ')}.`);
+  const order = Object.hasOwn(rules.variants, guion.variant) ? rules.variants[guion.variant] : undefined;
+  if (!order) problems.push(`La variante del guion es una de: ${Object.keys(rules.variants).join(', ')}.`);
+  const unknown = guion.beats.filter((beat) => !rules.roles.includes(beat.role));
+  if (unknown.length) problems.push(`Roles que no existen: ${unknown.map((beat) => `"${beat.role}"`).join(', ')}. Usa: ${rules.roles.join(', ')}.`);
   const roles = guion.beats.map((beat) => beat.role);
-  if (roles.at(-1) !== 'cierre') problems.push('El último beat del guion es siempre cierre.');
+  if (roles.at(-1) !== CLOSING) problems.push(`El último beat del guion es siempre ${CLOSING}.`);
   if (order && !followsOrder(roles, order)) {
     problems.push(`El guion ${guion.variant} va en este orden: ${orderLabel(order)}. Llegó: ${roles.join(' → ') || 'nada'}.`);
   }
@@ -1289,20 +1356,21 @@ export function guionViolations(guion: Guion): string[] {
     const label = `El beat ${index + 1} (${beat.role})`;
     const count = wordCount(beat.text);
     if (!count) problems.push(`${label} necesita text.`);
-    if (beat.role === 'gancho') {
-      if (count > MAX_HOOK_BEAT_WORDS) problems.push(`${label} tiene ${count} palabras; el gancho admite máximo ${MAX_HOOK_BEAT_WORDS}.`);
-      if (/[¿?]/.test(beat.text)) problems.push(`${label} es una pregunta; el gancho no es una pregunta retórica: afírmalo.`);
-    } else if (count > MAX_BEAT_WORDS) {
-      problems.push(`${label} tiene ${count} palabras; cada beat admite máximo ${MAX_BEAT_WORDS}.`);
+    if (beat.role === HOOK) {
+      if (count > rules.maxHookWords) problems.push(`${label} tiene ${count} palabras; el gancho admite máximo ${rules.maxHookWords}.`);
+      if (!rules.hookMayAsk && /[¿?]/.test(beat.text)) problems.push(`${label} es una pregunta; el gancho no es una pregunta retórica: afírmalo.`);
+    } else if (count > rules.maxBeatWords) {
+      problems.push(`${label} tiene ${count} palabras; cada beat admite máximo ${rules.maxBeatWords}.`);
     }
-    if (beat.role === 'cierre' && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
+    if (beat.role === CLOSING && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
   });
   if (guion.beats.some((beat) => `${beat.text} ${beat.cta}`.match(EMOJI))) problems.push('La pieza visual no admite emojis.');
   const seconds = guionSeconds(guion);
-  if (seconds < REEL_SECONDS.min || seconds > REEL_SECONDS.max) {
-    const gap = seconds > REEL_SECONDS.max ? `Sobran ${tenths(seconds - REEL_SECONDS.max)} s.` : `Faltan ${tenths(REEL_SECONDS.min - seconds)} s.`;
+  const { min, max } = rules.seconds;
+  if (seconds < min || seconds > max) {
+    const gap = seconds > max ? `Sobran ${tenths(seconds - max)} s.` : `Faltan ${tenths(min - seconds)} s.`;
     const perBeat = guion.beats.map((beat, index) => `${index + 1} ${beat.role} ${beat.seconds} s`).join(' · ');
-    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
+    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${decimal(min)} y ${decimal(max)} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
   }
   return problems;
 }

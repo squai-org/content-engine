@@ -19,7 +19,6 @@ import {
   type ChannelCopy,
   channelId,
   copyViolations,
-  BEAT_ROLES,
   boxViolations,
   buildEdit,
   CANVAS,
@@ -35,9 +34,9 @@ import {
   isVisual,
   type Format,
   type Guion,
-  GUION_VARIANTS,
-  GUION_TIMING_BRIEF,
-  REEL_SECONDS,
+  type GuionRules,
+  guionRules,
+  guionTimingBrief,
   guionViolations,
   type Insights,
   type Item,
@@ -48,6 +47,7 @@ import {
   MOMENT_KINDS,
   normalizeCtaWord,
   normalizeGuion,
+  SISTEMA_DE_VIDEO,
   normalizeNewItem,
   normalizePlan,
   onlyRecompose,
@@ -184,17 +184,20 @@ const PROPOSAL_SCHEMA = {
   additionalProperties: false,
 };
 
-/** El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. */
-const GUION_SCHEMA = {
+/**
+ * El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. Las
+ * variantes y los roles son los del sistema de video del perfil.
+ */
+const guionSchema = (rules: GuionRules) => ({
   type: 'object',
   properties: {
-    variant: { type: 'string', enum: [...GUION_VARIANTS] },
+    variant: { type: 'string', enum: Object.keys(rules.variants) },
     beats: {
       type: 'array',
       items: {
         type: 'object',
         properties: {
-          role: { type: 'string', enum: [...BEAT_ROLES] },
+          role: { type: 'string', enum: rules.roles },
           text: { type: 'string' },
           visual: { type: 'string' },
           characters: { type: 'array', items: { type: 'string' } },
@@ -207,23 +210,23 @@ const GUION_SCHEMA = {
   },
   required: ['variant', 'beats'],
   additionalProperties: false,
-};
+});
 
-const REEL_PROPERTIES = {
+const reelProperties = (rules: GuionRules) => ({
   copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
   template: { type: 'string' },
-  guion: GUION_SCHEMA,
-};
+  guion: guionSchema(rules),
+});
 const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'guion'];
 
-const REEL_SCHEMA = {
+const reelSchema = (rules: GuionRules) => ({
   type: 'object',
-  properties: REEL_PROPERTIES,
+  properties: reelProperties(rules),
   required: REEL_REQUIRED,
   additionalProperties: false,
-};
+});
 
 /** El aprendizaje que propone el revisor y el alcance que sugiere: lo aprueba una persona. */
 const LEARNING_PROPERTIES = {
@@ -242,19 +245,24 @@ const REVISION_SCHEMA = {
 const REVISION_SCOPES = ['visual', 'texto'] as const;
 type RevisionScope = (typeof REVISION_SCOPES)[number];
 
-const REEL_REVISION_SCHEMA = {
+const reelRevisionSchema = (rules: GuionRules) => ({
   type: 'object',
-  properties: { ...REEL_PROPERTIES, ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
+  properties: { ...reelProperties(rules), ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
   required: [...REEL_REQUIRED, 'learning', 'learning_scope', 'scope'],
   additionalProperties: false,
-};
+});
 
 /** Un reel animado se produce con guion; el resto de las piezas sin video grabado, con láminas. */
 const animatesGuion = (item: Item) => item.format === 'reel' && !hasRecordedVideo(item);
 
+/** Las reglas del guion del motion de la pieza: las del sistema de video de su perfil dueño. */
+function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
+  return guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO));
+}
+
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
-function proposalSchema(item: Item, revising = false): object {
-  if (animatesGuion(item)) return revising ? REEL_REVISION_SCHEMA : REEL_SCHEMA;
+function proposalSchema(ctx: Pick<Context, 'workspace'>, item: Item, revising = false): object {
+  if (animatesGuion(item)) return revising ? reelRevisionSchema(guionRulesOf(ctx, item)) : reelSchema(guionRulesOf(ctx, item));
   return revising ? REVISION_SCHEMA : PROPOSAL_SCHEMA;
 }
 
@@ -601,10 +609,10 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
 }
 
 /** Los personajes que puede declarar el guion de un reel animado: el servidor valida que existan. */
-function guionCharacterBrief(item: Item): string {
+function guionCharacterBrief(ctx: PromptContext, item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
-    GUION_TIMING_BRIEF,
+    guionTimingBrief(guionRulesOf(ctx, item)),
     'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
     characterCatalog(),
   ].join('\n\n');
@@ -618,7 +626,7 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(item),
+    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
@@ -632,12 +640,12 @@ const ONLY_ANNOTATED = [
   'En learning resume en una frase la regla general que se aprende, sin cifras, o deja vacío si no hay. En learning_scope di a qué piezas aplica: global, formato (solo a las de este formato) o servicio (solo a las de este servicio). Una persona lo aprueba antes de usarlo.',
 ].join(' ');
 
-const REEL_REVISION_BRIEF = [
+const reelRevisionBrief = (rules: GuionRules) => [
   'Esta pieza es un reel animado: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
   '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
   '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
   'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
-  `Si el guion actual no cabe entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
+  `Si el guion actual no cabe entre ${String(rules.seconds.min).replace('.', ',')} y ${String(rules.seconds.max).replace('.', ',')} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
 ].join('\n');
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
@@ -656,13 +664,13 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Propuesta actual:\n${currentProposal(ctx, item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(item),
+    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(item, recent),
     rulesBrief(item),
     ONLY_ANNOTATED,
-    animatesGuion(item) ? REEL_REVISION_BRIEF : '',
+    animatesGuion(item) ? reelRevisionBrief(guionRulesOf(ctx, item)) : '',
     onlyRecompose(item.annotations) ? recomposeBrief(ctx, item) : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -1046,13 +1054,19 @@ function slidesOf(proposal: Proposal): Slide[] {
 }
 
 /** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
-function proposalProblems(format: Format, output: Proposal, recent: string[], photo?: { backdrop: boolean }): string[] {
+function proposalProblems(
+  format: Format,
+  output: Proposal,
+  recent: string[],
+  guion: GuionRules | null,
+  photo?: { backdrop: boolean },
+): string[] {
   const slides = slidesOf(output);
   const problems = [...copiesProblems(output.copies), ...slideViolations(format, slides)];
   if (photo) problems.push(...photoViolations(slides, photo.backdrop));
-  if (format === 'reel') {
-    const guion = normalizeGuion(output.guion);
-    problems.push(...guionViolations(guion), ...guionCharacterViolations(guion));
+  if (guion) {
+    const beats = normalizeGuion(output.guion, guion);
+    problems.push(...guionViolations(beats, guion), ...guionCharacterViolations(beats));
   }
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent));
   return problems;
@@ -1091,11 +1105,11 @@ function figureSources(ctx: PromptContext, item: Item): string[] {
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
-function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
+function proposalFigures(ctx: PromptContext, item: Item, output: Proposal, guion: GuionRules | null): Figure[] {
   const slides = slidesOf(output)
     .filter((slide) => !slide.source?.trim())
     .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
-  const beats = output.guion ? normalizeGuion(output.guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
+  const beats = output.guion && guion ? normalizeGuion(output.guion, guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
   return unsupportedFigures([...output.copies.map((copy) => copy.copy), output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
 }
 
@@ -1154,13 +1168,14 @@ function proposalReview<T extends Proposal>(
   scope: (output: T) => T = withCopies(ctx, item),
   part: (proposal: T) => T = (proposal) => proposal,
 ): Review<T> {
+  const guion = animatesGuion(item) ? guionRulesOf(ctx, item) : null;
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, photoRules(ctx, item, proposal));
+      return proposalProblems(item.format, proposal, recentCtaWords, guion, photoRules(ctx, item, proposal));
     },
-    figures: (output) => proposalFigures(ctx, item, part(scope(output))),
-    version: (output) => proposalFigures(ctx, item, scope(output)),
+    figures: (output) => proposalFigures(ctx, item, part(scope(output)), guion),
+    version: (output) => proposalFigures(ctx, item, scope(output), guion),
   };
 }
 
@@ -1220,7 +1235,7 @@ export function productionRequest(
     };
   }
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(item);
+  const schema = proposalSchema(ctx, item);
   return {
     prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), schema),
     schema,
@@ -1239,7 +1254,7 @@ export function revisionRequest(
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(item, true);
+  const schema = proposalSchema(ctx, item, true);
   return {
     prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), schema),
     schema,
@@ -1271,7 +1286,7 @@ async function propose<T extends Proposal>(
     tools: photoSearchTools(run, item),
   });
   const output = scoped(answer);
-  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion) } : {}) };
+  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion, guionRulesOf(run.ctx, item)) } : {}) };
 }
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
@@ -1976,7 +1991,7 @@ async function produce(run: Run): Promise<void> {
       : await applyProposal(
           run,
           item,
-          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(item)),
+          await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
         );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -2009,7 +2024,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     run,
     item,
     regeneratePrompt(run.ctx, run.job.agent, item, target),
-    proposalSchema(item),
+    proposalSchema(run.ctx, item),
     (output) => ({
       ...withRegenerated(current, { copies: output.copies, cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
@@ -2043,7 +2058,7 @@ async function revise(run: Run): Promise<void> {
       run,
       item,
       revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
-      proposalSchema(item, true),
+      proposalSchema(ctx, item, true),
       (output) => channelScoped(item, current, scope(output)),
     );
     if (animatesGuion(item)) {
