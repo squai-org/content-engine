@@ -37,6 +37,18 @@ test('una pieza nueva se preproduce sin render y se detiene a aprobar cuando la 
   assert.equal(await ctx.queue.work(), false);
 });
 
+test('preproducción descarta la palabra propuesta si la CTA del perfil no la pide', async () => {
+  const { ctx } = setup(async () => ({ ...proposal, cta_word: 'MAPA' }));
+  stopAtPreproduction(ctx);
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: [] }, 'archivos');
+  const pieza = lifecycle.create(ctx, { title: 'Mito', format: 'carrusel', cta: 'Diagnóstico' });
+  await ctx.queue.work();
+  const saved = ctx.store.getItem(pieza.id);
+  assert.equal(saved?.status, 'preproduccion');
+  assert.ok(saved?.spec);
+  assert.equal(saved.cta_word, '');
+});
+
 test('aprobar produce lo que la persona corrigió en preproducción, sin pedir otra propuesta', async () => {
   const asked: string[] = [];
   const { ctx, rendered } = setup(async (input) => {

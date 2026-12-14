@@ -434,7 +434,6 @@ function itemBrief(item: Item): string {
       cta: item.cta,
       gancho: item.hook,
       situacion: item.situation,
-      palabra_cta: item.cta_word,
       fecha: item.scheduled_at,
     },
     null,
@@ -553,14 +552,23 @@ function rulesBrief(item: Item): string {
   return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, bases/perfiles/<perfil>/ficha.md (el perfil del canal) o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
 }
 
-function ctaBrief(ctx: Pick<Context, 'workspace'>, item: Item, recent: string[]): string {
+function wordFor(ctx: PromptContext, item: Item, proposal: { cta_word: string }): string {
+  return ctx.workspace.requiresCtaWord(item) ? normalizeCtaWord(proposal.cta_word) : '';
+}
+
+function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: RegenerationTarget): string {
+  const label = item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.';
+  const slide = typeof target === 'number';
+  if (!ctx.workspace.requiresCtaWord(item) || (slide && !item.cta_word)) {
+    return `${label}\n- Esta pieza no lleva palabra: deja cta_word vacío y no pidas ninguna palabra en el copy ni en el cierre, aunque otra base lo indique.`;
+  }
+  if (slide) return `${label}\n- Palabra de CTA actual: ${item.cta_word}. La regeneración de una lámina no la cambia.`;
   return [
     'Palabra de CTA:',
-    item.cta ? `- La CTA de esta pieza es ${item.cta}.` : '- Esta pieza no tiene CTA definida.',
-    '- cta_word: una sola palabra por mensaje directo, solo si la CTA de la pieza pide escribir una palabra clave.',
-    '- Si la CTA de la pieza no pide palabra clave (un enlace, una CTA suave o sin CTA), deja cta_word vacío y no pidas ninguna palabra en el copy ni en el cierre.',
+    label,
+    '- La taxonomía exige cta_word: una sola palabra por mensaje directo.',
     item.cta_word
-      ? `- La versión anterior usaba la palabra ${item.cta_word}: consérvala solo si la CTA sigue pidiendo palabra clave y las anotaciones no piden otra.`
+      ? `- Palabra actual: ${item.cta_word}. Consérvala salvo que las anotaciones pidan cambiarla.`
       : '',
     recent.length ? `- No repitas las de las últimas ${designRulesOf(ctx, item).ctaWordWindow} piezas: ${recent.join(', ')}.` : '',
   ]
@@ -773,7 +781,7 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
-    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item), target),
     designBriefOf(ctx, item),
     `Devuelve la propuesta completa con todo lo demás igual, palabra por palabra: el servidor solo toma ${part}.`,
     'Devuelve solo el JSON pedido.',
@@ -1101,6 +1109,7 @@ function proposalProblems(
   output: Proposal,
   recent: string[],
   design: DesignRules,
+  requiresWord: boolean,
   guion: GuionRules | null,
   photo?: { backdrop: boolean },
 ): string[] {
@@ -1115,7 +1124,7 @@ function proposalProblems(
       ...guionCharacterViolations(beats),
     );
   }
-  problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design));
+  problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord));
   return problems;
 }
 
@@ -1131,11 +1140,11 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
 }
 
 /** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
-function editProblems(output: EditProposal, transcript: Transcript, recent: string[], design: DesignRules): string[] {
+function editProblems(output: EditProposal, transcript: Transcript, recent: string[], design: DesignRules, requiresWord: boolean): string[] {
   return [
     ...copiesProblems(output.copies, design),
     ...planViolations(normalizePlan(output, transcript), design),
-    ...ctaWordViolations(output.cta_word ?? '', recent, design),
+    ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
 }
 
@@ -1204,25 +1213,28 @@ function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdro
 }
 
 /**
- * `scope` recorta la respuesta a lo que se guarda; `part`, a lo que escribió el agente en esta
- * ejecución (en una regeneración, solo la parte pedida): solo sus cifras piden reintento. Por
- * defecto, la respuesta con un copy por canal.
+ * `scope` recorta la respuesta a lo que se guarda. En una regeneración solo se revisan las cifras
+ * de la parte pedida y la palabra de CTA solo se exige al regenerar el copy.
  */
 function proposalReview<T extends Proposal>(
   ctx: PromptContext,
   item: Item,
   recentCtaWords: string[],
   scope: (output: T) => T = withCopies(ctx, item),
-  part: (proposal: T) => T = (proposal) => proposal,
+  target: RegenerationTarget | null = null,
 ): Review<T> {
   const guion = animatesGuion(item) ? guionRulesOf(ctx, item) : null;
   const design = designRulesOf(ctx, item);
+  const requiresWord = typeof target !== 'number' && ctx.workspace.requiresCtaWord(item);
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, design, guion, photoRules(ctx, item, proposal));
+      return proposalProblems(item.format, proposal, recentCtaWords, design, requiresWord, guion, photoRules(ctx, item, proposal));
     },
-    figures: (output) => proposalFigures(ctx, item, part(scope(output)), guion),
+    figures: (output) => {
+      const proposal = scope(output);
+      return proposalFigures(ctx, item, target === null ? proposal : regeneratedPart(proposal, target), guion);
+    },
     version: (output) => proposalFigures(ctx, item, scope(output), guion),
   };
 }
@@ -1238,7 +1250,7 @@ function editReview(
   const copies = withCopies<EditProposal>(ctx, item);
   const design = designRulesOf(ctx, item);
   return {
-    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design),
+    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design, ctx.workspace.requiresCtaWord(item)),
     figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
   };
 }
@@ -1314,7 +1326,7 @@ export function revisionRequest(
 /**
  * Pide una propuesta y la revisa con las reglas de siempre. `scope` recorta la respuesta antes
  * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
- * devuelve lo que se guarda. `part` es lo nuevo de esa propuesta, cuyas cifras piden reintento.
+ * devuelve lo que se guarda.
  */
 async function propose<T extends Proposal>(
   run: Run,
@@ -1322,7 +1334,6 @@ async function propose<T extends Proposal>(
   prompt: string,
   schema: object,
   scope?: (output: T) => T,
-  part?: (proposal: T) => T,
 ): Promise<T> {
   const copies = withCopies<T>(run.ctx, item);
   const scoped = (output: T) => (scope ? scope(copies(output)) : copies(output));
@@ -1330,7 +1341,7 @@ async function propose<T extends Proposal>(
     prompt,
     schema,
     failure: 'La propuesta incumple reglas',
-    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scoped, part),
+    review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scoped, run.job.target),
     dirs: backdropDirs(run.ctx, item),
     tools: photoSearchTools(run, item),
   });
@@ -1396,7 +1407,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     item,
     {
       copies: output.copies,
-      cta_word: normalizeCtaWord(output.cta_word),
+      cta_word: wordFor(ctx, item, output),
       spec,
       render: async (files) => {
         const recorded = await footageLook(run, item, placement, draw, files);
@@ -1717,7 +1728,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
   const template = proposal.slides.length || guion?.beats.length
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
-  const ctaWord = normalizeCtaWord(proposal.cta_word);
+  const ctaWord = wordFor(ctx, item, proposal);
   // El render puede cambiar la versión (la composición del animador, la de la foto del pase visual): se guarda como quedó.
   const spec: Spec = {
     template: template?.name ?? '',
@@ -2101,7 +2112,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     const edit = normalizePlan(output, transcript);
     const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) };
     const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
-    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec, music }, run.signal);
+    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
   }
   const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
   const { guion } = output;
@@ -2113,7 +2124,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     ...(guion ? { guion } : {}),
   };
   const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
-  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: normalizeCtaWord(output.cta_word), spec, music }, run.signal);
+  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
 }
 
 /** La preproducción aprobada como propuesta: lo que se produce sin pedirlo de nuevo al productor. */
@@ -2189,7 +2200,6 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
       ...withRegenerated(current, { copies: output.copies, cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
     }),
-    (proposal) => regeneratedPart(proposal, target),
   );
   // Las láminas se renderizan de nuevo solo si cambió una.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);

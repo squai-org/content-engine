@@ -114,7 +114,7 @@ test('cuántas piezas recientes no repiten la palabra de CTA sale del sistema de
     ctx.store.updateItem(older.id, { cta_word: 'AGENTE', scheduled_at: new Date(ctx.now().getTime() - 86400000).toISOString() });
     const newer = ctx.store.createItem({ title: 'Anterior' });
     ctx.store.updateItem(newer.id, { cta_word: 'GUIA', scheduled_at: ctx.now().toISOString() });
-    const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel' });
+    const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel', cta: 'Diagnóstico' });
     await ctx.queue.work();
     return { prompts, status: ctx.store.getItem(item.id)?.status };
   };

@@ -154,6 +154,23 @@ test('una base con la columna avatar en perfiles la pierde al arrancar: la foto 
   assert.deepEqual(columns, ['id', 'name', 'type']);
 });
 
+test('la migración solo agrega las marcas de palabra a las CTA existentes de cada perfil', () => {
+  const { ctx } = setup(async () => proposal);
+  const root = ctx.workspace.root;
+  const dir = join(root, 'bases/perfiles/acme');
+  mkdirSync(dir, { recursive: true });
+  const saved = { pillars: ['Logística'], ctas: ['Cotizar', 'Consultar'] };
+  writeFileSync(join(dir, 'taxonomia.json'), JSON.stringify(saved));
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: [] }, 'archivos');
+
+  const migrated = createWorkspace(root);
+  assert.deepEqual(migrated.storedTaxonomy('acme'), { ...saved, ctasWithWord: ['Cotizar', 'Consultar'] });
+  assert.deepEqual(migrated.storedTaxonomy()?.ctasWithWord, []);
+  const before = snapshot(root);
+  createWorkspace(root);
+  assert.deepEqual(snapshot(root), before);
+});
+
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
   const { ctx } = setup(async () => proposal);
   const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };
