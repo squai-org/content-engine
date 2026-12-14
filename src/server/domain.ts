@@ -1013,35 +1013,48 @@ const EMOJI = /\p{Extended_Pictographic}/gu;
 export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
-export function proposalViolations(format: Format, copy: string, slides: Slide[]): string[] {
-  return [...copyViolations(copy), ...slideViolations(format, slides)];
+export function proposalViolations(format: Format, copy: string, slides: Slide[], rules: DesignRules): string[] {
+  return [...copyViolations(copy, rules), ...slideViolations(format, slides, rules)];
 }
 
-/** Las reglas del copy de un canal; vacío si sirve. */
-export function copyViolations(copy: string): string[] {
+/** "un emoji", "2 emojis": la cantidad con su palabra, en singular si es una. */
+function counted(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${count} ${many}`;
+}
+
+/** Las reglas del copy de un canal: los límites de la red y los emojis del sistema de diseño; vacío si sirve. */
+export function copyViolations(copy: string, rules: DesignRules): string[] {
   const problems: string[] = [];
   if (!copy.trim()) problems.push('El copy está vacío.');
   if (copy.length > MAX_CAPTION) problems.push(`El copy supera ${MAX_CAPTION} caracteres.`);
-  if ((copy.match(EMOJI) ?? []).length > 1) problems.push('El copy admite máximo un emoji.');
+  if ((copy.match(EMOJI) ?? []).length > rules.copyEmojis) {
+    problems.push(rules.copyEmojis ? `El copy admite máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}.` : 'El copy no admite emojis.');
+  }
   if ((copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
     problems.push(`El copy supera ${MAX_HASHTAGS} hashtags.`);
   }
   return problems;
 }
 
-/** Las reglas de la pieza visual: sin emojis, la cantidad de láminas del formato y un título por lámina. */
-export function slideViolations(format: Format, slides: Slide[]): string[] {
-  const problems: string[] = [];
+/** Los emojis del texto de la pieza visual (láminas o guion), según el sistema de diseño. */
+export function visualEmojiViolations(text: string, rules: DesignRules): string[] {
+  if ((text.match(EMOJI) ?? []).length <= rules.visualEmojis) return [];
+  return [rules.visualEmojis ? `La pieza visual admite máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}.` : 'La pieza visual no admite emojis.'];
+}
+
+/** Las reglas de la pieza visual: los emojis y la cantidad de láminas del formato, y un título por lámina. */
+export function slideViolations(format: Format, slides: Slide[], rules: DesignRules): string[] {
   const visualText = slides
     .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
     .join(' ');
-  if (EMOJI.test(visualText)) problems.push('La pieza visual no admite emojis.');
-  EMOJI.lastIndex = 0;
-  if (format === 'carrusel' && (slides.length < 4 || slides.length > 8)) {
-    problems.push('Un carrusel necesita entre 4 y 8 láminas.');
-  }
-  if ((format === 'post' || format === 'story') && slides.length !== 1) {
-    problems.push('Un post o story necesita exactamente una lámina.');
+  const problems = visualEmojiViolations(visualText, rules);
+  const count = rules.slides[format];
+  if (count && (slides.length < count.min || slides.length > count.max)) {
+    problems.push(
+      count.min === count.max
+        ? `Un ${format} necesita exactamente ${counted(count.min, 'una lámina', 'láminas')}.`
+        : `Un ${format} necesita entre ${count.min} y ${count.max} láminas.`,
+    );
   }
   if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
@@ -1053,9 +1066,9 @@ const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
  * Reglas de las láminas de una plantilla con foto de fondo: alineación, posición de la foto, foto de
- * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y un solo resaltado de 1 a 3 palabras en el título.
+ * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y el resaltado del título del sistema de diseño.
  */
-export function photoViolations(slides: Slide[], backdrop: boolean): string[] {
+export function photoViolations(slides: Slide[], backdrop: boolean, rules: DesignRules): string[] {
   const problems: string[] = [];
   for (const slide of slides) {
     if (!slide.align || !SLIDE_ALIGNS.includes(slide.align)) {
@@ -1068,21 +1081,50 @@ export function photoViolations(slides: Slide[], backdrop: boolean): string[] {
     if (!backdrop && !PEXELS_PHOTO.test(slide.photo ?? '')) {
       problems.push('La foto es una URL images.pexels.com/photos/<id>/... que apareció en los resultados.');
     }
-    problems.push(...highlightViolations(slide.title));
+    problems.push(...highlightViolations(slide.title, rules));
   }
   return problems;
 }
 
-/** El título de una lámina con foto lleva un solo resaltado de 1 a 3 palabras. */
-export function highlightViolations(title: string): string[] {
+/** Cuántos resaltados lleva el título con foto y de cuántas palabras, como se los pide la regla. */
+function highlightRule(rules: DesignRules): string {
+  const { highlights, highlightWords } = rules;
+  const amount = highlights === 1 ? 'un solo resaltado' : `${highlights} resaltados`;
+  return `${amount} de ${highlightWords.min} a ${highlightWords.max} palabras`;
+}
+
+/** El título de una lámina con foto lleva los resaltados del sistema de diseño, cada uno de las palabras que dice. */
+export function highlightViolations(title: string, rules: DesignRules): string[] {
   const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
-  if (highlights.length !== 1) return ['El título lleva un solo resaltado, escrito [[así]].'];
-  if (highlights[0][1].trim().split(/\s+/).length > 3) return ['El resaltado del título es de 1 a 3 palabras.'];
+  if (highlights.length !== rules.highlights) {
+    return [`El título lleva ${rules.highlights === 1 ? 'un solo resaltado' : `${rules.highlights} resaltados`}, escrito [[así]].`];
+  }
+  const { min, max } = rules.highlightWords;
+  if (highlights.some(([, text]) => {
+    const count = text.trim().split(/\s+/).length;
+    return count < min || count > max;
+  })) {
+    return [`El resaltado del título es de ${min} a ${max} palabras.`];
+  }
   return [];
 }
 
-/** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
-export const CTA_WORD_WINDOW = 10;
+/**
+ * Las reglas de copy y láminas que llegan al agente: las mismas con las que el servidor valida. `photo`
+ * suma la del título con foto, para los formatos que pueden llevarla.
+ */
+export function designBrief(format: Format, rules: DesignRules, photo: boolean): string {
+  const count = rules.slides[format];
+  return [
+    'Reglas del sistema de diseño:',
+    `- El copy lleva ${rules.copyEmojis ? `máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}` : 'ningún emoji'}.`,
+    format === 'texto' ? '' : `- La pieza visual ${rules.visualEmojis ? `lleva máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}` : 'no lleva emojis'}.`,
+    count ? `- Un ${format} lleva ${count.min === count.max ? counted(count.min, 'una lámina', 'láminas') : `de ${count.min} a ${count.max} láminas`}.` : '',
+    photo ? `- Con plantilla de foto de fondo, el título lleva ${highlightRule(rules)}, escrito [[así]].` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 /** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
 export function withoutAccents(text: string): string {
@@ -1126,12 +1168,12 @@ export function ruleFile(path: string): FileLink | null {
  * Problemas de la palabra de CTA de una pieza: una sola palabra y no repetida entre `recent`. Puede faltar:
  * solo la lleva una pieza cuya CTA pide escribir una palabra por mensaje directo.
  */
-export function ctaWordViolations(word: string, recent: string[]): string[] {
+export function ctaWordViolations(word: string, recent: string[], rules: DesignRules): string[] {
   const normalized = normalizeCtaWord(word);
   if (!normalized) return [];
   if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
   if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
-    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
+    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${rules.ctaWordWindow} piezas; elige otra.`];
   }
   return [];
 }
@@ -1205,8 +1247,67 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
   },
 };
 
+/** Los formatos cuya cantidad de láminas dice el sistema de diseño: un texto no lleva láminas. */
+const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== 'texto');
+
+/**
+ * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
+ * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
+ * repiten la palabra de CTA. Los límites de cada red siguen en el código.
+ */
+export const SISTEMA_DE_DISENO: ValueSchema = {
+  document: 'sistema-de-diseno.md',
+  keys: {
+    'copy.emojis_maximos': 'numero',
+    'visual.emojis_maximos': 'numero',
+    'laminas.*': 'rango',
+    'titulo_con_foto.resaltados': 'numero',
+    'titulo_con_foto.palabras_por_resaltado': 'rango',
+    'cta.piezas_sin_repetir_palabra': 'numero',
+  },
+  check(values) {
+    const problems: string[] = [];
+    for (const format of values.names('laminas.')) {
+      if (!SLIDE_FORMATS.includes(format as Format)) {
+        problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
+      }
+    }
+    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados', 'cta.piezas_sin_repetir_palabra']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
+    }
+    if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
+      problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
+    }
+    return problems;
+  },
+};
+
+/** Las reglas de copy y láminas de un perfil, leídas del bloque de valores de su sistema de diseño. */
+export type DesignRules = {
+  copyEmojis: number;
+  visualEmojis: number;
+  /** Las láminas de cada formato que el documento limita; el que no aparece no tiene límite. */
+  slides: Partial<Record<Format, Range>>;
+  highlights: number;
+  highlightWords: Range;
+  ctaWordWindow: number;
+};
+
+export function designRules(values: Values): DesignRules {
+  const formats = values.names('laminas.');
+  if (!formats.length) values.missing('laminas.*');
+  return {
+    copyEmojis: values.number('copy.emojis_maximos'),
+    visualEmojis: values.number('visual.emojis_maximos'),
+    slides: Object.fromEntries(formats.map((format) => [format, values.range(`laminas.${format}`)])),
+    highlights: values.number('titulo_con_foto.resaltados'),
+    highlightWords: values.range('titulo_con_foto.palabras_por_resaltado'),
+    ctaWordWindow: values.number('cta.piezas_sin_repetir_palabra'),
+  };
+}
+
 /** Los bloques de valores que se validan al guardar su documento desde Archivos. */
-export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO];
+export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO, SISTEMA_DE_DISENO];
 
 /** Los roles que el código reconoce por nombre: el gancho abre, el cierre termina y el mecanismo suma segundos. */
 const HOOK = 'gancho';
@@ -1358,7 +1459,6 @@ export function guionViolations(guion: Guion, rules: GuionRules): string[] {
     }
     if (beat.role === CLOSING && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
   });
-  if (guion.beats.some((beat) => `${beat.text} ${beat.cta}`.match(EMOJI))) problems.push('La pieza visual no admite emojis.');
   const seconds = guionSeconds(guion);
   const { min, max } = rules.seconds;
   if (seconds < min || seconds > max) {
@@ -1452,12 +1552,8 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
 }
 
 /** Las reglas del plan de edición de un reel grabado, sin su copy. */
-export function planViolations(plan: EditPlan): string[] {
-  const problems = slideViolations('reel', [
-    { kicker: '', title: plan.hook || 'x', body: plan.cta },
-    ...plan.moments.map((moment) => ({ kicker: '', title: moment.text || 'x', body: '' })),
-    { kicker: '', title: 'x', body: '' },
-  ]);
+export function planViolations(plan: EditPlan, rules: DesignRules): string[] {
+  const problems = visualEmojiViolations([plan.hook, plan.cta, ...plan.moments.map((moment) => moment.text)].join(' '), rules);
   const words = plan.hook.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
   if (!words) problems.push('Falta hook: el título que abre el video.');
   if (words > MAX_HOOK_WORDS) problems.push(`hook admite máximo ${MAX_HOOK_WORDS} palabras.`);

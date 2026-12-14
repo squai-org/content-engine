@@ -37,23 +37,25 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+
+const design = fixtureDesignRules();
 
 test('reglas de la propuesta', () => {
-  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
-  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides).length, 1);
-  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }]).length, 1);
-  assert.equal(proposalViolations('carrusel', 'Copy', [slide]).length, 1);
-  assert.equal(proposalViolations('post', '', [slide]).length, 1);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides, design), []);
+  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides, design).length, 1);
+  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }], design).length, 1);
+  assert.equal(proposalViolations('carrusel', 'Copy', [slide], design).length, 1);
+  assert.equal(proposalViolations('post', '', [slide], design).length, 1);
 });
 
 test('un carrusel lleva entre 4 y 8 láminas', () => {
   const slides = (count: number) => Array.from({ length: count }, () => slide);
   const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3), design), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9), design), [rule]);
 });
 
 test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {

@@ -59,7 +59,7 @@ test('la actualización 117 agrega las skills al manifiesto sin tocar lo demás 
   assert.match(manifest, /## planner\r?\n\r?\n- todos: voz-y-tono\.md, estrategia\.md/);
   for (const skill of ['fichas-de-servicio', 'palabra-de-cta', 'aprendizajes', 'rendimiento', 'pase-visual']) {
     const text = readFileSync(join(root, `.claude/skills/${skill}/SKILL.md`), 'utf8');
-    assert.match(text, new RegExp(`^---\\nname: ${skill}\\n`));
+    assert.match(text, new RegExp(`^---\\r?\\nname: ${skill}\\r?\\n`));
   }
   const context = (agent: string, key: string) =>
     ctx.workspace.agentContext(agent, key).skills.map((skill) => skill.name);

@@ -15,4 +15,4 @@ Aplica a todo carrusel, sea cual sea su template.
 6. El carrusel enseña un tema útil completo; lo que se vende no es el tema. Primera tarjeta: portada con lo que el lector se lleva al deslizar (un problema suyo y la promesa de resolverlo), nunca la oferta, su precio, sus fechas ni sus condiciones. Segunda: entra directo al primer punto útil, sin introducción. Penúltima: la acción que el lector puede hacer hoy.
 7. Última tarjeta: la de venta. Antes de escribirla, valida qué se vende ahora del servicio de la pieza: la oferta vigente en su ficha, lo que la estrategia promueve para ese servicio en esta fecha y la llamada a la acción de la pieza. Escribe una frase que une el tema del carrusel con esa oferta y la llamada a la acción, como invitación. La oferta solo aparece en esta tarjeta.
 8. Cada línea del título cabe en 720 px: palabras cortas y los máximos de palabras de la skill diseno-pieza.
-9. Entre 4 y 8 tarjetas. Seis es la medida habitual. Todo el carrusel suma máximo 150 palabras.
+9. Las tarjetas que dice el bloque de valores de `sistema-de-diseno.md` (llega en el mensaje). Seis es la medida habitual. Todo el carrusel suma máximo 150 palabras.

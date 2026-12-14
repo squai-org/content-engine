@@ -151,7 +151,7 @@ La única urgencia con fecha es la que publica la ficha mientras siga vigente: e
 - No inventamos testimonios, cifras, conceptos, clientes ni resultados. Sin prueba social, usamos criterio, método u observaciones propias.
 - Fotos de bancos con licencia libre, nunca presentadas como propias ni atribuidas a las personas de las imágenes.
 - La voz y el tono de Squai mandan sobre cualquier plantilla.
-- Cero emojis en la pieza visual y máximo uno al final del copy.
+- Los emojis de la pieza visual y del copy, los que admite el bloque de valores de `sistema-de-diseno.md`; en el copy, solo al final.
 - Sin marcas de agua ni contenido de terceros vuelto a subir.
 
 ## Métricas
