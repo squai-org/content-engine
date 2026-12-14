@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
+import { valueBlock } from '../src/server/valores.ts';
 import { activate, login, proposal, reelProposal, setup } from './support.ts';
 
 const BASES = [
@@ -32,7 +33,12 @@ async function harness() {
   const headers = { cookie: await login(app) };
   const put = (kind: string, name: string, content: string) =>
     app.request(`/api/files/${kind}/${name}`, { method: 'PUT', headers, body: JSON.stringify({ content }) });
-  for (const base of BASES) await put('bases', base, `# ${base}\n\n${marker(base)}\n`);
+  // Cada base queda solo con su marca; el sistema de video conserva su bloque de valores, sin el que el reel no se produce.
+  const blockOf = (base: string) => {
+    const block = valueBlock(ctx.workspace.profile('squai').read('bases', base) ?? '');
+    return block === null ? '' : `---\n${block}\n---\n\n`;
+  };
+  for (const base of BASES) await put('bases', base, `${blockOf(base)}# ${base}\n\n${marker(base)}\n`);
   // aprendizajes.md no se lee del archivo: en su lugar van los aprendizajes aprobados.
   await put('bases', 'aprendizajes.md', '# Aprendizajes\n\n- Regla vieja sin aprobar.\n');
   ctx.store.addLearning({ text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });
@@ -138,7 +144,7 @@ test('las reglas de formato y de edición no se repiten en el prompt y la verifi
     assert.ok(!first.prompt.includes(rule), rule);
   }
   // El post de dos láminas incumple: se reintenta con la lista y, si insiste, la ejecución falla.
-  assert.match(second.prompt, /Un post o story necesita exactamente una lámina/);
+  assert.match(second.prompt, /Un post necesita exactamente una lámina/);
   assert.match(ctx.store.latestJob(id)?.error ?? '', /La propuesta incumple reglas/);
 });
 

@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import {
   copyFileSync,
   existsSync,
@@ -15,7 +16,6 @@ import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
-  DEFAULT_TAXONOMY,
   EFFORTS,
   FORMATS,
   isVisual,
@@ -34,7 +34,11 @@ import {
   slug,
   type VersionOrigin,
   type VersionSource,
+  VALUE_SCHEMAS,
+  type Values,
+  type ValueSchema,
 } from './domain.ts';
+import { readValues, valueBlockProblems } from './valores.ts';
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -62,7 +66,7 @@ const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
 function taxonomyFile(profile: string): string {
   return `${profileDir(profile)}/taxonomia.json`;
 }
-/** Con lo que arranca un perfil nuevo: nada; squai conserva la taxonomía de siempre. */
+/** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
 /** Migración aditiva al leer o guardar. Una lista explícitamente vacía desmarca todas las CTA. */
@@ -199,6 +203,9 @@ export function isKind(value: string): value is Kind {
 
 /** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
 export const VERSIONS_DIR = '.versiones';
+/** La biblioteca de sonidos, compartida entre perfiles: sus efectos y la lista de ánimos de los temas. */
+export const EFFECTS_DIR = 'sonidos/efectos';
+const MOODS_FILE = 'sonidos/animos.json';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
@@ -206,7 +213,7 @@ const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VE
 
 type StoredVersion = FileVersion & { content: string };
 
-function historyPath(root: string, file: string): string {
+export function historyPath(root: string, file: string): string {
   return join(root, VERSIONS_DIR, `${file}.json`);
 }
 
@@ -216,47 +223,65 @@ function readHistory(root: string, file: string): StoredVersion[] {
 
 function version(
   history: StoredVersion[],
-  content: string,
+  content: string | Uint8Array,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
 ): StoredVersion {
+  const binary = typeof content !== 'string' && !isUtf8(content);
   return {
     id: (history.at(-1)?.id ?? 0) + 1,
     at: versioning.now().toISOString(),
     origin,
     size: Buffer.byteLength(content),
     ...(source && { source }),
-    content,
+    ...(binary && { encoding: 'base64' as const }),
+    content: typeof content === 'string' ? content : Buffer.from(content).toString(binary ? 'base64' : 'utf8'),
   };
 }
 
 /**
  * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
  * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
- * como `previa`, para poder volver atrás. Escribir lo mismo que la última versión no agrega otra.
+ * como `previa`, para poder volver atrás. Los lotes numerados siempre dejan versión. Devuelve si
+ * se reemplazó una edición manual en Archivos o directamente en disco.
  */
 function writeVersioned(
   root: string,
   file: string,
-  content: string,
+  content: string | Uint8Array | null,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
-): void {
+  update?: number,
+): boolean {
   const target = join(root, file);
   const history = readHistory(root, file);
-  if (!history.length && existsSync(target)) {
-    const previous = readFileSync(target, 'utf8');
-    if (previous !== content) history.push(version(history, previous, 'previa', versioning));
+  const last = history.at(-1);
+  let manual = false;
+  if ((!last || update) && existsSync(target)) {
+    const previous = readFileSync(target);
+    const changed = content === null || !previous.equals(Buffer.from(content));
+    const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
+    if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
+    manual = changed && (!!outside || last?.origin === 'archivos' || (last?.origin === 'restauracion' && !last.update));
   }
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-  if (history.at(-1)?.content === content) return;
-  history.push(version(history, content, origin, versioning, source));
+  if (content === null) {
+    if (origin === 'actualizacion' && !existsSync(target)) return false;
+    rmSync(target, { force: true });
+  } else {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+    if (!update && !last?.deleted && last?.content === content) return false;
+  }
+  const entry = version(history, content ?? '', origin, versioning, source);
+  if (content === null) entry.deleted = true;
+  if (update) entry.update = update;
+  history.push(entry);
   const path = historyPath(root, file);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
+  return manual;
 }
 
 function readJson<T>(path: string, fallback: T): T {
@@ -380,7 +405,7 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   mkdirSync(root, { recursive: true });
   const created: string[] = [];
   for (const [file, content] of Object.entries(INITIAL_FILES)) {
-    if (existsSync(join(root, file))) continue;
+    if (existsSync(join(root, file)) || readHistory(root, file).at(-1)?.deleted) continue;
     writeVersioned(root, file, content, 'inicial', versioning);
     created.push(file);
   }
@@ -426,6 +451,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
       if (kind === 'agents') {
         const { problems } = agentSettings(content);
+        if (problems.length) throw new InputError(problems.join(' '));
+      }
+      const schema = kind === 'bases' ? VALUE_SCHEMAS.find((candidate) => candidate.document === name) : undefined;
+      if (schema) {
+        const problems = valueBlockProblems(schema, content);
         if (problems.length) throw new InputError(problems.join(' '));
       }
       writeVersioned(root, fileFor(kind, name), content, origin, versioning);
@@ -480,7 +510,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
       restore(kind: Kind, name: string, id: number): boolean {
         const found = findVersion(kind, name, id);
-        if (!found) return false;
+        if (!found || found.deleted || found.encoding) return false;
         write(kind, name, found.content, 'restauracion');
         return true;
       },
@@ -586,6 +616,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       missingTemplates,
       writeResearchIndex,
 
+      /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
+      values(schema: ValueSchema): Values {
+        return readValues(schema, `${profileDir(id)}/${schema.document}`, read('bases', schema.document));
+      },
+
       /** Guarda el research del perfil de la semana que empieza `from` y actualiza su índice. */
       saveResearch(from: string, to: string, text: string): void {
         own.write('research', `${from}.md`, `# Research semanal\n\nSemana del ${from} al ${to}.\n\n${text.trim()}\n`, 'planner');
@@ -654,8 +689,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   }
 
   function readTaxonomy(id: string): Taxonomy {
-    const defaults = id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
-    return { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
+    return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
   }
 
   /** Lo que no dice de qué perfil es, es de squai. */
@@ -684,13 +718,32 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     profile,
     createProfile,
 
+    writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
+      return writeVersioned(root, file, content, origin, versioning, undefined, number);
+    },
+
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
     },
 
-    /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
+    /** Los ánimos posibles de un tema de la biblioteca de sonidos (vacía si no llegó ninguna lista). */
+    moods(): string[] {
+      return readJson<string[]>(join(root, MOODS_FILE), []);
+    },
+
+    setMoods(moods: string[], origin: VersionOrigin): void {
+      writeVersioned(root, MOODS_FILE, `${JSON.stringify(moods, null, 2)}\n`, origin, versioning);
+    },
+
+    /** Los archivos de efectos de sonido de la biblioteca, por nombre. */
+    effects(): string[] {
+      const dir = join(root, EFFECTS_DIR);
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    },
+
+    /** La taxonomía del perfil: lo que no guardó queda vacío. */
     taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
       return forProfile(profile, readTaxonomy(profile.id));
     },
@@ -699,8 +752,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return requiresCtaWord(readTaxonomy(profile_id), cta);
     },
 
-    hasTaxonomy(profile = SQUAI.id): boolean {
-      return existsSync(join(root, taxonomyFile(profile)));
+    /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */
+    storedTaxonomy(profile = SQUAI.id): Partial<Taxonomy> | null {
+      return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
     },
 
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */

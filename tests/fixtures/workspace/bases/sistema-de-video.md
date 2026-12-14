@@ -1,3 +1,19 @@
+---
+guion.palabras_por_segundo: 1,5
+guion.segundos_de_entrada: 1
+guion.segundos_minimos_por_beat: 3,5
+guion.segundos_extra_con_personaje_o_mecanismo: 1
+guion.segundos_minimos_del_cierre: 5
+guion.palabras_maximas_del_gancho: 6
+guion.palabras_maximas_por_beat: 10
+guion.gancho_puede_ser_pregunta: no
+guion.roles: gancho, tension, definicion, mecanismo, ejemplo, remate, cierre, mito, verdad, antes, despues
+guion.orden.concepto: gancho, tension*, definicion+, mecanismo+, ejemplo*, remate, cierre
+guion.orden.mito-verdad: gancho, mito+, verdad+, mecanismo*, ejemplo*, remate, cierre
+guion.orden.antes-despues: gancho, tension*, antes+, despues+, ejemplo*, remate, cierre
+duracion.motion: 30 a 45
+---
+
 # Sistema de video
 
 Reglas para los reels. El productor escribe el guion del reel animado; el servidor lo valida y calcula los segundos de cada beat; el animador escribe la composición, que el servidor inserta en el marco y exporta como video.
@@ -6,7 +22,7 @@ Reglas para los reels. El productor escribe el guion del reel animado; el servid
 
 | Red | Tamaño | Duración | Archivo |
 | --- | --- | --- | --- |
-| Instagram Reels | 1080×1920, 9:16 | 30 a 45 segundos el reel animado; 15 a 90 el video grabado | MP4, H.264, 30 fps, AAC |
+| Instagram Reels | 1080×1920, 9:16 | El reel animado, la de `duracion.motion`; 15 a 90 segundos el video grabado | MP4, H.264, 30 fps, AAC |
 
 ## Templates
 
@@ -25,11 +41,11 @@ Todo el texto vive dentro de esa área.
 
 ## Guion
 
-El reel animado es un guion de beats con rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, remate, cierre, o sus variantes mito → verdad y antes → después). La estructura, las palabras por beat y la duración están en la skill video-reel; el servidor las valida.
+El reel animado es un guion de beats con rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, remate, cierre, o sus variantes mito → verdad y antes → después). Los números del guion están en el bloque de valores al inicio de este documento: el ritmo de lectura, los segundos mínimos, las palabras del gancho y de cada beat, las variantes con su orden de roles y la duración del reel animado. El servidor calcula y valida con ellos y se los da al productor; este texto explica las reglas sin repetirlos. La skill video-reel dice cómo escribir cada beat.
 
 - La mayoría ve el reel sin sonido: el texto en pantalla cuenta la historia completa.
-- El gancho se entiende completo en los primeros 3 segundos: máximo 6 palabras, sin pregunta retórica.
-- Máximo 10 palabras por beat y una idea por beat.
+- El gancho se entiende completo en los primeros segundos: pocas palabras (`guion.palabras_maximas_del_gancho`) y, salvo que `guion.gancho_puede_ser_pregunta` lo permita, sin pregunta retórica.
+- Una idea por beat, sin pasar de `guion.palabras_maximas_por_beat`.
 - El cierre invita a la oferta vigente del servicio de la pieza con la llamada a la acción, una vez; el marco agrega el logo, `squai.io`, `@heysquai` y la palabra de CTA. La oferta va solo aquí y en el cierre del copy, nunca en el gancho ni en los demás beats.
 - Sin emojis.
 
@@ -58,7 +74,7 @@ El reel animado se ve como un producto que se explica: poco texto por momento, u
 - El gancho se lee completo y quieto desde el primer frame. El remate repite la composición del gancho.
 - Easing: entradas con `power3.out`, transiciones con `power3.inOut` y piezas que aparecen con un rebote corto (`back.out`). Entradas de 0,3 a 0,8 s; después el elemento queda quieto mientras se lee.
 - Interfaz animada pieza por pieza (tarjetas, chips, burbujas de chat, contadores, gráficos que se dibujan) cuando el mensaje muestra un mecanismo o un ejemplo.
-- El cierre lleva el color del servicio y dura al menos 3 segundos.
+- El cierre lleva el color del servicio y dura al menos `guion.segundos_minimos_del_cierre`.
 
 ## Video grabado
 

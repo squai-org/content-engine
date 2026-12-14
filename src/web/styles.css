@@ -677,6 +677,9 @@ a:focus-visible {
 .s-idea {
   --tone: var(--gray);
 }
+.s-preproduccion {
+  --tone: var(--yellow);
+}
 .s-produciendo,
 .s-ajustes,
 .j-running {
@@ -1302,6 +1305,23 @@ a:focus-visible {
 .token button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent);
   opacity: 1;
+}
+
+.workspace-updates {
+  max-height: 32vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--separator);
+}
+
+.workspace-updates summary {
+  cursor: pointer;
+}
+
+.workspace-updates .banner {
+  margin: 6px 0 0;
+  flex-wrap: wrap;
 }
 
 .split {
@@ -2442,4 +2462,38 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.sound-track {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
+}
+
+.sound-track audio,
+.sound-row audio {
+  width: 100%;
+  max-width: 420px;
+}
+
+.sound-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.sound-fields .sound-source {
+  grid-column: 1 / -1;
+}
+
+.sound-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.sound-row strong {
+  min-width: 80px;
 }

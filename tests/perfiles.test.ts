@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -157,6 +157,8 @@ test('una base con la columna avatar en perfiles la pierde al arrancar: la foto 
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
   const { ctx } = setup(async () => proposal);
   const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };
+  // La versión anterior guardaba la taxonomía en la base y no tenía archivo.
+  rmSync(join(ctx.workspace.root, SQUAI, 'taxonomia.json'));
   ctx.store.setSetting('taxonomy', saved);
   const { queue: _, ...parts } = ctx;
 

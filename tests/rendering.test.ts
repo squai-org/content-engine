@@ -26,7 +26,7 @@ import { templateMeta } from '../src/server/workspace.ts';
 import { compositionViolations } from '../src/server/domain.ts';
 import { compositionCharacterViolations, peepTags } from '../src/server/characters.ts';
 import { assembleCharacters } from '../src/server/peeps.ts';
-import { guiones, slide, transcript } from './support.ts';
+import { fixtureGuionRules, guiones, slide, transcript } from './support.ts';
 
 /** El marco de squai y la skill del animador con que nace el workspace. */
 const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
@@ -76,7 +76,7 @@ function template(content: string, name = 'prueba.html'): Template {
 }
 
 const scenes = [slide, { ...slide, title: 'Dos' }, { ...slide, title: 'Tres' }];
-const beats = normalizeGuion(guiones.concepto).beats;
+const beats = normalizeGuion(guiones.concepto, fixtureGuionRules()).beats;
 const reel = { beats, composition: '<section class="beat"></section>', cta_word: 'AGENTE' };
 
 test('el motor sale de la plantilla, no del formato de la pieza', async () => {

@@ -1,16 +1,17 @@
 import { runJob } from './agents.ts';
 import { seedDefaults } from './automations.ts';
 import type { Context } from './context.ts';
-import { DEFAULT_TAXONOMY, SQUAI, type Taxonomy } from './domain.ts';
+import { SQUAI, type Taxonomy } from './domain.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import { createQueue } from './queue.ts';
+import { SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 /**
  * Arma el Context con su propia cola: las ejecuciones las corren los agentes y su resultado lo
  * aplica el ciclo de vida de la pieza. Deja creadas las automatizaciones de fábrica e importados,
- * una sola vez, los aprendizajes de la base de antes, la taxonomía que se guardaba en la base de datos y
- * la cuenta de Instagram de antes como canal de squai.
+ * una sola vez, los aprendizajes de la base de antes, la taxonomía de squai (la que se guardaba en la base de
+ * datos o la que daba el código) y la cuenta de Instagram de antes como canal de squai.
  */
 export function createContext(parts: Omit<Context, 'queue'>): Context {
   seedDefaults(parts.store);
@@ -43,12 +44,18 @@ const LEGACY_CONNECTION_KEY = 'instagram';
 /** La conexión de Instagram que guardaba la versión anterior en settings. */
 type LegacyConnection = { userId: string; username: string; token: string; expiresAt: number | null };
 
-/** La taxonomía que la versión anterior guardaba en settings pasa a squai, si squai aún no tiene. */
+/**
+ * Hasta #117 la taxonomía de squai que faltaba (toda, o una lista que no había guardado) la daba el código.
+ * Ahora queda guardada: lo que squai guardó, o si no la que la versión anterior tenía en settings, completado
+ * con lo que daba el código. Solo agrega: lo guardado no se toca.
+ */
 function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspace'>): void {
-  const saved = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
-  if (!saved) return;
-  if (!workspace.hasTaxonomy()) workspace.setTaxonomy({ ...DEFAULT_TAXONOMY, ...saved }, 'migracion');
-  store.deleteSetting(LEGACY_TAXONOMY_KEY);
+  const legacy = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
+  const stored = workspace.storedTaxonomy();
+  if (!stored || Object.keys(SQUAI_TAXONOMY).some((key) => !(key in stored))) {
+    workspace.setTaxonomy({ ...SQUAI_TAXONOMY, ...legacy, ...stored }, 'migracion');
+  }
+  if (legacy) store.deleteSetting(LEGACY_TAXONOMY_KEY);
 }
 
 /**

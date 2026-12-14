@@ -70,8 +70,49 @@ function startOf(file: string): Buffer {
     closeSync(descriptor);
   }
 }
+/** Audio admitido en la biblioteca de sonidos: por extensión, su tipo y la firma de los primeros bytes. */
+const AUDIO_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
+  '.mp3': {
+    mime: 'audio/mpeg',
+    matches: (head) => head.subarray(0, 3).toString() === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0),
+  },
+  '.wav': {
+    mime: 'audio/wav',
+    matches: (head) => head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WAVE',
+  },
+  '.m4a': { mime: 'audio/mp4', matches: (head) => head.subarray(4, 8).toString() === 'ftyp' },
+  '.ogg': { mime: 'audio/ogg', matches: (head) => head.subarray(0, 4).toString() === 'OggS' },
+};
+export const AUDIO_EXTENSIONS = Object.keys(AUDIO_TYPES);
+export const AUDIO_MIME = Object.fromEntries(Object.entries(AUDIO_TYPES).map(([extension, { mime }]) => [extension, mime]));
+const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
+const MUSIC = '_musica';
+
 const SAMPLES = '_muestras';
 const KEEP_SAMPLES = 6;
+
+/**
+ * Recibe una subida en un temporal `<base>-<uuid>.incoming` (dos subidas a la vez no se pisan), con
+ * tope de tamaño y la revisión de sus primeros bytes. Si algo falla, no queda nada en disco.
+ */
+async function receive(base: string, body: ReadableStream, max: number, tooBig: string, check: (head: Buffer) => void): Promise<string> {
+  const incoming = `${base}-${randomUUID()}.incoming`;
+  let size = 0;
+  const limit = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      size += chunk.length;
+      done(size > max ? new InputError(tooBig) : null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(body), limit, createWriteStream(incoming));
+    check(startOf(incoming));
+    return incoming;
+  } catch (error) {
+    rmSync(incoming, { force: true });
+    throw error;
+  }
+}
 
 /**
  * The media of every pieza under `<dataDir>/media`. An asset is a path relative to that folder
@@ -141,29 +182,24 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
      */
     async saveBackdrop(id: string, extension: string, body: ReadableStream): Promise<string> {
       const dir = folderOf(id);
-      // Nombre único: dos subidas a la vez no escriben el mismo archivo temporal.
-      const incoming = join(dir, `${BACKDROP}-${randomUUID()}.incoming`);
-      let size = 0;
-      const limit = new Transform({
-        transform(chunk: Buffer, _encoding, done) {
-          size += chunk.length;
-          done(size > PHOTO_MAX_BYTES ? new InputError(PHOTO_TOO_BIG) : null, chunk);
-        },
+      const incoming = await receive(join(dir, BACKDROP), body, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, (head) => {
+        if (!BACKDROP_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es una imagen ${extension}.`);
       });
-      try {
-        await pipeline(Readable.fromWeb(body), limit, createWriteStream(incoming));
-        if (!BACKDROP_TYPES[extension]?.matches(startOf(incoming))) {
-          throw new InputError(`El archivo no es una imagen ${extension}.`);
-        }
-      } catch (error) {
-        rmSync(incoming, { force: true });
-        throw error;
-      }
       for (const name of readdirSync(dir)) {
         // Solo la foto anterior: el temporal de otra subida en curso es de esa subida.
         if (name.startsWith(BACKDROP) && !name.endsWith('.incoming')) rmSync(join(dir, name), { force: true });
       }
       const asset = `${id}/${BACKDROP}${extension}`;
+      renameSync(incoming, path(asset));
+      return asset;
+    },
+
+    /** Guarda un tema de la biblioteca de sonidos si de verdad es audio de su extensión (hasta 50 MB). */
+    async saveMusic(extension: string, body: ReadableStream): Promise<string> {
+      const incoming = await receive(join(folderOf(MUSIC), 'tema'), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
+        if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
+      });
+      const asset = `${MUSIC}/${randomUUID()}${extension}`;
       renameSync(incoming, path(asset));
       return asset;
     },

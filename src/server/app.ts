@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
@@ -9,6 +9,7 @@ import * as automations from './automations.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
+import { revertWorkspaceUpdate } from './workspace-updates.ts';
 import type { ItemPatch } from './db.ts';
 import {
   ACTIONS,
@@ -32,6 +33,8 @@ import {
   normalizeAnnotations,
   normalizeNewItem,
   performanceOf,
+  type Planning,
+  PLANNING_NUMBERS,
   type Publication,
   SQUAI,
   weekStart,
@@ -39,10 +42,11 @@ import {
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
-import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import * as sounds from './sounds.ts';
+import { AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
-import { isKind, type Kind, MANIFEST } from './workspace.ts';
+import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
 const STATE_COOKIE = 'ce_oauth';
@@ -62,6 +66,7 @@ const TYPES: Record<string, string> = {
   '.mov': 'video/quicktime',
   '.json': 'application/json',
   '.ico': 'image/x-icon',
+  ...AUDIO_MIME,
 };
 const TEXT_FIELDS = [
   'title',
@@ -73,8 +78,28 @@ const TEXT_FIELDS = [
   'cta_word',
   'keep_visible',
 ] as const;
-const MAX_PIECES = 21;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
+
+/** Las correcciones de la preproducción que trae el cuerpo: guion, láminas y texto de cada beat. Null si no tienen forma. */
+function preproductionEdit(body: Record<string, unknown>): lifecycle.PreproductionEdit | null {
+  const edit: lifecycle.PreproductionEdit = {};
+  const text = (value: unknown) => typeof value === 'string';
+  if (body.script !== undefined) {
+    if (!text(body.script)) return null;
+    edit.script = body.script as string;
+  }
+  if (body.slides !== undefined) {
+    const slides = body.slides;
+    const valid = Array.isArray(slides) && slides.every((slide) => slide && typeof slide === 'object' && ['kicker', 'title', 'body'].every((key) => text(slide[key])));
+    if (!valid) return null;
+    edit.slides = (slides as Record<string, string>[]).map(({ kicker, title, body: content }) => ({ kicker, title, body: content }));
+  }
+  if (body.beats !== undefined) {
+    if (!Array.isArray(body.beats) || !body.beats.every(text)) return null;
+    edit.beats = body.beats as string[];
+  }
+  return edit;
+}
 
 function digest(value: string): Buffer {
   return createHash('sha256').update(value).digest();
@@ -175,8 +200,18 @@ export function createApp(ctx: Context): Hono {
   const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
 
   async function savePlanning(c: Request, profile: string) {
-    const body = (await c.req.json()) as { pieces?: unknown; slots?: unknown };
-    const pieces = Math.min(MAX_PIECES, Math.max(1, Math.round(Number(body.pieces) || 1)));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const saved = store.getPlanning(profile);
+    // Los números que no vienen quedan como estaban; los que vienen son enteros mayores que 0.
+    const numbers = Object.fromEntries(
+      PLANNING_NUMBERS.map((key) => {
+        if (body[key] === undefined) return [key, saved[key]];
+        const value = Number(body[key]);
+        if (!Number.isInteger(value) || value < 1) throw new InputError(`${key} debe ser un entero mayor que 0.`);
+        return [key, value];
+      }),
+    ) as Pick<Planning, (typeof PLANNING_NUMBERS)[number]>;
+    const pieces = Math.min(numbers.max_pieces, Math.max(1, Math.round(Number(body.pieces) || 1)));
     const slots = (Array.isArray(body.slots) ? body.slots : [])
       .map((slot: { weekday?: unknown; time?: unknown }) => ({
         weekday: Number(slot.weekday),
@@ -184,7 +219,7 @@ export function createApp(ctx: Context): Hono {
       }))
       .filter((slot) => slot.weekday >= 0 && slot.weekday <= 6 && isTime(slot.time))
       .sort((a, b) => a.weekday - b.weekday || a.time.localeCompare(b.time));
-    store.setPlanning(profile, { pieces, slots });
+    store.setPlanning(profile, { pieces, slots, ...numbers });
     return c.json(store.getPlanning(profile));
   }
 
@@ -248,7 +283,8 @@ export function createApp(ctx: Context): Hono {
     const channel = channels.squaiInstagram(ctx);
     if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    return c.json({ ...insights, performance: performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now()) });
+    const performance = performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now(), store.getPlanning(SQUAI.id));
+    return c.json({ ...insights, performance });
   });
 
   /** Los templates del perfil de `?profile=` (squai si no viene). */
@@ -452,6 +488,7 @@ export function createApp(ctx: Context): Hono {
       if (Number.isNaN(date.getTime())) return c.json({ error: 'Fecha inválida.' }, 400);
       patch.scheduled_at = date.toISOString();
     }
+    if (body.target_seconds === null || typeof body.target_seconds === 'number') patch.target_seconds = body.target_seconds;
     if (body.conversions === null) patch.conversions = null;
     if (body.conversions !== undefined && body.conversions !== null) {
       if (!Number.isInteger(body.conversions) || (body.conversions as number) < 0) {
@@ -459,10 +496,15 @@ export function createApp(ctx: Context): Hono {
       }
       patch.conversions = body.conversions as number;
     }
+    const preproduction = preproductionEdit(body);
+    if (!preproduction) return c.json({ error: 'Guion inválido.' }, 400);
+    if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
     return c.json(
       lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
     );
   });
+
+  app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
 
   app.delete('/api/items/:id', async (c) => {
     await lifecycle.remove(ctx, c.req.param('id'));
@@ -511,6 +553,22 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, updated));
   });
 
+  app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
+  app.get('/api/sonidos/efectos/:name', (c) => {
+    const name = c.req.param('name');
+    const response = workspace.effects().includes(name) ? sendFile(c, join(workspace.root, EFFECTS_DIR), name) : null;
+    return response ?? c.notFound();
+  });
+  app.post('/api/sonidos/musica', async (c) =>
+    c.json(await sounds.addMusic(ctx, c.req.query('name') ?? '', c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
+  );
+  app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
+  app.delete('/api/sonidos/musica/:id', (c) => {
+    sounds.removeMusic(ctx, c.req.param('id'));
+    return c.json({ ok: true });
+  });
+
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));
 
   app.get('/api/planner', (c) => c.json(profiles.planner(ctx)));
@@ -532,6 +590,12 @@ export function createApp(ctx: Context): Hono {
     return { kind, files: workspace.files(profile.id) };
   };
   const NO_KIND = { error: 'Tipo inválido.' };
+
+  app.get('/api/workspace-updates', (c) => c.json(store.listWorkspaceUpdates()));
+  app.post('/api/workspace-updates/:number/revert', (c) => {
+    revertWorkspaceUpdate(ctx, Number(c.req.param('number')));
+    return c.json({ ok: true });
+  });
 
   app.get('/api/files/:kind', (c) => {
     const scope = filesOf(c);

@@ -23,6 +23,7 @@ import {
   requiresCtaWord,
   type Publication,
   type PublicationStatus,
+  type Slide,
   STATUS_LABEL,
   type Status,
   type Taxonomy,
@@ -68,6 +69,12 @@ type Fields = {
   notes: Notes;
   keep_visible: string;
   conversions: string;
+  /** La duración objetivo de una pieza de video, en segundos; vacía sin proponer. */
+  target_seconds: string;
+  /** La preproducción que la persona corrige antes de aprobar: guion, láminas y texto de cada beat. */
+  script: string;
+  slides: Pick<Slide, 'kicker' | 'title' | 'body'>[];
+  beats: string[];
 };
 
 /** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina (o de beat, en un reel animado). */
@@ -129,6 +136,10 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     notes: notesOf(item?.annotations ?? []),
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
+    target_seconds: item?.target_seconds == null ? '' : String(item.target_seconds),
+    script: item?.spec?.script ?? '',
+    slides: (item?.spec?.slides ?? []).map(({ kicker, title, body }) => ({ kicker, title, body })),
+    beats: (item?.spec?.guion?.beats ?? []).map((beat) => beat.text),
   };
 }
 
@@ -216,14 +227,23 @@ export function ItemModal({
   }
 
   const payload = () => {
-    const { notes, conversions, ...rest } = fields;
+    const { notes, conversions, target_seconds, script, slides, beats, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
       scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
+      ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
+      ...(preproducing && { script, slides, ...(item?.spec?.guion && { beats }) }),
     };
   };
+
+  /** Aprueba la preproducción tal como quedó, guardando antes lo editado. */
+  const approve = () =>
+    run(async () => {
+      if (dirty) await persist();
+      await api(`/items/${itemId}/approve`, 'POST');
+    });
   const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
   async function create() {
@@ -302,6 +322,8 @@ export function ItemModal({
   };
 
   const status = item?.status;
+  /** La preproducción está lista para corregirla: el productor ya la escribió y nadie la está cambiando. */
+  const preproducing = status === 'preproduccion' && item?.spec != null && !!item?.allowed.content;
   const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
@@ -451,7 +473,82 @@ export function ItemModal({
             </p>
           )}
 
+          {status === 'preproduccion' && (
+            <p className="banner working">
+              {activeJob ? (
+                <>
+                  <span className="typing">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                  El productor está escribiendo la preproducción: guion, copy y campos.
+                </>
+              ) : (
+                'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
+              )}
+            </p>
+          )}
+
           {!itemId && <OwnerFields onChange={setOwner} />}
+
+          {item?.duration_range && (
+            <label className="field">
+              <span>
+                Duración objetivo (s), de {item.duration_range.min} a {item.duration_range.max}
+              </span>
+              <input
+                type="number"
+                min={item.duration_range.min}
+                max={item.duration_range.max}
+                step="0.5"
+                value={fields.target_seconds}
+                disabled={locked}
+                placeholder="Sin proponer: manda el rango"
+                onChange={(event) => set('target_seconds', event.target.value)}
+              />
+            </label>
+          )}
+
+          {preproducing && (
+            <details className="field" open>
+              <summary>Guion de la preproducción</summary>
+              {fields.beats.map((text, index) => (
+                <label key={`beat-${index}`} className="field">
+                  <span>
+                    Beat {index + 1} · {item?.spec?.guion?.beats[index]?.role}
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={text}
+                    onChange={(event) => set('beats', fields.beats.map((beat, at) => (at === index ? event.target.value : beat)))}
+                  />
+                </label>
+              ))}
+              {fields.slides.map((slide, index) => (
+                <fieldset key={`slide-${index}`} className="field">
+                  <legend>Lámina {index + 1}</legend>
+                  {(['kicker', 'title', 'body'] as const).map((key) => (
+                    <textarea
+                      key={key}
+                      rows={key === 'body' ? 3 : 1}
+                      value={slide[key]}
+                      aria-label={`${key} de la lámina ${index + 1}`}
+                      onChange={(event) =>
+                        set('slides', fields.slides.map((current, at) => (at === index ? { ...current, [key]: event.target.value } : current)))
+                      }
+                    />
+                  ))}
+                </fieldset>
+              ))}
+              {!item?.spec?.guion && (
+                <label className="field">
+                  <span>Guion</span>
+                  <textarea rows={4} value={fields.script} onChange={(event) => set('script', event.target.value)} />
+                </label>
+              )}
+            </details>
+          )}
 
           <label className="field">
             <span>Idea</span>
@@ -820,15 +917,38 @@ export function ItemModal({
                 Guardar
               </button>
             )}
-            {can?.runs.includes('produce') && (
+            {can?.runs.includes('produce') && !activeJob && (
               <button
                 type="button"
                 className={status === 'idea' ? 'primary' : undefined}
                 onClick={produce}
-                title={status === 'revision' ? 'El agente crea la propuesta otra vez desde cero' : undefined}
+                title={
+                  status === 'revision'
+                    ? 'El agente crea la propuesta otra vez desde cero'
+                    : status === 'preproduccion'
+                      ? 'El productor escribe la preproducción otra vez desde cero'
+                      : undefined
+                }
               >
                 <Icon name={status === 'idea' ? 'sparkle' : 'refresh'} size={14} />
-                {status === 'idea' ? 'Producir' : status === 'revision' ? 'Regenerar' : 'Producir de nuevo'}
+                {status === 'idea'
+                  ? 'Preproducir'
+                  : status === 'revision'
+                    ? 'Regenerar'
+                    : status === 'preproduccion'
+                      ? 'Rehacer preproducción'
+                      : 'Producir de nuevo'}
+              </button>
+            )}
+            {can?.moves.includes('preproduccion') && (
+              <button type="button" onClick={() => save('preproduccion')}>
+                Volver a preproducción
+              </button>
+            )}
+            {can?.approve && (
+              <button type="button" className="primary" onClick={approve}>
+                <Icon name="check" size={14} />
+                Aprobar preproducción
               </button>
             )}
             {can?.moves.includes('ajustes') && (

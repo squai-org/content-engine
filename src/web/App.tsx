@@ -14,6 +14,7 @@ import { Review } from './views/Review.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
+import { Sounds } from './views/Sounds.tsx';
 import { Templates } from './views/Templates.tsx';
 
 type View =
@@ -30,6 +31,7 @@ type View =
   | 'agents'
   | 'manifiesto'
   | 'redes'
+  | 'sonidos'
   | 'cola'
   | 'automatizacion'
   | 'ajustes'
@@ -60,6 +62,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
       { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
       { id: 'manifiesto', label: 'Manifiesto de contexto', icon: 'doc', tone: 'indigo' },
       { id: 'redes', label: 'Reglas de las redes', icon: 'doc', tone: 'pink' },
+      { id: 'sonidos', label: 'Sonidos', icon: 'play', tone: 'orange' },
     ],
   },
   {
@@ -311,6 +314,7 @@ export function App() {
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
         {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
         {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" initial={file} />}
+        {view === 'sonidos' && <Sounds />}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
         {view === 'ajustes' && <Settings />}
