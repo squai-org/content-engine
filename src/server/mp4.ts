@@ -36,15 +36,21 @@ export function mp4Seconds(bytes: Buffer): number | null {
   return scale ? duration / scale : null;
 }
 
-/** En silencio el promedio AAC baja a unos pocos kbps. btrt conserva la tasa configurada. */
-function audioRate(moov: Buffer): number | undefined {
+type Rates = { audioBitrate?: number; videoMaxBitrate?: number };
+
+/** btrt conserva el máximo de video y la tasa configurada de AAC incluso en silencio. */
+function rates(moov: Buffer): Rates {
+  const result: Rates = {};
   for (const track of boxes(moov, 'trak')) {
     const table = child(child(child(track, 'mdia'), 'minf'), 'stbl');
-    // stsd tiene 8 bytes de versión, banderas y contador. El encabezado de mp4a ocupa 28.
-    const audio = child(child(table, 'stsd'), 'mp4a', 8);
-    const bitrate = child(audio, 'btrt', 28);
-    if (bitrate && bitrate.length >= 12) return bitrate.readUInt32BE(4);
+    // stsd tiene 8 bytes de versión, banderas y contador. Los encabezados de audio y video ocupan 28 y 78.
+    const description = child(table, 'stsd');
+    const audio = child(child(description, 'mp4a', 8), 'btrt', 28);
+    const video = child(child(description, 'avc1', 8) ?? child(description, 'avc3', 8), 'btrt', 78);
+    if (audio && audio.length >= 12) result.audioBitrate = audio.readUInt32BE(4);
+    if (video && video.length >= 12) result.videoMaxBitrate = video.readUInt32BE(4);
   }
+  return result;
 }
 
 /** Solo lee las cabeceras y el índice. faststart exige moov antes del primer mdat. */
@@ -52,19 +58,17 @@ export async function mp4Index(path: string, bytes: number) {
   const file = await open(path, 'r');
   try {
     const buffer = Buffer.alloc(16);
-    let faststart = false;
-    let audioBitrate: number | undefined;
+    let declared: Rates | undefined;
     for (let offset = 0; offset < bytes; ) {
       const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
       const box = header(buffer, 0, bytes - offset);
       if (!box || bytesRead < box.length) break;
-      if (box.type === 'mdat') return { faststart, audioBitrate };
+      if (box.type === 'mdat') return { faststart: !!declared, ...declared };
       if (box.type === 'moov') {
         const index = Buffer.alloc(box.size - box.length);
         const read = await file.read(index, 0, index.length, offset + box.length);
         if (read.bytesRead !== index.length) break;
-        audioBitrate = audioRate(index);
-        faststart = true;
+        declared = rates(index);
       }
       offset += box.size;
     }
