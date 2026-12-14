@@ -11,6 +11,8 @@ import {
   type Hook,
   type Item,
   type ItemEvent,
+  type MusicTrack,
+  type MusicTags,
   type Job,
   type JobEvent,
   type Learning,
@@ -176,6 +178,16 @@ CREATE TABLE IF NOT EXISTS learnings (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS music (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  title TEXT NOT NULL,
+  mood TEXT NOT NULL DEFAULT '',
+  bpm INTEGER,
+  duration REAL,
+  source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
 `;
 
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
@@ -270,6 +282,19 @@ function toLearning(row: Row): Learning {
 
 /** Lo que se puede cambiar de un aprendizaje. */
 export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'profiles' | 'status' | 'promoted_to' | 'merged_into'>>;
+
+function toMusic(row: Row): MusicTrack {
+  return {
+    id: String(row.id),
+    file: String(row.file),
+    title: String(row.title),
+    mood: String(row.mood),
+    bpm: row.bpm === null ? null : Number(row.bpm),
+    duration: row.duration === null ? null : Number(row.duration),
+    source: String(row.source),
+    created_at: String(row.created_at),
+  };
+}
 
 function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
@@ -998,6 +1023,33 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     markWorkspaceUpdateReverted(number: number): void {
       db.prepare('UPDATE workspace_updates SET reverted = ? WHERE number = ?').run(now(), number);
+    },
+
+    /** Los temas de la biblioteca de sonidos, del más nuevo al más viejo. */
+    listMusic(): MusicTrack[] {
+      return (db.prepare('SELECT * FROM music ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toMusic);
+    },
+
+    getMusic(id: string): MusicTrack | null {
+      const row = db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row | undefined;
+      return row ? toMusic(row) : null;
+    },
+
+    addMusic(file: string, title: string): MusicTrack {
+      const id = randomUUID();
+      db.prepare('INSERT INTO music (id, file, title, created_at) VALUES (?, ?, ?, ?)').run(id, file, title, now());
+      return toMusic(db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row);
+    },
+
+    tagMusic(id: string, tags: Partial<MusicTags>): void {
+      const fields = Object.keys(tags) as (keyof MusicTags)[];
+      if (!fields.length) return;
+      db.prepare(`UPDATE music SET ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ?`)
+        .run(...fields.map((field) => tags[field] ?? null), id);
+    },
+
+    removeMusic(id: string): void {
+      db.prepare('DELETE FROM music WHERE id = ?').run(id);
     },
 
     listWorkspaceUpdates(): WorkspaceUpdateInfo[] {

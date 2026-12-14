@@ -174,7 +174,7 @@ test('la actualización 115 escribe los valores iniciales en el sistema de video
   }
   const reel = readFileSync(skill, 'utf8');
   assert.doesNotMatch(reel, /30 a 45|6 palabras|10 palabras|1,5 palabras|3,5 s/);
-  assert.deepEqual(ctx.store.listWorkspaceUpdates().map((update) => update.number), [115]);
+  assert.ok(ctx.store.listWorkspaceUpdates().some((update) => update.number === 115));
 
   // Con los valores de la actualización el reel se produce: un beat dura máx(3,5; 1 + palabras / 1,5) s.
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });

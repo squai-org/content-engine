@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
@@ -41,10 +41,11 @@ import {
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
-import { BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import * as sounds from './sounds.ts';
+import { AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
-import { isKind, type Kind, MANIFEST } from './workspace.ts';
+import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
 const STATE_COOKIE = 'ce_oauth';
@@ -64,6 +65,7 @@ const TYPES: Record<string, string> = {
   '.mov': 'video/quicktime',
   '.json': 'application/json',
   '.ico': 'image/x-icon',
+  ...AUDIO_MIME,
 };
 const TEXT_FIELDS = [
   'title',
@@ -504,6 +506,22 @@ export function createApp(ctx: Context): Hono {
       media.saveBackdrop(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
+  });
+
+  app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
+  app.get('/api/sonidos/efectos/:name', (c) => {
+    const name = c.req.param('name');
+    const response = workspace.effects().includes(name) ? sendFile(c, join(workspace.root, EFFECTS_DIR), name) : null;
+    return response ?? c.notFound();
+  });
+  app.post('/api/sonidos/musica', async (c) =>
+    c.json(await sounds.addMusic(ctx, c.req.query('name') ?? '', c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
+  );
+  app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
+  app.delete('/api/sonidos/musica/:id', (c) => {
+    sounds.removeMusic(ctx, c.req.param('id'));
+    return c.json({ ok: true });
   });
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));
