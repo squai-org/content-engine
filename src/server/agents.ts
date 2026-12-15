@@ -39,6 +39,7 @@ import {
   FIGURES_EVENT,
   FORMATS,
   formatsFor,
+  materialChoice,
   materialNeed,
   type MaterialNeed,
   freeSlots,
@@ -1056,7 +1057,13 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
 const listed = (values: string[]) => values.join(', ') || 'ninguno';
 
 /** Los formatos como los lee el planner: con quién pone el material en los de video. */
-const formatsBrief = (formats: Format[]) => formats.map((format) => FORMAT_NOTES[format] ?? format).join(', ') || 'ninguno';
+const formatsBrief = (formats: Format[], notes = FORMAT_NOTES) => formats.map((format) => notes[format] ?? format).join(', ') || 'ninguno';
+
+/** Los formatos de una pieza que nace de un video ya grabado. */
+const FROM_VIDEO_NOTES: Partial<Record<Format, string>> = {
+  reel: 'reel (el video que grabó la persona, en el feed)',
+  story: 'story (el mismo video, publicado como story de video)',
+};
 
 /** Los valores de la taxonomía del perfil entre los que elige el planner, con las fichas de sus servicios. */
 function taxonomyBrief(ctx: PromptContext, taxonomy: Taxonomy, files: ProfileFiles): string[] {
@@ -2823,7 +2830,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
     `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
     ...materialBrief(material),
     ...taxonomyBrief(ctx, taxonomy, files),
-    `Formatos: ${formatsBrief(formats)}.`,
+    `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     withWord.length
       ? `Si la CTA es una de estas, cta_word lleva una sola palabra para pedir por mensaje directo: ${withWord.join(', ')}. Con otra CTA, cta_word vacío.`
       : 'cta_word va vacío.',
@@ -2891,7 +2898,10 @@ async function planPiece(run: Run): Promise<void> {
   if (!profile) throw new Error('El perfil de la pieza ya no existe.');
   const material = await pieceMaterial(run, item);
   const taxonomy = ctx.workspace.taxonomy(profile);
-  const target: PieceTarget = { item, profile, taxonomy, formats: formatsFor(material.need), material, ...pieceSlots(ctx, item) };
+  // Los formatos del material que salen en todos los canales de la pieza: los eligió para el primero al crearla.
+  const networks = ctx.store.listPublications(item.id).map((publication) => publication.network);
+  const formats = formatsFor(material.need).filter((format) => networks.every((network) => formatFits(format, network)));
+  const target: PieceTarget = { item, profile, taxonomy, formats, material, ...pieceSlots(ctx, item) };
   const { answers, problems } = await askChecked<PiecePlan>(run, {
     prompt: piecePlanPrompt(run, target),
     schema: piecePlanSchema(target.formats, material.need),
@@ -2903,7 +2913,9 @@ async function planPiece(run: Run): Promise<void> {
   const output = answers[answers.length - 1];
   const input = normalizeNewItem(output, taxonomy);
   if (!input.ok) throw new Error(input.error);
-  const { first_comment: _comment, keep_visible: _visible, ...fields } = input.item;
+  const { first_comment: _comment, keep_visible: _visible, ...chosen } = input.item;
+  // El material decide los selectores: la story que nace de un video es story de video.
+  const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   const planned: Item = { ...item, ...fields };
   const spec = plannedSpec(output, material.need);
   const music = await proposeMusic(run, planned, spec, material.need === 'video' ? material.transcript.duration : null);

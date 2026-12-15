@@ -261,9 +261,22 @@ export type MaterialNeed = 'video' | 'foto' | 'voz';
 export const materialNeed = (item: MaterialOf): MaterialNeed | null =>
   recordsVideo(item) ? 'video' : composesOnPhoto(item) ? 'foto' : takesVoice(item) ? 'voz' : null;
 
+/** Los selectores de la pieza que deciden su material: el de la story y la voz en off del motion. */
+type MaterialChoice = Pick<Item, 'story_material' | 'voiceover'>;
+const MATERIAL_CHOICES: readonly MaterialChoice[] = [
+  ...STORY_MATERIALS.map((story_material) => ({ story_material, voiceover: false })),
+  { story_material: 'foto', voiceover: true },
+];
+
+/**
+ * Los selectores con que el formato se produce sobre ese material de la persona (la story de un video es story
+ * de video); null si el formato no se produce sobre él.
+ */
+export const materialChoice = (format: Format, need: MaterialNeed): MaterialChoice | null =>
+  MATERIAL_CHOICES.find((choice) => materialNeed({ format, footage: '', ...choice }) === need) ?? null;
+
 /** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
-export const formatsFor = (need: MaterialNeed): Format[] =>
-  FORMATS.filter((format) => materialNeed({ format, footage: '' }) === need);
+export const formatsFor = (need: MaterialNeed): Format[] => FORMATS.filter((format) => materialChoice(format, need) !== null);
 
 /**
  * Le falta a la pieza el material que necesita. Cuenta solo el del tipo pedido: una foto de fondo que quedó de

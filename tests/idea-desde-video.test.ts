@@ -4,7 +4,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
 import type { Context } from '../src/server/context.ts';
-import type { Item, ItemView, Job, Usage } from '../src/server/domain.ts';
+import { carriesMusic, type Item, type ItemView, type Job, type Usage } from '../src/server/domain.ts';
 import { activate, approveWithMusic, copies, login, reelProposal, setup } from './support.ts';
 
 const usage = (cost_usd: number): Usage => ({
@@ -182,4 +182,23 @@ test('cuántos huecos libres recibe el planner por pieza sale de la planificaci�
   await ctx.queue.work();
   assert.match(prompts[0], /miércoles 2026-11-18 09:00/);
   assert.doesNotMatch(prompts[0], /lunes 2026-11-23 09:00/, 'solo el primer hueco libre');
+});
+
+test('desde un video el planner elige entre reel y story de video; la story queda con su video', async () => {
+  const schemas: unknown[] = [];
+  const { ctx, prompts, upload } = await world((input) => {
+    schemas.push(input.schema);
+    return { ...pieza('2026-11-18T09:00:00-05:00'), format: 'story' };
+  });
+  const created = (await (await upload()).json()) as ItemView;
+  await ctx.queue.work();
+
+  const format = (schemas[0] as { properties: { format: { enum: string[] } } }).properties.format;
+  assert.deepEqual(format.enum, ['reel', 'story']);
+  assert.match(prompts[0], /story \(el mismo video, publicado como story de video\)/);
+  const completa = ctx.store.getItem(created.id) as Item;
+  assert.equal(completa.format, 'story');
+  assert.equal(completa.story_material, 'video', 'la story nace del video: es story de video, no de foto');
+  assert.equal(completa.status, 'preproduccion');
+  assert.ok(carriesMusic(completa), 'la story de video lleva música como el reel');
 });
