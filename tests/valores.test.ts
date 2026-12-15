@@ -201,3 +201,22 @@ test('un perfil nuevo sin copia nace con los valores del guion en su sistema de 
   assert.match(text, /^guion\.orden\.mito-verdad: gancho, mito\+, verdad\+, mecanismo\*, ejemplo\*, remate, cierre$/m);
   assert.match(text, /# Sistema de video/);
 });
+
+test('si falta la duración del formato de la pieza, la ejecución falla con su nombre en lugar de usar la del motion', async () => {
+  let calls = 0;
+  const { ctx, clock } = setup(async () => {
+    calls += 1;
+    return reelProposal;
+  });
+  editVideo(ctx, (text) => text.replace(/^duracion\.reel-grabado:.*\r?\n/m, ''));
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await ctx.queue.work();
+    clock.advance(3600000);
+  }
+  const failed = ctx.store.getItem(item.id);
+  assert.equal(failed?.status, 'error');
+  assert.match(failed?.error ?? '', /Falta el valor duracion\.reel-grabado en el bloque de valores de bases\/perfiles\/squai\/sistema-de-video\.md/);
+  assert.equal(calls, 0);
+});

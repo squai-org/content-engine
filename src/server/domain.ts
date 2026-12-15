@@ -1613,8 +1613,8 @@ export type GuionRules = {
 };
 
 /**
- * Las reglas del guion; falla con el nombre del valor y el documento si falta alguno. La duración es la de
- * `durationKey` (la del reel grabado, si el guion es para grabar) o, si el documento no la tiene, la del motion.
+ * Las reglas del guion; falla con el nombre del valor y el documento si falta alguno, también la duración de
+ * `durationKey` (la del formato de video de la pieza: la del reel grabado, si el guion es para grabar).
  */
 export function guionRules(values: Values, durationKey = 'duracion.motion'): GuionRules {
   const variants = Object.fromEntries(values.names('guion.orden.').map((name) => [name, values.order(`guion.orden.${name}`)]));
@@ -1630,7 +1630,7 @@ export function guionRules(values: Values, durationKey = 'duracion.motion'): Gui
     hookMayAsk: values.flag('guion.gancho_puede_ser_pregunta'),
     roles: values.list('guion.roles'),
     variants,
-    seconds: values.range(values.has(durationKey) ? durationKey : 'duracion.motion'),
+    seconds: values.range(durationKey),
   };
 }
 

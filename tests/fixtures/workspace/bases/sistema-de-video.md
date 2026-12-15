@@ -15,6 +15,8 @@ guion.orden.concepto: gancho, tension*, definicion+, mecanismo+, ejemplo*, remat
 guion.orden.mito-verdad: gancho, mito+, verdad+, mecanismo*, ejemplo*, remate, cierre
 guion.orden.antes-despues: gancho, tension*, antes+, despues+, ejemplo*, remate, cierre
 duracion.motion: 30 a 45
+duracion.reel-grabado: 15 a 90
+duracion.story-video: 15 a 90
 musica.propuestas: 3
 mezcla.cama-db: -16,5
 mezcla.ducking-db: -7
