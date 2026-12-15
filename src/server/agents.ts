@@ -84,6 +84,8 @@ import {
   hasBackdrop,
   FinalError,
   hasRecordedVideo,
+  recordsVideo,
+  producedAs,
   highlightViolations,
   visualEmojiViolations,
   photoViolations,
@@ -297,7 +299,7 @@ const reelRevisionSchema = (rules: GuionRules) => ({
  * La pieza se escribe con un guion por beats: el motion, que se anima desde él, y el reel que todavía espera su
  * video, cuyo guion es lo que la persona graba. Las demás piezas sin video grabado van con láminas.
  */
-const animatesGuion = (item: Item) => item.format === 'motion' || (item.format === 'reel' && !hasRecordedVideo(item));
+const animatesGuion = (item: Item) => item.format === 'motion' || (recordsVideo(item) && !hasRecordedVideo(item));
 
 /** Las reglas del guion de la pieza, con la duración de su formato: las del sistema de video de su perfil dueño. */
 function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
@@ -312,7 +314,7 @@ function designRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): DesignRules
 /** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
 function designBriefOf(ctx: Pick<Context, 'workspace'>, item: Item): string {
   const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
-  return designBrief(item.format, designRulesOf(ctx, item), photo);
+  return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
 }
 
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
@@ -480,9 +482,12 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   ].join('\n\n');
 }
 
-/** La clave del manifiesto para la pieza: su formato, o `reel-grabado` si es un reel con video grabado. */
+/**
+ * La clave del manifiesto para la pieza: su formato, o `reel-grabado` si tiene video grabado. La story de video
+ * sigue el flujo del reel: antes del video, `reel` (el guion para grabar); con él, `reel-grabado`.
+ */
 function contextKey(item: Item): string {
-  return hasRecordedVideo(item) ? 'reel-grabado' : item.format;
+  return hasRecordedVideo(item) ? 'reel-grabado' : recordsVideo(item) ? 'reel' : item.format;
 }
 
 function todayBrief(ctx: PromptContext): string {
@@ -856,7 +861,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     approvedGuionBrief(item),
-    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
     planningBrief(planning),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
@@ -882,7 +887,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
     planningBrief(planning),
     graphicsOnly(item.annotations)
       ? 'Las anotaciones apuntan a gráficos del plan por número (el gráfico N es el elemento N de `graphics`, desde 1): rehaz solo esos gráficos y devuelve los demás, el corte y los subtítulos tal cual.'
@@ -1334,7 +1339,7 @@ function proposalReview<T extends Proposal>(
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, design, requiresWord, guion, photoRules(ctx, item, proposal));
+      return proposalProblems(producedAs(item), proposal, recentCtaWords, design, requiresWord, guion, photoRules(ctx, item, proposal));
     },
     figures: (output) => {
       const proposal = scope(output);

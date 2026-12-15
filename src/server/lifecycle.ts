@@ -58,6 +58,8 @@ import {
   materialNeed,
   type MaterialNeed,
   takesBackdrop,
+  recordsVideo,
+  storyMaterial,
 } from './domain.ts';
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
@@ -142,7 +144,7 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 /** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
   // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-  if (!isVisual(item.format) || item.format === 'reel' || composesOnPhoto(item)) return null;
+  if (!isVisual(item.format) || recordsVideo(item) || composesOnPhoto(item)) return null;
   const need = templateNeed(item);
   if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
   return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
@@ -529,7 +531,7 @@ export function allowed(item: Item, working = false): Allowed {
     content,
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
-    footage: (item.format === 'reel' || takesBackdrop(item)) && !DATE_LOCKED.includes(item.status),
+    footage: (recordsVideo(item) || takesBackdrop(item)) && !DATE_LOCKED.includes(item.status),
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
@@ -1011,7 +1013,7 @@ export async function recordVersion(
 }
 
 /**
- * Deja el video grabado de un reel listo para editar y devuelve su asset. Solo lo normaliza la
+ * Deja el video grabado de un reel o una story de video listo para editar y devuelve su asset. Solo lo normaliza la
  * primera vez: después la pieza ya apunta al video normalizado y el original se descarta. El video se usa
  * entero: si dura fuera del rango del perfil, la pieza avisa; solo los límites de cada red lo bloquean.
  */
@@ -1030,7 +1032,7 @@ export async function normalizeFootage(
     ctx.store.addEvent(
       item.id,
       'aviso',
-      `El video dura ${decimal(Math.round(seconds * 10) / 10)} s, fuera del rango de ${decimal(range.min)} a ${decimal(range.max)} s del ${item.format}: se usa entero.`,
+      `El video dura ${decimal(Math.round(seconds * 10) / 10)} s, fuera del rango de ${decimal(range.min)} a ${decimal(range.max)} s ${storyMaterial(item) ? 'de la story de video' : `del ${item.format}`}: se usa entero.`,
     );
   }
   media.discard(item.footage);
@@ -1040,7 +1042,7 @@ export async function normalizeFootage(
 export async function replaceFootage(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (item.format !== 'reel') throw new LifecycleError('Solo un reel admite video grabado.', 400);
+  if (!recordsVideo(item)) throw new LifecycleError('Solo un reel o una story de video admiten video grabado.', 400);
   if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
   const active = ctx.store.latestJob(id);
   if (active) await ctx.queue.cancel(active.id);

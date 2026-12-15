@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de los perfiles en Instagram y Linke
 ## Lenguaje
 
 **Pieza**:
-Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story es de foto o de video según su selector: la de foto lleva la foto que sube la persona con el texto que compone encima el productor, sin plantilla ni música, y espera esa foto como su material; la story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
+Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story es de foto o de video según su selector: la de foto lleva la foto que sube la persona con el texto que compone encima el productor, sin plantilla ni música, y espera esa foto como su material; la de video sigue el flujo del reel grabado (guion para grabar, música elegida, espera del video, plan de edición con subtítulos, ubicación, efectos y mezcla) y se publica como story de video; la story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
@@ -17,11 +17,11 @@ La etapa entre idea y produciendo en la que el productor escribe guion (o lámin
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Duración objetivo**:
-Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado si el guion es para grabar). Sin duración objetivo manda el rango.
+Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado o la story de video si el guion es para grabar). Sin duración objetivo manda el rango.
 _Avoid_: largo, duración (a secas, para la meta)
 
 **Esperando material**:
-El estado de un reel con la preproducción aprobada que todavía no tiene su video grabado. La parrilla y la ventana de la pieza muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto). La parrilla y la ventana de la pieza muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
 _Avoid_: pendiente de video, sin material
 
 **Motion**:
@@ -70,7 +70,7 @@ Archivo editable en Templates que define un diseño, un marco o una biblioteca d
 _Avoid_: template (en prosa), diseño, tema
 
 **Formato sin plantilla**:
-Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado, la story de video y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:

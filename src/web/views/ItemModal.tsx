@@ -15,6 +15,7 @@ import {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
   isBusy,
@@ -524,9 +525,9 @@ export function ItemModal({
                   El productor está escribiendo la preproducción: guion, copy y campos.
                 </>
               ) : item && missingMaterial(item) ? (
-                item.format === 'story'
+                takesBackdrop(item)
                   ? 'Revisa el texto, el mensaje, el copy y los campos. Al aprobar, la story quedará esperando tu foto.'
-                  : 'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el reel quedará esperando tu grabación.'
+                  : `Revisa el guion, el mensaje, el copy y los campos. Al aprobar, ${item.format === 'story' ? 'la story' : 'el reel'} quedará esperando tu grabación.`
               ) : (
                 'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
               )}
@@ -779,7 +780,7 @@ export function ItemModal({
                         ? 'El agente lo transcribe, le pone subtítulos y animaciones.'
                         : status === 'esperando-material'
                           ? 'Sube el video completo. La producción empezará automáticamente.'
-                          : 'El reel requiere una grabación. Puedes aprobar el guion antes de subir el video.'}
+                          : `${item.format === 'story' ? 'La story de video' : 'El reel'} requiere una grabación. Puedes aprobar el guion antes de subir el video.`}
                 </span>
               </span>
               <button
@@ -793,7 +794,7 @@ export function ItemModal({
             </div>
           )}
 
-          {item && can?.footage && item.format === 'reel' && (
+          {item && can?.footage && recordsVideo(item) && (
             <label className="field">
               <span>Qué no tapar</span>
               <input
