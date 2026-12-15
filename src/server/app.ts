@@ -6,6 +6,7 @@ import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
+import { catalog, catalogExample } from './catalogo.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -39,6 +40,7 @@ import {
   type Planning,
   PLANNING_NUMBERS,
   type Publication,
+  SKILL_CATEGORIES,
   SQUAI,
   weekStart,
 } from './domain.ts';
@@ -619,6 +621,23 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/sonidos/musica/:id', (c) => {
     sounds.removeMusic(ctx, c.req.param('id'));
     return c.json({ ok: true });
+  });
+
+  // El catálogo de skills: entradas, lo que el motor ejecuta de cada una y su ejemplo local. Sin llamar a Claude.
+  app.get('/api/catalogo', (c) =>
+    c.json({
+      categories: Object.entries(SKILL_CATEGORIES).map(([id, label]) => ({ id, label })),
+      capabilities: ctx.capabilities.map(({ id, description, formats }) => ({ id, description, formats })),
+      options: catalog(ctx.catalog, ctx.capabilities),
+    }),
+  );
+  app.get('/api/catalogo/:id/ejemplo', (c) => {
+    const example = catalogExample(ctx.catalog, c.req.param('id'));
+    if (!example) return c.notFound();
+    return c.body(new Uint8Array(example.content), 200, {
+      'Content-Type': TYPES[extname(example.name).toLowerCase()],
+      'X-Content-Type-Options': 'nosniff',
+    });
   });
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));

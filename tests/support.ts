@@ -3,12 +3,15 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Executor } from '../src/server/agents.ts';
+import { ENGINE_CAPABILITIES } from '../src/server/capacidades.ts';
+import type { CatalogSource } from '../src/server/catalogo.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
 import {
   type BeatRole,
+  type CapabilityAdapter,
   carriesMusic,
   type Channel,
   captionRules,
@@ -194,6 +197,8 @@ export function setup(
     frames?: MediaTools['frames'];
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
+    catalog?: CatalogSource[];
+    capabilities?: readonly CapabilityAdapter[];
   } = {},
 ) {
   let ctaCount = 0;
@@ -223,11 +228,14 @@ export function setup(
   const instagram = fakeInstagram(store, now);
   const linkedin = fakeLinkedIn(now);
   const output: string[] = [];
+  const workspace = fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept });
   const ctx = createContext({
     now,
     config,
     store,
-    workspace: fixtureWorkspace(join(dataDir, 'workspace'), { now, keep: config.versionsKept }),
+    workspace,
+    catalog: [workspace.catalog, ...(ports.catalog ?? [])],
+    capabilities: ports.capabilities ?? ENGINE_CAPABILITIES,
     executor: async (input) => {
       const answer = await executor(input);
       // Un executor que no atiende al animador recibe la composición de muestra: el reel sigue su camino.

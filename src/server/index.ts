@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
+import { ENGINE_CAPABILITIES } from './capacidades.ts';
 import { claudeExecutor } from './claude.ts';
 import { createApp } from './app.ts';
 import { graphInstagram } from './instagram.ts';
@@ -38,6 +39,8 @@ const ctx = createContext({
   compose: videoComposer(config),
   photos: downloadPhoto,
   media: mediaTools(config),
+  catalog: [workspace.catalog],
+  capabilities: ENGINE_CAPABILITIES,
   networks: {
     instagram: graphInstagram({ config, store, now, log }),
     linkedin: shareOnLinkedIn({ config, store, now }),

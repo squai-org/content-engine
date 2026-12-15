@@ -2448,3 +2448,60 @@ export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: str
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
   return { ...current, slides };
 }
+
+// El catálogo de skills por función (ADR 0004): lo que comparten el servidor y la web.
+
+/** Las funciones por las que se elige una skill de video. */
+export const SKILL_CATEGORIES = {
+  subtitulos: 'Subtítulos',
+  composicion: 'Composición',
+  transiciones: 'Transiciones',
+  camara: 'Cámara y zoom',
+  graficos: 'Gráficos',
+  sonido: 'Efectos sonoros',
+  musica: 'Música',
+  animaciones: 'Animaciones',
+} as const;
+export type SkillCategory = keyof typeof SKILL_CATEGORIES;
+
+/**
+ * Lo que el motor sabe hacer al renderizar, aportado por un adaptador: en qué formatos y con qué parámetros. Los
+ * parámetros son claves del bloque de valores (ADR 0001) con su tipo, las mismas del sistema de video.
+ */
+export type CapabilityAdapter = {
+  id: string;
+  description: string;
+  formats: readonly Format[];
+  parameters: Record<string, ValueType>;
+};
+
+/** Una entrada leída. Lo que falta queda vacío y su motivo va en `reasons` de la opción. */
+export type CatalogEntry = {
+  id: string;
+  version: string;
+  category: string;
+  description: string;
+  formats: string[];
+  /** Las capacidades de render que necesita: sin ellas las instrucciones no tienen efecto. */
+  capabilities: string[];
+  resources: string[];
+  /** `clave → valor` del bloque de valores, sin el prefijo `parametros.`; los tipa el adaptador que los lee. */
+  parameters: Record<string, string>;
+  origin: string;
+  license: string;
+  /** El archivo del ejemplo local, junto al SKILL.md. */
+  example: string;
+  /** Las instrucciones creativas: el texto del SKILL.md después del bloque. */
+  instructions: string;
+  path: string;
+};
+
+/** Una entrada con lo que el motor puede hacer con ella: dónde se ofrece y por qué no en el resto. */
+export type CatalogOption = CatalogEntry & { executable: Format[]; reasons: string[] };
+
+/** Lo que devuelve GET /api/catalogo: las funciones, las capacidades del motor y cada entrada con lo que se ofrece. */
+export type SkillCatalogView = {
+  categories: { id: string; label: string }[];
+  capabilities: Omit<CapabilityAdapter, 'parameters'>[];
+  options: CatalogOption[];
+};

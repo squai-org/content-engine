@@ -216,3 +216,15 @@ _Avoid_: reporte, resumen semanal
 **Aprendizaje**:
 Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio) y sugerido para el perfil de la pieza. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Además del alcance, cada aprendizaje tiene perfiles: sin perfiles llega a las piezas de todos (así quedaron los de antes) y con perfiles, solo a las de esos; la vista Aprendizajes y la pestaña del perfil se filtran por perfil. Un aprobado llega solo a las piezas de su alcance y sus perfiles (al planner, solo los globales del perfil para el que planea) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
 _Avoid_: lección, regla aprendida, feedback
+
+**Catálogo de skills**:
+Las skills de video que se eligen por función (subtítulos, composición, transiciones, cámara y zoom, gráficos, efectos sonoros, música y animaciones), compartidas por los perfiles y consultables en la vista Catálogo de skills sin llamar a Claude. Cada **entrada** es una carpeta en `catalogo/` del workspace con su `SKILL.md` y su ejemplo local: el bloque del inicio declara `name`, `description`, `version`, `categoria`, `formatos`, `capacidades`, `recursos`, `origen` (procedencia), `licencia`, `ejemplo` y sus parámetros (`parametros.<clave del sistema de video>: valor`, con los tipos del bloque de valores); el texto son las instrucciones creativas. Vive fuera de `.claude/skills` y del manifiesto de contexto: ni Claude Code ni el manifiesto la cargan, así que una opción llega al agente solo cuando se elige. Ver ADR 0004.
+_Avoid_: biblioteca de skills, plugin, preset
+
+**Capacidad de render**:
+Lo que el motor sabe ejecutar al componer un video (subtítulos karaoke, gráficos de la biblioteca, música de fondo, efectos sonoros, composición GSAP), aportado por un **adaptador** que dice en qué formatos la ejecuta y qué parámetros lee. Una entrada del catálogo pide las suyas; una instrucción por sí sola no implementa un efecto.
+_Avoid_: feature, plugin, efecto (para la capacidad)
+
+**Opción ejecutable**:
+Una entrada del catálogo que el motor puede producir en un formato: está bien declarada, su identificador es único, tiene su ejemplo, sus parámetros valen para sus capacidades y el motor tiene todas ellas en ese formato. Una entrada que no lo es muestra el motivo por formato y no se ofrece en él.
+_Avoid_: opción disponible, compatible (a secas)

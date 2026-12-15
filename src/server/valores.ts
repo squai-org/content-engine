@@ -24,7 +24,7 @@ const toNumber = (raw: string) => Number(raw.replace(',', '.'));
 const items = (raw: string) => raw.split(',').map((item) => item.trim());
 
 /** El valor de `raw` según su tipo, o el motivo por el que no es de ese tipo. */
-function parseValue(type: ValueType, raw: string): { value: unknown } | { problem: string } {
+export function parseValue(type: ValueType, raw: string): { value: unknown } | { problem: string } {
   switch (type) {
     case 'numero':
       return NUMBER.test(raw) ? { value: toNumber(raw) } : { problem: 'es un número, como 1,5' };
@@ -55,7 +55,8 @@ function parseValue(type: ValueType, raw: string): { value: unknown } | { proble
   }
 }
 
-function typeOf(schema: ValueSchema, key: string): ValueType | undefined {
+/** El tipo de la clave en el esquema, también por un patrón `.*`; undefined si no es suya. */
+export function typeOf(schema: ValueSchema, key: string): ValueType | undefined {
   if (schema.keys[key]) return schema.keys[key];
   const pattern = Object.keys(schema.keys).find((name) => name.endsWith('.*') && key.startsWith(name.slice(0, -1)) && key.length > name.length - 1);
   return pattern ? schema.keys[pattern] : undefined;

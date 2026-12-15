@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -46,6 +47,7 @@ import {
 import { readValues, valueBlockProblems } from './valores.ts';
 import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
 import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
+import type { CatalogSource } from './catalogo.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
@@ -106,6 +108,14 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
     redes: { dir: 'redes', extensions: ['.md'] },
   };
 }
+
+/**
+ * La carpeta del catálogo de skills: una carpeta por entrada con su SKILL.md y su ejemplo. Vive fuera de
+ * `.claude/skills` para que ni Claude Code ni el manifiesto la carguen: una opción llega al agente solo si se elige.
+ */
+const CATALOG_DIR = 'catalogo';
+const CATALOG_ENTRY = /^catalogo\/[a-z0-9][a-z0-9_-]*\/SKILL\.md$/i;
+const CATALOG_FILE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9]+$/i;
 
 /** El archivo del manifiesto de contexto dentro de su carpeta. */
 export const MANIFEST = 'manifiesto.md';
@@ -829,6 +839,24 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     setMoods(moods: string[], origin: VersionOrigin): void {
       writeVersioned(root, MOODS_FILE, `${JSON.stringify(moods, null, 2)}\n`, origin, versioning);
     },
+
+    /** El catálogo de skills del workspace, compartido por los perfiles: cada `catalogo/<carpeta>/SKILL.md`. */
+    catalog: {
+      entries() {
+        const dir = join(root, CATALOG_DIR);
+        if (!existsSync(dir)) return [];
+        return readdirSync(dir, { withFileTypes: true })
+          .map((entry) => `${CATALOG_DIR}/${entry.name}/SKILL.md`)
+          .filter((path) => CATALOG_ENTRY.test(path) && existsSync(join(root, path)))
+          .sort()
+          .map((path) => ({ path, text: readFileSync(join(root, path), 'utf8') }));
+      },
+      file(path: string, name: string) {
+        if (!CATALOG_ENTRY.test(path) || !CATALOG_FILE.test(name)) return null;
+        const file = join(root, dirname(path), name);
+        return existsSync(file) && statSync(file).isFile() ? readFileSync(file) : null;
+      },
+    } satisfies CatalogSource,
 
     /** Los archivos de efectos de sonido de la biblioteca, por nombre. */
     effects(): string[] {
