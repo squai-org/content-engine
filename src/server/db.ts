@@ -35,6 +35,7 @@ import {
   type Status,
   type Usage,
   type WorkspaceUpdateInfo,
+  isBackdropFile,
 } from './domain.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -348,16 +349,17 @@ function dropColumns(db: DatabaseSync, table: string, names: string[]): void {
  */
 export const MOTION_MIGRATION = 'migracion:motion';
 
-/** Un reel sin video grabado (vacío o con una foto de otro formato) era un reel animado: ahora es un motion. */
-const ANIMATED_REEL = "format = 'reel' AND (footage = '' OR lower(footage) GLOB '*.jpg' OR lower(footage) GLOB '*.jpeg' OR lower(footage) GLOB '*.png' OR lower(footage) GLOB '*.webp')";
-
 /** Los reels animados de antes, y los aprendizajes de su formato que salieron de ellos, pasan a motion. */
 function migrateMotion(db: DatabaseSync): void {
   if (db.prepare('SELECT 1 FROM settings WHERE key = ?').get(MOTION_MIGRATION)) return;
   db.exec('BEGIN');
   try {
-    const animated = (db.prepare(`SELECT id FROM items WHERE ${ANIMATED_REEL}`).all() as Row[]).map((row) => String(row.id));
-    db.exec(`UPDATE items SET format = 'motion' WHERE ${ANIMATED_REEL}`);
+    // Un reel sin video grabado (vacío o con una foto de otro formato) era un reel animado: ahora es un motion.
+    const animated = (db.prepare("SELECT id, footage FROM items WHERE format = 'reel'").all() as Row[])
+      .filter((row) => !row.footage || isBackdropFile(String(row.footage)))
+      .map((row) => String(row.id));
+    const format = db.prepare("UPDATE items SET format = 'motion' WHERE id = ?");
+    for (const id of animated) format.run(id);
     const learning = db.prepare("UPDATE learnings SET scope_value = 'motion' WHERE scope = 'formato' AND scope_value = 'reel' AND item_id = ?");
     for (const id of animated) learning.run(id);
     db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(MOTION_MIGRATION, new Date().toISOString());

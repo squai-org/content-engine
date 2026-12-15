@@ -203,7 +203,7 @@ export const storyMaterial = (item: MaterialOf): StoryMaterial | null =>
  * El material de la pieza es una foto de fondo (`material-foto.<jpg|png|webp>`) o un video grabado. Se
  * distingue por el archivo y no por el formato: al cambiar el formato el material queda en la pieza.
  */
-const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
+export const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
 
 /** La voz en off es un archivo de audio: un video o una foto que quedaron de otro formato no cuentan como voz. */
 const isAudioFile = (asset: string): boolean => /\.(?:mp3|wav|m4a|ogg|aac|flac)$/i.test(asset);
