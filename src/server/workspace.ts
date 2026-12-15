@@ -30,6 +30,8 @@ import {
   type ProfileIdentity,
   PROFILES_DIR,
   profileDir,
+  resourceKey,
+  isResourceKey,
   requiresCtaWord,
   SAFE_TOOLS,
   SISTEMA_DE_VIDEO,
@@ -46,6 +48,7 @@ import {
 import { readValues, valueBlockProblems } from './valores.ts';
 import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
 import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
+import { resourceLibrary } from './resources.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
@@ -619,6 +622,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   function profile(id: string) {
     const { profileSkill, ...own } = files(id);
     const { list, read } = own;
+    const resources = resourceLibrary(join(root, profileDir(id), 'recursos'));
 
     function people() {
       const text = read('bases', BRAND_CHARACTERS_FILE);
@@ -683,6 +687,21 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     return {
       ...own,
+      resources,
+      resourceReferences(resourceId: string): string[] {
+        const refs: string[] = [];
+        for (const name of list('templates')) {
+          if (read('templates', name)?.includes(resourceId)) refs.push(name);
+          const path = `${profileDir(id)}/templates/${name}`;
+          for (const version of readHistory(root, path)) {
+            if (version.content.includes(resourceId)) refs.push(`${name} · v${version.id}`);
+          }
+        }
+        return refs;
+      },
+      commonResources(): string[] {
+        return filesUnder(root, VIDEO_ASSETS).map(path => path.slice(VIDEO_ASSETS.length + 1)).filter(path => VIDEO_ASSET.test(path)).sort();
+      },
       templatesFor,
       missingTemplates,
       writeResearchIndex,
@@ -754,12 +773,22 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       },
 
       tokens(): string {
-        return read('templates', 'tokens.css') ?? '';
+        return resources.embed(read('templates', 'tokens.css') ?? '');
       },
 
-      /** Un archivo del catálogo de video del workspace, compartido por los perfiles; null si no existe. */
+      /** Las referencias del perfil fijan versión. Los archivos comunes conservan sus nombres. */
       videoAsset(path: string): Buffer | null {
         if (!VIDEO_ASSET.test(path)) return null;
+        const key = path.split('/')[1].replace(/\.(svg|woff2)$/, '');
+        if (isResourceKey(key)) {
+          const { resource, bytes } = resources.read(key);
+          if (resource.kind === 'fuente' && path === `fonts/${key}.woff2`) return bytes;
+          if (resource.mime === 'image/svg+xml') {
+            if (resource.kind === 'icono' && path === `icons/${key}.svg`) return bytes;
+            if (resource.kind === 'ilustracion' && path === `peeps/${key}.svg`) return bytes;
+          }
+          throw new InputError('Recurso incompatible con el tipo de gráfico.');
+        }
         if (path.startsWith('peeps/')) {
           const person = people().find(row => path === 'peeps/' + row.id + '.svg');
           if (person) return Buffer.from(brandSvg(person, file => readFileSync(join(root, 'assets', file), 'utf8')));
@@ -776,7 +805,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             ? readdirSync(path).filter((name) => name.endsWith('.svg')).map((name) => name.slice(0, -4)).sort()
             : [];
         };
-        return { icons: names('icons'), characters: [...names('peeps'), ...people().map(person => person.id)] };
+        const drawings = resources.list().filter(row => row.mime === 'image/svg+xml');
+        return {
+          icons: [...names('icons'), ...drawings.filter(row => row.kind === 'icono').map(resourceKey)],
+          characters: [...names('peeps'), ...people().map(person => person.id), ...drawings.filter(row => row.kind === 'ilustracion').map(resourceKey)],
+        };
       },
     };
   }

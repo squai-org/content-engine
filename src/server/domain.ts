@@ -42,6 +42,21 @@ export const needLabel = ({ format, footage, backdrop }: TemplateNeed): string =
 export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 export const PHOTO_TOO_BIG = `La foto pesa más de ${PHOTO_MAX_BYTES / 1024 / 1024} MB.`;
 
+export const RESOURCE_KINDS = ['fuente', 'logo', 'imagen', 'svg', 'icono', 'ilustracion'] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+export type ResourcePack = { name: string; source: string; terms: string };
+/** Una versión concreta. El id permanece al sustituir el archivo. */
+export type VisualResource = {
+  id: string;
+  version: number;
+  kind: ResourceKind;
+  name: string;
+  mime: string;
+  pack?: ResourcePack;
+};
+export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
+export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
+
 export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
 /** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */

@@ -52,7 +52,7 @@ function ports(verdicts: Verification[] = []) {
       return verdicts.shift() ?? { frames: job.frames };
     },
     photos: async () => 'data:image/jpeg;base64,QUJD',
-    workspace: { values, videoAsset: () => null, tokens: () => ':root{--tinta:#000}' },
+    workspace: { values, videoAsset: () => null, tokens: () => ':root{--tinta:#000}', resources: { embed: (html: string) => html } },
   };
 }
 

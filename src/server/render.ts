@@ -241,7 +241,7 @@ async function load(page: Page, html: string, waitUntil: 'networkidle' | 'domcon
   );
 }
 
-async function withBrowser<T>(
+export async function withBrowser<T>(
   executablePath: string | undefined,
   work: (browser: Browser) => Promise<T>,
 ): Promise<T> {
