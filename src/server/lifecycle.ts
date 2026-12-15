@@ -108,7 +108,12 @@ function message(error: unknown): string {
 }
 
 function enter(ctx: Context, item: Item, status: Status, error: string | null = null): Item {
-  const updated = ctx.store.setStatus(item.id, status, error);
+  let updated = ctx.store.setStatus(item.id, status, error);
+  // El boceto vive mientras se produce y, si el render final falló, hasta reintentarlo; otra etapa lo descarta.
+  if (updated.spec?.sketch && status !== 'produciendo' && status !== 'error') {
+    const { sketch: _, ...spec } = updated.spec;
+    updated = ctx.store.updateItem(item.id, { spec });
+  }
   if (item.status !== status) fireAutomations(ctx, updated);
   return updated;
 }
@@ -121,6 +126,8 @@ function fireAutomations(ctx: Context, item: Item): void {
     if (current.status === 'idea' && missingMaterial(current)) continue;
     // La de preproducción aprueba, no encola: se decide al terminar de preproducir (recordPreproduction).
     if (current.status === 'preproduccion') continue;
+    // La del boceto tampoco encola: se decide al generar la hoja de escenas.
+    if (hook.id === 'aprobar-boceto') continue;
     // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
     const pending = ctx.store.latestJob(current.id);
     if (pending?.action === hook.action && (pending.status === 'queued' || pending.status === 'running')) continue;
@@ -270,6 +277,25 @@ function approvable(ctx: Context, id: string): Item {
  * La persona aprueba la preproducción: guion, mensaje, copy y campos tal como quedaron. La pieza pasa a la etapa
  * siguiente y, si es producir, se encola la producción, que usa lo aprobado sin escribirlo de nuevo.
  */
+export function reviewSketch(ctx: Context, id: string, body: { id?: string; approve?: boolean; annotations?: Item['annotations'] }): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  const sketch = item.spec?.sketch;
+  if (item.status !== 'produciendo' || !sketch || sketch.id !== body?.id || sketch.approved || busy(ctx, id)) {
+    throw new LifecycleError('El boceto ya no está disponible para revisión.', 409);
+  }
+  const approved = body.approve === true;
+  const notes = body.annotations ?? [];
+  if (!Array.isArray(notes) || approved === !!notes.length || notes.some(note =>
+    !sketch.scenes.some(scene => scene.number === note?.target) || typeof note.text !== 'string' || !note.text.trim())) {
+    throw new LifecycleError('Aprueba el boceto o anota escenas de esta hoja por número.', 400);
+  }
+  if (!queueRun(ctx, 'produce', item)) throw new LifecycleError('La pieza ya está en cola.', 409);
+  if (approved) ctx.store.addEvent(id, 'aprobacion-boceto', 'Boceto aprobado por la persona.');
+  else ctx.store.addEvent(id, 'anotacion-boceto', annotationList(notes, 'Escena'));
+  return ctx.store.updateItem(id, { spec: { ...item.spec!, sketch: { ...sketch, approved, notes } } });
+}
+
 export function approve(ctx: Context, id: string): Item {
   const approved = markApproved(ctx, approvable(ctx, id), 'la persona');
   const next = approvedStage(approved);
@@ -642,7 +668,7 @@ function jobItem(ctx: Context, job: Job): Item | null {
 export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
   // Una preproducción que terminó sin aprobarse sola queda esperando a la persona: ya dejó su registro.
-  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || item.spec?.sketch || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
   } else if (job.target !== null) {

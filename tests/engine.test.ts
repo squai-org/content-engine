@@ -27,11 +27,12 @@ import {
   proposalViolations,
   type ItemView,
   type VideoZone,
+  FinalError,
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { tickWeekly } from '../src/server/automations.ts';
+import { edit as editAutomation, tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell, videoComposer } from '../src/server/engines.ts';
@@ -44,7 +45,7 @@ import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-bibliot
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, headlessShell, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 const design = fixtureDesignRules();
 
@@ -843,6 +844,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify({ music_id: withTrack.music_choices[0].id }),
   });
+  editAutomation(ctx, 'aprobar-boceto', { enabled: true });
   assert.equal(chosen.status, 200);
   assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 200);
   await ctx.queue.work();
@@ -875,7 +877,6 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.deepEqual(steps, [
     'Ubicando los textos',
     'Ubicación',
-    'Renderizando video',
     'Revisión visual',
     'Propuesta lista',
   ]);
@@ -2540,6 +2541,7 @@ async function recordedReel(
   look: (input: ExecutorInput) => unknown = () => ({ seen: true, boxes: [], problems: '', learning: '' }),
   ports: Parameters<typeof setup>[2] = {},
   plan = footagePlan,
+  automatic = true,
 ) {
   const prompts: string[] = [];
   const placements: ExecutorInput[] = [];
@@ -2555,7 +2557,13 @@ async function recordedReel(
       : plan;
     placements.push(input);
     return place(input);
-  }, {}, ports);
+  }, {}, {
+    ...ports,
+    compose: ports.compose ?? (async job => ({
+      frames: job.frames,
+      faces: job.scenes?.map(({ number, at }) => faces({ element: `grafico-${number}`, at })),
+    })),
+  });
   applyWorkspaceUpdates(env.ctx, [bibliotecaDeSonidos]);
   const instants: { element: string; at: number }[][] = [];
   const zones: VideoZone[] = [];
@@ -2574,6 +2582,7 @@ async function recordedReel(
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
   // Con video grabado la preproducción es obligatoria: la persona elige la música y aprueba el plan antes de editarlo.
+  if (automatic) editAutomation(env.ctx, 'aprobar-boceto', { enabled: true });
   await produceNew(env.ctx, item.id);
   return { ...env, app, headers, item, prompts, placements, looks, instants, zones };
 }
@@ -2845,8 +2854,8 @@ test('ubicación del reel grabado: una revisión pedida por la persona vuelve a 
   const revising = prompts.find((prompt) => prompt.includes('Edición actual:')) ?? '';
   assert.match(revising, /"text": "Un agente \[\[decide\]\] solo"/);
   assert.doesNotMatch(revising, /hook_box|"box"/);
-  // Cada producción saca frames del material y del render.
-  assert.equal(instants.length, 4);
+  // Cada producción saca frames del material.
+  assert.equal(instants.length, 2);
   assert.equal(placements.length, 2);
   assert.deepEqual(compositions[1].data.plan?.elements[0].box, moved);
   const revised = ctx.store.getItem(item.id);
@@ -2906,16 +2915,15 @@ const visualEvents = (ctx: ReturnType<typeof setup>['ctx'], id: string) =>
     .listEvents(id)
     .filter((event) => event.kind === 'revision-visual' || (event.kind === 'aviso' && /Revisión visual/.test(event.detail)));
 
-test('pase visual del reel grabado: corre una vez, mira los frames del render y «qué no tapar» y, si todo está bien, no renderiza más', async () => {
-  const { ctx, item, looks, instants, compositions } = await recordedReel(() => placed, undefined, 'la taza');
+test('pase visual del reel grabado: corre una vez, mira la hoja de escenas y «qué no tapar» y, si todo está bien, no renderiza más', async () => {
+  const { ctx, item, looks, instants, sheets, compositions } = await recordedReel(() => placed, undefined, 'la taza');
   assert.equal(looks.length, 1);
   assert.equal(compositions.length, 1);
-  // Los frames del render, en el tiempo del video cortado: el corte empieza en 0.5 s del material.
-  assert.equal(instants.length, 2);
-  assert.deepEqual(instants[1], instants[0].map(({ element, at }) => ({ element, at: Math.round((at - 0.5) * 100) / 100 })));
+  assert.equal(instants.length, 1);
+  assert.deepEqual(sheets[0].scenes?.map(s => s.at), [1.9, 9.4, 11.4, 13.5]);
   const [input] = looks;
   const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
-  assert.equal(frames.length, 12);
+  assert.equal(frames.length, 4);
   assert.ok(frames.every((frame) => input.dirs?.includes(dirname(frame))));
   assert.match(input.prompt, /Read/);
   assert.match(input.prompt, /`grafico-1`[^\n]*Un agente \[\[decide\]\] solo/);
@@ -2936,27 +2944,29 @@ test('pase visual del reel grabado: devolver los mismos rectángulos no renderiz
   assert.match(visualEvents(ctx, item.id)[0].detail, /quedan igual/i);
 });
 
-test('pase visual del reel grabado: una corrección válida se renderiza exactamente una vez más y queda en la versión', async () => {
-  const { ctx, item, looks, compositions } = await recordedReel(
+test('pase visual del reel grabado: una corrección válida regenera solo la hoja y queda en la versión', async () => {
+  const { ctx, item, looks, sheets, compositions } = await recordedReel(
     () => placed,
     undefined,
     '',
     () => footageLooked({ boxes: correctedBoxes, problems: 'El título desborda su rectángulo.' }),
   );
   assert.equal(looks.length, 1);
-  assert.equal(compositions.length, 2);
-  assert.deepEqual(compositions[0].data.plan?.elements[0].box, titleBox);
-  assert.deepEqual(compositions[1].data.plan?.elements[0].box, movedTitle);
-  assert.deepEqual(compositions[1].data.plan?.elements.slice(1).map((moment) => moment.box), [tagBox, logoBox, noteBox]);
+  assert.equal(compositions.length, 1);
+  assert.equal(sheets.length, 2);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, movedTitle);
+  assert.deepEqual(sheets[0].data.plan?.elements[0].box, titleBox);
+  assert.deepEqual(sheets[1].data.plan?.elements[0].box, movedTitle);
+  assert.deepEqual(sheets[1].data.plan?.elements.slice(1).map((moment) => moment.box), [tagBox, logoBox, noteBox]);
   // Los textos y los tiempos no cambian: solo los rectángulos.
-  assert.equal(compositions[1].data.plan?.elements[0].text, compositions[0].data.plan?.elements[0].text);
+  assert.equal(sheets[1].data.plan?.elements[0].text, sheets[0].data.plan?.elements[0].text);
   assert.deepEqual(
-    compositions[1].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
-    compositions[0].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
+    sheets[1].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
+    sheets[0].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
   );
-  assert.notEqual(compositions[1].path, compositions[0].path);
+  assert.notEqual(sheets[1].path, sheets[0].path);
   const produced = ctx.store.getItem(item.id);
-  assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
+  assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
   assert.deepEqual(produced?.spec?.edit?.graphics[0].box, movedTitle);
   const [event] = visualEvents(ctx, item.id);
   assert.equal(event.kind, 'revision-visual');
@@ -3002,9 +3012,9 @@ test('pase visual del reel grabado: una corrección sobre los ojos de una cara e
   assert.equal(compositions.length, 1);
 });
 
-test('pase visual del reel grabado: si el segundo render se cae, queda el primer render intacto con el aviso y nunca hay más de dos renders', async () => {
+test('pase visual del reel grabado: si la segunda hoja falla, se conserva la primera con aviso', async () => {
   let renders = 0;
-  const { ctx, item, compositions } = await recordedReel(
+  const { ctx, item, sheets, compositions } = await recordedReel(
     () => placed,
     undefined,
     '',
@@ -3016,7 +3026,8 @@ test('pase visual del reel grabado: si el segundo render se cae, queda el primer
       },
     },
   );
-  assert.equal(compositions.length, 2);
+  assert.equal(sheets.length, 2);
+  assert.equal(compositions.length, 1);
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
   assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
@@ -3215,4 +3226,134 @@ test('ubicación del CTA: rechaza el centro incorrecto y el rebote sobre subtít
   assert.match(placements[1].prompt, /debe estar centrado en \(540, 1290\)/);
   assert.match(placements[1].prompt, /grafico-1. toca la franja de subtítulos/);
   assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 300, y: 1235, w: 480, h: 110 });
+});
+
+test('boceto: el agente revisa una captura por gráfico y la pieza espera sin MP4', async () => {
+  const { ctx, item, looks, compositions, sheets } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const saved = ctx.store.getItem(item.id)!;
+  assert.equal(saved.status, 'produciendo');
+  assert.equal(saved.iteration, 0);
+  assert.equal(compositions.length, 0);
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].frames.length, 4);
+  assert.equal(looks.length, 1);
+  assert.deepEqual(saved.spec?.sketch?.scenes.map(s => s.number), [1, 2, 3, 4]);
+  for (const path of sheets[0].frames) assert.ok(looks[0].prompt.includes(path));
+});
+
+test('boceto: aprobar encola una sola mezcla con la composición revisada', async () => {
+  const { ctx, item, app, headers, looks, placements, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const id = ctx.store.getItem(item.id)!.spec!.sketch!.id;
+  const approve = () => app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id, approve: true }) });
+  assert.equal((await approve()).status, 200);
+  assert.equal(ctx.store.latestJob(item.id)?.status, 'queued');
+  assert.equal((await approve()).status, 409);
+  await ctx.queue.work();
+  assert.equal(looks.length, 1);
+  assert.equal(placements.length, 1);
+  assert.equal(compositions.length, 1);
+  assert.ok(compositions[0].mix);
+  assert.deepEqual(compositions[0].data.plan, JSON.parse(JSON.stringify(sheets[0].data.plan)));
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('boceto: anotar solo la escena 2 conserva las demás y exige aprobar la hoja nueva', async () => {
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const before = ctx.store.getItem(item.id)!.spec!;
+  const review = (body: object) => app.request(`/api/items/${item.id}/sketch`, {
+    method: 'POST', headers, body: JSON.stringify({ id: before.sketch!.id, ...body }),
+  });
+  assert.equal((await review({ annotations: [{ target: 5, text: 'No existe' }] })).status, 400);
+  assert.equal((await review({ annotations: [{ target: 2, text: 'Cambia IA' }] })).status, 200);
+  await ctx.queue.work();
+  assert.equal(sheets.length, 2);
+  assert.equal(compositions.length, 0);
+  const [first, second] = sheets.map(sheet => sheet.data.plan!.elements);
+  assert.equal(second[1].text, 'Nuevo');
+  for (const i of [0, 2, 3]) assert.deepEqual(second[i], first[i]);
+  assert.equal(sheets[1].data.footage?.start, sheets[0].data.footage?.start);
+  assert.equal((await review({ approve: true })).status, 409);
+  assert.ok(ctx.store.listEvents(item.id).some(e => e.kind === 'anotacion-boceto' && e.detail.includes('Escena 2: Cambia IA')));
+
+  // La hoja nueva se aprueba y el render final usa exactamente su plan.
+  const next = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: next.id, approve: true }) });
+  await ctx.queue.work();
+  assert.deepEqual(compositions[0].data.plan, JSON.parse(JSON.stringify(sheets[1].data.plan)));
+  assert.equal(ctx.store.getItem(item.id)?.spec?.edit?.graphics[1].text, 'Nuevo');
+});
+
+test('boceto: si el render final falla, reintentar reanuda la hoja aprobada y el historial la registra', async () => {
+  let failing = true;
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {
+    compose: async job => {
+      if (!job.scenes && failing) throw new FinalError('HyperFrames se cayó');
+      return { frames: job.frames };
+    },
+  }, footagePlan, false);
+  const first = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: first.id, approve: true }) });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+
+  // Reintentar desde el error renderiza exactamente lo aprobado, sin otra hoja ni otro plan.
+  failing = false;
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  const done = ctx.store.getItem(item.id)!;
+  assert.equal(done.status, 'revision');
+  assert.equal(sheets.length, 1);
+  assert.deepEqual(compositions.at(-1)?.data.plan, JSON.parse(JSON.stringify(sheets[0].data.plan)));
+  assert.equal(done.spec?.sketch, undefined);
+  const kinds = ctx.store.listEvents(item.id).map(e => e.kind);
+  assert.ok(['boceto', 'aprobacion-boceto', 'propuesta'].every(kind => kinds.includes(kind)));
+});
+
+test('boceto: volver a preproducción descarta la hoja aprobada y pide una nueva', async () => {
+  let failing = true;
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {
+    compose: async job => {
+      if (!job.scenes && failing) throw new FinalError('HyperFrames se cayó');
+      return { frames: job.frames };
+    },
+  }, footagePlan, false);
+  const first = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: first.id, approve: true }) });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+
+  failing = false;
+  lifecycle.edit(ctx, item.id, { status: 'preproduccion' });
+  assert.equal(ctx.store.getItem(item.id)?.spec?.sketch, undefined);
+  lifecycle.approve(ctx, item.id);
+  await ctx.queue.work();
+  const again = ctx.store.getItem(item.id)!;
+  assert.equal(again.status, 'produciendo');
+  assert.equal(sheets.length, 2);
+  assert.notEqual(again.spec?.sketch?.id, first.id);
+  assert.equal(compositions.length, 1, 'solo el render que falló');
+});
+
+test('boceto real: cada escena es el fotograma del video con la composición, la zona segura y su número', async t => {
+  const shell = headlessShell();
+  if (!shell || spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg y el headless shell');
+  const { ctx, sheets } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const footage = join(ctx.config.dataDir, 'rojo.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=1080x1920:r=25:d=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', footage]);
+  const result = await videoComposer({ ...ctx.config, headlessShellPath: shell })({ ...sheets[0], footage });
+  assert.ok('frames' in result, JSON.stringify(result));
+  assert.equal(result.frames.length, 4);
+  assert.equal(result.faces?.length, 4);
+  const pixel = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', [
+    '-loglevel', 'error', '-i', file, '-vf', `format=rgb24,crop=2:2:${x}:${y}`, '-frames:v', '1', '-f', 'rawvideo', '-',
+  ])].slice(0, 3);
+  const { left } = sheets[0].data.plan!.safe;
+  for (const frame of result.frames) {
+    assert.ok(existsSync(frame));
+    // Fuera de la zona segura se ve el video; su borde lleva la guía.
+    const [r, g, b] = pixel(frame, 20, 960);
+    assert.ok(r > 180 && g < 80 && b < 80, `video ${[r, g, b]}`);
+    const [gr, gg, gb] = pixel(frame, left - 2, 960);
+    assert.ok(gg > 180 && gb > 130 && gr < gg - 60, `guía ${[gr, gg, gb]}`);
+  }
 });

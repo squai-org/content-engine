@@ -7,6 +7,7 @@ import {
   buildCompositionHtml,
   buildSlideHtml,
   type Composer,
+  type CompositionJob,
   type CompositionData,
   CompositionErrors,
   compositionData,
@@ -114,6 +115,27 @@ function embeddedPhotos(engines: Engines, template: Template, content: Content, 
   return Promise.all(slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
 }
 
+export async function videoJob(
+  engines: Engines, template: Template, content: Content, files: Files, signal?: AbortSignal,
+  planned = plan(engines, template, content),
+): Promise<CompositionJob> {
+  if (planned.engine !== 'hyperframes') throw new Error('El boceto necesita una composición de video.');
+  return {
+    fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
+    template: template.html,
+    tokens: engines.workspace.tokens(),
+    data: planned.data,
+    mix: content.mix,
+    ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
+    width: template.width,
+    height: template.height,
+    path: files.path(files.video),
+    frames: files.frames(planned.data.beats.length).map(files.path),
+    ...(planned.footage ? { footage: planned.footage } : {}),
+    signal,
+  };
+}
+
 /**
  * Renders `content` with `template` into `files`; returns the assets written and the key frames. Si el
  * render de video encuentra errores técnicos, lanza `CompositionErrors` con ellos.
@@ -132,20 +154,7 @@ export async function render(
   let frames: string[] = [];
   if (planned.engine === 'hyperframes') {
     assets = [files.video];
-    const verified = await engines.compose({
-      fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
-      template: template.html,
-      tokens: engines.workspace.tokens(),
-      data: planned.data,
-      mix: content.mix,
-      ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
-      width: template.width,
-      height: template.height,
-      path: files.path(files.video),
-      frames: files.frames(planned.data.beats.length).map(files.path),
-      ...(planned.footage ? { footage: planned.footage } : {}),
-      signal,
-    });
+    const verified = await engines.compose(await videoJob(engines, template, content, files, signal, planned));
     signal?.throwIfAborted();
     if ('errors' in verified) throw new CompositionErrors(verified.errors);
     frames = verified.frames;

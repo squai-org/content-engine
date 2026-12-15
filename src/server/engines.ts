@@ -418,6 +418,20 @@ export function videoComposer(config: Config): Composer {
 
   return async (job) => {
     mkdirSync(dirname(job.path), { recursive: true });
+    if (job.scenes) {
+      // El navegador dibuja el plan. FFmpeg aporta solo los fotogramas pedidos, sin depender del códec de Chromium.
+      const html = buildCompositionHtml(job.template, job.tokens, job.data, job.composition);
+      const page = localGsap(withoutNetwork(html), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+      return verifyComposition(shell, page, job, async at => {
+        if (!job.footage) return '';
+        const { stdout } = await execute(config.ffmpegPath, [
+          '-loglevel', 'error', '-ss', String(at + (job.data.footage?.start ?? 0)), '-i', job.footage,
+          '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-',
+        ], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, signal: job.signal, windowsHide: true });
+        if (!stdout.length) throw new Error(`No se pudo capturar la escena en ${at} s.`);
+        return 'data:image/png;base64,' + stdout.toString('base64');
+      });
+    }
     if (job.picture) {
       await muxVideo(config, job.picture, job);
       verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));

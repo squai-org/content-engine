@@ -538,6 +538,9 @@ export function createApp(ctx: Context): Hono {
     return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
   });
 
+  app.post('/api/items/:id/sketch', async (c) =>
+    c.json(lifecycle.view(ctx, lifecycle.reviewSketch(ctx, c.req.param('id'), await c.req.json()))),
+  );
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
   app.post('/api/items/:id/approve-as-is', async (c) => c.json(lifecycle.view(ctx, await lifecycle.approveAsIs(ctx, c.req.param('id')))));
 

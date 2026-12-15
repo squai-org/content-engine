@@ -353,7 +353,8 @@ export function ItemModal({
   const locked = can ? !can.content : false;
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
-  const produced = item !== null && item.iteration > 0;
+  const sketch = item?.status === 'produciendo' ? item.spec?.sketch : undefined;
+  const produced = item !== null && (item.iteration > 0 || !!sketch);
   const guion = item?.spec ? guionText(item.spec) : '';
   const publications = item?.publications ?? [];
   const channelName = (profile: string, network: Publication['network']) => {
@@ -398,7 +399,7 @@ export function ItemModal({
         ) : (
           <span className="pill">Nueva idea</span>
         )}
-        {produced && <span className="muted">Versión {item.iteration}</span>}
+        {produced && !sketch && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
         {item && (
@@ -415,7 +416,16 @@ export function ItemModal({
       <div className={`sheet-body${produced ? ' columns' : ''}`}>
         {produced && (
           <div className="sheet-media">
-            {item.assets.length > 0 ? (
+            {sketch ? (
+              <SceneSheet
+                key={sketch.id}
+                scenes={sketch.scenes}
+                busy={!!activeJob || sketch.approved}
+                review={annotations => run(() => api(`/items/${item.id}/sketch`, 'POST', {
+                  id: sketch.id, approve: !annotations.length, annotations,
+                }), true)}
+              />
+            ) : item.assets.length > 0 ? (
               <div className="assets">
                 {item.assets.map((asset) =>
                   isVideo(asset) ? (
@@ -1101,5 +1111,44 @@ export function ItemModal({
         )}
       </footer>
     </Modal>
+  );
+}
+
+function SceneSheet({ scenes, busy, review }: {
+  scenes: { number: number; asset: string; at: number }[];
+  busy: boolean;
+  review: (notes: Annotation[]) => Promise<void>;
+}) {
+  const [notes, setNotes] = useState<Record<number, string>>({});
+  const [sending, setSending] = useState(false);
+  const annotations = scenes.flatMap(({ number }) => {
+    const text = notes[number]?.trim();
+    return text ? [{ target: number, text }] : [];
+  });
+  return (
+    <>
+      <strong>Boceto</strong>
+      <p className="muted note">El borde marca la zona segura. Revisa la música y los efectos en el video final.</p>
+      <div className="scene-sheet">
+        {scenes.map(({ number, asset, at }) => (
+          <div key={number} className="field">
+            <a href={`/media/${asset}`} target="_blank" rel="noreferrer">
+              <img src={`/media/${asset}`} alt={`Ampliar escena ${number}`} />
+            </a>
+            <label>
+              Escena {number} · {at.toFixed(1)} s
+              <textarea disabled={busy || sending} rows={2} placeholder="Pedir un cambio"
+                value={notes[number] ?? ''} onChange={e => setNotes({ ...notes, [number]: e.target.value })} />
+            </label>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="primary" disabled={busy || sending} onClick={() => {
+        setSending(true);
+        void review(annotations).finally(() => setSending(false));
+      }}>
+        {annotations.length ? 'Enviar anotaciones' : 'Aprobar boceto y renderizar'}
+      </button>
+    </>
   );
 }

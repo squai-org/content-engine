@@ -116,7 +116,10 @@ export type Guion = { variant: GuionVariant; beats: Beat[] };
  * `guion`: el de un reel animado, que reemplaza a las láminas (`slides` queda vacío). `composition`: el
  * HTML, SVG y GSAP que escribió el animador para ese guion y que el servidor inserta en el marco.
  */
+export type Scene = { number: number; at: number; asset: string };
+export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
 export type Spec = {
+  sketch?: Sketch;
   template: string;
   slides: Slide[];
   script: string;
@@ -2213,7 +2216,7 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
  * Qué cuenta un número de anotación: el beat del guion de un reel animado, el gráfico del plan de un reel
  * grabado o la lámina de las demás piezas.
  */
-export type AnnotationUnit = 'Beat' | 'Gráfico' | 'Lámina';
+export type AnnotationUnit = 'Escena' | 'Beat' | 'Gráfico' | 'Lámina';
 
 export const annotationUnit = (item: { spec: Pick<Spec, 'guion' | 'edit'> | null }): AnnotationUnit =>
   item.spec?.guion ? 'Beat' : item.spec?.edit ? 'Gráfico' : 'Lámina';

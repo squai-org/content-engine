@@ -116,6 +116,8 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
     if ('graphics' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
     return structuredClone(edit);
   });
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
@@ -353,6 +355,8 @@ test('la ubicación no puede reducir la zona reservada al sticker por debajo de 
     }
     return { ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 450, y: 500, from: 0, to: 2 }] };
   });
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const reel = lifecycle.create(ctx, { title: 'Idea', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));

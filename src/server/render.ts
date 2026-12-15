@@ -33,6 +33,8 @@ export type CompositionData = {
  * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
  */
 export type CompositionJob = {
+  /** Solo capturas de la composición, sin codificar video ni mezclar audio. */
+  scenes?: import('./domain.ts').Scene[];
   /** Imagen de una versión anterior para cambiar solo la mezcla, sin pasar por HyperFrames. */
   picture?: string;
   mix?: import('./sounds.ts').AudioMix;
@@ -64,7 +66,7 @@ export type MediaTools = {
  * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
  * o los errores técnicos que lo impidieron (error de JavaScript, timeline sin registrar, duración distinta).
  */
-export type Verification = { frames: string[] } | { errors: string[] };
+export type Verification = { frames: string[]; faces?: Face[][] } | { errors: string[] };
 export type Composer = (job: CompositionJob) => Promise<Verification>;
 
 /** El render de un reel encontró errores técnicos en la composición: el animador los puede corregir. */
@@ -395,7 +397,8 @@ type Timelines = { __timelines?: Record<string, { duration?: () => number; seek:
 export function verifyComposition(
   executablePath: string | undefined,
   html: string,
-  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames'>,
+  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames' | 'scenes'>,
+  background?: (at: number) => Promise<string>,
 ): Promise<Verification> {
   return withBrowser(executablePath, async (browser) => {
     const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
@@ -415,17 +418,47 @@ export function verifyComposition(
       errors.push(`El timeline dura ${Math.round(duration * 100) / 100} s; el guion dura ${job.data.duration} s.`);
     }
     if (errors.length) return { errors };
-    for (const [index, beat] of job.data.beats.entries()) {
+    const detecting = job.scenes && job.data.footage ? await browser.newPage() : null;
+    if (detecting) await openFaceDetector(detecting);
+    const faces: Face[][] = [];
+    const instants = job.scenes?.map(scene => scene.at) ?? job.data.beats.map(beat => beat.start + beat.seconds / 2);
+    for (const [index, at] of instants.entries()) {
+      const scene = job.scenes?.[index];
+      if (scene && background) {
+        const safe = job.data.plan?.safe;
+        if (!safe) throw new Error('Falta la zona segura del boceto.');
+        await page.evaluate(async ({ src, safe, number }) => {
+          document.getElementById('scene-guide')?.remove();
+          if (src) {
+            const image = new Image();
+            image.src = src;
+            await image.decode();
+            image.id = 'footage';
+            const previous = document.getElementById('footage');
+            if (previous) previous.replaceWith(image);
+            else (document.getElementById('root') ?? document.body).prepend(image);
+          }
+          const guide = document.createElement('div');
+          guide.id = 'scene-guide';
+          guide.style.cssText = `position:fixed;z-index:2147483647;left:${safe.left}px;top:${safe.top}px;width:${safe.right-safe.left}px;height:${safe.bottom-safe.top}px;outline:4px dashed #00ffdb;box-shadow:0 0 0 5px #0008`;
+          const badge = document.createElement('span');
+          badge.style.cssText = 'position:absolute;bottom:100%;left:0;background:#101820;color:white;font:bold 42px sans-serif;padding:10px 24px';
+          badge.textContent = String(number);
+          guide.append(badge);
+          document.body.append(guide);
+        }, { src: await background(at), safe, number: scene.number });
+      }
       await page
         .evaluate((time) => {
           // seek devuelve el timeline: no se devuelve a Node, que intentaría serializarlo.
           (window as unknown as Timelines).__timelines?.main?.seek(time);
-        }, beat.start + beat.seconds / 2)
+        }, at)
         .catch((error: Error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
       mkdirSync(dirname(job.frames[index]), { recursive: true });
-      await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
+      const jpg = await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
+      if (detecting) faces.push(await detectFaces(detecting, 'data:image/jpeg;base64,' + jpg.toString('base64')));
     }
-    return errors.length ? { errors } : { frames: job.frames };
+    return errors.length ? { errors } : { frames: job.frames, ...(detecting && { faces }) };
   });
 }
 

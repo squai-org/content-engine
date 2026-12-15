@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildEdit, SISTEMA_DE_VIDEO, normalizeGuion } from '../src/server/domain.ts';
 import { componentLibrary, graphicsData, graphicsRules, type TimedGraphic } from '../src/server/graficos.ts';
 import { readValues } from '../src/server/valores.ts';
 import type { Files } from '../src/server/media.ts';
-import { findHeadlessShell } from '../src/server/engines.ts';
 import {
   buildCompositionHtml,
   type CompositionData,
@@ -28,7 +27,7 @@ import { templateMeta } from '../src/server/workspace.ts';
 import { compositionViolations } from '../src/server/domain.ts';
 import { compositionCharacterViolations, peepTags } from '../src/server/characters.ts';
 import { assembleCharacters } from '../src/server/peeps.ts';
-import { fixtureCaptionRules, fixtureGuionRules, guiones, slide, transcript } from './support.ts';
+import { fixtureCaptionRules, fixtureGuionRules, guiones, headlessShell, slide, transcript } from './support.ts';
 
 /** El marco de squai y la skill del animador con que nace el workspace. */
 const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
@@ -243,16 +242,6 @@ test('una plantilla de video no anima láminas ni una de láminas anima un guion
   assert.equal(engines.composed.length + engines.rendered.length, 0);
 });
 
-/** El headless shell de playwright, donde lo busca el servidor o, en Windows, en su carpeta local. */
-function headlessShell(): string | undefined {
-  const found = findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean));
-  const local = join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
-  if (found || !process.env.LOCALAPPDATA || !existsSync(local)) return found;
-  return readdirSync(local)
-    .filter((name) => name.startsWith('chromium_headless_shell-'))
-    .map((build) => join(local, build, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
-    .find((path) => existsSync(path));
-}
 const shell = headlessShell();
 
 test(
