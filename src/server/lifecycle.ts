@@ -50,6 +50,9 @@ import {
   type Spec,
   type Status,
   templateNeed,
+  composesOnPhoto,
+  materialNeed,
+  takesBackdrop,
 } from './domain.ts';
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
@@ -132,7 +135,8 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 
 /** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
-  if (!isVisual(item.format)) return null;
+  // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
+  if (!isVisual(item.format) || composesOnPhoto(item)) return null;
   const need = templateNeed(item);
   if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
   return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
@@ -159,7 +163,7 @@ function queueRun(
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
   if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
-    throw new LifecycleError('La pieza espera su material: sube el video para producirla.', 409);
+    throw new LifecycleError(`La pieza espera su material: sube ${materialNeed(item) === 'foto' ? 'la foto' : 'el video'} para producirla.`, 409);
   }
   const job = ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, runningStatus(action, item));
@@ -347,7 +351,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
     }
-    const editable = { scheduled_at: can.date, format: can.format, conversions: can.conversions }[key as string] ?? can.content;
+    const editable = { scheduled_at: can.date, format: can.format, story_material: can.format, conversions: can.conversions }[key as string] ?? can.content;
     if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
@@ -376,7 +380,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     }
   }
   // La preproducción de otro formato ya no sirve: se aprueba de nuevo la que se escriba para el formato nuevo.
-  if (changed(item, patch).includes('format') && item.iteration === 0) {
+  const reshaped = changed(item, patch).some((key) => key === 'format' || (key === 'story_material' && (patch.format ?? item.format) === 'story'));
+  if (reshaped && item.iteration === 0) {
     Object.assign(patch, { spec: null, approved_at: null, music_id: null, music_options: [] });
   }
   // Volver a idea o a preproducción deja la pieza sin aprobar: producirla otra vez pide aprobación.
@@ -422,7 +427,7 @@ export function allowed(item: Item, working = false): Allowed {
     content,
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
-    footage: (item.format === 'reel' || item.format === 'post') && !DATE_LOCKED.includes(item.status),
+    footage: (item.format === 'reel' || takesBackdrop(item)) && !DATE_LOCKED.includes(item.status),
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
@@ -955,7 +960,7 @@ const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
 export async function replaceBackdrop(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (item.format !== 'post') throw new LifecycleError('Solo un post admite foto de fondo.', 400);
+  if (!takesBackdrop(item)) throw new LifecycleError('Solo un post o una story de foto admiten foto de fondo.', 400);
   if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
   const active = ctx.store.latestJob(id);
   if (active?.status === 'queued' || active?.status === 'running') {
@@ -970,6 +975,11 @@ export async function replaceBackdrop(ctx: Context, id: string, write: () => Pro
     recompose && !annotated ? { footage, annotations: [...current.annotations, RECOMPOSE] } : { footage },
   );
   ctx.store.addEvent(id, 'material', 'Foto de fondo subida');
+  // Con la foto que esperaba, la story aprobada pasa a producirse sola.
+  if (saved.status === 'esperando-material') {
+    tryQueueRun(ctx, 'produce', saved);
+    return ctx.store.getItem(id) as Item;
+  }
   if (recompose) {
     // Como pedir ajustes, pero también desde aprobada: la foto nueva invalida la composición aprobada.
     if (saved.status !== 'ajustes') ctx.store.addEvent(id, 'estado', `${saved.status} → ajustes`);

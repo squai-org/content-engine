@@ -250,6 +250,7 @@ const ITEM_COLUMNS = [
   'annotations',
   'iteration',
   'footage',
+  'story_material',
   'keep_visible',
   'approved_at',
   'target_seconds',
@@ -393,6 +394,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La música de la pieza y sus propuestas: columnas nuevas, vacías en las piezas de antes.
   addColumn(db, 'items', 'music_id', 'TEXT');
   addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
+  // El selector de la story: foto o video. Las stories de antes quedan como story de foto.
+  addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -528,8 +531,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -544,6 +547,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.situation ?? '',
         input.scheduled_at ?? null,
         input.target_seconds ?? null,
+        input.story_material ?? 'foto',
         at,
         at,
       );

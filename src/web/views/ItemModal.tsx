@@ -14,6 +14,8 @@ import {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  STORY_MATERIALS,
+  takesBackdrop,
   isBusy,
   isVideo,
   isVideoFormat,
@@ -62,6 +64,8 @@ type Fields = {
   message: string;
   pillar: string;
   format: Format;
+  /** El selector de la story: foto o video. */
+  story_material: (typeof STORY_MATERIALS)[number];
   service: string;
   funnel: string;
   cta: string;
@@ -129,6 +133,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     message: item?.message ?? '',
     pillar: item?.pillar ?? '',
     format: item?.format ?? 'post',
+    story_material: item?.story_material ?? 'foto',
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
@@ -332,7 +337,7 @@ export function ItemModal({
 
   const sendFootage = (file: File) => {
     setUploading(true);
-    const kind = item?.format === 'post' ? 'photo' : 'footage';
+    const kind = item && takesBackdrop(item) ? 'photo' : 'footage';
     run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
   };
 
@@ -507,7 +512,9 @@ export function ItemModal({
                   El productor está escribiendo la preproducción: guion, copy y campos.
                 </>
               ) : item && missingMaterial(item) ? (
-                'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el reel quedará esperando tu grabación.'
+                item.format === 'story'
+                  ? 'Revisa el texto, el mensaje, el copy y los campos. Al aprobar, la story quedará esperando tu foto.'
+                  : 'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el reel quedará esperando tu grabación.'
               ) : (
                 'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
               )}
@@ -651,6 +658,22 @@ export function ItemModal({
                 ))}
               </select>
             </label>
+            {fields.format === 'story' && (
+              <label className="row">
+                <span>Story de</span>
+                <select
+                  value={fields.story_material}
+                  disabled={can ? !can.format : false}
+                  onChange={(event) => set('story_material', event.target.value as Fields['story_material'])}
+                >
+                  {STORY_MATERIALS.map((material) => (
+                    <option key={material} value={material}>
+                      {material === 'foto' ? 'Foto' : 'Video'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="row">
               <span title={`Hora de ${timezone}`}>Fecha</span>
               <input
@@ -700,7 +723,7 @@ export function ItemModal({
               <input
                 ref={footageInput}
                 type="file"
-                accept={item.format === 'post' ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp' : '.mp4,.mov,.m4v,.webm,video/*'}
+                accept={takesBackdrop(item) ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp' : '.mp4,.mov,.m4v,.webm,video/*'}
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -716,13 +739,13 @@ export function ItemModal({
                 />
               ) : (
                 <span className="nav-icon big" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
-                  <Icon name={item.format === 'post' ? 'image' : 'video'} size={18} />
+                  <Icon name={takesBackdrop(item) ? 'image' : 'video'} size={18} />
                 </span>
               )}
               <span className="list-main">
                 <b>
-                  {item.format === 'post'
-                    ? 'Foto de fondo'
+                  {takesBackdrop(item)
+                    ? item.format === 'story' ? 'Foto de la story' : 'Foto de fondo'
                     : hasRecordedVideo(item)
                       ? 'Video grabado cargado'
                       : 'Video grabado'}
@@ -730,6 +753,12 @@ export function ItemModal({
                 <span className="muted">
                   {uploading
                     ? 'Subiendo. No cierres esta ventana.'
+                    : item.format === 'story' && takesBackdrop(item)
+                      ? hasBackdrop(item)
+                        ? 'El productor pone el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla.'
+                        : status === 'esperando-material'
+                          ? 'Sube tu foto (jpg, png o webp, hasta 15 MB). La producción empezará automáticamente.'
+                          : 'La story requiere tu foto. Puedes aprobar el texto antes de subirla.'
                     : item.format === 'post'
                       ? hasBackdrop(item)
                         ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla sin tocar el copy.'
@@ -743,11 +772,11 @@ export function ItemModal({
               </span>
               <button
                 type="button"
-                disabled={uploading || (item.format === 'post' && activeJob !== null)}
+                disabled={uploading || (takesBackdrop(item) && activeJob !== null)}
                 onClick={() => footageInput.current?.click()}
               >
                 <Icon name="upload" size={14} />
-                {hasBackdrop(item) || hasRecordedVideo(item) ? 'Cambiar' : item.format === 'post' ? 'Subir foto' : 'Subir video'}
+                {hasBackdrop(item) || hasRecordedVideo(item) ? 'Cambiar' : takesBackdrop(item) ? 'Subir foto' : 'Subir video'}
               </button>
             </div>
           )}

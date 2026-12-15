@@ -19,6 +19,7 @@ import {
   InputError,
   inTaxonomy,
   isFormat,
+  isStoryMaterial,
   isStatus,
   isTime,
   type Item,
@@ -475,6 +476,7 @@ export function createApp(ctx: Context): Hono {
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
+    if (isStoryMaterial(body.story_material)) patch.story_material = body.story_material;
     // notes es la anotación libre de antes: llega como una anotación general.
     const annotations = 'annotations' in body ? body.annotations : body.notes;
     if (annotations !== undefined) {

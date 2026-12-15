@@ -13,6 +13,9 @@ guion.orden.mito-verdad: gancho, mito+, verdad+, mecanismo*, ejemplo*, remate, c
 guion.orden.antes-despues: gancho, tension*, antes+, despues+, ejemplo*, remate, cierre
 duracion.motion: 30 a 45
 musica.propuestas: 3
+story.zona_segura.arriba: 250
+story.zona_segura.abajo: 340
+story.zona_segura.lados: 60
 ---
 
 # Sistema de video
