@@ -46,6 +46,7 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
+import * as visualTemplates from './visual-templates.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
@@ -309,6 +310,27 @@ export function createApp(ctx: Context): Hono {
       );
     }
     return c.json(result);
+  });
+
+  /** Las plantillas visuales del perfil de `?profile=` (squai si no viene): borrador, versión activa e historial. */
+  const templateProfile = (c: Request) => existing(c.req.query('profile') ?? SQUAI.id).id;
+  app.get('/api/visual-templates', (c) => c.json(visualTemplates.list(ctx, templateProfile(c))));
+  app.post('/api/visual-templates', async (c) => {
+    const body = (await c.req.json()) as { name?: unknown };
+    return c.json(visualTemplates.create(ctx, templateProfile(c), body.name), 201);
+  });
+  app.get('/api/visual-templates/:name', (c) => c.json(visualTemplates.state(ctx, templateProfile(c), c.req.param('name'))));
+  app.post('/api/visual-templates/:name/draft', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; operations?: unknown };
+    return c.json(visualTemplates.edit(ctx, templateProfile(c), c.req.param('name'), body.revision, body.operations));
+  });
+  app.post('/api/visual-templates/:name/publish', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown };
+    return c.json(visualTemplates.publish(ctx, templateProfile(c), c.req.param('name'), body.revision));
+  });
+  app.post('/api/visual-templates/:name/restore', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
+    return c.json(visualTemplates.restore(ctx, templateProfile(c), c.req.param('name'), body.revision, body.version));
   });
 
   let sampling = false;

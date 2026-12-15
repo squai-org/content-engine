@@ -37,6 +37,7 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import type { TemplateDocument } from './template-document.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -44,6 +45,12 @@ import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-plani
 export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; target_seconds?: number | null };
 
 type Row = Record<string, unknown>;
+
+/** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
+export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };
+export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDocument };
+/** Una versión publicada; `restored_from` es la versión de la que salió al restaurar. */
+export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;
@@ -188,6 +195,25 @@ CREATE TABLE IF NOT EXISTS music (
   duration REAL,
   source TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS visual_templates (
+  profile_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  draft TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  active INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, name)
+);
+CREATE TABLE IF NOT EXISTS visual_template_versions (
+  profile_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  document TEXT NOT NULL,
+  restored_from INTEGER,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, name, number)
 );
 `;
 
@@ -1166,6 +1192,67 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
+    },
+
+    /** Las plantillas visuales del perfil, por nombre, sin sus documentos. */
+    listVisualTemplates(profile: string): VisualTemplateSummary[] {
+      return db
+        .prepare('SELECT name, revision, active, updated_at FROM visual_templates WHERE profile_id = ? ORDER BY name')
+        .all(profile).map((row) => ({ ...row })) as VisualTemplateSummary[];
+    },
+
+    getVisualTemplate(profile: string, name: string): VisualTemplateDraft | null {
+      const row = db
+        .prepare('SELECT name, draft, revision, active, updated_at FROM visual_templates WHERE profile_id = ? AND name = ?')
+        .get(profile, name) as Row | undefined;
+      if (!row) return null;
+      const { draft, ...summary } = row;
+      return { ...(summary as VisualTemplateSummary), document: JSON.parse(draft as string) as TemplateDocument };
+    },
+
+    /** Crea la plantilla con su primer borrador (revisión 1) y sin versión activa. */
+    createVisualTemplate(profile: string, name: string, document: TemplateDocument): void {
+      const at = now();
+      db.prepare('INSERT INTO visual_templates (profile_id, name, draft, revision, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
+        .run(profile, name, JSON.stringify(document), at, at);
+    },
+
+    /**
+     * Guarda el borrador si sigue en la revisión `revision` y devuelve la nueva; null si otra escritura ya lo
+     * cambió (revisión desactualizada) y no guarda nada.
+     */
+    saveVisualDraft(profile: string, name: string, revision: number, document: TemplateDocument): number | null {
+      const { changes } = db
+        .prepare('UPDATE visual_templates SET draft = ?, revision = revision + 1, updated_at = ? WHERE profile_id = ? AND name = ? AND revision = ?')
+        .run(JSON.stringify(document), now(), profile, name, revision);
+      return changes ? revision + 1 : null;
+    },
+
+    /** Guarda `document` como la versión siguiente y la deja activa; devuelve su número. */
+    addVisualVersion(profile: string, name: string, document: TemplateDocument, restoredFrom: number | null = null): number {
+      const last = db
+        .prepare('SELECT max(number) AS number FROM visual_template_versions WHERE profile_id = ? AND name = ?')
+        .get(profile, name) as { number: number | null };
+      const number = (last.number ?? 0) + 1;
+      const at = now();
+      db.prepare('INSERT INTO visual_template_versions (profile_id, name, number, document, restored_from, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(profile, name, number, JSON.stringify(document), restoredFrom, at);
+      db.prepare('UPDATE visual_templates SET active = ?, updated_at = ? WHERE profile_id = ? AND name = ?').run(number, at, profile, name);
+      return number;
+    },
+
+    /** Las versiones publicadas de la plantilla, de la más nueva a la más vieja, sin sus documentos. */
+    listVisualVersions(profile: string, name: string): VisualTemplateVersion[] {
+      return db
+        .prepare('SELECT number, restored_from, created_at FROM visual_template_versions WHERE profile_id = ? AND name = ? ORDER BY number DESC')
+        .all(profile, name).map((row) => ({ ...row })) as VisualTemplateVersion[];
+    },
+
+    getVisualVersion(profile: string, name: string, number: number): TemplateDocument | null {
+      const row = db
+        .prepare('SELECT document FROM visual_template_versions WHERE profile_id = ? AND name = ? AND number = ?')
+        .get(profile, name, number) as { document: string } | undefined;
+      return row ? (JSON.parse(row.document) as TemplateDocument) : null;
     },
 
     close(): void {

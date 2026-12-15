@@ -935,7 +935,8 @@ export type Learning = {
 /**
  * Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer
  * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil;
- * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
+ * `copia`, lo que llegó al crear un perfil copiando la configuración de otro; `plantilla`, el HTML que
+ * compila una plantilla visual al publicar o restaurar una versión.
  */
 export type VersionOrigin =
   | 'actualizacion'
@@ -948,7 +949,8 @@ export type VersionOrigin =
   | 'restauracion'
   | 'previa'
   | 'migracion'
-  | 'copia';
+  | 'copia'
+  | 'plantilla';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
