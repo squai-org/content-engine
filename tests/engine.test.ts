@@ -1,3 +1,4 @@
+import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,10 +32,13 @@ import * as profiles from '../src/server/profiles.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
-import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
+import { downloadPhoto, findHeadlessShell, videoComposer } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { disenoSonoro } from '../src/server/workspace-updates/133-diseno-sonoro.ts';
+import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-biblioteca-de-sonidos.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
@@ -809,6 +813,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
       learning: answer.learning,
     };
   });
+  applyWorkspaceUpdates(ctx, [bibliotecaDeSonidos, disenoSonoro]);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
@@ -852,6 +857,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material-original.mov')), false);
   assert.equal(prompts.length, 2);
   assert.match(prompts[0], /<skill nombre="graficos-sobre-video">/);
+  assert.match(prompts[0], /<skill nombre="diseno-sonoro">/);
   assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
@@ -2499,7 +2505,7 @@ const footagePlan = {
   fixes: [],
   emphasis: [],
   graphics: [
-    { kind: 'chip', text: 'Un agente [[decide]] solo', from: 0, to: 2, x: 540, y: 500 },
+    { kind: 'chip', text: 'Un agente [[decide]] solo', from: 0, to: 2, x: 540, y: 500, sfx: 'pop' },
     { kind: 'tag', text: 'IA', from: 8, to: 9, x: 540, y: 700 },
     { kind: 'lockup', from: 10, to: 11, x: 230, y: 340 },
     { kind: 'note', text: 'Ojo aquí', from: 12, to: 14, x: 540, y: 900 },
@@ -2553,6 +2559,7 @@ async function recordedReel(
     placements.push(input);
     return place(input);
   }, {}, ports);
+  applyWorkspaceUpdates(env.ctx, [bibliotecaDeSonidos]);
   const instants: { element: string; at: number }[][] = [];
   const media = env.ctx.media;
   const original = media.frames;
@@ -2571,6 +2578,100 @@ async function recordedReel(
   await produceNew(env.ctx, item.id);
   return { ...env, app, headers, item, prompts, placements, looks, instants };
 }
+
+test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte', async () => {
+  const { ctx, item, compositions } = await recordedReel(() => placed);
+  const mix = compositions[0].mix;
+  assert.ok(mix);
+  const track = ctx.store.getMusic(ctx.store.getItem(item.id)!.music_id!)!;
+  assert.ok(mix.music.endsWith(join(...track.file.split('/'))));
+  assert.deepEqual(mix.effects, [{ path: join(ctx.workspace.root, 'sonidos/efectos/pop.wav'), at: 0.5 }]);
+  assert.equal(mix.bedDb, -16.5);
+});
+
+test('anotación música cambia solo el tema y reutiliza la imagen de la versión', async () => {
+  const { ctx, app, headers, item, prompts, compositions } = await recordedReel(() => placed);
+  const before = ctx.store.getItem(item.id)!;
+  const count = prompts.length;
+  const track = ctx.store.addMusic('_musica/otro.mp3', 'Otro');
+  const profile = ctx.workspace.profile(before.profile_id);
+  const file = 'sistema-de-video.md';
+  const settings = profile.read('bases', file)!;
+  profile.write('bases', file, settings.replace('mezcla.lufs: -14', 'mezcla.lufs: -20'), 'archivos');
+  const result = await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH', headers,
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'musica', text: track.id }] }),
+  });
+  assert.equal(result.status, 200);
+  await ctx.queue.work();
+  const after = ctx.store.getItem(item.id)!;
+  assert.equal(after.status, 'revision');
+  assert.equal(after.music_id, track.id);
+  assert.equal(after.iteration, before.iteration + 1);
+  assert.deepEqual(after.spec, before.spec);
+  assert.deepEqual(after.annotations, []);
+  assert.equal(prompts.length, count);
+  assert.equal(compositions[1].mix?.lufs, -20);
+  assert.match(eventsOf(ctx, item.id, 'ajustes').join(' '), /Música: Otro/);
+  assert.equal(compositions[1].picture, compositions[0].path);
+  assert.notEqual(compositions[1].path, compositions[0].path);
+  assert.ok(compositions[1].mix?.music.endsWith('otro.mp3'));
+  assert.deepEqual(compositions[1].mix?.effects, compositions[0].mix?.effects);
+});
+
+test('una versión antigua sin música conserva su imagen y exige elegir tema antes de producir otra', async () => {
+  const { ctx, item } = await recordedReel(() => placed);
+  const legacy = ctx.store.updateItem(item.id, { music_id: null });
+  for (const status of ['revision', 'error'] as const) {
+    ctx.store.setStatus(item.id, status, null);
+    assert.throws(() => lifecycle.requestRun(ctx, 'produce', item.id), /música/);
+    assert.deepEqual(ctx.store.getItem(item.id)?.assets, legacy.assets);
+    assert.ok(lifecycle.view(ctx, ctx.store.getItem(item.id)!).allowed.music);
+  }
+  lifecycle.chooseMusic(ctx, item.id, legacy.music_options[0]);
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+});
+
+test('remezcla real mide el AAC final y respeta el objetivo de volumen del perfil', async t => {
+  if (spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg');
+  const { ctx, compositions } = await recordedReel(() => placed);
+  const job = compositions[0];
+  const picture = join(ctx.config.dataDir, 'imagen.mp4');
+  const music = join(ctx.config.dataDir, 'cama.wav');
+  const path = join(ctx.config.dataDir, 'mezcla.mp4');
+  const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', ...args]);
+  ffmpeg('-i', 'color=s=1080x1920:r=25:d=3', '-f', 'lavfi', '-i', 'sine=440:d=3', '-c:v', 'libx264', '-preset', 'veryfast', picture);
+  ffmpeg('-i', 'sine=700:d=0.75', music);
+  const compose = videoComposer(ctx.config);
+  const mix = job.mix!;
+  for (const lufs of [-14, -20]) {
+    await compose({
+      ...job, fps: '25', picture, footage: picture, path,
+      data: { ...job.data, duration: 3, edit: {
+        words: [{ text: 'voz', start: 0, end: 1.1, strong: false }], captions: [],
+      } },
+      mix: { ...mix, music, lufs, effects: [...mix.effects, ...mix.effects] },
+    });
+    const report = spawnSync('ffmpeg', ['-i', path, '-vn', '-af', 'ebur128=peak=sample', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.split('Summary:').pop()!;
+    assert.ok(Math.abs(Number(/I:\s+(-?[\d.]+) LUFS/.exec(report)?.[1]) - lufs) <= 1, report);
+    assert.ok(Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(report)?.[1]) <= -1.5, report);
+    // Aísla el tono de la cama (700 Hz) de la voz (440 Hz) en dos ventanas sin fundido.
+    const samples = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-']);
+    function bed(at: number) {
+      let cos = 0, sin = 0;
+      for (let i = 0; i < 9600; i++) {
+        const angle = 2 * Math.PI * 700 * i / 48000;
+        const sample = samples.readFloatLE((at * 48000 + i) * 4);
+        cos += sample * Math.cos(angle);
+        sin += sample * Math.sin(angle);
+      }
+      return Math.hypot(cos, sin);
+    }
+    const change = 20 * Math.log10(bed(0.85) / bed(1.6));
+    assert.ok(Math.abs(change + 7) < 1, `Ducking medido: ${change} dB`);
+  }
+});
 
 const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string) =>
   ctx.store.listEvents(id).filter((event) => event.kind === kind).map((event) => event.detail);

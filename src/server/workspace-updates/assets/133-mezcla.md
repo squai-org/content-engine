@@ -1,0 +1,11 @@
+mezcla.cama-db: -16,5
+mezcla.ducking-db: -7
+mezcla.pausa-s: 1
+mezcla.ataque-s: 0,12
+mezcla.recuperacion-s: 0,45
+mezcla.entrada-s: 0,6
+mezcla.salida-s: 1,2
+mezcla.efectos-db: -9,5
+mezcla.voz-hz: 80
+mezcla.lufs: -14
+mezcla.pico-db: -1,5

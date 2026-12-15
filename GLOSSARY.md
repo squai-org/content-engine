@@ -180,6 +180,9 @@ _Avoid_: constantes, configuración (para estos valores), parámetros
 Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
 
+**Anotación «música»**:
+En revisión, la persona elige otro tema de la biblioteca para el reel grabado. Si es el único ajuste, la versión nueva conserva la imagen, el plan y el copy y vuelve a mezclar la voz original, los efectos y el tema elegido.
+
 **Música de la pieza**:
 El tema de fondo que la persona elige en preproducción para un reel, un motion o una story de video. El productor propone temas de la biblioteca de sonidos según el ánimo y la duración de la pieza. El sistema de video del perfil define cuántos propone (inicialmente tres). La persona los escucha en la tarjeta, marca uno o sube otro a la biblioteca y lo marca. Sin elección no se aprueba la preproducción. La elección queda en el historial y protege el tema contra borrado hasta que la pieza se publica o cambia de tema.
 

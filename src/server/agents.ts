@@ -24,6 +24,7 @@ import {
   boxViolations,
   buildEdit,
   CANVAS,
+  wordClock,
   CAPTION_BAND,
   compositionViolations,
   conversionsSummary,
@@ -127,6 +128,7 @@ import {
   timedGraphics,
 } from './graficos.ts';
 import * as learnings from './learnings.ts';
+import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
@@ -814,20 +816,24 @@ function transcriptBrief(transcript: Transcript): string {
  * Con qué se planifica un reel grabado: la plantilla de video grabado del perfil dueño, su biblioteca de
  * componentes, las reglas de gráficos de su sistema de video y el catálogo de íconos y personajes del workspace.
  */
-type FootagePlanning = { template: Template; library: ComponentLibrary; rules: GraphicsRules; catalog: ReturnType<ProfileFiles['videoCatalog']> };
+type FootagePlanning = { effects: string[]; template: Template; library: ComponentLibrary; rules: GraphicsRules; catalog: ReturnType<ProfileFiles['videoCatalog']> };
 
 function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
   const profile = owner(ctx, item);
   const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
   return {
     template,
+    effects: [...sounds.effectFiles(ctx).keys()],
     library: componentLibrary(template.html),
     rules: graphicsRules(profile.values(SISTEMA_DE_VIDEO), item.service),
     catalog: profile.videoCatalog(),
   };
 }
 
-const planningBrief = ({ library, rules, catalog }: FootagePlanning) => graphicsBrief(library, rules, catalog);
+const planningBrief = ({ library, rules, catalog, effects }: FootagePlanning) =>
+  [graphicsBrief(library, rules, catalog), effects.length
+    ? `Aplica diseno-sonoro: elige un efecto sfx por gráfico en su entrada. Opciones: ${effects.join(', ')}.`
+    : 'Sin efectos disponibles: omite sfx.'].join('\n');
 
 function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[], planning: FootagePlanning): string {
   return [
@@ -1229,6 +1235,8 @@ function editProblems(
   return [
     ...copiesProblems(output.copies, design),
     ...planViolations(normalizePlan(output, transcript), design),
+    ...(Array.isArray(output.graphics) ? output.graphics : []).flatMap((graphic) =>
+      graphic?.sfx && !planning.effects.includes(String(graphic.sfx)) ? [`Efecto sfx desconocido: ${graphic.sfx}.`] : []),
     ...graphicsViolations(Array.isArray(output.graphics) ? output.graphics : [], planning.library, planning.rules, {
       catalog: planning.catalog,
       words: transcript.words.length,
@@ -1538,12 +1546,14 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
   const draw = (candidate: EditPlan) => {
     const plan = preserve(candidate);
+    const elements = timedGraphics(transcript, plan, library);
     return rendered(run, item, template, {
       service: item.service,
+      mix: sounds.audioMix(ctx, item, elements),
       footage: {
         ...buildEdit(transcript, plan),
         start: plan.trim.start,
-        graphics: graphicsData(library, rules, timedGraphics(transcript, plan, library), read),
+        graphics: graphicsData(library, rules, elements, read),
         path: mediaFolder(ctx.config).path(video),
       },
     });
@@ -1553,6 +1563,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     item,
     {
       copies: output.copies,
+      music_id: item.music_id,
       cta_word: wordFor(ctx, item, output),
       spec,
       render: async (files) => {
@@ -2468,6 +2479,35 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
 
+/** Conserva la pista de imagen. La voz sale del material, nunca del MP4 que ya incluye la cama anterior. */
+async function remix(run: Run, item: Item) {
+  const { ctx, signal } = run;
+  const plan = item.spec?.edit;
+  if (!plan || !item.spec || !item.assets[0]) throw new FinalError('Falta la versión grabada que se va a remezclar.');
+  const { video, transcript } = await prepareFootage(run, item);
+  const media = mediaFolder(ctx.config);
+  const footage = media.path(video);
+  const { duration, edit } = buildEdit(transcript, plan);
+  const clock = wordClock(transcript, plan);
+  const effects = (plan.graphics ?? []).filter(g => clock(g.to, 'end') > 0 && clock(g.from) < duration)
+    .map(g => ({ from: Math.max(0, clock(g.from)), sfx: g.sfx }));
+  const mix = sounds.audioMix(ctx, item, effects);
+  await lifecycle.recordVersion(ctx, item, {
+    copies: [], spec: item.spec, cta_word: item.cta_word, music_id: item.music_id,
+    async render(files) {
+      const result = await ctx.compose({
+        picture: media.path(item.assets[0]), footage, mix, signal,
+        fps: outputRate(await ctx.media.frameRate(footage, signal)),
+        template: '', tokens: '', width: CANVAS.width, height: CANVAS.height,
+        path: files.path(files.video), frames: [],
+        data: { service: item.service, beats: [], duration, edit, footage: { src: '', start: plan.trim.start } },
+      });
+      if ('errors' in result) throw new CompositionErrors(result.errors);
+      return [files.video];
+    },
+  }, signal);
+}
+
 async function revise(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
@@ -2475,7 +2515,10 @@ async function revise(run: Run): Promise<void> {
   if (job.target !== null) return regenerate(run, item, job.target);
   let proposed: ProposedLearning;
   if (hasRecordedVideo(item)) {
-    proposed = (await editFootage(run, item, true)).output;
+    const music = item.annotations.find(a => a.target === 'musica');
+    const selected = music ? { ...item, music_id: music.text, annotations: item.annotations.filter(a => a !== music) } : item;
+    if (music && !selected.annotations.length) return remix(run, selected);
+    proposed = (await editFootage(run, selected, true)).output;
   } else {
     // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
     // El copy de un canal cambia solo si una anotación lo pide.

@@ -13,6 +13,17 @@ guion.orden.mito-verdad: gancho, mito+, verdad+, mecanismo*, ejemplo*, remate, c
 guion.orden.antes-despues: gancho, tension*, antes+, despues+, ejemplo*, remate, cierre
 duracion.motion: 30 a 45
 musica.propuestas: 3
+mezcla.cama-db: -16,5
+mezcla.ducking-db: -7
+mezcla.pausa-s: 1
+mezcla.ataque-s: 0,12
+mezcla.recuperacion-s: 0,45
+mezcla.entrada-s: 0,6
+mezcla.salida-s: 1,2
+mezcla.efectos-db: -9,5
+mezcla.voz-hz: 80
+mezcla.lufs: -14
+mezcla.pico-db: -1,5
 graficos.acento.principal.defecto: #8A8EF9
 graficos.acento.principal.one: #8A8EF9
 graficos.acento.principal.grow: #44D4C8

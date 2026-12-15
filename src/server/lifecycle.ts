@@ -154,6 +154,12 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
+function requireMusic(ctx: Context, item: Item, action: PieceAction) {
+  if (!carriesMusic(item) || (action === 'produce' && preproducing(item))) return;
+  const id = (action === 'revise' && item.annotations.find(a => a.target === 'musica')?.text) || item.music_id;
+  if (!id || !ctx.store.getMusic(id)) throw new LifecycleError('Elige la música de la pieza antes de producir.', 409);
+}
+
 function queueRun(
   ctx: Context,
   action: PieceAction,
@@ -165,6 +171,7 @@ function queueRun(
   if (action === 'revise' && target === null && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
+  requireMusic(ctx, item, action);
   const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
@@ -323,12 +330,17 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   return enter(ctx, approved, approvedStage(approved));
 }
 
-/** La pieza en la que se elige la música o se sube un tema: lleva música y está en preproducción, sin ejecución activa. */
+/** Una versión anterior a la biblioteca puede necesitar su primera elección antes de volver a producir. */
+function canChooseMusic(item: Item) {
+  return carriesMusic(item) && (item.status === 'preproduccion' ||
+    (!item.music_id && item.iteration > 0 && (item.status === 'revision' || item.status === 'error')));
+}
+
 function musicItem(ctx: Context, id: string): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!carriesMusic(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva música.`, 409);
-  if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
+  if (!canChooseMusic(item)) throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   return item;
 }
@@ -427,6 +439,11 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       if (/\s/.test(patch.cta_word)) throw new LifecycleError('La palabra de CTA es una sola palabra.', 400);
     }
   }
+  const music = patch.annotations?.filter(a => a.target === 'musica') ?? [];
+  if (music.length && (!hasRecordedVideo(item) || !item.spec?.edit || !item.assets.length || music.length > 1 ||
+      music[0].text === item.music_id || !ctx.store.getMusic(music[0].text))) {
+    throw new LifecycleError('Elige otro tema de la biblioteca para el video grabado.', 400);
+  }
   const unit = annotationUnit(item);
   const parts = annotatableParts(item);
   const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
@@ -458,6 +475,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (moved === 'ajustes' && !(patch.annotations ?? item.annotations).length) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
     }
+    if (moved === 'ajustes') requireMusic(ctx, { ...item, annotations: patch.annotations ?? item.annotations }, 'revise');
     const scheduled = 'scheduled_at' in patch ? patch.scheduled_at : item.scheduled_at;
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
@@ -516,7 +534,7 @@ export function allowed(item: Item, working = false): Allowed {
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
     as_is: item.status === 'preproduccion' && item.spec !== null && !working && publishesPhotoAsIs(item),
-    music: carriesMusic(item) && item.status === 'preproduccion' && !working,
+    music: canChooseMusic(item) && !working,
   };
 }
 
@@ -548,6 +566,7 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item:
 
 /** Los temas de la biblioteca entre los que se elige la música de la pieza, sin los que ya no están en ella. */
 function musicChoices(ctx: Pick<Context, 'config' | 'store'>, item: Item): Music[] {
+  if ((item.status === 'revision' && hasRecordedVideo(item) && item.spec?.edit) || (item.iteration && canChooseMusic(item))) return sounds.music(ctx);
   const ids = [...new Set([...item.music_options, ...(item.music_id ? [item.music_id] : [])])];
   return ids.flatMap((id) => sounds.track(ctx, id) ?? []);
 }
@@ -632,7 +651,10 @@ export function runFinished(ctx: Context, job: Job): void {
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
-    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
+    const annotations = item.annotations.map(a => a.target === 'musica'
+      ? { ...a, text: ctx.store.getMusic(a.text)?.title ?? a.text }
+      : a);
+    ctx.store.addEvent(item.id, 'ajustes', annotationList(annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
   enter(ctx, item, 'revision');
@@ -937,6 +959,7 @@ export function attach(ctx: Context, id: string, asset: string, append: boolean)
 }
 
 export type Version = {
+  music_id?: string | null;
   /** Un copy y un primer comentario por canal activo de la pieza. */
   copies: ChannelCopy[];
   cta_word: string;
@@ -973,6 +996,7 @@ export async function recordVersion(
     updated = ctx.store.updateItem(item.id, {
       cta_word: version.cta_word,
       spec: version.spec,
+      ...(version.music_id !== undefined ? { music_id: version.music_id } : {}),
       assets,
       iteration,
     });

@@ -33,6 +33,9 @@ export type CompositionData = {
  * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
  */
 export type CompositionJob = {
+  /** Imagen de una versión anterior para cambiar solo la mezcla, sin pasar por HyperFrames. */
+  picture?: string;
+  mix?: import('./sounds.ts').AudioMix;
   fps: string;
   template: string;
   /** Los tokens del perfil dueño de la plantilla: sus colores y fuentes. */

@@ -6,6 +6,7 @@ import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
 import { mp4Index } from './mp4.ts';
@@ -276,6 +277,75 @@ export function mediaTools(config: Config): MediaTools {
   };
 }
 
+const amplitude = (db: number) => 10 ** (db / 20);
+const meter = 'ebur128=peak=sample:framelog=verbose';
+
+/** Agrupa palabras cercanas y deja que la cama se recupere en cada pausa larga y al cierre. */
+function envelope(job: CompositionJob, mix: AudioMix) {
+  const spans: { start: number; end: number }[] = [];
+  for (const { start, end } of job.data.edit?.words ?? []) {
+    const last = spans.at(-1);
+    if (last && start - last.end <= mix.pause) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  const speech = spans.map(({ start, end }) =>
+    `clip(min(1+(t-${start})/${mix.attack},1+(${end}-t)/${mix.release}),0,1)`);
+  return speech.length ? `volume='1-(1-${amplitude(mix.duckDb)})*min(1,${speech.join('+')})':eval=frame` : 'anull';
+}
+
+function levels(output: string) {
+  const summary = output.split('Summary:').at(-1)!;
+  const lufs = Number(/I:\s+(-?[\d.]+) LUFS/.exec(summary)?.[1]);
+  const peak = Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(summary)?.[1]);
+  if (!Number.isFinite(lufs) || !Number.isFinite(peak)) throw new Error('No se pudo medir la mezcla o el audio está en silencio.');
+  return { lufs, peak };
+}
+
+/** Una pista por entrada, también cuando se superponen. Normaliza sobre PCM y verifica el AAC decodificado. */
+async function mixVideo(config: Config, picture: string, job: CompositionJob, voice: string[], mix: AudioMix) {
+  const { duration } = job.data;
+  const temp = join(config.dataDir, 'cache', 'mezcla', randomUUID());
+  mkdirSync(temp, { recursive: true });
+  const pcm = join(temp, 'mezcla.wav');
+  const ffmpeg = async (...args: string[]) => {
+    const result = await run(config.ffmpegPath, ['-hide_banner', '-nostats', '-y', ...args], { signal: job.signal });
+    if (result.code !== 0) throw new Error(`Falló la mezcla de audio: ${result.output.slice(-800)}`);
+    return result.output;
+  };
+  try {
+    const format = 'aformat=sample_rates=48000:channel_layouts=stereo';
+    const inputs = [...voice, '-stream_loop', '-1', '-i', mix.music];
+    const filters = [
+      `[0:a:0]${format},highpass=f=${mix.highpass},apad,atrim=duration=${duration}[voice]`,
+      `[1:a:0]${format},atrim=duration=${duration},volume=${mix.bedDb}dB,${envelope(job, mix)},` +
+        `afade=t=in:d=${Math.min(duration, mix.fadeIn)},afade=t=out:st=${Math.max(0, duration - mix.fadeOut)}:d=${Math.min(duration, mix.fadeOut)}[bed]`,
+    ];
+    const tracks = ['[voice]', '[bed]'];
+    mix.effects.forEach(({ path, at }, i) => {
+      inputs.push('-i', path);
+      tracks.push(`[fx${i}]`);
+      filters.push(`[${i + 2}:a:0]${format},volume=${mix.effectDb}dB,adelay=${Math.round(at * 48000)}S:all=1[fx${i}]`);
+    });
+    filters.push(`${tracks.join('')}amix=inputs=${tracks.length}:duration=first:normalize=0,${meter}[mix]`);
+    const raw = levels(await ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_f32le', pcm));
+    let gain = mix.lufs - raw.lufs;
+    let ceiling = mix.peakDb;
+    for (let attempt = 0; ; attempt++) {
+      await ffmpeg('-i', picture, '-i', pcm, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+        '-af', `volume=${gain}dB,alimiter=limit=${amplitude(ceiling)}:level=false:latency=true,apad`,
+        '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE), '-movflags', '+faststart', job.path);
+      const { lufs, peak } = levels(await ffmpeg('-i', job.path, '-vn', '-af', meter, '-f', 'null', '-'));
+      if (Math.abs(lufs - mix.lufs) <= 1 && peak <= mix.peakDb) return;
+      if (attempt >= 3) throw new Error(`Mezcla fuera del objetivo del perfil: ${lufs} LUFS, pico ${peak} dBFS.`);
+      // El AAC puede aumentar los picos. Compensa el exceso medido y el redondeo del medidor.
+      if (peak > mix.peakDb) ceiling -= peak - mix.peakDb + 0.2;
+      gain += mix.lufs - lufs;
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 /** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan. */
 async function muxVideo(config: Config, picture: string, job: CompositionJob) {
   const source = job.footage ?? picture;
@@ -283,6 +353,7 @@ async function muxVideo(config: Config, picture: string, job: CompositionJob) {
   const input = audio
     ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]
     : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
+  if (job.mix) return mixVideo(config, picture, job, input, job.mix);
   const mixed = await run(
     config.ffmpegPath,
     [
@@ -347,6 +418,11 @@ export function videoComposer(config: Config): Composer {
 
   return async (job) => {
     mkdirSync(dirname(job.path), { recursive: true });
+    if (job.picture) {
+      await muxVideo(config, job.picture, job);
+      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
+      return { frames: [] };
+    }
     // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
     if (job.composition !== undefined) {
       const page = localGsap(
