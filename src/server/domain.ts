@@ -128,6 +128,10 @@ export type Spec = {
   rules?: AppliedRule[];
   guion?: Guion;
   composition?: string;
+  /** Lo que eligió el productor en la preproducción para cada función con opciones ejecutables. */
+  skill_proposals?: Partial<Record<SkillCategory, SkillProposal>>;
+  /** La selección de skills aprobada, una por función: revisión, boceto y producción parten de ella. */
+  skills?: SkillChoice[];
 };
 
 /**
@@ -181,6 +185,8 @@ export type Item = {
   voiceover: boolean;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
+  /** Las excepciones de esta pieza a las preferencias de skills del perfil: no cambian otras piezas. */
+  skill_overrides: SkillPreferences;
   created_at: string;
   updated_at: string;
 };
@@ -421,6 +427,8 @@ export type Allowed = {
   as_is: boolean;
   /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
   music: boolean;
+  /** Se cambian las skills de la pieza: es de video y está en preproducción. */
+  skills: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -432,6 +440,8 @@ export type ItemView = Item & {
   duration_range: Range | null;
   /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
   music_choices: Music[];
+  /** Las skills de la pieza por función: en preproducción, como quedarían al aprobar; después, las aprobadas. */
+  skills: SkillChoice[] | null;
   /** El nombre del perfil dueño. */
   owner: string;
   /** Solo en el detalle, para editar con las opciones del perfil dueño. */
@@ -2504,4 +2514,58 @@ export type SkillCatalogView = {
   categories: { id: string; label: string }[];
   capabilities: Omit<CapabilityAdapter, 'parameters'>[];
   options: CatalogOption[];
+};
+
+// La selección de skills de cada pieza de video (ADR 0004): preferencias por nivel y lo que queda por función.
+
+/** Los formatos con preferencias de skills propias: el reel, el motion y la story (de video), cada uno por su lado. */
+export const SKILL_FORMATS = ['reel', 'motion', 'story'] as const;
+export type SkillFormat = (typeof SKILL_FORMATS)[number];
+
+/**
+ * El formato con que la pieza elige sus skills, o null si no es de video. La story de video elige como story
+ * aunque se produzca como reel: cambiar una preferencia del reel no la toca.
+ */
+export const skillFormat = (item: MaterialOf): SkillFormat | null =>
+  durationKey(item) ? (item.format as SkillFormat) : null;
+
+/**
+ * Cómo se decide una función: `automatico` deja elegir al productor entre las opciones ejecutables según la
+ * idea, `fijo:<id>` usa esa opción del catálogo y `desactivado` omite la función.
+ */
+export type SkillMode = 'automatico' | 'desactivado' | `fijo:${string}`;
+export const isSkillMode = (value: unknown): value is SkillMode =>
+  value === 'automatico' || value === 'desactivado' || (typeof value === 'string' && /^fijo:[a-z0-9][a-z0-9-]*$/.test(value));
+
+/** Lo que dice un nivel de cada función. Una función que no nombra hereda del nivel siguiente. */
+export type SkillPreferences = Partial<Record<SkillCategory, SkillMode>>;
+
+/** Las preferencias de un perfil: por formato de video y, para cada red, por formato. */
+export type ProfileSkillPreferences = {
+  formats: Partial<Record<SkillFormat, SkillPreferences>>;
+  networks: Partial<Record<Network, Partial<Record<SkillFormat, SkillPreferences>>>>;
+};
+
+/** Quién decidió la función, de mayor a menor prioridad: la pieza, sus redes, el perfil dueño o el productor. */
+export type SkillSource = 'pieza' | 'red' | 'perfil' | 'productor';
+
+/** La opción que el productor eligió en la preproducción para una función, según la idea, y por qué. */
+export type SkillProposal = { option: string; reason: string };
+
+/**
+ * Lo que queda de una función en la pieza: su modo, de dónde sale, la opción con su versión, sus parámetros y sus
+ * instrucciones, y el motivo. Se guarda en el plan al aprobar y no cambia aunque cambie el catálogo.
+ */
+export type SkillChoice = {
+  category: SkillCategory;
+  mode: SkillMode;
+  source: SkillSource;
+  /** La opción del catálogo; null si la función queda fuera. */
+  option: string | null;
+  version: string;
+  parameters: Record<string, string>;
+  instructions: string;
+  reason: string;
+  /** Por qué la pieza no se aprueba así: una opción fija que el motor no ejecuta o redes que piden distinto. */
+  problem: string | null;
 };

@@ -304,6 +304,7 @@ test('la pieza dice qué permite su estado', async () => {
     approve: false,
     as_is: false,
     music: false,
+    skills: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
@@ -318,6 +319,7 @@ test('la pieza dice qué permite su estado', async () => {
     approve: false,
     as_is: false,
     music: false,
+    skills: false,
   });
 });
 

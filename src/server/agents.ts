@@ -67,6 +67,10 @@ import {
   normalizeGuion,
   SISTEMA_DE_DISENO,
   SISTEMA_DE_VIDEO,
+  type CatalogOption,
+  SKILL_CATEGORIES,
+  type SkillCategory,
+  skillFormat,
   normalizeNewItem,
   normalizePlan,
   onlyRecompose,
@@ -142,6 +146,7 @@ import {
   timedGraphics,
 } from './graficos.ts';
 import * as learnings from './learnings.ts';
+import { automaticMenu, catalogOptions, skillsBrief, validProposals } from './seleccion.ts';
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
@@ -485,12 +490,15 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
   const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
-  if (!bases.length && !skills.length) return '';
+  // Las skills del catálogo llegan solo elegidas: las que aprobó la persona en la preproducción de la pieza.
+  const chosen = item?.approved_at ? skillsBrief(item.spec?.skills ?? []) : '';
+  if (!bases.length && !skills.length && !chosen) return '';
   return [
     'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
     ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
     ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
-  ].join('\n\n');
+    chosen,
+  ].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -2494,6 +2502,60 @@ async function proposeMusic(run: Run, item: Item, spec: Spec, seconds: number | 
   return proposedMusic(answers[answers.length - 1]?.music, library, count);
 }
 
+/** El esquema de la elección de skills: por función, una opción de su menú y el motivo. */
+const skillsSchema = (menu: Partial<Record<SkillCategory, CatalogOption[]>>) => ({
+  type: 'object',
+  properties: {
+    skills: {
+      type: 'object',
+      properties: Object.fromEntries(Object.entries(menu).map(([category, options]) => [category, {
+        type: 'object',
+        properties: { option: { type: 'string', enum: (options ?? []).map((option) => option.id) }, reason: { type: 'string', minLength: 1 } },
+        required: ['option', 'reason'],
+        additionalProperties: false,
+      }])),
+      required: Object.keys(menu),
+      additionalProperties: false,
+    },
+  },
+  required: ['skills'],
+  additionalProperties: false,
+});
+
+/**
+ * El productor elige en la misma preproducción una skill por función según la idea, entre las que el motor ejecuta
+ * en el formato, y dice por qué. Ve solo la descripción de cada opción: las instrucciones llegan al aprobar. Elige
+ * en todas las funciones con opciones, para que la persona pueda pasar una a automático sin pedir otra preproducción.
+ * Sin opciones ejecutables no hay pregunta.
+ */
+async function proposeSkills(run: Run, item: Item, spec: Spec): Promise<Spec> {
+  const format = skillFormat(item);
+  const menu = format ? automaticMenu(catalogOptions(run.ctx), format) : {};
+  if (!format || !Object.keys(menu).length) return spec;
+  const text = spec.guion ? spec.guion.beats.map((beat) => beat.text).join(' ') : spec.script;
+  const prompt = [
+    `Elige las skills de video de la pieza «${item.title}» (${format}): una opción por función, la que mejor sirva a su idea, y explica en reason por qué en una frase para la persona que aprueba.`,
+    `Mensaje: ${item.message || 'sin mensaje'}`,
+    text ? `Guion: ${text}` : '',
+    Object.entries(menu).map(([category, options]) =>
+      `${SKILL_CATEGORIES[category as SkillCategory]} (${category}):\n${(options ?? []).map((option) => `- ${option.id}: ${option.description}`).join('\n')}`,
+    ).join('\n\n'),
+    'Responde en skills un objeto con cada función y su opción por id.',
+  ].filter(Boolean).join('\n\n');
+  const schema = skillsSchema(menu);
+  const { answers } = await askChecked<{ skills?: unknown }>(run, {
+    prompt: withContract(prompt, schema),
+    schema,
+    failure: 'Las skills elegidas no sirven',
+    check: (output) => {
+      const missing = Object.keys(menu).filter((category) => !(category in validProposals(output?.skills, menu)));
+      return missing.length ? [`Elige una opción de su lista y su motivo en: ${missing.join(', ')}.`] : [];
+    },
+  });
+  // Lo que sirva de la última respuesta: una función sin elección lo dice en la pieza y la persona puede fijarla.
+  return { ...spec, skill_proposals: validProposals(answers[answers.length - 1]?.skills, menu) };
+}
+
 /** La duración de una pieza para elegir su música: la objetivo, la del guion o la del video grabado. */
 function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number | null {
   if (item.target_seconds) return item.target_seconds;
@@ -2513,19 +2575,19 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     const { transcript } = await prepareFootage(run, item);
     const output = await askEdit(run, item, transcript, false);
     const edit = normalizePlan(output, transcript);
-    const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) };
+    const spec = await proposeSkills(run, item, { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) });
     const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
     return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
   }
   const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
   const { guion } = output;
-  const spec: Spec = {
+  const spec = await proposeSkills(run, item, {
     template: output.template ?? '',
     slides: [...output.slides],
     script: output.script ?? '',
     rules: appliedRules(output.rules),
     ...(guion ? { guion } : {}),
-  };
+  });
   const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
   return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
 }
@@ -2963,7 +3025,7 @@ async function planPiece(run: Run): Promise<void> {
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   const planned: Item = { ...item, ...fields };
-  const spec = plannedSpec(output, material.need);
+  const spec = await proposeSkills(run, planned, plannedSpec(output, material.need));
   const music = await proposeMusic(run, planned, spec, material.need === 'video' ? material.transcript.duration : null);
   lifecycle.recordPiecePlan(
     ctx,

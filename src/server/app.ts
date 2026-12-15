@@ -7,6 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import { catalog, catalogExample } from './catalogo.ts';
+import { catalogOptions, parsePreferences } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -256,6 +257,15 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
+  // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
+  app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
+  app.put('/api/profiles/:id/skills', async (c) => {
+    const profile = profileOf(c).id;
+    const preferences = parsePreferences(catalogOptions(ctx), await c.req.json().catch(() => null));
+    if (typeof preferences === 'string') return c.json({ error: preferences }, 400);
+    store.setSkillPreferences(profile, preferences);
+    return c.json(store.getSkillPreferences(profile));
+  });
   app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
@@ -539,6 +549,12 @@ export function createApp(ctx: Context): Hono {
     const { music_id } = (await c.req.json()) as { music_id?: unknown };
     if (typeof music_id !== 'string') return c.json({ error: 'Falta el tema elegido.' }, 400);
     return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
+  });
+
+  // Una excepción de skills solo para esta pieza; `mode` null la devuelve a lo que hereda.
+  app.put('/api/items/:id/skills', async (c) => {
+    const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
+    return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
   });
 
   app.post('/api/items/:id/sketch', async (c) =>
