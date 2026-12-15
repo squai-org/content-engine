@@ -1,0 +1,59 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Templates",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Vista previa editorial"
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "editorial.html",
+   "level": 1
+  }
+ },
+ {
+  "see": {
+   "text": "láminas de muestra"
+  }
+ },
+ {
+  "shot": "templates/01-diseno.png"
+ },
+ {
+  "click": {
+   "role": "tab",
+   "name": "Código",
+   "exact": true
+  }
+ },
+ {
+  "aria": "templates/02-codigo.aria.txt"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Volver",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Templates",
+   "level": 1
+  }
+ }
+]

@@ -1,0 +1,12 @@
+{
+  "copies": [{ "channel": "squai/instagram", "copy": "Tesis directa.\n\nLista de espera en el perfil.", "first_comment": "" }],
+  "cta_word": "LISTA",
+  "template": "editorial.html",
+  "slides": [
+    { "kicker": "Anti-humo", "title": "La IA no piensa por ti", "body": "Genera volumen." },
+    { "kicker": "Anti-humo", "title": "Qué delegar", "body": "Genera volumen." },
+    { "kicker": "Anti-humo", "title": "Cómo empezar", "body": "Genera volumen." },
+    { "kicker": "Anti-humo", "title": "Qué hace Squai", "body": "Genera volumen." }
+  ],
+  "script": ""
+}

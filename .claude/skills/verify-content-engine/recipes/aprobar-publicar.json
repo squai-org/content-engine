@@ -1,0 +1,161 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Calendario",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Nueva idea",
+   "exact": true
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Idea",
+   "exact": true,
+   "value": "Verify publicar"
+  }
+ },
+ {
+  "select": {
+   "role": "combobox",
+   "name": "Formato",
+   "value": "carrusel"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Crear idea",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "text": "En revisión",
+   "exact": true,
+   "within": {
+    "role": "banner"
+   }
+  },
+  "timeout": 90000
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Siguiente libre",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Aprobar",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Programada",
+   "exact": true,
+   "within": {
+    "role": "banner"
+   }
+  }
+ },
+ {
+  "aria": "aprobar-publicar/01-programada.aria.txt"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Volver a revisión",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "En revisión",
+   "exact": true,
+   "within": {
+    "role": "banner"
+   }
+  }
+ },
+ {
+  "confirm": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Publicar ahora",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Reintentar",
+   "within": {
+    "role": "dialog"
+   }
+  },
+  "timeout": 60000
+ },
+ {
+  "see": {
+   "text": "Error: fetch failed",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "aria": "aprobar-publicar/02-error.aria.txt"
+ },
+ {
+  "shot": "aprobar-publicar/02-error.png"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Reintentar",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "gone": {
+   "role": "button",
+   "name": "Reintentar",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "aria": "aprobar-publicar/03-reintento.aria.txt"
+ }
+]

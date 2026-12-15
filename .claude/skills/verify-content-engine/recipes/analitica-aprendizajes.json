@@ -1,0 +1,46 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Analítica",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Informes semanales",
+   "level": 2
+  }
+ },
+ {
+  "see": {
+   "text": "fetch failed"
+  }
+ },
+ {
+  "aria": "analitica/01-sin-instagram.aria.txt"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Aprendizajes",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "No hay aprendizajes pendientes."
+  }
+ },
+ {
+  "aria": "aprendizajes/01-vacio.aria.txt"
+ }
+]

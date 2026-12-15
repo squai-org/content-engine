@@ -1,0 +1,119 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Nueva idea",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "dialog"
+  }
+ },
+ {
+  "see": {
+   "text": "Perfil dueño"
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Idea",
+   "exact": true,
+   "value": "Verify: idea desde el calendario"
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Mensaje a transmitir",
+   "value": "Pieza creada por el arnés de verificación"
+  }
+ },
+ {
+  "select": {
+   "role": "combobox",
+   "name": "Formato",
+   "value": "carrusel"
+  }
+ },
+ {
+  "shot": "crear-idea/01-formulario.png"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Crear idea",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Eliminar",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Ver registros",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "aria": "crear-idea/02-pieza-creada.aria.txt"
+ },
+ {
+  "shot": "crear-idea/02-pieza-creada.png"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Cerrar",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "gone": {
+   "role": "dialog"
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Verify: idea desde el calendario"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Revisión",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Verify: idea desde el calendario"
+  }
+ },
+ {
+  "aria": "crear-idea/03-revision.aria.txt"
+ },
+ {
+  "shot": "crear-idea/03-revision.png"
+ }
+]

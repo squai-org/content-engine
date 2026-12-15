@@ -1,0 +1,126 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Automatización",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Aprobar preproducción"
+  }
+ },
+ {
+  "click": {
+   "role": "checkbox",
+   "nth": 3,
+   "within": {
+    "role": "main"
+   }
+  }
+ },
+ {
+  "wait": 800
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Calendario",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Nueva idea",
+   "exact": true
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Idea",
+   "exact": true,
+   "value": "Verify preproduccion"
+  }
+ },
+ {
+  "select": {
+   "role": "combobox",
+   "name": "Formato",
+   "value": "carrusel"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Crear idea",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Aprobar preproducción",
+   "within": {
+    "role": "contentinfo"
+   }
+  },
+  "timeout": 60000
+ },
+ {
+  "see": {
+   "role": "textbox",
+   "name": "title de la lámina 1",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "title de la lámina 1",
+   "value": "Título corregido a mano"
+  }
+ },
+ {
+  "aria": "preproduccion/01-preproduccion.aria.txt"
+ },
+ {
+  "shot": "preproduccion/01-preproduccion.png"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Aprobar preproducción",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "En revisión",
+   "within": {
+    "role": "dialog"
+   }
+  },
+  "timeout": 90000
+ },
+ {
+  "aria": "preproduccion/02-revision.aria.txt"
+ },
+ {
+  "shot": "preproduccion/02-revision.png"
+ }
+]

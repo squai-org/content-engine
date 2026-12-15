@@ -1,0 +1,65 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Sonidos",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Música",
+   "level": 2
+  }
+ },
+ {
+  "upload": {
+   "css": "input[type=file][accept*='audio']",
+   "files": [
+    ".claude/skills/verify-content-engine/samples/tema.wav"
+   ]
+  }
+ },
+ {
+  "see": {
+   "role": "textbox",
+   "name": "Título",
+   "exact": true
+  },
+  "timeout": 20000
+ },
+ {
+  "aria": "sonidos/01-subido.aria.txt"
+ },
+ {
+  "goto": "/"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Sonidos",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "role": "textbox",
+   "name": "Título",
+   "exact": true
+  }
+ },
+ {
+  "aria": "sonidos/02-tras-recargar.aria.txt"
+ },
+ {
+  "shot": "sonidos/02-tras-recargar.png"
+ }
+]

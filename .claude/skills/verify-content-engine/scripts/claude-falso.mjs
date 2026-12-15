@@ -1,0 +1,26 @@
+#!/usr/bin/env node
+// `claude` falso del arnés de verificación: responde con la respuesta guardada del agente
+// (respuestas/<agente>.json) en el mismo stream-json que el CLI real. Sin respuesta guardada, el
+// resultado es un error que nombra al agente. Solo se usa con `launch --agentes-falsos`.
+import { existsSync, readFileSync } from 'node:fs';
+
+const args = process.argv.slice(2);
+const agent = args[args.indexOf('--agent') + 1] ?? '';
+const file = new URL(`./respuestas/${agent}.json`, import.meta.url);
+const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+
+line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
+if (!existsSync(file)) {
+  line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
+    result: `claude falso: no hay respuesta guardada para el agente ${agent}` });
+} else {
+  const answer = JSON.parse(readFileSync(file, 'utf8'));
+  // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
+  if (typeof answer.cta_word === 'string' && answer.cta_word) {
+    answer.cta_word += Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
+  }
+  line({ type: 'assistant', message: { content: [{ type: 'text', text: `claude falso: respuesta guardada de ${agent}` }] }, session_id: 'verify' });
+  line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
+    result: 'Respuesta guardada.', structured_output: answer });
+}

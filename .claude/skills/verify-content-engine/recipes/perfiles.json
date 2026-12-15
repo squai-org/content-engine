@@ -1,0 +1,99 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Perfiles",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Nuevo perfil",
+   "exact": true
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Nombre",
+   "exact": true,
+   "value": "Verify Ana"
+  }
+ },
+ {
+  "click": {
+   "role": "tab",
+   "name": "Persona",
+   "exact": true
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Crear perfil",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Verify Ana",
+   "level": 1
+  }
+ },
+ {
+  "click": {
+   "role": "tab",
+   "name": "Canales",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Canales",
+   "level": 2
+  }
+ },
+ {
+  "aria": "perfiles/01-canales.aria.txt"
+ },
+ {
+  "click": {
+   "role": "tab",
+   "name": "Taxonomía",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "role": "heading",
+   "name": "Planificación",
+   "level": 2
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Volver a Perfiles"
+  }
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Verify Ana"
+  }
+ },
+ {
+  "aria": "perfiles/02-lista.aria.txt"
+ },
+ {
+  "shot": "perfiles/02-lista.png"
+ }
+]

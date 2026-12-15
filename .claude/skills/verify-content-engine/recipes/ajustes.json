@@ -1,0 +1,47 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Ajustes",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Client ID",
+   "nth": 0,
+   "value": "verify-client-id"
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Client Secret",
+   "nth": 0,
+   "value": "verify-client-secret"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Guardar",
+   "exact": true,
+   "nth": 0
+  }
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "aria": "ajustes/01-guardado.aria.txt"
+ },
+ {
+  "shot": "ajustes/01-guardado.png"
+ }
+]

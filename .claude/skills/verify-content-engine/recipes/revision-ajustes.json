@@ -1,0 +1,113 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Calendario",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Nueva idea",
+   "exact": true
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Idea",
+   "exact": true,
+   "value": "Verify ajustes"
+  }
+ },
+ {
+  "select": {
+   "role": "combobox",
+   "name": "Formato",
+   "value": "carrusel"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Crear idea",
+   "exact": true
+  }
+ },
+ {
+  "see": {
+   "text": "En revisión",
+   "within": {
+    "role": "dialog"
+   }
+  },
+  "timeout": 90000
+ },
+ {
+  "see": {
+   "text": "Versión 1",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "shot": "revision-ajustes/01-revision-v1.png"
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "General",
+   "exact": true,
+   "value": "Más corto y directo"
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Pedir ajustes",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "El agente está trabajando en esta pieza.",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Versión 2",
+   "within": {
+    "role": "dialog"
+   }
+  },
+  "timeout": 90000
+ },
+ {
+  "see": {
+   "role": "button",
+   "name": "Aplicar ajustes revisor",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "aria": "revision-ajustes/02-revision-v2.aria.txt"
+ },
+ {
+  "shot": "revision-ajustes/02-revision-v2.png"
+ }
+]

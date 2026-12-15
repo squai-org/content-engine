@@ -1,0 +1,7 @@
+[
+  { "login": true },
+  { "click": { "role": "button", "name": "Automatización", "exact": true } },
+  { "see": { "role": "heading", "name": "Agentes automáticos" } },
+  { "aria": "automatizacion/01-vista.aria.txt" },
+  { "shot": "automatizacion/01-vista.png" }
+]

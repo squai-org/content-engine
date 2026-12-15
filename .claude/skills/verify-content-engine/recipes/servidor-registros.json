@@ -1,0 +1,45 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Servidor",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Procesador"
+  }
+ },
+ {
+  "shot": "servidor/01-maquina.png"
+ },
+ {
+  "click": {
+   "role": "tab",
+   "name": "Registros",
+   "exact": true
+  }
+ },
+ {
+  "fill": {
+   "role": "textbox",
+   "name": "Texto",
+   "exact": true,
+   "value": "arranque"
+  }
+ },
+ {
+  "see": {
+   "text": "Servidor iniciado en el commit"
+  }
+ },
+ {
+  "aria": "servidor/02-registros.aria.txt"
+ }
+]

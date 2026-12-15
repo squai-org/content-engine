@@ -1,0 +1,14 @@
+[
+  { "login": true },
+  { "click": { "role": "button", "name": "Documentos", "exact": true } },
+  { "see": { "role": "heading", "name": "Documentos", "level": 1 } },
+  { "click": { "role": "button", "name": "voz-y-tono", "exact": true } },
+  { "click": { "role": "tab", "name": "Markdown", "exact": true } },
+  { "fill": { "css": "textarea.editor", "value": "# Voz y tono\n\nEditado por el arnés de verificación.\n" } },
+  { "see": { "role": "button", "name": "Guardar", "exact": true } },
+  { "click": { "role": "button", "name": "Guardar", "exact": true } },
+  { "see": { "role": "button", "name": "Guardado", "exact": true } },
+  { "click": { "role": "button", "name": "Historial", "exact": true } },
+  { "aria": "documentos/01-historial.aria.txt" },
+  { "shot": "documentos/01-historial.png" }
+]

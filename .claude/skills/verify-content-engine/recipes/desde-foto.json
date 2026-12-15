@@ -1,0 +1,51 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Calendario",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "upload": {
+   "css": "input[type=file][accept*='.jpg']",
+   "files": [
+    ".claude/skills/verify-content-engine/samples/foto.jpg"
+   ]
+  }
+ },
+ {
+  "see": {
+   "role": "dialog"
+  },
+  "timeout": 20000
+ },
+ {
+  "see": {
+   "role": "img",
+   "name": "Foto de fondo",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Preproducción",
+   "within": {
+    "role": "dialog"
+   }
+  }
+ },
+ {
+  "aria": "desde-foto/01-pieza.aria.txt"
+ },
+ {
+  "shot": "desde-foto/01-pieza.png"
+ }
+]
