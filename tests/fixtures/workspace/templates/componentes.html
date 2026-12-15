@@ -40,6 +40,13 @@
     "cta": { "campos": { "text": "texto", "x": "numero", "y": "numero" }, "caja": [400, 110], "acento": "principal", "iconos": ["tap"] },
     "lockup": { "campos": { "x": "numero", "y": "numero", "w": "numero=240" } }
   },
+  "muestra": [
+    { "kind": "lockup", "x": 220, "y": 340, "from": 0, "to": 6 },
+    { "kind": "chip", "text": "Subtítulos", "x": 540, "y": 520, "from": 6, "to": 11, "variant": "soft" },
+    { "kind": "sticker", "icon": "bulb", "x": 780, "y": 760, "size": 160, "from": 12, "to": 17, "anim": "glow", "accent": "secundario" },
+    { "kind": "note", "text": "una nota a mano", "x": 400, "y": 760, "from": 18, "to": 22 },
+    { "kind": "cta", "text": "Escribe tu palabra", "x": 540, "y": 1000, "from": 22, "to": 24 }
+  ],
   "fuentes": [
     { "familia": "Familjen Grotesk", "archivo": "familjen-grotesk-latin-700-normal.woff2", "peso": 700 },
     { "familia": "Atkinson Hyperlegible Next", "archivo": "atkinson-hyperlegible-next-latin-700-normal.woff2", "peso": 700 },
@@ -368,13 +375,12 @@ const KINDS = {
 
   lockup(el, seed) {
     const logo = document.getElementById("lockup").content.querySelector("svg");
+    if (!logo) return;
     const parts = shell(el, "lockup", `<div class="box"></div>`);
-    if (logo) {
-      const copy = logo.cloneNode(true);
-      copy.removeAttribute("id");
-      copy.style.width = `${el.w}px`;
-      parts.pop.querySelector(".box").append(copy);
-    }
+    const copy = logo.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.style.width = `${el.w}px`;
+    parts.pop.querySelector(".box").append(copy);
     idle(parts, el, seed, { bob: 0, sway: 1 });
     popInOut(parts.pop, el, { ease: "back.out(1.7)" });
   },

@@ -123,7 +123,7 @@ test('una idea con un formato sin template en su perfil dueño se descarta, y el
   await plan(ctx);
 
   const anaPrompt = plans.find((entry) => entry.profile === ana)?.prompt ?? '';
-  assert.match(anaPrompt, /\nFormatos: motion \(video animado[^\n]+\)\.\n/);
+  assert.match(anaPrompt, /\nFormatos: reel \([^)]+\), motion \(video animado[^\n]+\)\.\n/);
   assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Post de squai', `Motion de ${ana}`, 'Motion de squai'].sort());
   const job = ctx.store.listJobs().find((entry) => entry.action === 'plan');
   const discarded = ctx.store.listJobEvents(job?.id as string).find((event) => event.name === 'Ideas descartadas de Ana');

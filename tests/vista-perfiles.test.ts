@@ -49,6 +49,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
     'research.md',
     'sistema-de-diseno.md',
     'sistema-de-video.md',
+    'templates/componentes.html',
     'templates/reel-marco.html',
     'voz-y-tono.md',
   ]);

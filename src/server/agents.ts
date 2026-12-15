@@ -1465,10 +1465,9 @@ const graphicsOnly = (annotations: Annotation[]): boolean =>
 function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): EditProposal {
   const asked = new Set(item.annotations.map((annotation) => annotation.target));
   const answered = Array.isArray(output.graphics) ? output.graphics : [];
-  const graphics = withBoxes(previous).graphics.flatMap((graphic, index) => {
-    if (!asked.has(index + 1)) return [graphic];
-    return [answered[index] ?? graphic];
-  });
+  const graphics = withBoxes(previous).graphics.map((graphic, index) =>
+    asked.has(index + 1) ? answered[index] ?? graphic : graphic,
+  );
   return {
     ...output,
     trim: previous.trim,
@@ -1515,6 +1514,13 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     : plan;
   const planning = footagePlanning(ctx, item, output.template ?? '');
   const { template, library, rules } = planning;
+  // Las reglas, los SVG o la biblioteca pueden haber cambiado desde la preproducción.
+  if (approved) {
+    const problems = graphicsViolations(approved.graphics, library, rules, {
+      catalog: planning.catalog, words: transcript.words.length, said: saidIn(item, transcript),
+    });
+    if (problems.length) throw new FinalError(`El plan aprobado ya no es válido: ${problems.join(' ')}`);
+  }
   const previous = item.spec?.edit;
   const scoped = revising && previous?.graphics && graphicsOnly(item.annotations);
   const changed = new Set(item.annotations.map(({ target }) => target));
@@ -1523,7 +1529,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     const graphics = next.graphics.map((graphic, index) => changed.has(index + 1) ? graphic : previous.graphics[index]);
     return { ...next, graphics };
   };
-  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript), library);
+  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript), planning);
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
   const read = (path: string) => owner(ctx, item).videoAsset(path);
@@ -1640,10 +1646,15 @@ type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]
  * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
  * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
  */
-async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, library: ComponentLibrary): Promise<PlacedPlan> {
+async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules }: FootagePlanning): Promise<PlacedPlan> {
   const { ctx } = run;
-  const boxes = Object.fromEntries(Object.entries(library.kinds).flatMap(([kind, spec]) => (spec.box ? [[kind, spec.box]] : [])));
-  const elements = placeables(transcript, plan, boxes);
+  const elements = placeables(transcript, plan, graphic => {
+    const { box, sticker, fields } = library.kinds[graphic.kind];
+    if (!box || !sticker) return box;
+    const width = Math.ceil(Number(graphic[sticker] ?? fields[sticker].fallback) * rules.sticker.factor);
+    return { w: Math.max(box.w, width), h: Math.max(box.h, width) };
+  });
+  if (!elements.length) return { plan, elements, frames: [] };
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
@@ -1735,6 +1746,7 @@ async function footageLook(
   const { ctx } = run;
   const { plan, elements } = placement;
   const first = { assets: (await draw(plan)(files)).assets, plan };
+  if (!elements.length) return first;
   return visualPass<FootageLook, typeof first>(run, item, first, {
     ask: async () => {
       const folder = join(ctx.config.dataDir, 'cache', 'revision-visual', randomUUID());

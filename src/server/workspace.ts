@@ -621,8 +621,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
 
     /**
-     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel pide
-     * la de video grabado; el motion, un marco. El texto no lleva plantilla.
+     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El motion pide
+     * un marco. Texto, reel y story de foto se planifican sin plantilla de diseño.
      */
     function missingTemplates(): MissingTemplate[] {
       // La story de foto no usa plantilla: el productor compone el texto sobre la foto.

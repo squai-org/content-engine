@@ -184,15 +184,6 @@ const PLAYER = `
 const SAMPLE_WORDS =
   'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van gráficos, íconos y personajes.';
 
-/** Los gráficos de la muestra del reel grabado, anclados a las palabras de la muestra. */
-const SAMPLE_GRAPHICS = [
-  { kind: 'lockup', x: 220, y: 340, from: 0, to: 6 },
-  { kind: 'chip', text: 'Subtítulos', x: 540, y: 520, from: 6, to: 11, variant: 'soft' },
-  { kind: 'sticker', icon: 'bulb', x: 780, y: 760, size: 160, from: 12, to: 17, anim: 'glow', accent: 'secundario' },
-  { kind: 'note', text: 'una nota a mano', x: 400, y: 760, from: 18, to: 22 },
-  { kind: 'cta', text: 'Escribe tu palabra', x: 540, y: 1000, from: 22, to: 25 },
-];
-
 /** La muestra del reel grabado: palabras de ejemplo, sus subtítulos y gráficos de la biblioteca de la plantilla. */
 function sampleFootage(engines: Engines, template: Template, service: string): Footage {
   const words = SAMPLE_WORDS.split(' ').map((text, index) => ({
@@ -201,8 +192,8 @@ function sampleFootage(engines: Engines, template: Template, service: string): F
     end: 0.2 + index * 0.42 + 0.38,
   }));
   const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
-  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], emphasis: [6, 17], graphics: SAMPLE_GRAPHICS };
   const library = componentLibrary(template.html);
+  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], emphasis: [6, 17], graphics: library.sample };
   const rules = graphicsRules(engines.workspace.values(SISTEMA_DE_VIDEO), service);
   const graphics = graphicsData(library, rules, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
   return { ...buildEdit(transcript, plan), start: 0, graphics };

@@ -9,8 +9,13 @@ test('130 instala biblioteca, catálogo y skill, y restaura la edición anterior
   const files = ctx.workspace.profile('squai');
   files.write('templates', 'video-hyperframes.html', 'personalizada', 'archivos');
   files.write('skills', 'edicion-video', 'anterior', 'archivos');
+  const before = files.read('bases', 'sistema-de-video.md')!;
+  files.write('bases', 'sistema-de-video.md', before + '\nMi regla personalizada.\n', 'archivos');
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 130));
   assert.equal(files.read('templates', 'video-hyperframes.html'), null);
+  const updated = files.read('bases', 'sistema-de-video.md')!;
+  assert.doesNotMatch(updated, /Una animación cada 5 a 8 segundos/);
+  assert.match(updated, /Mi regla personalizada/);
   assert.equal(files.read('skills', 'edicion-video'), null);
   assert.match(files.read('templates', 'componentes.html')!, /<svg id="logo"/);
   assert.ok(files.read('skills', 'graficos-sobre-video'));

@@ -121,3 +121,14 @@ test('el sticker de un ícono de línea: silueta de papel con margen, sombra des
   assert.doesNotMatch(sticker, /fill="black"|clipPath/);
   assert.match(sticker, /viewBox="-3\.25 -3\.25 16\.50 16\.50"/);
 });
+
+test('rechaza gráficos vacíos, nombres heredados y stickers sin ancho', () => {
+  assert.match(graphicsViolations([], library, rules(), context()).join(' '), /al menos un gráfico/);
+  const invalid = [
+    { kind: 'constructor', from: 1, to: 2 },
+    { kind: 'sticker', icon: 'bulb', size: -1, x: 540, y: 500, from: 1, to: 2 },
+  ];
+  const problems = graphicsViolations(invalid, library, rules(), context()).join(' ');
+  assert.match(problems, /«constructor»/);
+  assert.match(problems, /ancho positivo/);
+});

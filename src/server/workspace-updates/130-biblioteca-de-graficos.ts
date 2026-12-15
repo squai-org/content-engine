@@ -15,6 +15,24 @@ export function initialComponents(id: string): string {
 const assets = new URL('../../../assets/', import.meta.url);
 const rename = (text: string) => text.replaceAll('edicion-video', 'graficos-sobre-video').replaceAll('video-hyperframes.html', 'componentes.html');
 
+// Solo se retiran las líneas originales de la guía anterior. Se conservan las modificaciones de cada perfil.
+const previous = readFileSync(new URL('./assets/130-video-grabado-anterior.md', import.meta.url), 'utf8').trim().split(/\r?\n/);
+function videoGuide(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf('## Video grabado');
+  if (start < 0) return rename(lines.join('\n'));
+  const next = lines.findIndex((line, index) => index > start && line.startsWith('## '));
+  const end = next < 0 ? lines.length : next;
+  const section = lines.slice(start + 1, end);
+  const kept = section.filter(line => !line || line.startsWith('| Elemento') || line.startsWith('| ---') || !previous.includes(line));
+  if (kept.length === section.length) return rename(lines.join('\n'));
+  const customTable = kept.some(line => line.startsWith('| ') && !previous.includes(line));
+  const custom = kept.filter(line => customTable || !previous.includes(line));
+  const guide = 'El productor combina los componentes de `componentes.html` según la skill `graficos-sobre-video` y el bloque de valores del perfil. Se conserva la voz original.';
+  lines.splice(start + 1, section.length, '', guide, '', ...custom);
+  return rename(lines.join('\n'));
+}
+
 export const bibliotecaDeGraficos: WorkspaceUpdate = {
   number: 130,
   title: 'Biblioteca de componentes y gráficos sobre video',
@@ -22,7 +40,7 @@ export const bibliotecaDeGraficos: WorkspaceUpdate = {
     for (const { id } of profiles) {
       const dir = profileDir(id);
       const video = dir + '/sistema-de-video.md';
-      write(video, addValues(rename(read(video) ?? '# Sistema de video\n').replace(/\r\n/g, '\n'), GRAPHICS_VALUES));
+      write(video, addValues(videoGuide(read(video) ?? '# Sistema de video\n'), GRAPHICS_VALUES));
       const design = dir + '/sistema-de-diseno.md';
       const text = read(design);
       if (text && rename(text) !== text) write(design, rename(text));

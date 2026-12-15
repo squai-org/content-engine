@@ -1838,12 +1838,12 @@ export const graphicElement = (index: number) => `grafico-${index + 1}`;
  * Los gráficos del plan que se ubican, en orden de aparición: los de los tipos que declaran un rectángulo
  * mínimo (\`boxes\`, por tipo) y que quedan dentro del corte.
  */
-export function placeables(transcript: Transcript, plan: EditPlan, boxes: Record<string, { w: number; h: number }>): Placeable[] {
+export function placeables(transcript: Transcript, plan: EditPlan, boxes: (graphic: Graphic) => { w: number; h: number } | undefined): Placeable[] {
   const { start, end } = plan.trim;
   const clock = wordClock(transcript, plan);
   return plan.graphics
     .flatMap((graphic, index): Placeable[] => {
-      const min = boxes[graphic.kind];
+      const min = boxes(graphic);
       if (!min) return [];
       const from = round(start + Math.max(0, clock(Number(graphic.from) || 0)));
       const to = round(Math.min(end, start + clock(Number(graphic.to) || 0, 'end')));

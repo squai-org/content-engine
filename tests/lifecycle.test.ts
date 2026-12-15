@@ -231,7 +231,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
     trim: { start: 0.5, end: 15 },
     fixes: [{ from: 11, to: 12, text: 'el agente' }],
     emphasis: [4],
-      graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
+    graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
     learning: '',
   };
   const { ctx } = setup(async () => structuredClone(edit));

@@ -25,7 +25,7 @@ export type Field = { type: FieldType; optional: boolean; fallback?: unknown; op
 export type ComponentKind = { fields: Record<string, Field>; box?: { w: number; h: number }; sticker?: string; accent?: string; icons: string[] };
 export type ComponentFont = { family: string; file: string; weight: number };
 /** La biblioteca de componentes: los campos de todo gráfico, cada tipo y las fuentes que usa la plantilla. */
-export type ComponentLibrary = { common: Record<string, Field>; kinds: Record<string, ComponentKind>; fonts: ComponentFont[] };
+export type ComponentLibrary = { common: Record<string, Field>; kinds: Record<string, ComponentKind>; fonts: ComponentFont[]; sample: Graphic[] };
 
 const DECLARATION = /<script\b[^>]*\bid="componentes"[^>]*>([\s\S]*?)<\/script>/i;
 const FIELD = /^(texto|numero|si-no|palabra|palabras|icono|personaje|opcion:([a-z0-9-]+(?:\|[a-z0-9-]+)*))(\?|=(.*))?$/;
@@ -65,7 +65,7 @@ const pair = (value: unknown): { w: number; h: number } | undefined =>
 export function componentLibrary(html: string): ComponentLibrary {
   const block = DECLARATION.exec(html)?.[1];
   if (!block) throw new Error('La plantilla del reel grabado no declara su biblioteca de componentes (#componentes).');
-  let raw: { comunes?: Record<string, unknown>; tipos?: Record<string, Record<string, unknown>>; fuentes?: Record<string, unknown>[] };
+  let raw: { muestra?: Graphic[]; comunes?: Record<string, unknown>; tipos?: Record<string, Record<string, unknown>>; fuentes?: Record<string, unknown>[] };
   try {
     raw = JSON.parse(block);
   } catch (error) {
@@ -93,7 +93,7 @@ export function componentLibrary(html: string): ComponentLibrary {
       ? [{ family: font.familia, file: font.archivo, weight: Number(font.peso) || 400 }]
       : [],
   );
-  return { common, kinds, fonts };
+  return { common, kinds, fonts, sample: raw.muestra ?? [] };
 }
 
 /** Las reglas de los gráficos de una pieza, leídas del bloque de valores del sistema de video de su perfil. */
@@ -141,6 +141,7 @@ const normalized = (text: string) => withoutAccents(text).toLowerCase();
 /** Por qué no sirve cada gráfico del plan; vacío si todos sirven. */
 export function graphicsViolations(graphics: unknown[], library: ComponentLibrary, rules: GraphicsRules, context: PlanContext): string[] {
   const problems: string[] = [];
+  if (!graphics.length) return ['El plan debe incluir al menos un gráfico.'];
   const safe = context.safe ?? SAFE_ZONE;
   const icons = new Set(context.catalog.icons);
   const characters = new Set(context.catalog.characters);
@@ -150,13 +151,13 @@ export function graphicsViolations(graphics: unknown[], library: ComponentLibrar
     const number = index + 1;
     if (!isRecord(graphic)) return problems.push(`El gráfico ${number} no es un objeto.`);
     const kind = library.kinds[String(graphic.kind)];
-    if (!kind) {
+    if (!Object.hasOwn(library.kinds, String(graphic.kind)) || !kind) {
       return problems.push(`El gráfico ${number} es de tipo «${String(graphic.kind)}», que la biblioteca de componentes no declara: usa uno de ${kindNames.join(', ')}.`);
     }
     const label = `El gráfico ${number} (${graphic.kind})`;
     const check = (fields: Record<string, Field>, value: Record<string, unknown>, prefix: string) => {
       for (const key of Object.keys(value)) {
-        if (!(key in fields) && !(prefix === '' && key === 'kind')) problems.push(`${label} lleva el campo «${prefix}${key}», que su tipo no declara.`);
+        if (!Object.hasOwn(fields, key) && !(prefix === '' && key === 'kind')) problems.push(`${label} lleva el campo «${prefix}${key}», que su tipo no declara.`);
       }
       for (const [name, field] of Object.entries(fields)) {
         const path = `${prefix}${name}`;
@@ -184,7 +185,8 @@ export function graphicsViolations(graphics: unknown[], library: ComponentLibrar
     if (kind.sticker) {
       const size = Number(graphic[kind.sticker] ?? kind.fields[kind.sticker].fallback);
       const [x, y] = [Number(graphic.x), Number(graphic.y)];
-      const width = Math.round(size * rules.sticker.factor);
+      const width = size * rules.sticker.factor;
+      if (width <= 0) problems.push(`${label} necesita un ancho positivo para el sticker.`);
       if ([size, x, y].every(Number.isFinite) && (x - width / 2 < safe.left || x + width / 2 > safe.right || y - width / 2 < safe.top || y + width / 2 > safe.bottom)) {
         problems.push(`${label} mide ${width} px de ancho como sticker y sale de la zona segura (x de ${safe.left} a ${safe.right}, y de ${safe.top} a ${safe.bottom}).`);
       }
@@ -409,6 +411,7 @@ function objectSchema(fields: Record<string, Field>, extra: Record<string, objec
 export function graphicsSchema(library: ComponentLibrary): object {
   return {
     type: 'array',
+    minItems: 1,
     items: {
       anyOf: Object.entries(library.kinds).map(([name, kind]) => objectSchema({ ...library.common, ...kind.fields }, { kind: { type: 'string', const: name } })),
     },
@@ -443,6 +446,7 @@ export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, c
   const people = catalog.characters.filter((name) => !rules.excluded.includes(name) && !Object.values(rules.creatures).some((names) => names.includes(name)));
   return [
     'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
+    `Zona segura: x de ${SAFE_ZONE.left} a ${SAFE_ZONE.right}, y de ${SAFE_ZONE.top} a ${SAFE_ZONE.bottom} px.`,
     `Campos de todo gráfico: ${Object.entries(library.common).map(([name, field]) => fieldLine(name, field)).join(', ')}.`,
     `Tipos:\n${kinds.join('\n')}`,
     `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}). Cerca de ${Math.round(rules.secondaryShare * 100)} % de los íconos, alguna etiqueta o chip y algún bloque detrás de personajes van con \`accent: "secundario"\`; el resto, el principal. El CTA y el resaltado de los subtítulos, siempre el principal.`,

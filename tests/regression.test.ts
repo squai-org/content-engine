@@ -38,7 +38,7 @@ const goodPlan = {
   trim: { start: 0, end: 5 },
   fixes: [],
   emphasis: [3],
-    graphics: [{ kind: 'tag', text: 'Qué es un [[agente]]', x: 540, y: 500, from: 0, to: 2 }],
+  graphics: [{ kind: 'tag', text: 'Qué es un [[agente]]', x: 540, y: 500, from: 0, to: 2 }],
 };
 
 /** Executor medido falso: responde según la pieza y avanza el reloj por la "duración" de cada corrida. */
