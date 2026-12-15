@@ -238,7 +238,7 @@ const PROPOSAL_SCHEMA = {
 };
 
 /**
- * El guion de un reel animado: reemplaza a las láminas; el servidor calcula los segundos de cada beat. Las
+ * El guion de un motion: reemplaza a las láminas; el servidor calcula los segundos de cada beat. Las
  * variantes y los roles son los del sistema de video del perfil.
  */
 const guionSchema = (rules: GuionRules) => ({
@@ -441,7 +441,7 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-/** Una propuesta: con láminas o, en un reel animado, con guion (sin láminas ni `script`). */
+/** Una propuesta: con láminas o, en un motion, con guion (sin láminas ni `script`). */
 type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
 type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning & { scope?: RevisionScope };
@@ -671,7 +671,7 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
   ].join(' ');
 }
 
-/** Los personajes que puede declarar el guion de un reel animado: el servidor valida que existan. */
+/** Los personajes que puede declarar el guion de un motion: el servidor valida que existan. */
 function guionCharacterBrief(ctx: PromptContext, item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
@@ -707,7 +707,7 @@ const ONLY_ANNOTATED = [
 ].join(' ');
 
 const reelRevisionBrief = (rules: GuionRules) => [
-  'Esta pieza es un reel animado: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
+  'Esta pieza es un motion: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
   '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
   '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
   'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
@@ -791,7 +791,7 @@ function channelScoped<T extends { copies: ChannelCopy[] }>(item: Item, current:
 const askedVisual = (item: Item, output: Revision): boolean => !asksText(item.annotations) && output.scope === 'visual';
 
 /**
- * La revisión de un reel animado. Si las anotaciones son solo visuales el guion, el copy y la palabra de
+ * La revisión de un motion. Si las anotaciones son solo visuales el guion, el copy y la palabra de
  * CTA son los actuales: el servidor toma del revisor solo las reglas y el aprendizaje. Con una de texto o
  * estructura, la respuesta tal cual.
  */
@@ -1996,7 +1996,7 @@ function rendered(run: Run, item: Item, template: Template, content: Content): (
 
 /**
  * Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales y, en un
- * reel animado, su composición.
+ * motion, su composición.
  */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
@@ -2148,7 +2148,7 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
   };
 }
 
-/** El agente que escribe la composición de un reel animado: corre dentro de la ejecución del productor o del revisor. */
+/** El agente que escribe la composición de un motion: corre dentro de la ejecución del productor o del revisor. */
 const ANIMATOR = 'animador';
 
 /** Lo que responde el animador al escribir la composición. */
@@ -2157,10 +2157,10 @@ type CompositionAnswer = { composition: string };
 /** La voz en off de un motion lista para mezclar: el archivo nivelado y su transcripción con tiempos por palabra. */
 type Voice = { path: string; transcript: Transcript };
 
-/** Un reel animado que el animador compone y el servidor renderiza; con voz en off, sus beats ya siguen la voz. */
+/** Un motion que el animador compone y el servidor renderiza; con voz en off, sus beats ya siguen la voz. */
 type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: FootagePlanning; voice?: Voice };
 
-/** El render de un reel animado junto con la composición con que se hizo. */
+/** El render de un motion junto con la composición con que se hizo. */
 type ComposedReel = Rendered & { composition: string };
 
 /** El reel no se pudo renderizar ni tras las correcciones automáticas; trae la última composición. */
@@ -2241,7 +2241,7 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
   const data = reelData(reel);
   return [
     contextBrief(ctx, ANIMATOR, item),
-    'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
+    'Escribe la composición de este motion. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     voiceBrief(reel.voice),
@@ -2273,7 +2273,7 @@ async function animate(reel: ReelJob, correction?: Correction): Promise<string> 
 }
 
 /**
- * El reel animado renderizado y verificado: el animador escribe la composición para los beats del guion
+ * El motion renderizado y verificado: el animador escribe la composición para los beats del guion
  * y el servidor la renderiza dentro del marco. Si el render encuentra errores técnicos, el animador los
  * recibe tal cual y corrige, hasta `MAX_CORRECTIONS` veces, cada una en el historial; si persisten, la
  * ejecución falla de una vez con el motivo y la última composición. Devuelve el render con su
@@ -2303,7 +2303,7 @@ async function verifiedAnimation(reel: ReelJob, files: Files): Promise<ComposedR
   }
 }
 
-/** El reel animado renderizado, verificado y, tras un pase visual sobre sus frames, corregido a lo más una vez. */
+/** El motion renderizado, verificado y, tras un pase visual sobre sus frames, corregido a lo más una vez. */
 async function animatedRender(reel: ReelJob, files: Files): Promise<ComposedReel> {
   return reelLook(reel, files, await verifiedAnimation(reel, files));
 }
@@ -2312,9 +2312,9 @@ function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): s
   const { beats } = reelData(reel);
   return [
     contextBrief(reel.run.ctx, ANIMATOR, reel.item),
-    `Revisión visual del reel animado. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
+    `Revisión visual del motion. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
     `Composición actual:\n${composition}`,
-    'Repasa sobre lo que ves el checklist del pase visual del reel animado de tus skills.',
+    'Repasa sobre lo que ves el checklist del pase visual del motion de tus skills.',
     'Si algo falla, devuelve en `composition` la composición completa corregida; si todo está bien, déjala vacía. Cambias solo lo visual: el guion no cambia.',
     LOOK_ANSWER,
   ].join('\n\n');

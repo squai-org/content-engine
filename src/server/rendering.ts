@@ -33,7 +33,7 @@ export type Template = TemplateInfo & { html: string };
  */
 export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
 /**
- * Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
+ * Un motion: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
  * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y no hay subtítulos.
  */
 export type AnimatedReel = {
@@ -44,7 +44,7 @@ export type AnimatedReel = {
   voice?: { path: string; words: Word[] };
 };
 /**
- * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
+ * Lo que se renderiza: láminas (plantilla nativa), un motion (con la biblioteca de componentes o, si es anterior, dentro del marco) o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
  * sustituye a la foto de cada lámina.
  */
@@ -59,7 +59,7 @@ export type Engines = {
   workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader };
 };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
-/** Lo que deja un render: los assets de la versión y, en un reel animado, el frame clave de cada beat (rutas). */
+/** Lo que deja un render: los assets de la versión y, en un motion, el frame clave de cada beat (rutas). */
 export type Rendered = { assets: string[]; frames: string[] };
 
 type Plan =
@@ -280,7 +280,7 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
 };
 
 /**
- * El guion de muestra de un reel animado: un concepto completo de 41,7 s, con los segundos de cada beat ya
+ * El guion de muestra de un motion: un concepto completo de 41,7 s, con los segundos de cada beat ya
  * escritos, como los dejó el servidor, porque la composición de muestra está cortada a esos tiempos.
  */
 const SAMPLE_GUION: Beat[] = [

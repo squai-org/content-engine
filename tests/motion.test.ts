@@ -14,7 +14,7 @@ const closing = [
 test('motion corrige logo ausente y CTA corto en cierre antes de mezclar efectos y música', async () => {
   const prompts: string[] = [];
   const { ctx, compositions } = setup(async input => {
-    if (input.agent !== 'animador' || input.prompt.includes('Revisión visual del reel animado')) return reelProposal;
+    if (input.agent !== 'animador' || input.prompt.includes('Revisión visual del motion')) return reelProposal;
     prompts.push(input.prompt);
     return { composition: JSON.stringify(prompts.length === 1 ? [{ ...closing[1], from: 37.6 }] : closing) };
   });
@@ -36,7 +36,7 @@ test('motion corrige logo ausente y CTA corto en cierre antes de mezclar efectos
 test('motion rechaza protagonista reciente, tamaño insuficiente y margen anterior del marco', async () => {
   const prompts: string[] = [];
   const { ctx, compositions } = setup(async input => {
-    if (input.agent !== 'animador' || input.prompt.includes('Revisión visual del reel animado')) return reelProposal;
+    if (input.agent !== 'animador' || input.prompt.includes('Revisión visual del motion')) return reelProposal;
     prompts.push(input.prompt);
     const invalid = prompts.length === 2;
     const peep = { kind: 'peep', src: prompts.length < 3 ? 'peep-bust-2' : 'peep-standing-2',

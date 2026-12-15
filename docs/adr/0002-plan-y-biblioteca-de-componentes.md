@@ -14,4 +14,4 @@ La biblioteca es una plantilla editable en Templates. Cada tipo se declara en el
 
 El reel se puede planificar sin elegir una plantilla de diseño. Si falta la biblioteca, hay que restaurarla para componer. Una anotación numérica identifica un gráfico de la versión. Los planes anteriores sin gráficos se vuelven a pedir al producir. La actualización 130 respalda los archivos reemplazados y retirados.
 
-Motion adoptará la misma biblioteca al migrar su animador. Hasta entonces conserva su marco y sus beats.
+El motion adoptó la misma biblioteca con la actualización 136: el animador escribe la lista de gráficos en segundos del guion, sobre el fondo de marca, y el servidor la valida con las mismas reglas (zona segura, personajes, cierre con logo y CTA). El guion sigue por beats, que son también el número de una anotación. El marco ya no se ofrece para video: queda en los perfiles solo para leer y previsualizar las versiones anteriores.

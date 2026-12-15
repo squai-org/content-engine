@@ -98,7 +98,7 @@ export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
 export type AppliedRule = { base: string; rule: string };
 /**
- * El rol narrativo de un beat del guion de un reel animado. Los roles y las variantes los declara el bloque de
+ * El rol narrativo de un beat del guion de un motion. Los roles y las variantes los declara el bloque de
  * valores del sistema de video del perfil; el código solo conoce el gancho, que abre, el cierre, que termina, y el
  * mecanismo, que suma segundos.
  */
@@ -110,11 +110,12 @@ export type GuionVariant = string;
  * calcula el servidor.
  */
 export type Beat = { role: BeatRole; text: string; visual: string; characters: string[]; cta: string; seconds: number };
-/** El guion de un reel animado: su variante narrativa y sus beats, en orden. */
+/** El guion de un motion: su variante narrativa y sus beats, en orden. */
 export type Guion = { variant: GuionVariant; beats: Beat[] };
 /**
- * `guion`: el de un reel animado, que reemplaza a las láminas (`slides` queda vacío). `composition`: el
- * HTML, SVG y GSAP que escribió el animador para ese guion y que el servidor inserta en el marco.
+ * `guion`: el de un motion, que reemplaza a las láminas (`slides` queda vacío). `composition`: la
+ * lista JSON de gráficos de la biblioteca de componentes que escribió el animador para ese guion; en las versiones
+ * anteriores, el HTML, SVG y GSAP que el servidor insertaba en el marco.
  */
 export type Scene = { number: number; at: number; asset: string };
 export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
@@ -130,7 +131,7 @@ export type Spec = {
 };
 
 /**
- * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
+ * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un motion y la
  * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
 export type AnnotationTarget = 'musica' | 'general' | 'copy' | 'guion' | number | ChannelId;
@@ -1755,7 +1756,7 @@ export function guionTimingBrief(rules: GuionRules): string {
   const fewest = Math.max(1, Math.ceil(rules.seconds.min / Math.max(longest, rules.minBeatSeconds)));
   const most = Math.max(fewest, Math.floor(rules.seconds.max / rules.minBeatSeconds));
   return [
-    `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${decimal(rules.entrySeconds)} s de entrada más el texto a ${decimal(rules.wordsPerSecond)} palabras por segundo, mínimo ${decimal(rules.minBeatSeconds)} s; +${decimal(rules.extraSeconds)} s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${decimal(rules.minClosingSeconds)} s.`,
+    `Duración del motion. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${decimal(rules.entrySeconds)} s de entrada más el texto a ${decimal(rules.wordsPerSecond)} palabras por segundo, mínimo ${decimal(rules.minBeatSeconds)} s; +${decimal(rules.extraSeconds)} s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${decimal(rules.minClosingSeconds)} s.`,
     `La suma va de ${decimal(rules.seconds.min)} a ${decimal(rules.seconds.max)} s. Un beat de ${rules.maxBeatWords} palabras dura ${decimal(longest)} s, así que caben unos ${fewest} a ${most} beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / rules.wordsPerSecond)} s).`,
     guionWordsBrief(rules),
   ].join(' ');
@@ -1814,7 +1815,7 @@ const orderLabel = (steps: OrderStep[]) =>
   steps.map((step) => `${step.name}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
 
 /**
- * El guion de la pieza como se lee en la revisión: los beats de un reel animado, uno por párrafo con
+ * El guion de la pieza como se lee en la revisión: los beats de un motion, uno por párrafo con
  * su rol y sus segundos, o el texto de `script` si la pieza no tiene beats.
  */
 export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
@@ -1824,7 +1825,7 @@ export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
     .join('\n\n');
 }
 
-/** Las reglas del guion de un reel animado; vacío si sirve. */
+/** Las reglas del guion de un motion; vacío si sirve. */
 export function guionViolations(guion: Guion, rules: GuionRules): string[] {
   const problems: string[] = [];
   const order = Object.hasOwn(rules.variants, guion.variant) ? rules.variants[guion.variant] : undefined;
@@ -1859,7 +1860,7 @@ export function guionViolations(guion: Guion, rules: GuionRules): string[] {
 }
 
 const MAX_COMPOSITION_BYTES = 200 * 1024;
-/** Los únicos hosts a los que un reel animado puede pedir algo: las fuentes de Google. */
+/** Los únicos hosts a los que un motion puede pedir algo: las fuentes de Google. */
 export const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 /** Los espacios de nombres de SVG no piden nada a la red. */
 const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
@@ -2362,7 +2363,7 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
 }
 
 /**
- * Qué cuenta un número de anotación: el beat del guion de un reel animado, el gráfico del plan de un reel
+ * Qué cuenta un número de anotación: el beat del guion de un motion, el gráfico del plan de un reel
  * grabado o la lámina de las demás piezas.
  */
 export type AnnotationUnit = 'Escena' | 'Beat' | 'Gráfico' | 'Lámina';
@@ -2390,7 +2391,7 @@ export function annotationList(annotations: Annotation[], unit: AnnotationUnit =
   return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
 }
 
-/** Si alguna anotación pide cambiar el texto o la estructura de un reel animado: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
+/** Si alguna anotación pide cambiar el texto o la estructura de un motion: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
 export const asksText = (annotations: Annotation[]): boolean => annotations.some((annotation) => annotation.target !== 'general');
 
 /**

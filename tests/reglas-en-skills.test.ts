@@ -98,7 +98,7 @@ test('cada agente recibe por sus skills la palabra de CTA, el aprendizaje, el re
   assert.match(producer, /<skill nombre="palabra-de-cta">/);
   assert.equal(count(producer, 'se la piden al lector'), 1);
 
-  const look = of('animador', 'Revisión visual del reel animado');
+  const look = of('animador', 'Revisión visual del motion');
   assert.match(look, /<skill nombre="pase-visual">/);
   assert.match(look, /<skill nombre="aprendizajes">/);
   assert.equal(count(look, '¿Hay elementos encimados que no deberían estarlo?'), 1);
