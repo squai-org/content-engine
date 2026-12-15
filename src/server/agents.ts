@@ -97,6 +97,14 @@ import {
   type Taxonomy,
   type TemplateNeed,
   templateNeed,
+  composesOnPhoto,
+  photoTextViolations,
+  storyZone,
+  type StoryZone,
+  STORY_TEXT_MIN,
+  TEXT_TONES,
+  type TextTone,
+  type Box,
   type Transcript,
   unrequestedBeatChanges,
   withBoxes,
@@ -107,10 +115,10 @@ import {
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import * as sounds from './sounds.ts';
-import { type Files, mediaFolder } from './media.ts';
+import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
-import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame } from './render.ts';
+import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
 
@@ -587,9 +595,16 @@ function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: Reg
 /** Los templates del perfil dueño que sirven para `need`, con la carpeta donde están. Un texto no lleva template. */
 function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, need: TemplateNeed, what = 'para este formato'): string {
   if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
+  if (composesOnPhoto(item)) return STORY_PHOTO_BRIEF;
   const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
   return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
+
+/** Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. */
+const STORY_PHOTO_BRIEF = [
+  'Story de foto: la foto la sube la persona; no busques ni generes imágenes. No lleva plantilla ni música: deja `template` y `script` en blanco.',
+  'Escribe una sola lámina con `title` y, si suma, `body` (sin `note` ni `source`): es el texto que va encima de la foto. Dónde va y con qué contraste lo decides después, mirando la foto, con el paso de la story de foto de la skill diseno-pieza.',
+].join(' ');
 
 /** La foto de fondo subida, en disco: el agente la mira con Read. */
 function backdropFile(ctx: PromptContext, item: Item): string {
@@ -636,7 +651,7 @@ function photoSkill(ctx: PromptContext, item: Item): string {
 
 /** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
-  if (!hasBackdrop(item)) return '';
+  if (!hasBackdrop(item) || composesOnPhoto(item)) return '';
   return [
     `Esta pieza trae una foto de fondo subida por la persona: ${backdropFile(ctx, item)}. Es la foto de la lámina y ya se incrusta en el render.`,
     `No busques fotos ni uses WebSearch ni WebFetch; deja \`photo\` vacío. Mírala con Read y decide solo \`align\` y \`position\` según la skill ${photoSkill(ctx, item)}.`,
@@ -715,6 +730,7 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
 
 /** Con la foto cambiada, el agente solo recompone la lámina según la skill de la plantilla con foto del perfil dueño. */
 function recomposeBrief(ctx: PromptContext, item: Item): string {
+  if (composesOnPhoto(item)) return 'La persona cambió la foto de la story: el copy y el texto de la lámina quedan igual, palabra por palabra; el servidor vuelve a ubicar el texto sobre la foto nueva. Deja learning vacío.';
   return 'La persona cambió la foto de fondo: mírala y recalcula solo `align` y `position` de la lámina según la skill ' + photoSkill(ctx, item) + '. El copy y el texto de las láminas (título, cuerpo y nota) quedan igual, palabra por palabra: el servidor solo toma la alineación y la posición. Deja learning vacío.';
 }
 
@@ -928,6 +944,7 @@ function plannableFormats(files: ProfileFiles): Format[] {
 const FORMAT_NOTES: Partial<Record<Format, string>> = {
   reel: 'reel (lo graba la persona a cámara con el guion aprobado)',
   motion: 'motion (video animado que producen los agentes, sin grabación)',
+  story: 'story (foto que sube la persona, con el texto encima)',
 };
 
 /** Lo que el planner tiene en cuenta de un perfil: el perfil, sus archivos y los canales que sus ideas pueden activar. */
@@ -1770,7 +1787,7 @@ function rendered(run: Run, item: Item, template: Template, content: Content): (
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
   const { guion } = proposal;
-  const template = proposal.slides.length || guion?.beats.length
+  const template = !composesOnPhoto(item) && (proposal.slides.length || guion?.beats.length)
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
   const ctaWord = wordFor(ctx, item, proposal);
@@ -1792,7 +1809,9 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
           return animated.assets;
         }
       : lookedRender(run, item, template, spec.slides)
-    : undefined;
+    : composesOnPhoto(item) && rerender && spec.slides.length
+      ? photoTextRender(run, item, spec.slides)
+      : undefined;
   const version = { copies: proposal.copies, cta_word: ctaWord, spec };
   try {
     return await lifecycle.recordVersion(ctx, item, { ...version, render: draw }, run.signal);
@@ -1804,6 +1823,111 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     }
     throw error;
   }
+}
+
+/** Lo que responde el productor al ubicar el texto de una story de foto: si vio la foto, el rectángulo, el tono y qué dificultó. */
+type PhotoText = { seen: boolean; box: Box; tone: TextTone; problems: string };
+
+const PHOTO_TEXT_SCHEMA = {
+  type: 'object',
+  properties: {
+    seen: { type: 'boolean' },
+    box: {
+      type: 'object',
+      properties: { x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } },
+      required: ['x', 'y', 'w', 'h'],
+      additionalProperties: false,
+    },
+    tone: { type: 'string', enum: [...TEXT_TONES] },
+    problems: { type: 'string' },
+  },
+  required: ['seen', 'box', 'tone', 'problems'],
+  additionalProperties: false,
+};
+
+/** El rectángulo de la respuesta en enteros; undefined si no es un rectángulo. */
+function photoTextBox(input: unknown): Box | undefined {
+  const box = input as Partial<Box> | undefined;
+  const [x, y, w, h] = [box?.x, box?.y, box?.w, box?.h].map(Number);
+  return [x, y, w, h].every(Number.isFinite) ? { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : undefined;
+}
+
+function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, frame: MarkedFrame, zone: StoryZone): string {
+  const faces = frame.faces.length ? `${frame.faces.length} cara(s) detectada(s), con su caja en verde y sus puntos: ojos, nariz y boca en rojo.` : 'Sin caras detectadas.';
+  return [
+    contextBrief(ctx, agent, item),
+    'Compón el texto de esta story de foto sobre la foto que subió la persona. Sigue el paso de la story de foto de la skill diseno-pieza: contraste, zonas seguras de la story y sin tapar rostros.',
+    `Mira con \`Read\` la foto como queda en la story: \`${frame.path}\`, un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada. ${faces} Las zonas sombreadas de esa imagen son las del reel: para la story valen solo las de abajo.`,
+    `Texto:\n${[slide.kicker && `- kicker: ${slide.kicker}`, `- title: ${slide.title}`, slide.body && `- body: ${slide.body}`].filter(Boolean).join('\n')}`,
+    [
+      'Devuelve en `box` el rectángulo `{x, y, w, h}` en px del lienzo donde va el texto, y en `tone` su tono: `claro` (texto blanco sobre panel oscuro) u `oscuro` (texto oscuro sobre panel claro), el que más contraste haga con esa zona de la foto. El rectángulo:',
+      `- Dentro de las zonas seguras de la story (lo de arriba y abajo lo tapan los controles de la red): x ≥ ${zone.sides}, x + w ≤ ${CANVAS.width - zone.sides}, y ≥ ${zone.top}, y + h ≤ ${CANVAS.height - zone.bottom}.`,
+      `- De al menos ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}; más grande si el texto es largo y hay espacio.`,
+      '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara; evita la caja de la cara y, si no hay espacio libre, prefiere frente o borde.',
+      item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
+    ].filter(Boolean).join('\n'),
+    'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
+    'Si no pudiste ver la foto, responde `seen` en false: no inventes un rectángulo.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * El render de la story de foto, sin plantilla: la foto de la persona sola, a 1080×1920, se mira para detectar
+ * los rostros; el productor la mira y ubica el texto (rectángulo y tono), que se valida contra las zonas seguras
+ * de la story del sistema de video del perfil y los rostros, con reintento. Si no vio la foto o su ubicación
+ * sigue inválida, el texto va arriba, en la zona segura, y queda el aviso. `slides[0]` queda con la ubicación.
+ */
+function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) => Promise<string[]> {
+  return async (files) => {
+    const { ctx } = run;
+    const profile = owner(ctx, item);
+    const photo = readBackdrop(mediaFolder(ctx.config).path(item.footage));
+    const tokens = profile.tokens();
+    const zone = storyZone(profile.values(SISTEMA_DE_VIDEO));
+    const folder = join(ctx.config.dataDir, 'cache', 'story-foto', randomUUID());
+    const fallback: Pick<Slide, 'box' | 'tone'> = {
+      box: { x: zone.sides, y: zone.top, w: CANVAS.width - 2 * zone.sides, h: Math.max(STORY_TEXT_MIN.h, 420) },
+      tone: 'claro',
+    };
+    let placed = fallback;
+    try {
+      const base = join(folder, 'foto.jpg');
+      await logged(run, 'render.error', 'No se preparó la foto de la story', () =>
+        ctx.renderer([{ html: storyPhotoHtml(photo, tokens), width: CANVAS.width, height: CANVAS.height, path: base }]),
+      );
+      const [frame] = await ctx.media.frames(base, [{ element: 'texto', at: 0 }], folder, run.signal);
+      try {
+        const { answers, problems } = await askChecked<PhotoText>(run, {
+          prompt: photoTextPrompt(ctx, run.job.agent, item, slides[0], frame, zone),
+          schema: PHOTO_TEXT_SCHEMA,
+          dirs: [folder],
+          failure: 'La ubicación del texto incumple reglas',
+          check: (answer) => (answer?.seen === true ? photoTextViolations(photoTextBox(answer.box), zone, frame.faces) : []),
+        });
+        const output = answers[answers.length - 1];
+        if (output?.seen !== true) pending(run, item, 'Ubicación pendiente', 'el agente no pudo ver la foto', '; el texto va arriba, en la zona segura');
+        else if (problems.length) pending(run, item, 'Ubicación pendiente', `el rectángulo incumple reglas (${problems.join(' ')})`, '; el texto va arriba, en la zona segura');
+        else {
+          placed = { box: photoTextBox(output.box), tone: TEXT_TONES.includes(output.tone) ? output.tone : 'claro' };
+          const detail = `Texto ubicado sobre la foto, ${placed.tone === 'claro' ? 'claro sobre panel oscuro' : 'oscuro sobre panel claro'}.${output.problems ? ` ${output.problems}` : ''}`;
+          log(run, 'step', 'Ubicación', detail);
+          ctx.store.addEvent(item.id, 'ubicacion', detail);
+        }
+      } catch (error) {
+        if (run.signal?.aborted) throw error;
+        ctx.log.error('ubicacion.error', `No se ubicó el texto de la story: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+        pending(run, item, 'Ubicación pendiente', 'falló el paso de ubicación', '; el texto va arriba, en la zona segura');
+      }
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+    slides[0] = { ...slides[0], ...placed };
+    const assets = files.images(1);
+    await logged(run, 'render.error', 'No se renderizó la story de foto', () =>
+      ctx.renderer([{ html: storyPhotoHtml(photo, tokens, slides[0]), width: CANVAS.width, height: CANVAS.height, path: files.path(assets[0]) }]),
+    );
+    return assets;
+  };
 }
 
 /** El agente que escribe la composición de un reel animado: corre dentro de la ejecución del productor o del revisor. */

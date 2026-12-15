@@ -63,6 +63,8 @@ export {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  STORY_MATERIALS,
+  takesBackdrop,
   inGrid,
   interactionsOf,
   isVideo,

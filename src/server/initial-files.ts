@@ -10,6 +10,7 @@ import { GUION_VALUES } from './workspace-updates/115-valores-del-guion.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { DURATION_VALUES } from './workspace-updates/120-duracion-por-formato.ts';
 import { withMusic } from './workspace-updates/123-musica-de-la-pieza.ts';
+import { STORY_VALUES } from './workspace-updates/134-story-de-foto.ts';
 
 const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
@@ -48,7 +49,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES),
-    [`${dir}/sistema-de-video.md`]: withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)),
+    [`${dir}/sistema-de-video.md`]: addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), STORY_VALUES),
     [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
 }
