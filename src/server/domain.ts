@@ -2157,7 +2157,8 @@ function coveredParts(box: Box, face: Face): string[] {
   return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
 }
 
-function listed(parts: string[]): string {
+/** Las partes en una frase: «a, b y c». */
+export function enumerated(parts: string[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
 }
 
@@ -2211,7 +2212,7 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zo
         const parts = coveredParts(area, face);
         const rect = face.box;
         if (parts.length || (x < rect.x + rect.w && x + w > rect.x && y < rect.y + rect.h && y + h > rect.y)) {
-          problems.push(`El rectángulo de \`${element}\` tapa ${parts.length ? listed(parts) + ' de ' : ''}una cara en el frame de ${frame.at.toFixed(2)} s.`);
+          problems.push(`El rectángulo de \`${element}\` tapa ${parts.length ? enumerated(parts) + ' de ' : ''}una cara en el frame de ${frame.at.toFixed(2)} s.`);
         }
       }
     }
@@ -2248,7 +2249,7 @@ export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: S
   }
   for (const face of faces) {
     const parts = coveredParts(box, face);
-    if (parts.length) problems.push(`El rectángulo del texto tapa ${listed(parts)} de una cara de la foto.`);
+    if (parts.length) problems.push(`El rectángulo del texto tapa ${enumerated(parts)} de una cara de la foto.`);
   }
   return problems;
 }

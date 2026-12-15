@@ -2757,7 +2757,10 @@ test('ubicación del reel grabado: protege toda la caja de la cara aunque solo r
   assert.equal(placements.length, 2);
   assert.match(placements[1].prompt, /`grafico-2` tapa boca de una cara en el frame de 9\.90 s/);
   assert.doesNotMatch(placements[1].prompt, /`(grafico-1|grafico-4)` tapa/);
-  assert.match(eventsOf(ctx, item.id, 'aviso')[0], /grafico-2. tapa una cara/);
+  const warnings = eventsOf(ctx, item.id, 'aviso');
+  assert.ok(warnings.some((warning) => /grafico-2. tapa una cara/.test(warning)));
+  // La posición fija de la etiqueta también tapa la cara: no se dibuja y el aviso lo dice.
+  assert.ok(warnings.includes('Gráficos omitidos: grafico-2 (tag «IA») no tiene una posición fija segura.'));
 });
 
 test('ubicación del reel grabado: si los rectángulos siguen inválidos, quedan las posiciones fijas y el aviso', async () => {
@@ -3336,4 +3339,25 @@ test('personajes del reel grabado: tamaño mínimo y protagonista distinto de la
   assert.match(problems({ src: 'peep-standing-2', h: 300 }), /personaje debe medir al menos 470 px/);
   assert.equal(problems({ src: 'peep-standing-2' }), '');
   assert.match(prompt, /Personajes de al menos 470 px\. El primero en pantalla es protagonista\. Evita los de las últimas 5 piezas: peep-bust-2/);
+});
+
+test('ubicación pendiente: si el CTA o el logo no tienen posición fija segura, el aviso los nombra y dice que se pierde el logo', async () => {
+  const near = (x: number, y: number): FaceAt => ({
+    box: { x: x - 60, y: y - 60, w: 120, h: 120 },
+    points: [{ x, y }, { x: x + 5, y }, { x, y: y + 5 }, { x: x + 5, y: y + 5 }, { x: x - 5, y }, { x, y: y - 5 }],
+  });
+  const plan = { ...footagePlan, graphics: [
+    { kind: 'lockup', x: 230, y: 340, from: 0, to: 2 },
+    { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 },
+  ] };
+  const { ctx, item, compositions } = await recordedReel(
+    () => ({ seen: false, boxes: [], problems: '' }), () => [near(230, 340), near(540, 1290)], '', undefined, {}, plan,
+  );
+  const reel = ctx.store.getItem(item.id);
+  assert.equal(reel?.status, 'revision');
+  assert.deepEqual(compositions[0].data.plan?.elements, []);
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso').sort(), [
+    `Gráficos omitidos: grafico-1 (lockup) y grafico-2 (cta «Escribe LISTA») no tienen una posición fija segura; el video queda sin el logo.`,
+    'Ubicación pendiente: el agente no pudo ver los frames; los textos quedan en sus posiciones fijas.',
+  ]);
 });

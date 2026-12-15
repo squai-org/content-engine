@@ -24,6 +24,8 @@ import {
   copyViolations,
   boxViolations,
   graphicElement,
+  graphicTexts,
+  enumerated,
   buildEdit,
   CANVAS,
   captionRules,
@@ -134,6 +136,7 @@ import {
   graphicsSchema,
   graphicsViolations,
   withDefaults,
+  type TimedGraphic,
   ctaViolations,
   planTexts,
   timedGraphics,
@@ -1617,17 +1620,27 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
   const read = (path: string) => owner(ctx, item).videoAsset(path);
+  const warned = new Set<string>();
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
   const draw = async (candidate: EditPlan) => {
     const plan = preserve(candidate);
     const boxes = renderableBoxes(plan, placement);
     const numbers: number[] = [];
+    const omitted: number[] = [];
     const elements = withBoxes(plan, boxes).graphics.flatMap((graphic, index) => {
-      if (!graphic.box && placement.elements.some(entry => entry.element === graphicElement(index))) return [];
+      if (!graphic.box && placement.elements.some(entry => entry.element === graphicElement(index))) {
+        omitted.push(index);
+        return [];
+      }
       const timed = timedGraphics(transcript, { ...plan, graphics: [graphic] }, library);
       if (timed.length) numbers.push(index + 1);
       return timed;
     });
+    const omission = omissionWarning(plan, omitted, elements, timedGraphics(transcript, plan, library), wordFor(ctx, item, { cta_word: output.cta_word ?? '' }), rules.ctaSeconds);
+    if (omission && !warned.has(omission)) {
+      warned.add(omission);
+      pending(run, item, 'Gráficos omitidos', omission);
+    }
     const content: Content = {
       service: item.service,
       mix: sounds.audioMix(ctx, item, elements),
@@ -1728,6 +1741,26 @@ function boxRules(item: Item, { safe, captions, buttons, ctaY, bounce, float }: 
 /** El plan ubicado, sus textos, los frames del material que miró el paso de ubicación (con sus caras) y la zona con que se valida. */
 type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]; zone: VideoZone };
 
+/**
+ * Por qué se omiten gráficos del render: cuáles no tienen una posición segura y si con eso el video pierde el logo
+ * o la palabra de CTA durante su mínimo; vacío si no se omite ninguno.
+ */
+function omissionWarning(plan: EditPlan, omitted: number[], drawn: TimedGraphic[], planned: TimedGraphic[], word: string, seconds: number): string {
+  if (!omitted.length) return '';
+  const names = omitted.map((index) => {
+    const graphic = plan.graphics[index];
+    const text = graphicTexts(graphic).join(' · ');
+    return `${graphicElement(index)} (${graphic.kind}${text ? ` «${text}»` : ''})`;
+  });
+  const lost = [
+    planned.some((graphic) => graphic.kind === 'lockup') && !drawn.some((graphic) => graphic.kind === 'lockup') ? 'el video queda sin el logo' : '',
+    word && !ctaViolations(planned, word, seconds).length && ctaViolations(drawn, word, seconds).length
+      ? `la palabra de CTA «${word}» ya no se ve ${decimal(seconds)} s`
+      : '',
+  ].filter(Boolean);
+  return [`${enumerated(names)} no ${omitted.length > 1 ? 'tienen' : 'tiene'} una posición fija segura`, ...lost].join('; ');
+}
+
 /** Si falló la ubicación, solo se dibujan posiciones originales con espacio libre comprobado. */
 function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan): Map<string, Box> {
   const boxes = new Map<string, Box>();
@@ -1766,12 +1799,9 @@ async function placeTexts(run: Run, item: Item, video: string, transcript: Trans
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
-    const result = { plan: withBoxes(plan), elements, frames, zone };
-    const omitted = elements.length - renderableBoxes(result.plan, result).size;
-    pending(run, item, 'Ubicación pendiente', reason, omitted
-      ? `; se omiten ${omitted} gráficos sin posición fija segura`
-      : '; los textos quedan en sus posiciones fijas');
-    return result;
+    // Los gráficos sin posición fija segura no se dibujan: el render avisa cuáles y qué se pierde.
+    pending(run, item, 'Ubicación pendiente', reason, '; los textos quedan en sus posiciones fijas');
+    return { plan: withBoxes(plan), elements, frames, zone };
   };
   try {
     log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
