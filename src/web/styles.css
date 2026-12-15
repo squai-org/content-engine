@@ -1697,7 +1697,7 @@ a:focus-visible {
 }
 
 .template-work.with-side {
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 380px;
 }
 
 .template-side {
