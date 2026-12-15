@@ -3,15 +3,20 @@ import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
-import { SQUAI, type Item, type ItemView } from '../src/server/domain.ts';
+import { type Beat, SQUAI, type Item, type ItemView, voicedBeats } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import type { VoiceLevels } from '../src/server/render.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, approveWithMusic, login, MP3, reelProposal, setup, transcript } from './support.ts';
+import { activate, approveWithMusic, login, MP3, reelProposal, setup } from './support.ts';
 
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);
+
+/** La voz que lee el guion de la propuesta: una palabra cada 0,3 s desde el segundo 1. */
+const reading = reelProposal.guion.beats
+  .flatMap((beat) => `${beat.text} ${beat.cta}`.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean))
+  .map((text, index) => ({ text, start: Math.round((1 + index * 0.3) * 10) / 10, end: Math.round((1.2 + index * 0.3) * 10) / 10 }));
 
 /** Un motion con el contexto de prueba: la biblioteca de sonidos y la voz en off que normaliza el puerto de medios. */
 function voiceWorld(seconds = 16) {
@@ -31,7 +36,7 @@ function voiceWorld(seconds = 16) {
       },
       transcribe: async (path) => {
         transcribed.push(path);
-        return transcript;
+        return reading;
       },
     },
   );
@@ -83,13 +88,13 @@ test('motion con voz espera la voz en off; al subirla se normaliza, se transcrib
   assert.deepEqual(transcribed, [normalized[0].target]);
   assert.deepEqual(normalized[0].levels, { highpass: 95, lufs: -14, peakDb: -1.5 });
 
-  // La voz define la duración y los beats (cada uno empieza en la palabra de la voz que le toca: 15 palabras dichas
-  // en 45 del guion); la música baja bajo sus palabras; no hay subtítulos literales.
+  // La voz define la duración y los beats (cada uno empieza cuando la voz dice su primera palabra); la música baja
+  // bajo sus palabras; no hay subtítulos literales.
   const [job] = compositions;
   assert.equal(job.voice, normalized[0].target);
   assert.equal(job.data.duration, 16);
-  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 3, 5, 7, 9, 11, 13]);
-  assert.deepEqual(job.data.edit, { words: transcript, captions: [] });
+  assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 2.5, 4.3, 6.1, 7.9, 9.7, 11.5]);
+  assert.deepEqual(job.data.edit, { words: reading, captions: [] });
   assert.ok(job.mix?.music);
   assert.match(prompts[0], /Voz en off/);
   assert.match(prompts[0], /ideas clave/);
@@ -184,4 +189,29 @@ test('la voz en off no cuenta como video grabado ni el video como voz al cambiar
   lifecycle.requestRun(ctx, 'produce', reel.id);
   while (await ctx.queue.work());
   assert.equal((await approveWithMusic(ctx, reel.id)).status, 'esperando-material');
+});
+
+test('cada beat empieza cuando la voz dice su texto, aunque haga pausas, cambie palabras o agregue muletillas', () => {
+  const beat = (role: string, text: string, cta = '') => ({ role, text, visual: '', characters: [], cta, seconds: 0 });
+  const beats = [
+    beat('gancho', '¿Sabes qué es un agente?'),
+    beat('definicion', 'Un [[proceso]] que decide solo.'),
+    beat('cierre', 'Escríbeme', 'y te lo muestro'),
+  ];
+  // Tras el gancho, una pausa larga y una muletilla («Eh, es»): el beat empieza en «un». El cierre llega a los 9 s.
+  const said: [string, number][] = [
+    ['Sabes', 0.4], ['qué', 0.8], ['es', 1], ['un', 1.2], ['agente.', 1.4],
+    ['Eh,', 4], ['es', 4.6], ['un', 4.8], ['proceso', 5], ['que', 5.5], ['decide', 5.8], ['solo.', 6.2],
+    ['Escríbeme', 9], ['y', 9.6], ['te', 9.8], ['lo', 10], ['muestro.', 10.2], ['AGENTE', 10.8],
+  ];
+  const voice = { duration: 11.25, words: said.map(([text, start]) => ({ text, start, end: start + 0.3 })) };
+  const timed = voicedBeats(beats as Beat[], voice);
+  let start = 0;
+  const starts = timed.map((item) => {
+    const at = start;
+    start = Math.round((start + item.seconds) * 10) / 10;
+    return at;
+  });
+  assert.deepEqual(starts, [0, 4.8, 9]);
+  assert.equal(start, 11.3, 'el último termina con la voz, redondeado hacia arriba a la décima');
 });

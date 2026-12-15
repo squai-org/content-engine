@@ -2191,7 +2191,7 @@ function adjustmentBrief(item: Item): string {
 function voiceBrief(voice?: Voice): string {
   if (!voice) return '';
   return [
-    'Voz en off: la persona leyó el guion con su voz y la voz define la duración; cada beat ya empieza en el segundo real en que la voz lo dice.',
+    'Voz en off: la persona leyó el guion con su voz y la voz define la duración; cada beat ya empieza en el segundo en que la voz dice su texto (alineado con la transcripción).',
     'El texto en pantalla son las ideas clave sincronizadas con la voz, no la transcripción literal: muéstralas cuando la voz las dice.',
     `Palabras de la voz con el segundo en que empiezan: ${voice.transcript.words.map((word) => `${word.text} ${word.start}`).join(' · ')}`,
   ].join('\n');

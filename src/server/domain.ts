@@ -1683,22 +1683,63 @@ export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'c
 const spokenWords = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): number =>
   wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
 
+/** Una palabra como se compara entre el guion y la voz: sin tildes, mayúsculas ni signos. */
+const spokenToken = (text: string): string => withoutAccents(text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Las palabras que se dicen en el beat, listas para comparar con la voz. */
+const spokenTokens = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): string[] =>
+  `${beat.text} ${beat.role === CLOSING ? beat.cta : ''}`.replace(/\[\[|\]\]/g, '').split(/\s+/).map(spokenToken).filter(Boolean);
+
 /**
- * Los beats del guion con los tiempos reales de la voz en off que los lee. Cada beat empieza en la palabra de la
- * voz que corresponde a su lugar en el guion, contado en palabras dichas; el primero, al inicio. La voz define la
- * duración: el último termina cuando ella, redondeado hacia arriba a la décima para no cortarla. La voz trae al
- * menos una palabra.
+ * Para cada palabra del guion, la palabra de la voz que la dice: la subsecuencia común más larga, que salta
+ * muletillas, palabras cambiadas y omitidas; -1 si la voz no la dice.
+ */
+function alignWords(script: string[], voice: string[]): number[] {
+  const common = Array.from({ length: script.length + 1 }, () => new Array<number>(voice.length + 1).fill(0));
+  for (let i = script.length - 1; i >= 0; i--) {
+    for (let j = voice.length - 1; j >= 0; j--) {
+      common[i][j] = script[i] === voice[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  const said = new Array<number>(script.length).fill(-1);
+  for (let i = 0, j = 0; i < script.length && j < voice.length; ) {
+    if (script[i] === voice[j]) said[i++] = j++;
+    else if (common[i + 1][j] >= common[i][j + 1]) i++;
+    else j++;
+  }
+  return said;
+}
+
+/**
+ * Los beats del guion con los tiempos reales de la voz en off que los lee. El texto del guion se alinea con la
+ * transcripción: cada beat empieza en la palabra de la voz que dice su primera palabra o, si la voz la cambió, en
+ * la que ocupa su lugar antes de la primera que reconoce; el primero, al inicio. Un beat del que la voz no dice
+ * ninguna palabra reconocible se ubica entre las palabras reconocidas que lo rodean, en proporción a las palabras
+ * del guion. La voz define la duración: el último termina cuando ella, redondeado hacia arriba a la décima para no
+ * cortarla. La voz trae al menos una palabra.
  */
 export function voicedBeats(beats: Beat[], voice: Transcript): Beat[] {
-  const total = beats.reduce((sum, beat) => sum + spokenWords(beat), 0);
   const end = Math.ceil(voice.duration * 10) / 10;
   const { words } = voice;
-  const at = (share: number) => words[Math.min(words.length - 1, Math.round(share * words.length))].start;
-  let said = 0;
-  const starts = beats.map((beat, index) => {
-    const start = index === 0 ? 0 : Math.min(end, tenths(at(said / Math.max(1, total))));
-    said += spokenWords(beat);
-    return start;
+  const script = beats.map(spokenTokens);
+  const total = script.flat();
+  const anchors = alignWords(total, words.map((word) => spokenToken(word.text)))
+    .map((word, position) => ({ word, position }))
+    .filter(({ word }) => word >= 0);
+  let from = 0;
+  let previous = 0;
+  const starts = beats.map((_, index) => {
+    const to = from + script[index].length;
+    const before = anchors.findLast(({ position }) => position < from) ?? { word: -1, position: -1 };
+    const own = anchors.find(({ position }) => position >= from && position < to);
+    const after = anchors.find(({ position }) => position >= to) ?? { word: words.length, position: total.length };
+    const word = own
+      ? Math.max(before.word + 1, own.word - (own.position - from))
+      : before.word + 1 + Math.round(((from - before.position - 1) * (after.word - before.word - 1)) / Math.max(1, after.position - before.position - 1));
+    from = to;
+    if (index === 0) return 0;
+    previous = Math.max(previous, Math.min(end, tenths(words[Math.min(words.length - 1, word)].start)));
+    return previous;
   });
   return beats.map((beat, index) => ({ ...beat, seconds: tenths((starts[index + 1] ?? end) - starts[index]) }));
 }
