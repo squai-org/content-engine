@@ -52,6 +52,7 @@ export type {
   VersionOrigin,
   Layer,
   LayerChanges,
+  TextLayer,
   TemplateDocument,
   Value,
   VisualTemplateState,

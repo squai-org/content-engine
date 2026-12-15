@@ -5,11 +5,11 @@ import {
   applyOperations,
   compileDocument,
   inProfile,
-  type Layer,
   type LayerChanges,
   SLIDE_FIELDS,
   type TemplateDocument,
   type TemplatePreview,
+  type TextLayer,
   type Value,
   type VisualTemplateState,
 } from '../api.ts';
@@ -52,7 +52,8 @@ const FIELD_LABEL: Record<(typeof SLIDE_FIELDS)[number], string> = {
 /** Cuánto espera el autoguardado a que termine una ráfaga de cambios: van juntos, como una intervención. */
 const AUTOSAVE_MS = 400;
 
-const layersOf = (document: TemplateDocument): Layer[] => document.formats[0].variants[0].slides[0].layers;
+const layersOf = (document: TemplateDocument): TextLayer[] =>
+  document.formats[0].variants[0].slides[0].layers.filter((layer): layer is TextLayer => layer.type === 'text');
 
 /** Las variables de la marca del perfil: las de su `tokens.css`. */
 function useBrandTokens(profile?: string): string[] {
@@ -122,7 +123,7 @@ function NumberRow({ label, value, onChange }: { label: string; value: number; o
 }
 
 /** Las propiedades de la capa seleccionada. */
-function LayerPanel({ layer, tokens, onChange }: { layer: Layer; tokens: string[]; onChange: (changes: LayerChanges) => void }) {
+function LayerPanel({ layer, tokens, onChange }: { layer: TextLayer; tokens: string[]; onChange: (changes: LayerChanges) => void }) {
   const { geometry, style, content } = layer;
   const geometryRow = (label: string, key: keyof typeof geometry) => (
     <NumberRow label={label} value={geometry[key]} onChange={(next) => onChange({ geometry: { [key]: next } })} />
