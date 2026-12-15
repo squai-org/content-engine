@@ -18,7 +18,9 @@ import {
   diffLines,
   InputError,
   inTaxonomy,
+  formatsFor,
   isFormat,
+  isStoryMaterial,
   isStatus,
   isTime,
   type Item,
@@ -417,6 +419,22 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
+  /** Una pieza nace de un video grabado, sin título: el planner por pieza la completa desde la transcripción. */
+  app.post('/api/items/from-video', async (c) => {
+    const extension = extname(c.req.query('name') ?? '').toLowerCase();
+    const body = c.req.raw.body;
+    if (!FOOTAGE_EXTENSIONS.includes(extension) || !body) {
+      return c.json({ error: `Formatos permitidos: ${FOOTAGE_EXTENSIONS.join(', ')}.` }, 400);
+    }
+    const owner = profiles.owner(ctx, c.req.query('profile'));
+    const [format] = formatsFor('video');
+    const channels = profiles.channels(ctx, owner, undefined, format);
+    const created = await lifecycle.createFromVideo(ctx, owner.id, channels, (id) =>
+      media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+    );
+    return c.json(lifecycle.view(ctx, created), 201);
+  });
+
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
     if (!item) return c.json({ error: 'No existe.' }, 404);
@@ -475,6 +493,7 @@ export function createApp(ctx: Context): Hono {
       if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
+    if (isStoryMaterial(body.story_material)) patch.story_material = body.story_material;
     // notes es la anotación libre de antes: llega como una anotación general.
     const annotations = 'annotations' in body ? body.annotations : body.notes;
     if (annotations !== undefined) {

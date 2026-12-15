@@ -21,6 +21,7 @@ import {
   isVisual,
   isVideoFormat,
   templateNeed,
+  composesOnPhoto,
   type FileVersion,
   type Format,
   InputError,
@@ -624,7 +625,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
      * la de video grabado; el motion, un marco. El texto no lleva plantilla.
      */
     function missingTemplates(): MissingTemplate[] {
-      return FORMATS.filter((format) => isVisual(format) && format !== 'reel')
+      // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
+      return FORMATS.filter((format) => isVisual(format) && format !== 'reel' && !composesOnPhoto({ format, footage: '' }))
         .map((format) => templateNeed({ format, footage: '' }))
         .filter((need) => templatesFor(need).length === 0)
         .map(({ format, footage = false }) => ({ format, footage }));

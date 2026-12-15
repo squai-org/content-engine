@@ -128,6 +128,36 @@ export function buildSlideHtml(
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
+/**
+ * La story de foto: la foto de la persona a 1080×1920 (cubre el lienzo, centrada) y, con `slide`, su texto en
+ * el rectángulo que eligió el productor, sobre un panel que asegura el contraste. Sin `slide`, solo la foto: la
+ * que se mira para detectar los rostros y ubicar el texto.
+ */
+export function storyPhotoHtml(photo: string, tokens: string, slide?: Slide): string {
+  const box = slide?.box;
+  const dark = slide?.tone !== 'oscuro';
+  const text = slide && box
+    ? `<div class="texto" style="left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px">${
+        [
+          slide.kicker ? `<p class="kicker">${escapeHtml(slide.kicker)}</p>` : '',
+          `<h1>${rich(slide.title)}</h1>`,
+          slide.body ? `<p class="body">${rich(slide.body)}</p>` : '',
+        ].join('')
+      }</div>`
+    : '';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+${tokens}
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
+.foto{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;object-position:center}
+.texto{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:36px 40px;border-radius:28px;
+font-family:var(--fuente,sans-serif);color:${dark ? '#fff' : '#111'};background:${dark ? 'rgba(0,0,0,0.58)' : 'rgba(255,255,255,0.82)'}}
+.texto h1{margin:0;font-size:64px;line-height:1.08;font-weight:800}
+.texto mark{background:none;color:var(--acento,${dark ? '#ffd84d' : '#1f4fff'})}
+.texto .kicker{margin:0;font-size:30px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;opacity:0.85}
+.texto .body{margin:0;font-size:38px;line-height:1.25}
+</style></head><body><img class="foto" src="${photo}" alt="">${text}</body></html>`;
+}
+
 export function compositionData(service: string, beats: Beat[], ctaWord: string): CompositionData {
   let start = 0;
   const timed = beats.map((beat) => {

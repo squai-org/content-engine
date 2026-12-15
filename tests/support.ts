@@ -26,7 +26,7 @@ import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '..
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import type { Composer, CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
+import type { Composer, CompositionJob, MediaTools, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -181,7 +181,7 @@ export const standardVideo = {
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
-  ports: { photos?: Photos; compose?: Composer } = {},
+  ports: { photos?: Photos; compose?: Composer; frames?: MediaTools['frames'] } = {},
 ) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
@@ -244,8 +244,10 @@ export function setup(
       normalize: async () => 20,
       transcribe: async () => transcript,
       // Los frames marcados, donde el motor los dejaría, sin caras.
-      frames: async (_video, instants, folder) =>
-        instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
+      frames:
+        ports.frames ??
+        (async (_video, instants, folder) =>
+          instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] }))),
     },
     networks: { instagram, linkedin },
     monitor: createMonitor(config, store),

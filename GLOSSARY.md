@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de los perfiles en Instagram y Linke
 ## Lenguaje
 
 **Pieza**:
-Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
+Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story es de foto o de video según su selector: la de foto lleva la foto que sube la persona con el texto que compone encima el productor, sin plantilla ni música, y espera esa foto como su material; la story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
@@ -27,6 +27,14 @@ _Avoid_: pendiente de video, sin material
 **Motion**:
 El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición sobre el marco, sin grabación de la persona. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
 _Avoid_: reel animado (para piezas nuevas), animación
+
+**Idea desde material**:
+Una pieza que nace de un video que grabó la persona, sin título. Queda en preproducción con el video como material y el planner por pieza en cola; si la transcripción falla, la pieza queda en error con el motivo. Como el video ya está, al aprobarla pasa a produciendo sin esperar material.
+_Avoid_: pieza desde video (como nombre de etapa), subida rápida
+
+**Planner por pieza**:
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra, la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion, copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Propone la música como el productor. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+_Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
 Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
@@ -58,11 +66,11 @@ Quién habla: una empresa o una persona, con toda su configuración en `bases/pe
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
-El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
+Archivo editable en Templates que define un diseño, un marco o una biblioteca de componentes. En el reel grabado, la biblioteca declara y dibuja los gráficos que el productor combina en un plan por pieza.
 _Avoid_: template (en prosa), diseño, tema
 
 **Formato sin plantilla**:
-Un formato (post, carrusel, motion, story o reel, que necesita una plantilla de video grabado aunque el video todavía no llegue) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
@@ -74,7 +82,7 @@ Los archivos de una pieza: su material (el video grabado del reel o la foto de f
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con plantilla con foto. La busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post y el video grabado solo en un reel.
+La foto sobre la que se compone un post con plantilla con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:

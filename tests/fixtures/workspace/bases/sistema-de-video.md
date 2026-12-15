@@ -29,6 +29,9 @@ graficos.personajes.excluidos: peep-bust-60, peep-bust-16, peep-bust-12, peep-bu
 graficos.personajes.criatura.monstruo: peep-bust-1, peep-bust-20, peep-bust-56, peep-bust-95, peep-bust-104
 graficos.personajes.criatura.ciclope: peep-bust-69
 graficos.personajes.criatura.oso: peep-bust-97
+story.zona_segura.arriba: 250
+story.zona_segura.abajo: 340
+story.zona_segura.lados: 60
 ---
 
 # Sistema de video

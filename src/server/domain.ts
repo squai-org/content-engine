@@ -64,7 +64,13 @@ export type Slide = {
   photo?: string;
   align?: SlideAlign;
   position?: string;
+  /** Story de foto: dónde va el texto sobre la foto, en px del lienzo 1080×1920, y su tono (claro sobre panel oscuro u oscuro sobre panel claro). */
+  box?: Box;
+  tone?: TextTone;
 };
+/** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
+export const TEXT_TONES = ['claro', 'oscuro'] as const;
+export type TextTone = (typeof TEXT_TONES)[number];
 export type Word = { text: string; start: number; end: number };
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -163,11 +169,27 @@ export type Item = {
   iteration: number;
   error: string | null;
   footage: string;
+  /** El material de una story: la foto que sube la persona o su video grabado (el selector de la story). */
+  story_material: StoryMaterial;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
   created_at: string;
   updated_at: string;
 };
+
+/** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
+export const STORY_MATERIALS = ['foto', 'video'] as const;
+export type StoryMaterial = (typeof STORY_MATERIALS)[number];
+export const isStoryMaterial = (value: unknown): value is StoryMaterial => STORY_MATERIALS.includes(value as StoryMaterial);
+
+type MaterialOf = Pick<Item, 'format' | 'footage'> & Partial<Pick<Item, 'story_material'>>;
+
+/**
+ * El selector de la story, único para la de foto y la de video: qué material lleva; null si no es story. Sin
+ * elegir, foto.
+ */
+export const storyMaterial = (item: MaterialOf): StoryMaterial | null =>
+  item.format === 'story' ? (item.story_material ?? 'foto') : null;
 
 /**
  * El material de la pieza es una foto de fondo (`material-foto.<jpg|png|webp>`) o un video grabado. Se
@@ -175,30 +197,45 @@ export type Item = {
  */
 const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
 
-/** Un post con foto de fondo subida por la persona. */
-export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean =>
-  item.format === 'post' && isBackdropFile(item.footage);
+/** Los formatos que admiten una foto de fondo subida por la persona: el post y la story de foto. */
+export const takesBackdrop = (item: MaterialOf): boolean => item.format === 'post' || storyMaterial(item) === 'foto';
+
+/** Un post o una story de foto con foto de fondo subida por la persona. */
+export const hasBackdrop = (item: MaterialOf): boolean => takesBackdrop(item) && isBackdropFile(item.footage);
+
+/**
+ * La story de foto: el productor compone el texto encima de la foto que sube la persona, sin plantilla ni
+ * música, cuidando el contraste, las zonas seguras de la story y los rostros.
+ */
+export const composesOnPhoto = (item: MaterialOf): boolean => storyMaterial(item) === 'foto';
 
 /** Un reel con su video grabado ya subido: se edita sobre ese video. */
 export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
 
-/** El material que la persona aporta a la pieza: el video grabado del reel. */
-export type MaterialNeed = 'video';
+/** El material que la persona aporta a la pieza: el video grabado del reel o la foto de la story. */
+export type MaterialNeed = 'video' | 'foto';
 
 /**
  * El material que necesita la pieza, o null si se produce sin material de la persona. Es la única fuente de esa
- * decisión: el reel siempre se graba; el motion, el post, el carrusel, la story y el texto no esperan material.
+ * decisión: el reel siempre se graba; la story de foto lleva la foto de la persona; el motion, el post, el
+ * carrusel y el texto no esperan material.
  */
-export const materialNeed = (item: Pick<Item, 'format' | 'footage'>): MaterialNeed | null =>
-  item.format === 'reel' ? 'video' : null;
+export const materialNeed = (item: MaterialOf): MaterialNeed | null =>
+  item.format === 'reel' ? 'video' : composesOnPhoto(item) ? 'foto' : null;
+
+/** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
+export const formatsFor = (need: MaterialNeed): Format[] =>
+  FORMATS.filter((format) => materialNeed({ format, footage: '' }) === need);
 
 /**
  * Le falta a la pieza el material que necesita. Cuenta solo el del tipo pedido: una foto de fondo que quedó de
- * otro formato no es el video del reel.
+ * otro formato no es el video del reel, y un video no es la foto de la story.
  */
-export const missingMaterial = (item: Pick<Item, 'format' | 'footage'>): boolean =>
-  materialNeed(item) === 'video' && !hasRecordedVideo(item);
+export const missingMaterial = (item: MaterialOf): boolean => {
+  const need = materialNeed(item);
+  return need === 'video' ? !hasRecordedVideo(item) : need === 'foto' ? !hasBackdrop(item) : false;
+};
 
 /** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
 export const durationKey = (item: Pick<Item, 'format' | 'footage'>): string | null =>
@@ -212,14 +249,14 @@ export const carriesMusic = (item: Pick<Item, 'format' | 'footage'>): boolean =>
  * sin un guion aprobado y una música elegida. En las demás, la automatización «Aprobar preproducción» decide si
  * se detiene a aprobar.
  */
-export const preproductionRequired = (item: Pick<Item, 'format' | 'footage'>): boolean =>
+export const preproductionRequired = (item: MaterialOf): boolean =>
   materialNeed(item) !== null || carriesMusic(item);
 
 /** La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. */
 export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
   format: item.format,
   footage: item.format === 'reel',
-  backdrop: hasBackdrop(item),
+  backdrop: item.format === 'post' && hasBackdrop(item),
 });
 
 /** La anotación que deja el servidor cuando la persona cambia la foto de fondo de una pieza ya producida. */
@@ -982,6 +1019,30 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
   return new Date(valid.length ? Math.min(...valid) : before);
 }
 
+/** Cuántos días hacia adelante se buscan horarios libres en la planificación. */
+export const SLOT_HORIZON_DAYS = 28;
+
+/**
+ * Los próximos horarios de la planificación que no ocupa ninguna pieza (`taken`, instantes ISO), del más
+ * cercano al más lejano, hasta `limit`, dentro de los próximos SLOT_HORIZON_DAYS días.
+ */
+export function freeSlots(slots: Slot[], taken: string[], now: Date, timezone: string, limit = Number.POSITIVE_INFINITY): string[] {
+  const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
+  const free: string[] = [];
+  for (let offset = 0; offset < SLOT_HORIZON_DAYS && free.length < limit; offset += 1) {
+    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
+    const times = slots
+      .filter((slot) => slot.weekday === clock.weekday)
+      .map((slot) => slot.time)
+      .sort();
+    for (const time of times) {
+      const candidate = zonedToUtc(clock.date, time, timezone);
+      if (candidate > now && !busy.has(candidate.toISOString().slice(0, 16)) && free.length < limit) free.push(candidate.toISOString());
+    }
+  }
+  return free;
+}
+
 /** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */
 export function toZonedInput(iso: string | null, timezone: string): string {
   if (!iso) return '';
@@ -1032,6 +1093,8 @@ export type NewItem = {
   scheduled_at: string | null;
   first_comment: string;
   keep_visible: string;
+  /** El selector de la story: foto (sin elegir) o video. */
+  story_material: StoryMaterial;
 };
 
 export type NewItemResult =
@@ -1077,6 +1140,7 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
       scheduled_at,
       first_comment: text('first_comment'),
       keep_visible: text('keep_visible').trim(),
+      story_material: isStoryMaterial(raw.story_material) ? raw.story_material : 'foto',
     },
   };
 }
@@ -1316,6 +1380,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'graficos.sticker.desplazamiento': 'numero',
     'graficos.personajes.excluidos': 'lista',
     'graficos.personajes.criatura.*': 'lista',
+    'story.zona_segura.arriba': 'numero',
+    'story.zona_segura.abajo': 'numero',
+    'story.zona_segura.lados': 'numero',
   },
   check(values) {
     const problems: string[] = [];
@@ -1336,6 +1403,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     }
     if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
       problems.push('guion.palabras_por_segundo es mayor que 0.');
+    }
+    for (const key of ['story.zona_segura.arriba', 'story.zona_segura.abajo', 'story.zona_segura.lados']) {
+      if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
     }
     if (values.has('musica.propuestas')) {
       const count = values.number('musica.propuestas');
@@ -1869,6 +1939,42 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
         }
       }
     }
+  }
+  return problems;
+}
+
+/** Las zonas seguras de la story, en px del lienzo 1080×1920: lo que tapan arriba, abajo y a los lados los controles de la red. */
+export type StoryZone = { top: number; bottom: number; sides: number };
+
+/** Las zonas seguras de la story del sistema de video del perfil. */
+export const storyZone = (values: Values): StoryZone => ({
+  top: values.number('story.zona_segura.arriba'),
+  bottom: values.number('story.zona_segura.abajo'),
+  sides: values.number('story.zona_segura.lados'),
+});
+
+/** El tamaño mínimo del rectángulo del texto de una story de foto, para que se lea. */
+export const STORY_TEXT_MIN = { w: 400, h: 160 };
+
+/**
+ * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
+ * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
+ */
+export function photoTextViolations(box: Box | undefined, zone: StoryZone, faces: Face[] = []): string[] {
+  if (!box) return ['Falta el rectángulo del texto.'];
+  const problems: string[] = [];
+  const { x, y, w, h } = box;
+  const right = CANVAS.width - zone.sides;
+  const bottom = CANVAS.height - zone.bottom;
+  if (x < zone.sides || x + w > right || y < zone.top || y + h > bottom) {
+    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${zone.sides} y ${right}, y entre ${zone.top} y ${bottom}.`);
+  }
+  if (w < STORY_TEXT_MIN.w || h < STORY_TEXT_MIN.h) {
+    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}.`);
+  }
+  for (const face of faces) {
+    const parts = coveredParts(box, face);
+    if (parts.length) problems.push(`El rectángulo del texto tapa ${listed(parts)} de una cara de la foto.`);
   }
   return problems;
 }
