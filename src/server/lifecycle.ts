@@ -863,8 +863,11 @@ function settle(ctx: Context, item: Item): void {
  */
 export async function publishDue(ctx: Context): Promise<void> {
   const now = ctx.now();
+  const until = now.toISOString();
   const media = mediaFolder(ctx.config);
-  for (const item of ctx.store.scheduledUntil('aprobada', now.toISOString())) {
+  for (const { id } of ctx.store.scheduledUntil('aprobada', until)) {
+    const item = ctx.store.getItem(id);
+    if (!item || item.status !== 'aprobada' || !item.scheduled_at || item.scheduled_at > until) continue;
     const due: { publication: Publication; channel: Channel }[] = [];
     for (const publication of ctx.store.listPublications(item.id)) {
       if (publication.status !== 'programada' && publication.status !== 'esperando-reconexion') continue;
@@ -873,7 +876,7 @@ export async function publishDue(ctx: Context): Promise<void> {
       else publicationWaiting(ctx, item, publication);
     }
     if (!due.length) continue;
-    const stale = now.getTime() - new Date(item.scheduled_at as string).getTime() > STALE_MS;
+    const stale = now.getTime() - new Date(item.scheduled_at).getTime() > STALE_MS;
     const publishing = stale ? item : enter(ctx, item, 'publicando');
     const files = publishing.assets.map(media.path);
     const verify = async () => {
@@ -896,6 +899,7 @@ export async function publishDue(ctx: Context): Promise<void> {
       });
       try {
         await (verified ??= verify());
+        if (!ctx.store.getItem(item.id)) break;
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
           title: publishing.title,
