@@ -22,6 +22,7 @@ import {
   channelId,
   copyViolations,
   boxViolations,
+  graphicElement,
   buildEdit,
   CANVAS,
   captionRules,
@@ -125,6 +126,7 @@ import {
   graphicsRules,
   graphicsSchema,
   graphicsViolations,
+  ctaViolations,
   planTexts,
   timedGraphics,
 } from './graficos.ts';
@@ -1242,9 +1244,10 @@ function editProblems(
   planning: FootagePlanning,
   said: string,
 ): string[] {
+  const plan = normalizePlan(output, transcript);
   return [
     ...copiesProblems(output.copies, design),
-    ...planViolations(normalizePlan(output, transcript), design),
+    ...planViolations(plan, design),
     ...(Array.isArray(output.graphics) ? output.graphics : []).flatMap((graphic) =>
       graphic?.sfx && !planning.effects.includes(String(graphic.sfx)) ? [`Efecto sfx desconocido: ${graphic.sfx}.`] : []),
     ...graphicsViolations(Array.isArray(output.graphics) ? output.graphics : [], planning.library, planning.rules, {
@@ -1252,6 +1255,7 @@ function editProblems(
       words: transcript.words.length,
       said,
     }),
+    ...(requiresWord ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
     ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
 }
@@ -1509,6 +1513,7 @@ async function askEdit(run: Run, item: Item, transcript: Transcript, revising: b
   const previous = item.spec?.edit;
   const scope = (output: EditProposal) => {
     let plan = revising ? channelScoped(item, current, output) : output;
+    if (!revising && item.iteration === 0 && item.approved_at) plan = { ...plan, cta_word: item.cta_word };
     if (revising && previous?.graphics && graphicsOnly(item.annotations)) plan = graphicScoped(item, previous, plan);
     return fullLength ? { ...plan, trim: { start: 0, end: transcript.duration } } : plan;
   };
@@ -1537,6 +1542,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     const problems = graphicsViolations(approved.graphics, library, rules, {
       catalog: planning.catalog, words: transcript.words.length, said: saidIn(item, transcript),
     });
+    problems.push(...ctaViolations(timedGraphics(transcript, approved, library), item.cta_word, rules.ctaSeconds));
     if (problems.length) throw new FinalError(`El plan aprobado ya no es válido: ${problems.join(' ')}`);
   }
   const previous = item.spec?.edit;
@@ -1554,7 +1560,10 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
   const draw = (candidate: EditPlan) => {
     const plan = preserve(candidate);
-    const elements = timedGraphics(transcript, plan, library);
+    const boxes = renderableBoxes(plan, placement);
+    const visible = withBoxes(plan, boxes).graphics.filter((graphic, index) =>
+      graphic.box || !placement.elements.some(entry => entry.element === graphicElement(index)));
+    const elements = timedGraphics(transcript, { ...plan, graphics: visible }, library);
     return rendered(run, item, template, {
       service: item.service,
       mix: sounds.audioMix(ctx, item, elements),
@@ -1648,19 +1657,39 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
 }
 
 /** Las reglas de un rectángulo, las mismas al ubicar y al revisar el render; con «qué no tapar» si la pieza lo trae. */
-function boxRules(item: Item, { safe, captions }: VideoZone): string[] {
+function boxRules(item: Item, { safe, captions, buttons, ctaY, bounce, float }: VideoZone): string[] {
   return [
     `- Dentro de la zona segura: x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
     `- Sin tocar la franja de subtítulos (y ${captions.top}–${captions.bottom}).`,
     '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
-    '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara, en ninguno de sus 3 frames.',
-    '- Evita la caja de la cara; tócala solo si no hay espacio libre, y entonces prefiere frente o borde. Nunca quites un texto.',
+    '- Evita la caja de la cara completa en los tres frames. Nunca quites un texto.',
+    `- Reserva el rebote (multiplica ancho y alto por ${bounce} desde el centro) y el flote (±${float} px) en todas las comprobaciones.`,
+    `- Evita la columna de botones (x ≥ ${buttons.left}, y ≥ ${buttons.top}). Centra el CTA en (${CANVAS.width / 2}, ${ctaY}).`,
     item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
   ].filter(Boolean);
 }
 
 /** El plan ubicado, sus textos, los frames del material que miró el paso de ubicación (con sus caras) y la zona con que se valida. */
 type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]; zone: VideoZone };
+
+/** Si falló la ubicación, solo se dibujan posiciones originales con espacio libre comprobado. */
+function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan): Map<string, Box> {
+  const boxes = new Map<string, Box>();
+  plan.graphics.forEach((graphic, index) => {
+    const element = graphicElement(index);
+    const entry = elements.find(candidate => candidate.element === element);
+    if (!entry) return;
+    const { w, h } = entry.min;
+    const centered = graphic.kind === 'cta';
+    const x = centered || graphic.x === undefined ? CANVAS.width / 2 : Number(graphic.x);
+    const y = centered ? zone.ctaY : Number(graphic.y);
+    const box = graphic.box ?? { x: x - w / 2, y: y - h / 2, w, h };
+    if (![box.x, box.y].every(Number.isFinite)) return;
+    boxes.set(element, box);
+    if (boxViolations([entry], boxes, zone, frames).length) boxes.delete(element);
+  });
+  return boxes;
+}
 
 /**
  * El paso de ubicación: el motor de footage saca 3 frames marcados por texto, el agente los mira y
@@ -1681,8 +1710,12 @@ async function placeTexts(run: Run, item: Item, video: string, transcript: Trans
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
-    pending(run, item, 'Ubicación pendiente', reason, '; los textos quedan en sus posiciones fijas');
-    return { plan: withBoxes(plan), elements, frames, zone };
+    const result = { plan: withBoxes(plan), elements, frames, zone };
+    const omitted = elements.length - renderableBoxes(result.plan, result).size;
+    pending(run, item, 'Ubicación pendiente', reason, omitted
+      ? `; se omiten ${omitted} gráficos sin posición fija segura`
+      : '; los textos quedan en sus posiciones fijas');
+    return result;
   };
   try {
     log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
@@ -1784,8 +1817,10 @@ async function footageLook(
           dirs: [folder],
           failure: 'La revisión visual incumple reglas',
           check: (answer) => {
-            if (answer?.seen !== true || !Array.isArray(answer.boxes) || !answer.boxes.length) return [];
-            return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
+            if (answer?.seen !== true) return [];
+            if (answer.boxes?.length) return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
+            const current = renderableBoxes(plan, placement);
+            return boxViolations(elements.filter(entry => current.has(entry.element)), current, zone, faces);
           },
         });
       } finally {

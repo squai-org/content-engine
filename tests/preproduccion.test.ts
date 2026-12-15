@@ -349,7 +349,7 @@ test('la ubicación no puede reducir la zona reservada al sticker por debajo de 
     if ('learning' in schema) return { seen: true, boxes: [], problems: '', learning: '' };
     if ('boxes' in schema) {
       prompts.push(input.prompt);
-      return { seen: true, boxes: [{ element: 'grafico-1', x: 90, y: 400, w: prompts.length === 1 ? 170 : 240, h: 240 }], problems: '' };
+      return { seen: true, boxes: [{ element: 'grafico-1', x: 100, y: 400, w: prompts.length === 1 ? 170 : 240, h: 240 }], problems: '' };
     }
     return { ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 450, y: 500, from: 0, to: 2 }] };
   });
@@ -361,6 +361,6 @@ test('la ubicación no puede reducir la zona reservada al sticker por debajo de 
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /240×240/);
-  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 90, y: 400, w: 240, h: 240 });
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 100, y: 400, w: 240, h: 240 });
   assert.ok(compositions[0].data.plan?.assets['sticker/secundario/bulb']);
 });

@@ -5,6 +5,10 @@
 // desde el ícono de línea, los personajes y las fuentes, todo en línea. Ningún tipo, estilo ni número vive aquí.
 
 import {
+  CANVAS,
+  type Box,
+  motionBox,
+  normalizeCtaWord,
   type EditPlan,
   type Graphic,
   graphicTexts,
@@ -111,6 +115,7 @@ export type GraphicsRules = {
   creatures: Record<string, string[]>;
   /** La zona segura donde va todo gráfico y la franja de subtítulos que ninguno toca. */
   zone: VideoZone;
+  ctaSeconds: number;
 };
 
 /** El acento principal es el del servicio de la pieza; sin uno propio, el `defecto`. */
@@ -132,6 +137,7 @@ export function graphicsRules(values: Values, service: string): GraphicsRules {
     excluded: values.list('graficos.personajes.excluidos'),
     creatures: Object.fromEntries(values.names('graficos.personajes.criatura.').map((name) => [name, values.list(`graficos.personajes.criatura.${name}`)])),
     zone: videoZone(values),
+    ctaSeconds: values.number('ubicacion.cta_segundos'),
   };
 }
 
@@ -244,8 +250,18 @@ function withDefaults(graphic: Graphic, kind: ComponentKind, common: Record<stri
   return filled as Graphic;
 }
 
+/** La palabra completa debe leerse de corrido, contando solo el tramo que llega al render. */
+export function ctaViolations(elements: TimedGraphic[], word: string, seconds: number): string[] {
+  if (!word) return [];
+  const target = normalizeCtaWord(word);
+  const visible = elements.some(({ kind, text, from, to }) =>
+    kind === 'cta' && normalizeCtaWord(String(text ?? '')).split(/[^\p{L}\p{N}_]+/u).includes(target) &&
+    Math.round((to - from) * 1000) / 1000 >= seconds);
+  return visible ? [] : [`El CTA debe mostrar la palabra «${target}» al menos ${seconds} s dentro del corte.`];
+}
+
 /** Un gráfico listo para la plantilla: con sus valores por defecto y cada palabra pasada a segundos del video editado. */
-export type TimedGraphic = Record<string, unknown> & { kind: string; from: number; to: number };
+export type TimedGraphic = Record<string, unknown> & { kind: string; from: number; to: number; box?: Box; area?: Box };
 
 /**
  * Los gráficos del plan en el tiempo del video editado: `from` desde que empieza su palabra, `to` hasta que
@@ -380,7 +396,7 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
     paper: rules.paper,
     ink: rules.ink,
     sticker: { factor: rules.sticker.factor },
-    elements,
+    elements: elements.map(element => element.box ? { ...element, area: motionBox(element.box, rules.zone) } : element),
     assets,
     fonts,
   };
@@ -455,6 +471,7 @@ export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, c
   return [
     'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
     `Zona segura: x de ${rules.zone.safe.left} a ${rules.zone.safe.right}, y de ${rules.zone.safe.top} a ${rules.zone.safe.bottom} px. Franja de subtítulos: y de ${rules.zone.captions.top} a ${rules.zone.captions.bottom} px; ningún gráfico la toca.`,
+    `Evita los botones desde x=${rules.zone.buttons.left}, y=${rules.zone.buttons.top}. Centra el CTA en (${CANVAS.width / 2}, ${rules.zone.ctaY}). Si hay palabra de CTA, muéstrala completa en el texto de cta durante al menos ${decimal(rules.ctaSeconds)} s dentro del corte.`,
     `Campos de todo gráfico: ${Object.entries(library.common).map(([name, field]) => fieldLine(name, field)).join(', ')}.`,
     `Tipos:\n${kinds.join('\n')}`,
     `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}). Cerca de ${Math.round(rules.secondaryShare * 100)} % de los íconos, alguna etiqueta o chip y algún bloque detrás de personajes van con \`accent: "secundario"\`; el resto, el principal. El CTA y la palabra que suena en los subtítulos, siempre el principal.`,

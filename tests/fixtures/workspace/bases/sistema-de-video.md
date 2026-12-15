@@ -43,6 +43,12 @@ graficos.personajes.criatura.oso: peep-bust-97
 zona_segura.arriba: 250
 zona_segura.abajo: 340
 zona_segura.lados: 65
+ubicacion.botones_x: 900
+ubicacion.botones_y: 1100
+ubicacion.cta_y: 1290
+ubicacion.cta_segundos: 1,5
+ubicacion.rebote: 1,21
+ubicacion.flote: 10
 subtitulos.franja: 1420 a 1500
 subtitulos.palabras: 3
 subtitulos.caracteres: 20

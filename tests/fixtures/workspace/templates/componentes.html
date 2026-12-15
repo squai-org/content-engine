@@ -33,13 +33,13 @@
     "chip": { "campos": { "text": "texto", "x": "numero", "y": "numero", "variant": "opcion:solid|soft=solid", "size": "numero=54", "rot": "numero=0" }, "caja": [200, 90] },
     "note": { "campos": { "text": "texto", "x": "numero", "y": "numero", "size": "numero=46", "rot": "numero=0" }, "caja": [260, 110] },
     "peep": { "campos": { "src": "personaje", "x": "numero", "y": "numero", "h": "numero=470", "flip": "si-no=no" }, "caja": [220, 300] },
-    "jargon": { "campos": { "items": [{ "text": "texto", "x": "numero", "y": "numero" }], "strike": "palabra", "fall": "palabra" } },
-    "steps": { "campos": { "times": "palabras", "x": "numero", "y": "numero", "w": "numero=200", "unit": "numero=110" }, "iconos": ["tick"] },
-    "flow": { "campos": { "items": [{ "text": "texto", "t": "palabra" }], "y": "numero" } },
+    "jargon": { "campos": { "items": [{ "text": "texto", "x": "numero", "y": "numero" }], "strike": "palabra", "fall": "palabra" }, "caja": [400, 180] },
+    "steps": { "campos": { "times": "palabras", "x": "numero", "y": "numero", "w": "numero=200", "unit": "numero=110" }, "iconos": ["tick"], "caja": [400, 300] },
+    "flow": { "campos": { "items": [{ "text": "texto", "t": "palabra" }], "y": "numero" }, "caja": [400, 100] },
     "card": { "campos": { "icon": "icono", "text": "texto", "x": "numero", "y": "numero", "size": "numero=160" }, "caja": [200, 260], "sticker": "size" },
     "badge": { "campos": { "icon": "icono", "text": "texto", "x": "numero", "y": "numero", "live": "si-no=no" }, "caja": [380, 100] },
     "cta": { "campos": { "text": "texto", "x": "numero", "y": "numero" }, "caja": [400, 110], "acento": "principal", "iconos": ["tap"] },
-    "lockup": { "campos": { "x": "numero", "y": "numero", "w": "numero=240" } }
+    "lockup": { "campos": { "x": "numero", "y": "numero", "w": "numero=240" }, "caja": [240, 100] }
   },
   "muestra": [
     { "kind": "lockup", "x": 220, "y": 340, "from": 0, "to": 6 },
@@ -115,8 +115,8 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .badge b { font-family: var(--head); font-weight: 700; font-size: 46px; letter-spacing: -0.04em; color: var(--ink); white-space: nowrap; }
 .badge .live { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; background: var(--acc); }
 
-.cta .box { background: var(--acc); color: var(--ink); box-shadow: var(--soft); border-radius: 999px; padding: 18px 48px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
-.cta .hand { position: absolute; width: 96px; right: -66px; bottom: -84px; }
+.cta .box { background: var(--acc); color: var(--ink); box-shadow: var(--soft); border-radius: 999px; padding: 18px 60px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
+.cta .hand { position: absolute; width: 56px; right: 0; bottom: 14px; }
 
 /* El logo va en una píldora de papel, sin borde ni sombra: es la marca, no una etiqueta. */
 .lockup .box { background: var(--paper); border-radius: 999px; padding: 16px 36px; }
@@ -170,12 +170,12 @@ function anchor(el, base = false) {
 }
 
 /** Las capas de un elemento centrado en (x, y), visible de `from` a `to`. */
-function shell(el, kind, inner, { centered = true, layer = "graphics" } = {}) {
+function shell(el, kind, inner, { centered = true, layer = "graphics", bounds = el } = {}) {
   const at = anchor(el);
   const node = h(`<div class="el ${kind} ${accentOf(el)}${centered ? " center" : ""}"><div class="rot"><div class="act"><div class="pop">${inner}</div></div></div></div>`);
   node.style.left = `${at.x}px`;
   node.style.top = `${at.y}px`;
-  document.getElementById(layer).append(node);
+  mount(node, layer, bounds);
   tl.set(node, { visibility: "visible" }, el.from);
   tl.set(node, { visibility: "hidden" }, el.to);
   return { node, rot: node.querySelector(".rot"), act: node.querySelector(".act"), pop: node.querySelector(".pop") };
@@ -268,13 +268,13 @@ const KINDS = {
 
   peep(el, seed) {
     const at = anchor(el, true);
-    const height = el.h;
+    const height = el.box ? Math.min(el.h, el.box.h) : el.h;
     const blob = height * 0.62;
     const node = h(`<div class="el peep ${accentOf(el)}" style="left:${at.x}px;top:${at.y - height}px;height:${height}px"><div class="rot">
       <svg class="shape" viewBox="140 140 350 360" width="${blob}" height="${blob}" style="top:${height * 0.05}px;transform:translateX(-50%) rotate(${-8 + seed * 11}deg)"><path d="${BLOQUE}" fill="var(--acc-soft)"/></svg>
       <img src="${asset(`personaje/${el.src}`)}" style="height:${height}px${el.flip ? ";transform:scaleX(-1)" : ""}">
     </div></div>`);
-    document.getElementById("peeps").append(node);
+    mount(node, "peeps", el);
     gsap.set(node, { xPercent: -50, transformOrigin: "50% 100%" });
     tl.set(node, { visibility: "visible" }, el.from);
     tl.fromTo(node, { y: 70, scale: 0.85, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(1.4)" }, el.from);
@@ -287,8 +287,9 @@ const KINDS = {
 
   jargon(el) {
     el.items.forEach((item, k) => {
-      const part = { ...item, accent: el.accent, from: el.from + k * 0.12, to: el.to };
-      const parts = shell(part, "jargon", `<div class="pill">${escape(item.text)}<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12 L100 8" stroke="${css("--ink")}" stroke-width="6" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100"/></svg></div>`);
+      const position = el.box ? { x: el.box.x + (k + 0.5) * el.box.w / el.items.length, y: el.box.y + el.box.h / 2 } : {};
+      const part = { ...item, ...position, accent: el.accent, from: el.from + k * 0.12, to: el.to };
+      const parts = shell(part, "jargon", `<div class="pill">${escape(item.text)}<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12 L100 8" stroke="${css("--ink")}" stroke-width="6" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100"/></svg></div>`, { bounds: el });
       idle(parts, part, k, { bob: 4, sway: 2 });
       tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2.2)" }, part.from);
       const strike = parts.pop.querySelector("path");
@@ -301,12 +302,13 @@ const KINDS = {
   },
 
   steps(el) {
-    const width = el.w;
-    const unit = el.unit;
+    el = anchor(el, true);
+    const width = el.box ? el.box.w / el.times.length : el.w;
+    const unit = el.box ? (el.box.h - width * 0.3) / el.times.length : el.unit;
     const count = el.times.length;
     const from = el.times[0] ?? el.from;
     const node = h(`<div class="el steps ${accentOf(el)}" style="left:${el.x - (width * count) / 2}px;top:${el.y}px"></div>`);
-    document.getElementById("graphics").append(node);
+    mount(node, "graphics", el);
     tl.set(node, { visibility: "visible" }, from);
     tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
     tl.set(node, { visibility: "hidden" }, el.to);
@@ -328,9 +330,11 @@ const KINDS = {
   },
 
   flow(el) {
+    el = anchor(el);
     const from = el.items[0]?.t ?? el.from;
     const node = h(`<div class="el flow ${accentOf(el)}" style="top:${el.y}px"></div>`);
-    document.getElementById("graphics").append(node);
+    if (el.box) Object.assign(node.style, { left: el.box.x + "px", width: el.box.w + "px" });
+    mount(node, "graphics", el);
     tl.set(node, { visibility: "visible" }, from);
     tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
     tl.set(node, { visibility: "hidden" }, el.to);
@@ -388,6 +392,28 @@ const KINDS = {
     popInOut(parts.pop, el, { ease: "back.out(1.7)" });
   },
 };
+
+// La máscara permanece quieta aunque una animación propia (lanzamiento, caída) salga de la caja.
+function mount(node, layer, bounds) {
+  const parent = document.getElementById(layer);
+  const { area, box } = bounds;
+  if (!area) return parent.append(node);
+  const mask = document.createElement("div");
+  Object.assign(mask.style, {
+    position: "absolute", inset: "0",
+    clipPath: `inset(${area.y}px calc(100% - ${area.x + area.w}px) calc(100% - ${area.y + area.h}px) ${area.x}px)`,
+  });
+  parent.append(mask);
+  mask.append(node);
+  if (node.classList.contains("center")) {
+    const width = box.w / (bounds.kind === "jargon" ? bounds.items.length : 1);
+    const fit = () => {
+      node.firstElementChild.style.scale = Math.min(1, width / node.offsetWidth, box.h / node.offsetHeight);
+    };
+    fit();
+    document.fonts.ready.then(fit);
+  }
+}
 
 PLAN.elements.forEach((el, index) => KINDS[el.kind]?.(el, index));
 

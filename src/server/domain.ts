@@ -1404,6 +1404,12 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'zona_segura.arriba': 'numero',
     'zona_segura.abajo': 'numero',
     'zona_segura.lados': 'numero',
+    'ubicacion.botones_x': 'numero',
+    'ubicacion.botones_y': 'numero',
+    'ubicacion.cta_y': 'numero',
+    'ubicacion.cta_segundos': 'numero',
+    'ubicacion.rebote': 'numero',
+    'ubicacion.flote': 'numero',
     'subtitulos.franja': 'rango',
     'subtitulos.palabras': 'numero',
     'subtitulos.caracteres': 'numero',
@@ -1436,6 +1442,14 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados']) {
       if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
     }
+    for (const key of ['ubicacion.botones_x', 'ubicacion.botones_y', 'ubicacion.cta_y', 'ubicacion.flote']) {
+      const max = key === 'ubicacion.botones_x' ? CANVAS.width : CANVAS.height;
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0 || values.number(key) > max)) {
+        problems.push(`${key} debe ser un entero de 0 a ${max} px.`);
+      }
+    }
+    if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
+    if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
     if (values.has('subtitulos.franja')) {
       const band = values.range('subtitulos.franja');
       if (!(band.min >= 0 && band.max <= CANVAS.height)) problems.push(`subtitulos.franja va de 0 a ${CANVAS.height} px.`);
@@ -1946,7 +1960,14 @@ export const CANVAS = { width: 1080, height: 1920 };
 /** La zona segura de Reels y Stories, por sus bordes en px del lienzo 1080×1920. */
 export type SafeZone = { left: number; right: number; top: number; bottom: number };
 /** La zona segura y la franja de subtítulos del reel (la base de los subtítulos es su borde de abajo). */
-export type VideoZone = { safe: SafeZone; captions: { top: number; bottom: number } };
+export type VideoZone = {
+  safe: SafeZone;
+  captions: { top: number; bottom: number };
+  buttons: { left: number; top: number };
+  ctaY: number;
+  bounce: number;
+  float: number;
+};
 
 /** La zona segura del sistema de video del perfil: lo que tapan arriba, abajo y a los lados los controles de la red. */
 export function safeZone(values: Values): SafeZone {
@@ -1962,7 +1983,14 @@ export function safeZone(values: Values): SafeZone {
 /** La zona segura y la franja de subtítulos del sistema de video del perfil. */
 export function videoZone(values: Values): VideoZone {
   const band = values.range('subtitulos.franja');
-  return { safe: safeZone(values), captions: { top: band.min, bottom: band.max } };
+  return {
+    safe: safeZone(values),
+    captions: { top: band.min, bottom: band.max },
+    buttons: { left: values.number('ubicacion.botones_x'), top: values.number('ubicacion.botones_y') },
+    ctaY: values.number('ubicacion.cta_y'),
+    bounce: values.number('ubicacion.rebote'),
+    float: values.number('ubicacion.flote'),
+  };
 }
 
 export type PlacedBox = Box & { element: string };
@@ -2003,35 +2031,46 @@ export function placedBoxes(input: unknown): Map<string, Box> {
   return boxes;
 }
 
-/**
- * Lo que incumple cada rectángulo: zona segura, franja de subtítulos, tamaño mínimo y, en cada frame
- * del texto (`frames`), ojos, nariz o boca de una cara detectada; vacío si sirven. Un frame sin caras
- * solo deja las reglas de márgenes y tamaño.
- */
+/** La caja máxima durante el rebote centrado y el flote vertical. */
+export function motionBox(box: Box, { bounce, float }: VideoZone): Box {
+  const w = box.w * bounce;
+  const h = box.h * bounce + 2 * float;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+}
+
+/** Valida el área animada contra el perfil y toda la cara en cada fotograma. */
 export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zone: VideoZone, frames: FacesAt[] = []): string[] {
   const { safe, captions } = zone;
   const problems: string[] = [];
-  for (const { element, min } of elements) {
+  for (const { element, min, kind } of elements) {
     const box = boxes.get(element);
     if (!box) {
       problems.push(`Falta el rectángulo de \`${element}\`.`);
       continue;
     }
-    const { x, y, w, h } = box;
+    const area = motionBox(box, zone);
+    const { x, y, w, h } = area;
+    if (x + w > zone.buttons.left && y + h > zone.buttons.top) {
+      problems.push(`El rectángulo de \`${element}\` toca la columna de botones (x ≥ ${zone.buttons.left}, y ≥ ${zone.buttons.top}).`);
+    }
+    if (kind === 'cta' && (box.x + box.w / 2 !== CANVAS.width / 2 || box.y + box.h / 2 !== zone.ctaY)) {
+      problems.push(`El CTA de \`${element}\` debe estar centrado en (${CANVAS.width / 2}, ${zone.ctaY}).`);
+    }
     if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
       problems.push(`El rectángulo de \`${element}\` sale de la zona segura: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
     }
     if (y < captions.bottom && y + h > captions.top) {
       problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${captions.top}–${captions.bottom}).`);
     }
-    if (w < min.w || h < min.h) {
-      problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
+    if (box.w < min.w || box.h < min.h) {
+      problems.push(`El rectángulo de \`${element}\` mide ${box.w}×${box.h}: el mínimo es ${min.w}×${min.h}.`);
     }
     for (const frame of frames.filter((entry) => entry.element === element)) {
       for (const face of frame.faces) {
-        const parts = coveredParts(box, face);
-        if (parts.length) {
-          problems.push(`El rectángulo de \`${element}\` tapa ${listed(parts)} de una cara en el frame de ${frame.at.toFixed(2)} s.`);
+        const parts = coveredParts(area, face);
+        const rect = face.box;
+        if (parts.length || (x < rect.x + rect.w && x + w > rect.x && y < rect.y + rect.h && y + h > rect.y)) {
+          problems.push(`El rectángulo de \`${element}\` tapa ${parts.length ? listed(parts) + ' de ' : ''}una cara en el frame de ${frame.at.toFixed(2)} s.`);
         }
       }
     }
