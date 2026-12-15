@@ -781,7 +781,7 @@ test('motion sin grabación, con y sin voz, registra el timeline del guion y dib
   const beats = [{ ...beat, start: 0, seconds: 1 }, { ...beat, start: 1, seconds: 2 }, { ...beat, start: 3, seconds: 1 }];
   const plan = graphics([
     { kind: 'tag', text: 'Herramienta', x: 540, y: 900, from: 1, to: 3 },
-    { kind: 'lockup', x: 540, y: 900, from: 3, to: 4 },
+    { kind: 'lockup', x: 540, y: 900, w: 240, from: 3, to: 4 },
   ]);
   const dir = mkdtempSync(join(tmpdir(), 'motion-'));
   try {

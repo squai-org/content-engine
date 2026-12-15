@@ -148,7 +148,8 @@ style.setProperty("--principal", PLAN.accents.principal || "#8A8EF9");
 style.setProperty("--secundario", PLAN.accents.secundario || "#F9C24D");
 style.setProperty("--paper", PLAN.paper || "#F4F6FF");
 style.setProperty("--ink", PLAN.ink || "#0A0C1A");
-if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();
+const footage = document.getElementById("footage");
+if (footage && !footage.getAttribute("src")) footage.remove();
 if (!DATA.footage) document.getElementById("root").style.background = "var(--paper)";
 const tl = gsap.timeline({ paused: true });
 

@@ -38,3 +38,23 @@ test('Skills permite agregar un SVG de línea y editar personajes del catálogo'
   assert.ok(files.list('skills').includes('personaje-peep-bust-2.svg'));
   assert.equal(files.videoAsset('icons/nuevo.svg')?.toString(), svg);
 });
+
+test('138 corrige la lectura del video ausente en la biblioteca de cada perfil sin tocar su código propio', () => {
+  const { ctx } = setup(async () => ({}));
+  const broken = 'if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();';
+  const fixed = 'const footage = document.getElementById("footage");\nif (footage && !footage.getAttribute("src")) footage.remove();';
+  const files = ctx.workspace.profile('squai');
+  const custom = files.read('templates', 'componentes.html')!.replace('</body>', '<!-- mi gráfico -->\n</body>');
+  assert.ok(custom.includes(broken));
+  files.write('templates', 'componentes.html', custom, 'archivos');
+  ctx.workspace.createProfile('editado');
+  const edited = ctx.workspace.profile('editado');
+  const own = custom.replace(broken, 'if (!DATA.footage) document.getElementById("footage")?.remove();');
+  edited.write('templates', 'componentes.html', own, 'archivos');
+
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 138));
+  assert.equal(files.read('templates', 'componentes.html'), custom.replace(broken, fixed.replace('\n', custom.includes('\r\n') ? '\r\n' : '\n')), 'conserva sus saltos de línea');
+  assert.equal(edited.read('templates', 'componentes.html'), own, 'una línea ya cambiada por el perfil se respeta');
+  revertWorkspaceUpdate(ctx, 138);
+  assert.equal(files.read('templates', 'componentes.html'), custom);
+});
