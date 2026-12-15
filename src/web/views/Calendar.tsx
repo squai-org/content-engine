@@ -2,7 +2,7 @@ import { type DragEvent, useMemo, useRef, useState } from 'react';
 import {
   api,
   channelId,
-  createFromVideo,
+  createFromMaterial,
   DAY_MS,
   FORMAT_LABEL,
   type GridFilter,
@@ -85,18 +85,19 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   const [profile, setProfile] = useState('');
   const [channel, setChannel] = useState('');
   const videoInput = useRef<HTMLInputElement>(null);
-  const [fromVideo, setFromVideo] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [fromMaterial, setFromMaterial] = useState<{ busy: 'video' | 'photo' | null; error: string }>({ busy: null, error: '' });
 
-  /** La pieza nace del video, a nombre del perfil filtrado: el planner la completa y se abre para seguirla. */
-  async function sendVideo(file: File) {
-    setFromVideo({ busy: true, error: '' });
+  /** La pieza nace del video o de la foto, a nombre del perfil filtrado: el planner la completa y se abre para seguirla. */
+  async function sendMaterial(kind: 'video' | 'photo', file: File) {
+    setFromMaterial({ busy: kind, error: '' });
     try {
-      const created = await createFromVideo(file, profile || SQUAI.id);
-      setFromVideo({ busy: false, error: '' });
+      const created = await createFromMaterial(kind, file, profile || SQUAI.id);
+      setFromMaterial({ busy: null, error: '' });
       onChanged();
       onOpen(created.id);
     } catch (failure) {
-      setFromVideo({ busy: false, error: (failure as Error).message });
+      setFromMaterial({ busy: null, error: (failure as Error).message });
     }
   }
   const todayKey = dayKey(today(timezone));
@@ -219,24 +220,43 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void sendVideo(file);
+            if (file) void sendMaterial('video', file);
             event.target.value = '';
           }}
         />
         <button
           type="button"
-          disabled={fromVideo.busy}
+          disabled={fromMaterial.busy !== null}
           title="Sube un video grabado: el planner completa la pieza y la ubica en la parrilla"
           onClick={() => videoInput.current?.click()}
         >
-          {fromVideo.busy ? 'Subiendo video…' : 'Desde video'}
+          {fromMaterial.busy === 'video' ? 'Subiendo video…' : 'Desde video'}
+        </button>
+        <input
+          ref={photoInput}
+          type="file"
+          accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void sendMaterial('photo', file);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          disabled={fromMaterial.busy !== null}
+          title="Sube una foto: el planner la mira, completa la pieza y la ubica en la parrilla"
+          onClick={() => photoInput.current?.click()}
+        >
+          {fromMaterial.busy === 'photo' ? 'Subiendo foto…' : 'Desde foto'}
         </button>
         <button type="button" className="primary" onClick={() => onCreate(null)}>
           <Icon name="plus" size={14} />
           Nueva idea
         </button>
       </header>
-      {fromVideo.error && <p className="banner error flush">{fromVideo.error}</p>}
+      {fromMaterial.error && <p className="banner error flush">{fromMaterial.error}</p>}
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.

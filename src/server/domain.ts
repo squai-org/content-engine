@@ -212,6 +212,12 @@ export const hasBackdrop = (item: MaterialOf): boolean => takesBackdrop(item) &&
  */
 export const composesOnPhoto = (item: MaterialOf): boolean => storyMaterial(item) === 'foto';
 
+/**
+ * La story de foto con su foto ya subida se puede aprobar tal cual: la persona solo refina la información y se
+ * publica la foto sola, sin que el productor componga encima.
+ */
+export const publishesPhotoAsIs = (item: MaterialOf): boolean => composesOnPhoto(item) && hasBackdrop(item);
+
 /** Un reel con su video grabado ya subido: se edita sobre ese video. */
 export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
   item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
@@ -360,6 +366,8 @@ export type Allowed = {
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
+  /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
+  as_is: boolean;
   /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
   music: boolean;
 };

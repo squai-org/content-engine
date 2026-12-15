@@ -258,11 +258,14 @@ export function ItemModal({
     };
   };
 
-  /** Aprueba la preproducción tal como quedó, guardando antes lo editado. */
-  const approve = () =>
+  /**
+   * Aprueba la preproducción tal como quedó, guardando antes lo editado. Tal cual, la story de foto pasa a revisión
+   * con la foto sola, sin producirla.
+   */
+  const approve = (asIs = false) =>
     run(async () => {
       if (dirty) await persist();
-      await api(`/items/${itemId}/approve`, 'POST');
+      await api(`/items/${itemId}/${asIs ? 'approve-as-is' : 'approve'}`, 'POST');
     });
   const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
@@ -1043,9 +1046,14 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={approve}>
+              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={() => approve()}>
                 <Icon name="check" size={14} />
-                Aprobar preproducción
+                {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
+              </button>
+            )}
+            {can?.as_is && (
+              <button type="button" title="Se publica la foto tal cual, sin texto encima" onClick={() => approve(true)}>
+                Solo refinar y aprobar
               </button>
             )}
             {can?.moves.includes('ajustes') && (

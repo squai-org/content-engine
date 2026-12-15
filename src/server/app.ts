@@ -19,6 +19,7 @@ import {
   InputError,
   inTaxonomy,
   formatsFor,
+  type MaterialNeed,
   isFormat,
   isStoryMaterial,
   isStatus,
@@ -419,21 +420,25 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
   });
 
-  /** Una pieza nace de un video grabado, sin título: el planner por pieza la completa desde la transcripción. */
-  app.post('/api/items/from-video', async (c) => {
-    const extension = extname(c.req.query('name') ?? '').toLowerCase();
-    const body = c.req.raw.body;
-    if (!FOOTAGE_EXTENSIONS.includes(extension) || !body) {
-      return c.json({ error: `Formatos permitidos: ${FOOTAGE_EXTENSIONS.join(', ')}.` }, 400);
-    }
-    const owner = profiles.owner(ctx, c.req.query('profile'));
-    const [format] = formatsFor('video');
-    const channels = profiles.channels(ctx, owner, undefined, format);
-    const created = await lifecycle.createFromVideo(ctx, owner.id, channels, (id) =>
-      media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
-    );
-    return c.json(lifecycle.view(ctx, created), 201);
-  });
+  /**
+   * Una pieza nace del material de la persona, sin título: el planner por pieza la completa mirándolo. El tipo,
+   * el perfil y sus canales se validan antes de crearla: una entrada inválida no deja pieza.
+   */
+  const fromMaterial = (need: MaterialNeed, extensions: string[], save: (id: string, extension: string, body: import('node:stream/web').ReadableStream) => Promise<string>) =>
+    async (c: Request) => {
+      const extension = extname(c.req.query('name') ?? '').toLowerCase();
+      const body = c.req.raw.body;
+      if (!extensions.includes(extension) || !body) return c.json({ error: `Formatos permitidos: ${extensions.join(', ')}.` }, 400);
+      const owner = profiles.owner(ctx, c.req.query('profile'));
+      const [format] = formatsFor(need);
+      const channels = profiles.channels(ctx, owner, undefined, format);
+      const created = await lifecycle.createFromMaterial(ctx, need, owner.id, channels, (id) =>
+        save(id, extension, body as import('node:stream/web').ReadableStream),
+      );
+      return c.json(lifecycle.view(ctx, created), 201);
+    };
+  app.post('/api/items/from-video', fromMaterial('video', FOOTAGE_EXTENSIONS, (id, extension, body) => media.saveFootage(id, extension, body)));
+  app.post('/api/items/from-photo', fromMaterial('foto', BACKDROP_EXTENSIONS, (id, extension, body) => media.saveBackdrop(id, extension, body)));
 
   app.get('/api/items/:id', (c) => {
     const item = store.getItem(c.req.param('id'));
@@ -534,6 +539,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
+  app.post('/api/items/:id/approve-as-is', async (c) => c.json(lifecycle.view(ctx, await lifecycle.approveAsIs(ctx, c.req.param('id')))));
 
   app.delete('/api/items/:id', async (c) => {
     await lifecycle.remove(ctx, c.req.param('id'));

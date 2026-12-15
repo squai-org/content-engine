@@ -302,6 +302,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: true,
     regenerate: false,
     approve: false,
+    as_is: false,
     music: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
@@ -315,6 +316,7 @@ test('la pieza dice qué permite su estado', async () => {
     footage: false,
     regenerate: true,
     approve: false,
+    as_is: false,
     music: false,
   });
 });

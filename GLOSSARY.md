@@ -29,11 +29,11 @@ El formato de video animado: el productor escribe un guion por beats y el animad
 _Avoid_: reel animado (para piezas nuevas), animación
 
 **Idea desde material**:
-Una pieza que nace de un video que grabó la persona, sin título. Queda en preproducción con el video como material y el planner por pieza en cola; si la transcripción falla, la pieza queda en error con el motivo. Como el video ya está, al aprobarla pasa a produciendo sin esperar material.
+Una pieza que nace de un video que grabó la persona o de una foto que subió, sin título. Toma el formato que se produce sobre ese material (reel o story de foto) y queda en preproducción con él y el planner por pieza en cola; si la transcripción del video falla, la pieza queda en error con el motivo. Como el material ya está, al aprobarla pasa a produciendo sin esperar material. Con una foto, en la preproducción se elige entre producir la imagen (el productor compone el texto aprobado sobre la foto) o aprobarla tal cual: la pieza pasa a revisión con la foto sola como lámina, sin producción.
 _Avoid_: pieza desde video (como nombre de etapa), subida rápida
 
 **Planner por pieza**:
-La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra, la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion, copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Propone la música como el productor. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion (o el texto que va sobre la foto), copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Propone la música como el productor. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
 _Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
