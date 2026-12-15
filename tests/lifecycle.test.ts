@@ -7,13 +7,14 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as automations from '../src/server/automations.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { copies, login, proposal, reach, setup } from './support.ts';
+import { approveWithMusic, copies, login, proposal, reach, setup } from './support.ts';
 
-test('crear una pieza encola su producción y la deja produciendo', () => {
+test('crear una pieza encola su producción y la deja en preproducción mientras el productor escribe', () => {
   const { ctx } = setup(async () => proposal);
   const pieza = lifecycle.create(ctx, { title: 'Mito del reemplazo', format: 'carrusel' });
-  assert.equal(ctx.store.getItem(pieza.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(pieza.id)?.status, 'preproduccion');
   const [job] = ctx.store.listJobs();
   assert.equal(job.action, 'produce');
   assert.equal(job.item_id, pieza.id);
@@ -56,7 +57,7 @@ test('pedir ajustes encola la ejecución del revisor una sola vez', async () => 
 test('mientras el agente trabaja el contenido queda bloqueado, la fecha no', () => {
   const { ctx } = setup(async () => proposal);
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
-  rejects(() => lifecycle.edit(ctx, pieza.id, { message: 'otro' }), 409, /produciendo/);
+  rejects(() => lifecycle.edit(ctx, pieza.id, { message: 'otro' }), 409, /preproduccion/);
   const when = new Date(ctx.now().getTime() + 86400000).toISOString();
   assert.equal(lifecycle.edit(ctx, pieza.id, { scheduled_at: when }).scheduled_at, when);
   assert.equal(lifecycle.edit(ctx, pieza.id, { title: 'x' }).title, 'x');
@@ -78,7 +79,7 @@ test('una pieza con error sin versión no puede volver a revisión', () => {
     /versión/,
   );
   const retried = lifecycle.edit(ctx, pieza.id, { status: 'idea' });
-  assert.equal(retried.status, 'produciendo');
+  assert.equal(retried.status, 'preproduccion');
   assert.equal(retried.error, null);
 });
 
@@ -146,7 +147,7 @@ test('al arrancar, una pieza cortada a mitad de publicar pasa a error para revis
     ctx.store.listEvents(pieza.id).some((event) => event.kind === 'error' && /Revisa en Instagram/.test(event.detail)),
   );
   assert.equal(lifecycle.edit(ctx, pieza.id, { status: 'aprobada' }).status, 'aprobada');
-  assert.equal(ctx.store.getItem(idea.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(idea.id)?.status, 'preproduccion');
 });
 
 test('borrar una pieza cancela su ejecución en curso y borra sus medios', async () => {
@@ -226,22 +227,24 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   const edit = {
     copies: copies('Un agente decide solo.'),
     cta_word: 'LISTA',
-    template: 'video-hyperframes.html',
+    template: 'componentes.html',
     script: 'Guion corregido.',
     trim: { start: 0.5, end: 15 },
     fixes: [{ from: 11, to: 12, text: 'el agente' }],
-    emphasis: [4],
-    hook: '¿Qué es un [[agente]]?',
-    cta: 'Inscríbete',
-    moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+    graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
     learning: '',
   };
   const { ctx } = setup(async () => structuredClone(edit));
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () =>
     media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
   );
+  // Con video grabado la preproducción es obligatoria: se elige la música y se aprueba antes de editar.
+  await ctx.queue.work();
+  await approveWithMusic(ctx, reel.id);
   await ctx.queue.work();
   const produced = ctx.store.getItem(reel.id) as Item;
   const [copyProduced] = ctx.store.listPublications(reel.id);
@@ -270,10 +273,11 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
 test('reemplazar el video grabado cancela la ejecución en cola y produce de nuevo', async () => {
   const { ctx } = setup(async () => proposal);
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  lifecycle.requestRun(ctx, 'produce', reel.id);
   const [first] = ctx.store.listJobs();
   const updated = await lifecycle.replaceFootage(ctx, reel.id, async () => `${reel.id}/material-original.mov`);
   assert.equal(updated.footage, `${reel.id}/material-original.mov`);
-  assert.equal(updated.status, 'produciendo');
+  assert.equal(updated.status, 'preproduccion');
   assert.equal(ctx.store.getJob(first.id)?.status, 'cancelled');
   const queued = ctx.store.listJobs().filter((job) => job.status === 'queued');
   assert.equal(queued.length, 1);
@@ -286,15 +290,20 @@ test('reemplazar el video grabado cancela la ejecución en cola y produce de nue
 test('la pieza dice qué permite su estado', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const nueva = lifecycle.create(ctx, { title: 'x', format: 'reel' });
-  assert.deepEqual(lifecycle.allowed(ctx.store.getItem(nueva.id) as Item), {
+  lifecycle.requestRun(ctx, 'produce', nueva.id);
+  // Mientras el productor la preproduce, su contenido espera y no hay nada que aprobar.
+  assert.deepEqual(lifecycle.view(ctx, ctx.store.getItem(nueva.id) as Item).allowed, {
     moves: [],
-    runs: [],
+    runs: ['produce'],
     content: false,
     conversions: false,
     format: false,
     date: true,
     footage: true,
     regenerate: false,
+    approve: false,
+    as_is: false,
+    music: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
@@ -306,6 +315,9 @@ test('la pieza dice qué permite su estado', async () => {
     date: true,
     footage: false,
     regenerate: true,
+    approve: false,
+    as_is: false,
+    music: false,
   });
 });
 
@@ -359,12 +371,13 @@ test('reemplazar el video durante una ejecución en curso la cancela y produce d
   const { executor, started } = blocking();
   const { ctx } = setup(executor);
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel' });
+  lifecycle.requestRun(ctx, 'produce', reel.id);
   const [first] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await started;
   const updated = await lifecycle.replaceFootage(ctx, reel.id, async () => `${reel.id}/material-original.mov`);
   assert.equal(ctx.store.getJob(first.id)?.status, 'cancelled');
-  assert.equal(updated.status, 'produciendo');
+  assert.equal(updated.status, 'preproduccion');
   const queued = ctx.store.listJobs().filter((job) => job.status === 'queued');
   assert.equal(queued.length, 1);
   await work;
@@ -383,8 +396,10 @@ test('una ejecución cancelada no guarda contenido', async () => {
   await ctx.queue.work();
   const after = ctx.store.getItem(pieza.id) as Item;
   assert.equal(rendered.length, proposal.slides.length);
-  assert.equal(after.status, 'idea');
-  assert.equal(ctx.store.listPublications(pieza.id)[0].copy, '');
+  // La versión no se guarda: la pieza vuelve a su preproducción, que conserva y pide aprobar otra vez.
+  assert.equal(after.status, 'preproduccion');
+  assert.equal(after.approved_at, null);
+  assert.equal(ctx.store.listPublications(pieza.id)[0].copy, proposal.copies[0].copy);
   assert.deepEqual(after.assets, []);
   assert.equal(after.iteration, 0);
 });
@@ -398,7 +413,7 @@ test('un intento fallido del agente se reintenta y la pieza llega a revisión', 
   });
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   await ctx.queue.work();
-  assert.equal(ctx.store.getItem(pieza.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(pieza.id)?.status, 'preproduccion');
   clock.advance(10 * 60000);
   assert.equal(await ctx.queue.work(), true);
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'revision');

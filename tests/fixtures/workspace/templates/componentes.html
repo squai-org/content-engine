@@ -1,0 +1,461 @@
+<!doctype html>
+<!--
+  Biblioteca de componentes del reel grabado. El servidor la llena con el plan de gráficos del productor
+  (`DATA.plan`, con la zona segura y la franja de subtítulos del perfil), los subtítulos (`DATA.edit`) y el
+  video. La declaración de `#componentes` dice qué tipos
+  existen y qué campos lleva cada uno: el servidor valida el plan contra ella. Agregar un tipo es agregarlo
+  a la declaración y a `KINDS`; no hace falta desplegar.
+
+  Campos: `texto`, `numero`, `si-no`, `palabra` (índice de la transcripción; llega en segundos), `palabras`,
+  `icono` (del catálogo del workspace), `personaje` (del catálogo, con las exclusiones del sistema de video) u
+  `opcion:a|b`. `?` lo hace opcional; `=valor`, opcional con ese valor. Una lista de objetos va entre [ ].
+  `caja`: el rectángulo mínimo con que se ubica según el video; sin caja, el tipo no se ubica. `sticker`: el
+  campo cuyo valor por el factor del sistema de video da el ancho del sticker. `acento`: el acento fijo del tipo.
+  `iconos`: los íconos que el componente usa por su cuenta.
+-->
+<html lang="es" data-resolution="portrait">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="1080x1920">
+<meta name="formats" content="reel">
+<meta name="engine" content="hyperframes">
+<meta name="footage" content="si">
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+<script type="application/json" id="componentes">
+{
+  "comunes": { "from": "palabra", "to": "palabra", "accent": "opcion:principal|secundario=principal", "sfx": "texto?" },
+  "tipos": {
+    "tag": { "campos": { "text": "texto", "x": "numero", "y": "numero" }, "caja": [200, 100] },
+    "sticker": {
+      "campos": { "icon": "icono", "x": "numero", "y": "numero", "size": "numero=160", "rot": "numero=0", "anim": "opcion:ninguna|shake|spin|tick|beat|float|launch|glow|sparkle=ninguna", "dx": "numero=120", "dy": "numero=-260" },
+      "caja": [170, 170], "sticker": "size", "iconos": ["star"]
+    },
+    "chip": { "campos": { "text": "texto", "x": "numero", "y": "numero", "variant": "opcion:solid|soft=solid", "size": "numero=54", "rot": "numero=0" }, "caja": [200, 90] },
+    "note": { "campos": { "text": "texto", "x": "numero", "y": "numero", "size": "numero=46", "rot": "numero=0" }, "caja": [260, 110] },
+    "peep": { "campos": { "src": "personaje", "x": "numero", "y": "numero", "h": "numero=470", "flip": "si-no=no" }, "caja": [220, 300] },
+    "jargon": { "campos": { "items": [{ "text": "texto", "x": "numero", "y": "numero" }], "strike": "palabra", "fall": "palabra" }, "caja": [400, 180] },
+    "steps": { "campos": { "times": "palabras", "x": "numero", "y": "numero", "w": "numero=200", "unit": "numero=110" }, "iconos": ["tick"], "caja": [400, 300] },
+    "flow": { "campos": { "items": [{ "text": "texto", "t": "palabra" }], "y": "numero" }, "caja": [400, 100] },
+    "card": { "campos": { "icon": "icono", "text": "texto", "x": "numero", "y": "numero", "size": "numero=160" }, "caja": [200, 260], "sticker": "size" },
+    "badge": { "campos": { "icon": "icono", "text": "texto", "x": "numero", "y": "numero", "live": "si-no=no" }, "caja": [380, 100] },
+    "cta": { "campos": { "text": "texto", "x": "numero", "y": "numero" }, "caja": [400, 110], "acento": "principal", "iconos": ["tap"] },
+    "lockup": { "campos": { "x": "numero", "y": "numero", "w": "numero=240" }, "caja": [240, 100] }
+  },
+  "muestra": [
+    { "kind": "lockup", "x": 220, "y": 340, "from": 0, "to": 6 },
+    { "kind": "chip", "text": "Subtítulos", "x": 540, "y": 520, "from": 6, "to": 11, "variant": "soft" },
+    { "kind": "sticker", "icon": "bulb", "x": 780, "y": 760, "size": 160, "from": 12, "to": 17, "anim": "glow", "accent": "secundario" },
+    { "kind": "note", "text": "una nota a mano", "x": 400, "y": 760, "from": 18, "to": 22 },
+    { "kind": "cta", "text": "Escribe tu palabra", "x": 540, "y": 1000, "from": 22, "to": 24 }
+  ],
+  "fuentes": [
+    { "familia": "Familjen Grotesk", "archivo": "familjen-grotesk-latin-700-normal.woff2", "peso": 700 },
+    { "familia": "Atkinson Hyperlegible Next", "archivo": "atkinson-hyperlegible-next-latin-700-normal.woff2", "peso": 700 },
+    { "familia": "Gloria Hallelujah", "archivo": "gloria-hallelujah-latin-400-normal.woff2", "peso": 400 }
+  ]
+}
+</script>
+<style>{{fonts}}</style>
+<style>
+:root {
+  --head: 'Familjen Grotesk', 'Arial Narrow', sans-serif;
+  --body: 'Atkinson Hyperlegible Next', 'Segoe UI', sans-serif;
+  --hand: 'Gloria Hallelujah', cursive;
+  /* Píldoras, etiquetas, notas, insignias y CTA sin borde: el contraste lo da esta sombra suave y neutra. */
+  --soft: 0 10px 28px rgba(10, 12, 26, 0.22);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--ink); }
+#root { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+#footage { position: absolute; inset: 0; width: 1080px; height: 1920px; object-fit: cover; }
+#peeps, #graphics, #captions { position: absolute; inset: 0; pointer-events: none; }
+
+/* Capas de cada elemento: .el (posición y flote) > .rot (balanceo) > .act (animación propia) > .pop (entrada y salida). */
+.el { position: absolute; visibility: hidden; --acc: var(--principal); --acc-soft: color-mix(in srgb, var(--acc) 32%, white); --acc-mid: color-mix(in srgb, var(--acc) 62%, white); }
+.el.secundario { --acc: var(--secundario); }
+.center { transform: translate(-50%, -50%); }
+.rot, .act, .pop { position: relative; }
+
+/* Íconos sueltos como sticker: la silueta de papel y la sombra de acento vienen dentro del SVG que genera el servidor. */
+.sticker .face, .card .tile { display: flex; align-items: center; justify-content: center; }
+.sticker .face img, .card .tile img { flex: none; }
+.star { position: absolute; left: 50%; top: 50%; }
+
+.chip { box-shadow: var(--soft); border-radius: 999px; padding: 14px 38px 18px; font-family: var(--head); font-weight: 700; letter-spacing: -0.04em; white-space: nowrap; }
+.chip.solid { background: var(--acc); color: var(--ink); }
+.chip.soft { background: var(--acc-soft); color: var(--ink); }
+
+.tag .box { background: var(--acc); color: var(--ink); box-shadow: var(--soft); border-radius: 26px; padding: 10px 34px 14px; font-family: var(--head); font-weight: 700; font-size: 64px; letter-spacing: -0.05em; white-space: nowrap; }
+.tag svg { position: absolute; left: 50%; margin-left: -30px; top: -120px; overflow: visible; }
+
+/* La letra a mano solo va en las notas. */
+.note .box { position: relative; background: var(--white, #FFFFFF); box-shadow: var(--soft); border-radius: 22px; padding: 18px 30px 30px; font-family: var(--hand); line-height: 1.35; color: var(--ink); white-space: nowrap; }
+.note svg { position: absolute; left: 50%; overflow: visible; }
+
+.peep { transform-origin: 50% 100%; }
+.peep .shape { position: absolute; left: 50%; }
+.peep img { position: relative; display: block; }
+
+.jargon .pill { position: relative; background: var(--acc-soft); color: var(--ink); box-shadow: var(--soft); border-radius: 999px; padding: 8px 26px 12px; font-family: var(--body); font-weight: 700; font-size: 40px; white-space: nowrap; }
+.jargon svg { position: absolute; left: -12px; top: 50%; width: calc(100% + 24px); height: 20px; margin-top: -10px; overflow: visible; }
+
+.steps .bar { position: absolute; bottom: 0; box-shadow: var(--soft); border-radius: 16px 16px 0 0; transform-origin: 50% 100%; }
+.steps .tick { position: absolute; }
+
+.flow { left: 0; right: 0; display: flex; justify-content: center; align-items: center; gap: 6px; transform: translateY(-50%); }
+.flow .item { box-shadow: var(--soft); border-radius: 999px; padding: 6px 26px 10px; background: var(--acc-soft); color: var(--ink); font-family: var(--head); font-weight: 700; font-size: 40px; letter-spacing: -0.04em; white-space: nowrap; }
+.flow svg { overflow: visible; }
+
+.card .pop { display: flex; flex-direction: column; align-items: center; }
+.card .label { margin-top: 16px; box-shadow: var(--soft); background: var(--ink); color: var(--paper); border-radius: 14px; padding: 4px 14px 8px; font-family: var(--body); font-weight: 700; font-size: 32px; white-space: nowrap; }
+
+/* En las insignias el ícono va dentro de la caja blanca, sin sticker. */
+.badge .box { display: flex; align-items: center; gap: 18px; width: 380px; height: 100px; padding: 0 24px; border-radius: 30px; background: #FFFFFF; box-shadow: var(--soft); }
+.badge img { width: 66px; height: 66px; object-fit: contain; }
+.badge b { font-family: var(--head); font-weight: 700; font-size: 46px; letter-spacing: -0.04em; color: var(--ink); white-space: nowrap; }
+.badge .live { margin-left: auto; width: 24px; height: 24px; border-radius: 12px; background: var(--acc); }
+
+.cta .box { background: var(--acc); color: var(--ink); box-shadow: var(--soft); border-radius: 999px; padding: 18px 60px 24px; font-family: var(--head); font-weight: 700; font-size: 60px; letter-spacing: -0.05em; white-space: nowrap; }
+.cta .hand { position: absolute; width: 56px; right: 0; bottom: 14px; }
+
+/* El logo va en una píldora de papel, sin borde ni sombra: es la marca, no una etiqueta. */
+.lockup .box { background: var(--paper); border-radius: 999px; padding: 16px 36px; }
+.lockup svg { display: block; height: auto; }
+
+/* Subtítulos sin caja: una sola línea de texto en papel con contorno de tinta de 14 px, con la base en el borde de
+   abajo de la franja y entre los márgenes de la zona segura; la palabra que se dice se enciende en el acento principal.
+   26 px entre palabras: el contorno grueso las pega si el espacio es menor. */
+.caption { position: absolute; display: flex; justify-content: center; align-items: flex-end; transform-origin: 50% 100%; visibility: hidden; }
+.caption .line { display: flex; flex-wrap: nowrap; justify-content: center; gap: 0 26px; font-family: var(--body); font-weight: 700; font-size: 64px; line-height: 1.1; white-space: nowrap; color: var(--paper); -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 6px 10px rgba(10, 12, 26, 0.35)); }
+.caption .word { display: inline-block; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="{{duration}}" data-width="1080" data-height="1920">
+<video id="footage" class="clip" src="{{footage}}" data-start="0" data-duration="{{duration}}" data-media-start="{{media_start}}" data-track-index="0" data-has-audio="true" playsinline></video>
+<div id="peeps"></div>
+<div id="graphics"></div>
+<div id="captions"></div>
+</div>
+<template id="lockup"><div class="logo-card">
+<svg id="logo" viewBox="13.4 11.4 192.2 53.5" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Squai" style="fill-rule:evenodd;clip-rule:evenodd"><g id="logo"><path d="M50.312,32.648c-0.682,0.22 -1.843,0.151 -2.594,0.149l-4.223,-0.002c-0.784,0 -1.993,-0.035 -2.737,0.086c-1.239,0.201 -2.842,0.893 -3.897,1.609c-2.049,1.391 -3.593,3.912 -4.009,6.343c-0.107,0.625 -0.088,1.939 -0.09,2.622l-0.003,3.818c-0.001,0.79 0.038,2.221 -0.105,2.94c-0.368,1.642 -1.302,3.005 -2.679,3.944c-1.618,1.104 -2.619,1.058 -4.478,1.048l-3.142,-0.023c-1.045,-0.008 -2.095,0.006 -3.139,-0.012c-1.978,-0.034 -3.725,-1.229 -4.793,-2.845c-0.987,-1.494 -0.985,-2.526 -0.976,-4.217l0.013,-2.831c-0,-1.199 -0.006,-2.413 -0.019,-3.617c-0.014,-1.393 0.472,-2.511 1.343,-3.598c1.824,-2.276 3.692,-2.367 6.367,-2.364l3.875,0.007c1.283,0.002 2.263,0.078 3.52,-0.281c3.402,-0.97 6.097,-3.671 6.903,-7.134c0.218,-0.939 0.186,-2.341 0.193,-3.307l0.009,-3.736c0.001,-0.859 -0.053,-2.3 0.126,-3.077c0.359,-1.555 1.349,-3.092 2.727,-3.924c0.501,-0.303 1.623,-0.86 2.199,-0.903c1.17,-0.087 2.689,-0.077 3.879,-0.054c1.566,0.03 3.389,-0.079 4.913,-0.002c0.258,0.013 0.514,0.05 0.765,0.111c1.601,0.393 3.049,1.486 3.89,2.899c0.226,0.38 0.682,1.359 0.723,1.784c0.121,1.281 0.061,2.726 0.067,4.027c-0.005,1.759 0.038,3.517 -0.001,5.277c-0.018,0.826 -0.202,1.137 -0.557,1.862c-0.658,1.343 -1.426,2.093 -2.708,2.828c-0.44,0.223 -0.896,0.413 -1.363,0.57Z" style="fill:#8a8ef9;fill-rule:nonzero;"/><path d="M14.227,29.544c-0.216,-0.426 -0.681,-1.366 -0.695,-1.835c-0.09,-3.029 -0.025,-6.082 -0.026,-9.115c-0,-0.265 0.08,-0.592 0.161,-0.843c0.541,-1.684 1.734,-3.081 3.313,-3.88c1.298,-0.646 2.084,-0.598 3.477,-0.594l2.584,0.009c1.525,0.003 3.916,-0.167 5.3,0.232c2.18,0.629 4.08,2.81 4.352,5.059c0.088,0.602 0.057,1.337 0.059,1.954l0.002,2.938c-0.001,0.948 0.068,2.657 -0.01,3.534c-0.047,0.495 -0.156,0.982 -0.325,1.45c-0.611,1.696 -1.779,3.032 -3.424,3.802c-1.397,0.654 -2.3,0.562 -3.801,0.558c-1.709,-0.005 -3.448,0.004 -5.159,-0.005c-0.928,0.005 -1.421,-0.096 -2.299,-0.349c-1.743,-0.696 -2.524,-1.344 -3.508,-2.914Z" style="fill:#f9c24d;fill-rule:nonzero;"/><path d="M41.07,35.722c0.26,-0.034 1.007,-0.023 1.29,-0.023l2.349,0.007l3.055,-0.004c0.593,-0.001 1.648,-0.053 2.215,0.084c2.166,0.523 4.308,2.522 4.878,4.69c0.118,0.448 0.072,1.456 0.072,1.916l-0.003,2.978l0.015,3.011c0.008,1.709 0.018,2.55 -1.01,4.057c-1.097,1.61 -2.468,2.414 -4.361,2.781c-0.563,0.057 -1.431,0.023 -2.025,0.016c-1.199,-0.01 -2.399,-0.029 -3.598,-0.057c-2.289,-0.041 -3.598,0.294 -5.623,-1.153c-2.847,-2.034 -2.768,-4.784 -2.691,-7.923c0.018,-0.732 -0.021,-1.493 -0.006,-2.228c0.03,-0.969 -0.064,-2.066 0.135,-3.014c0.528,-2.515 2.753,-4.744 5.309,-5.14Z" style="fill:#f9c24d;fill-rule:nonzero;"/></g><g transform="matrix(62.083333,0,0,62.083333,64.618871,54.411655)"><path d="M0.303,0.013c-0.051,0 -0.093,-0.007 -0.128,-0.02c-0.035,-0.014 -0.063,-0.032 -0.084,-0.054c-0.021,-0.022 -0.037,-0.047 -0.048,-0.073c-0.01,-0.026 -0.016,-0.052 -0.018,-0.078l0.13,0c0.001,0.02 0.007,0.039 0.018,0.058c0.011,0.018 0.028,0.033 0.05,0.045c0.022,0.012 0.05,0.017 0.083,0.017c0.036,0 0.063,-0.007 0.08,-0.022c0.018,-0.015 0.026,-0.034 0.026,-0.058c0,-0.023 -0.008,-0.041 -0.023,-0.056c-0.015,-0.014 -0.035,-0.026 -0.06,-0.034l-0.094,-0.032c-0.03,-0.01 -0.059,-0.022 -0.086,-0.037c-0.028,-0.015 -0.05,-0.034 -0.068,-0.058c-0.018,-0.024 -0.027,-0.055 -0.027,-0.093c0,-0.039 0.01,-0.072 0.03,-0.098c0.02,-0.027 0.047,-0.047 0.082,-0.061c0.035,-0.014 0.075,-0.021 0.12,-0.021c0.058,0 0.103,0.01 0.137,0.029c0.033,0.019 0.058,0.044 0.073,0.074c0.015,0.03 0.025,0.061 0.028,0.093l-0.13,0c-0.001,-0.016 -0.005,-0.03 -0.013,-0.045c-0.007,-0.014 -0.019,-0.026 -0.035,-0.035c-0.016,-0.009 -0.038,-0.013 -0.065,-0.013c-0.031,0 -0.053,0.006 -0.068,0.019c-0.015,0.013 -0.022,0.029 -0.022,0.048c0,0.021 0.008,0.038 0.023,0.051c0.015,0.013 0.036,0.024 0.061,0.032l0.094,0.032c0.031,0.01 0.059,0.023 0.087,0.038c0.027,0.015 0.05,0.035 0.067,0.06c0.017,0.025 0.026,0.057 0.026,0.097c0,0.061 -0.022,0.108 -0.065,0.143c-0.043,0.035 -0.103,0.052 -0.181,0.052Z" style="fill:var(--mid);fill-rule:nonzero;"/></g><g transform="matrix(62.083333,0,0,62.083333,97.233315,54.411655)"><path d="M0.38,0.167l0,-0.222l-0.02,-0c-0.012,0.02 -0.029,0.036 -0.05,0.048c-0.021,0.012 -0.048,0.018 -0.08,0.018c-0.044,-0 -0.082,-0.011 -0.111,-0.033c-0.03,-0.022 -0.052,-0.052 -0.067,-0.091c-0.015,-0.039 -0.022,-0.084 -0.022,-0.135c0,-0.051 0.007,-0.095 0.022,-0.135c0.014,-0.039 0.036,-0.07 0.066,-0.092c0.029,-0.023 0.067,-0.034 0.113,-0.034c0.037,0 0.067,0.007 0.089,0.022c0.022,0.014 0.039,0.032 0.051,0.053l0.02,0l0,-0.065l0.125,0l0,0.667l-0.135,-0Zm-0.112,-0.252c0.034,0 0.061,-0.015 0.081,-0.045c0.02,-0.03 0.03,-0.07 0.03,-0.12c0,-0.051 -0.01,-0.091 -0.03,-0.121c-0.02,-0.029 -0.047,-0.044 -0.081,-0.044c-0.031,0 -0.055,0.014 -0.072,0.041c-0.018,0.028 -0.026,0.069 -0.026,0.124c0,0.055 0.009,0.096 0.026,0.124c0.017,0.027 0.042,0.041 0.072,0.041Z" style="fill:var(--mid);fill-rule:nonzero;"/></g><g transform="matrix(62.083333,0,0,62.083333,129.330399,54.411655)"><path d="M0.223,0.013c-0.056,0 -0.098,-0.018 -0.126,-0.053c-0.028,-0.035 -0.043,-0.083 -0.043,-0.143l0,-0.318l0.135,0l0,0.295c0,0.034 0.006,0.06 0.018,0.079c0.012,0.019 0.032,0.028 0.059,0.028c0.033,0 0.058,-0.013 0.076,-0.038c0.018,-0.026 0.027,-0.057 0.027,-0.094l0,-0.27l0.135,0l0,0.5l-0.122,-0l0,-0.075l-0.02,0c-0.008,0.025 -0.024,0.046 -0.046,0.063c-0.022,0.017 -0.054,0.025 -0.094,0.025Z" style="fill:var(--mid);fill-rule:nonzero;"/></g><g transform="matrix(62.083333,0,0,62.083333,160.910121,54.411655)"><path d="M0.232,0.01c-0.047,0 -0.085,-0.011 -0.115,-0.034c-0.03,-0.023 -0.052,-0.053 -0.067,-0.093c-0.014,-0.039 -0.022,-0.084 -0.022,-0.134c0,-0.052 0.007,-0.097 0.022,-0.136c0.015,-0.039 0.037,-0.069 0.067,-0.091c0.03,-0.022 0.068,-0.032 0.113,-0.032c0.035,0 0.064,0.007 0.086,0.02c0.023,0.014 0.04,0.032 0.051,0.055l0.02,0l0,-0.065l0.125,0l0,0.5l-0.125,-0l0,-0.065l-0.02,0c-0.012,0.021 -0.029,0.039 -0.051,0.053c-0.022,0.014 -0.051,0.022 -0.086,0.022Zm0.035,-0.095c0.034,-0 0.061,-0.015 0.081,-0.045c0.02,-0.03 0.03,-0.07 0.03,-0.12c0,-0.051 -0.01,-0.091 -0.03,-0.121c-0.02,-0.029 -0.047,-0.044 -0.081,-0.044c-0.031,0 -0.055,0.014 -0.072,0.041c-0.018,0.028 -0.026,0.069 -0.026,0.124c0,0.055 0.009,0.096 0.026,0.124c0.018,0.027 0.042,0.041 0.072,0.041Z" style="fill:var(--mid);fill-rule:nonzero;"/></g><g transform="matrix(62.083333,0,0,62.083333,193.007204,54.411655)"><path d="M0.062,-0l0,-0.5l0.135,0l0,0.5l-0.135,-0Zm0.068,-0.557c-0.024,0 -0.042,-0.006 -0.054,-0.019c-0.012,-0.013 -0.018,-0.029 -0.018,-0.049c0,-0.02 0.006,-0.036 0.018,-0.049c0.012,-0.012 0.03,-0.019 0.054,-0.019c0.024,0 0.042,0.006 0.054,0.019c0.012,0.013 0.018,0.029 0.018,0.049c0,0.02 -0.006,0.036 -0.018,0.049c-0.012,0.012 -0.03,0.019 -0.054,0.019Z" style="fill:var(--mid);fill-rule:nonzero;"/></g></svg>
+</div></template>
+<script>
+const DATA = {{data}};
+const PLAN = DATA.plan || { elements: [], assets: {}, accents: {}, sticker: { factor: 1 } };
+const EDIT = DATA.edit || { words: [], captions: [] };
+const BLOQUE = "M160.784 431.075 C157.07 423.76 149.085 407.606 148.848 399.545 C147.307 347.489 148.41 295.022 148.393 242.898 C148.391 238.345 149.766 232.717 151.152 228.415 C160.457 199.476 180.96 175.466 208.084 161.744 C230.396 150.636 243.9 151.461 267.843 151.539 L312.245 151.693 C338.45 151.752 379.549 148.817 403.33 155.676 C440.799 166.484 473.452 203.968 478.112 242.606 C479.617 252.96 479.1 265.582 479.129 276.191 L479.163 326.676 C479.149 342.974 480.339 372.328 478.995 387.412 C478.185 395.917 476.31 404.287 473.417 412.325 C462.923 441.471 442.848 464.422 414.573 477.655 C390.557 488.896 375.054 487.309 349.244 487.236 C319.882 487.153 289.993 487.302 260.58 487.158 C244.628 487.236 236.165 485.509 221.072 481.154 C191.123 469.191 177.703 458.057 160.784 431.075 Z";
+const style = document.documentElement.style;
+style.setProperty("--principal", PLAN.accents.principal || "#8A8EF9");
+style.setProperty("--secundario", PLAN.accents.secundario || "#F9C24D");
+style.setProperty("--paper", PLAN.paper || "#F4F6FF");
+style.setProperty("--ink", PLAN.ink || "#0A0C1A");
+if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();
+if (!DATA.footage) document.getElementById("root").style.background = "var(--paper)";
+const tl = gsap.timeline({ paused: true });
+
+const h = (html) => {
+  const box = document.createElement("div");
+  box.innerHTML = html.trim();
+  return box.firstElementChild;
+};
+const escape = (text) => String(text ?? "").replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+const asset = (key) => PLAN.assets[key] || "";
+/** El ícono como sticker en el acento del gráfico; `line`, el ícono de línea sin sticker. */
+const icon = (name, accent, line = false) => asset(line ? `icono/${name}` : `sticker/${accent || "principal"}/${name}`);
+const accentOf = (el) => el.accent || "principal";
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** Dónde va el elemento: su `x`/`y` o, si el paso de ubicación le dio un rectángulo, el centro de ese rectángulo. */
+function anchor(el, base = false) {
+  if (!el.box) return el;
+  return { ...el, x: el.box.x + el.box.w / 2, y: base ? el.box.y + el.box.h : el.box.y + el.box.h / 2 };
+}
+
+/** Las capas de un elemento centrado en (x, y), visible de `from` a `to`. */
+function shell(el, kind, inner, { centered = true, layer = "graphics", bounds = el } = {}) {
+  const at = anchor(el);
+  const node = h(`<div class="el ${kind} ${accentOf(el)}${centered ? " center" : ""}"><div class="rot"><div class="act"><div class="pop">${inner}</div></div></div></div>`);
+  node.style.left = `${at.x}px`;
+  node.style.top = `${at.y}px`;
+  mount(node, layer, bounds);
+  tl.set(node, { visibility: "visible" }, el.from);
+  tl.set(node, { visibility: "hidden" }, el.to);
+  return { node, rot: node.querySelector(".rot"), act: node.querySelector(".act"), pop: node.querySelector(".pop") };
+}
+
+/** Movimiento a mano: flota en y y se balancea un poco, en bucle mientras está en pantalla. */
+function idle({ node, rot }, el, seed, { bob = 5, sway = 2.5, base = 0 } = {}) {
+  const span = el.to - el.from;
+  const float = 1.5 + (seed % 3) * 0.25;
+  const swing = 1.1 + (seed % 4) * 0.15;
+  if (bob) tl.fromTo(node, { y: -bob }, { y: bob, duration: float, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor(span / float) - 1) }, el.from);
+  tl.fromTo(rot, { rotation: base - sway }, { rotation: base + sway, duration: swing, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor(span / swing) - 1) }, el.from);
+}
+
+/** Entrada con rebote (escala y opacidad) y salida rápida. */
+function popInOut(pop, el, { ease = "back.out(2)", duration = 0.5, exit = 0.24 } = {}) {
+  tl.fromTo(pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration, ease }, el.from);
+  tl.to(pop, { scale: 0, autoAlpha: 0, duration: exit, ease: "power3.in" }, Math.max(el.from, el.to - exit));
+}
+
+/** Un trazo SVG que se dibuja. */
+function draw(path, at, duration, ease = "power2.out") {
+  const length = path.getTotalLength();
+  gsap.set(path, { strokeDasharray: length, strokeDashoffset: length });
+  tl.to(path, { strokeDashoffset: 0, duration, ease }, at);
+}
+
+/** El ancho del sticker: el `size` del gráfico por el factor del sistema de video. */
+const stickerWidth = (size) => size * PLAN.sticker.factor;
+
+const KINDS = {
+  sticker(el, seed) {
+    const size = el.size;
+    const width = stickerWidth(size);
+    const parts = shell(el, "sticker", `<div class="face" style="width:${size}px;height:${size}px"><img src="${icon(el.icon, accentOf(el))}" style="width:${width}px;height:${width}px"></div>`);
+    const face = parts.pop.querySelector(".face");
+    idle(parts, el, seed, { bob: el.anim === "float" ? 10 : 5, base: el.rot });
+    popInOut(parts.pop, el);
+    const at = el.from;
+    const span = el.to - at;
+    if (el.anim === "shake") tl.fromTo(parts.act, { rotation: -7 }, { rotation: 7, duration: 0.07, ease: "sine.inOut", yoyo: true, repeat: 9 }, at).to(parts.act, { rotation: 0, duration: 0.1 });
+    if (el.anim === "spin") tl.fromTo(parts.act, { rotation: 0 }, { rotation: 180, duration: 1.6, ease: "power3.out" }, at);
+    if (el.anim === "tick") tl.fromTo(parts.act, { rotation: -6 }, { rotation: 6, duration: 0.24, ease: "steps(1)", yoyo: true, repeat: Math.floor(span / 0.24) }, at);
+    if (el.anim === "beat") tl.fromTo(face, { scale: 1 }, { scale: 1.08, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.3) }, at + 0.4);
+    if (el.anim === "glow") tl.fromTo(face.querySelector("img"), { filter: `drop-shadow(0 0 14px ${css("--principal")})` }, { filter: `drop-shadow(0 0 36px ${css("--principal")})`, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, at);
+    if (el.anim === "launch") {
+      tl.to(parts.act, { rotation: 35, duration: 0.2, ease: "power2.out" }, at + 0.1);
+      tl.to(parts.act, { x: el.dx, y: el.dy, duration: 0.72, ease: "power2.in" }, at + 0.24);
+    }
+    if (el.anim === "sparkle") {
+      for (let k = 0; k < 5; k++) {
+        const angle = (k / 5) * Math.PI * 2 - Math.PI / 2;
+        const radius = size * 0.8;
+        const star = h(`<img class="star" src="${icon("star", accentOf(el))}" style="width:${size * 0.22}px">`);
+        parts.act.append(star);
+        gsap.set(star, { xPercent: -50, yPercent: -50, x: Math.cos(angle) * radius * 1.2, y: Math.sin(angle) * radius * 0.6, scale: 0 });
+        tl.to(star, { scale: 1, duration: 0.5, ease: "back.out(1.6)" }, at + 0.32 + k * 0.08);
+        tl.fromTo(star, { rotation: 0 }, { rotation: 100 * span, duration: span, ease: "none" }, at);
+        tl.to(star, { scale: 0, duration: 0.24, ease: "power3.in" }, el.to - 0.24);
+      }
+    }
+  },
+
+  chip(el, seed) {
+    const parts = shell(el, "chip-el", `<div class="chip ${el.variant}" style="font-size:${el.size}px">${escape(el.text)}</div>`);
+    idle(parts, el, seed, { bob: 4, sway: 1.2, base: el.rot });
+    popInOut(parts.pop, el);
+  },
+
+  tag(el, seed) {
+    const parts = shell(el, "tag", `<div class="box">${escape(el.text)}</div>`);
+    const arrow = h(`<svg width="60" height="110"><path d="M30 100 C 18 70, 42 45, 30 12 M14 30 L30 8 L46 30" fill="none" stroke="${css("--ink")}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>`);
+    parts.node.prepend(arrow);
+    idle(parts, el, seed, { bob: 0, sway: 1.5, base: -3 });
+    popInOut(parts.pop, el);
+    draw(arrow.querySelector("path"), el.from + 0.16, 0.48);
+    tl.to(arrow, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+  },
+
+  note(el, seed) {
+    const size = el.size;
+    const width = size * 6;
+    const parts = shell(el, "note", `<div class="box" style="font-size:${size}px">${escape(el.text)}</div>`);
+    const line = h(`<svg width="${width}" height="28" style="margin-left:${-width / 2}px;bottom:-4px"><path d="M4 14 C ${width * 0.25} 4, ${width * 0.5} 22, ${width * 0.75} 10 S ${width - 10} 8, ${width - 4} 14" fill="none" stroke="${css("--principal")}" stroke-width="9" stroke-linecap="round"/></svg>`);
+    parts.pop.querySelector(".box").append(line);
+    idle(parts, el, seed, { bob: 4, sway: 1, base: el.rot });
+    popInOut(parts.pop, el);
+    draw(line.querySelector("path"), el.from + 0.24, 0.56, "power3.out");
+  },
+
+  peep(el, seed) {
+    const at = anchor(el, true);
+    const height = el.box ? Math.min(el.h, el.box.h) : el.h;
+    const blob = height * 0.62;
+    const node = h(`<div class="el peep ${accentOf(el)}" style="left:${at.x}px;top:${at.y - height}px;height:${height}px"><div class="rot">
+      <svg class="shape" viewBox="140 140 350 360" width="${blob}" height="${blob}" style="top:${height * 0.05}px;transform:translateX(-50%) rotate(${-8 + seed * 11}deg)"><path d="${BLOQUE}" fill="var(--acc-soft)"/></svg>
+      <img src="${asset(`personaje/${el.src}`)}" style="height:${height}px${el.flip ? ";transform:scaleX(-1)" : ""}">
+    </div></div>`);
+    mount(node, "peeps", el);
+    gsap.set(node, { xPercent: -50, transformOrigin: "50% 100%" });
+    tl.set(node, { visibility: "visible" }, el.from);
+    tl.fromTo(node, { y: 70, scale: 0.85, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(1.4)" }, el.from);
+    tl.to(node, { y: 50, autoAlpha: 0, duration: 0.28, ease: "power3.in" }, el.to - 0.28);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    const rot = node.querySelector(".rot");
+    gsap.set(rot, { transformOrigin: "50% 100%" });
+    tl.fromTo(rot, { rotation: -1.4 }, { rotation: 1.4, duration: 1.2, ease: "sine.inOut", yoyo: true, repeat: Math.max(0, Math.floor((el.to - el.from) / 1.2) - 1) }, el.from);
+  },
+
+  jargon(el) {
+    el.items.forEach((item, k) => {
+      const position = el.box ? { x: el.box.x + (k + 0.5) * el.box.w / el.items.length, y: el.box.y + el.box.h / 2 } : {};
+      const part = { ...item, ...position, accent: el.accent, from: el.from + k * 0.12, to: el.to };
+      const parts = shell(part, "jargon", `<div class="pill">${escape(item.text)}<svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 12 L100 8" stroke="${css("--ink")}" stroke-width="6" stroke-linecap="round" vector-effect="non-scaling-stroke" pathLength="100"/></svg></div>`, { bounds: el });
+      idle(parts, part, k, { bob: 4, sway: 2 });
+      tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2.2)" }, part.from);
+      const strike = parts.pop.querySelector("path");
+      gsap.set(strike, { strokeDasharray: 100, strokeDashoffset: 100 });
+      tl.to(strike, { strokeDashoffset: 0, duration: 0.28, ease: "power2.out" }, el.strike + k * 0.08);
+      const fall = el.fall + k * 0.08;
+      tl.to(parts.act, { y: 440, rotation: k % 2 ? 53 : -53, duration: 0.88, ease: "power2.in" }, fall);
+      tl.to(parts.act, { autoAlpha: 0, duration: 0.48, ease: "none" }, fall + 0.4);
+    });
+  },
+
+  steps(el) {
+    el = anchor(el, true);
+    const width = el.box ? el.box.w / el.times.length : el.w;
+    const unit = el.box ? (el.box.h - width * 0.3) / el.times.length : el.unit;
+    const count = el.times.length;
+    const from = el.times[0] ?? el.from;
+    const node = h(`<div class="el steps ${accentOf(el)}" style="left:${el.x - (width * count) / 2}px;top:${el.y}px"></div>`);
+    mount(node, "graphics", el);
+    tl.set(node, { visibility: "visible" }, from);
+    tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    const shades = ["var(--acc-soft)", "var(--acc-mid)", "var(--acc)"];
+    el.times.forEach((at, j) => {
+      const bar = h(`<div class="bar" style="left:${j * width}px;width:${width - 8}px;height:${unit * (j + 1)}px;background:${shades[j % 3]}"></div>`);
+      node.append(bar);
+      tl.fromTo(bar, { scaleY: 0 }, { scaleY: 1, duration: 0.55, ease: "back.out(1.6)" }, at);
+    });
+    const size = Math.round(width * 0.3);
+    const tick = h(`<img class="tick" src="${icon("tick", accentOf(el))}" style="width:${size}px">`);
+    node.append(tick);
+    el.times.forEach((at, j) => {
+      const left = j * width + width / 2 - size / 2 - 4;
+      const top = -(unit * (j + 1) + 6) - size;
+      tl.set(tick, { x: left, y: top - 40 }, at);
+      tl.to(tick, { y: top, duration: 0.5, ease: "bounce.out" }, at);
+    });
+  },
+
+  flow(el) {
+    el = anchor(el);
+    const from = el.items[0]?.t ?? el.from;
+    const node = h(`<div class="el flow ${accentOf(el)}" style="top:${el.y}px"></div>`);
+    if (el.box) Object.assign(node.style, { left: el.box.x + "px", width: el.box.w + "px" });
+    mount(node, "graphics", el);
+    tl.set(node, { visibility: "visible" }, from);
+    tl.to(node, { autoAlpha: 0, duration: 0.24 }, el.to - 0.24);
+    tl.set(node, { visibility: "hidden" }, el.to);
+    el.items.forEach((item, k) => {
+      if (k > 0) {
+        const arrow = h(`<svg width="44" height="30"><path d="M2 16 C 14 10, 26 20, 38 14 M28 4 L40 14 L28 24" fill="none" stroke="${css("--ink")}" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>`);
+        node.append(arrow);
+        draw(arrow.querySelector("path"), item.t - 0.16, 0.32);
+      }
+      const pill = h(`<div class="item">${escape(item.text)}</div>`);
+      node.append(pill);
+      gsap.set(pill, { rotation: (k - 1) * 2 });
+      tl.fromTo(pill, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.5, ease: "back.out(2)" }, item.t);
+      tl.to(pill, { backgroundColor: "var(--acc)", duration: 0.2 }, item.t);
+      const next = el.items[k + 1];
+      if (next) tl.to(pill, { backgroundColor: "var(--acc-soft)", duration: 0.2 }, next.t);
+    });
+  },
+
+  card(el, seed) {
+    const size = el.size;
+    const width = stickerWidth(size);
+    const parts = shell(el, "card", `<div class="tile" style="width:${size}px;height:${size}px"><img src="${icon(el.icon, accentOf(el))}" style="width:${width}px;height:${width}px"></div><div class="label">${escape(el.text)}</div>`);
+    idle(parts, el, seed, { bob: 5, sway: 2 });
+    popInOut(parts.pop, el);
+  },
+
+  badge(el, seed) {
+    const parts = shell(el, "badge", `<div class="box"><img src="${icon(el.icon, accentOf(el), true)}"><b>${escape(el.text)}</b>${el.live ? '<span class="live"></span>' : ""}</div>`);
+    idle(parts, el, seed, { bob: 4, sway: 1.4 });
+    popInOut(parts.pop, el);
+    const live = parts.pop.querySelector(".live");
+    if (live) tl.fromTo(live, { scale: 0.8 }, { scale: 1.15, duration: 0.4, ease: "sine.inOut", yoyo: true, repeat: Math.floor((el.to - el.from) / 0.4) }, el.from);
+  },
+
+  cta(el) {
+    const parts = shell(el, "cta", `<div class="box">${escape(el.text)}</div><img class="hand" src="${icon("tap", "principal")}">`);
+    if (DATA.footage) tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
+    const span = el.to - el.from;
+    tl.fromTo(parts.act, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, el.from + 0.6);
+    const hand = parts.pop.querySelector(".hand");
+    gsap.set(hand, { rotation: -14 });
+    tl.fromTo(hand, { y: 0 }, { y: 14, duration: 0.3, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.3) }, el.from);
+  },
+
+  lockup(el, seed) {
+    const logo = document.getElementById("lockup").content.querySelector("svg");
+    if (!logo) return;
+    const parts = shell(el, "lockup", `<div class="box"></div>`);
+    const copy = logo.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.style.width = `${el.w}px`;
+    parts.pop.querySelector(".box").append(copy);
+    idle(parts, el, seed, { bob: 0, sway: 1 });
+    popInOut(parts.pop, el, { ease: "back.out(1.7)" });
+  },
+};
+
+// La máscara permanece quieta aunque una animación propia (lanzamiento, caída) salga de la caja.
+function mount(node, layer, bounds) {
+  const parent = document.getElementById(layer);
+  const { area, box } = bounds;
+  if (!area) return parent.append(node);
+  const mask = document.createElement("div");
+  Object.assign(mask.style, {
+    position: "absolute", inset: "0",
+    clipPath: `inset(${area.y}px calc(100% - ${area.x + area.w}px) calc(100% - ${area.y + area.h}px) ${area.x}px)`,
+  });
+  parent.append(mask);
+  mask.append(node);
+  if (node.classList.contains("center")) {
+    const width = box.w / (bounds.kind === "jargon" ? bounds.items.length : 1);
+    const fit = () => {
+      node.firstElementChild.style.scale = Math.min(1, width / node.offsetWidth, box.h / node.offsetHeight);
+    };
+    fit();
+    document.fonts.ready.then(fit);
+  }
+}
+
+PLAN.elements.forEach((el, index) => KINDS[el.kind]?.(el, index));
+
+// Subtítulos: los bloques de una línea que arma el servidor con las reglas del sistema de video. Un bloque cuyo fin
+// es el inicio del siguiente cambia directo; si no, queda 0,45 s tras su última palabra y se desvanece.
+const captions = document.getElementById("captions");
+const SAFE = PLAN.safe || { left: 0, right: 1080 };
+const BASE = PLAN.captions ? PLAN.captions.bottom : 1920;
+EDIT.captions.forEach((caption, index) => {
+  const next = EDIT.captions[index + 1];
+  const direct = !!next && caption.end >= next.start;
+  const end = direct ? caption.end : Math.min(caption.end + 0.45, next ? next.start - 0.02 : Infinity, DATA.duration);
+  const start = Math.max(0, caption.start - 0.06);
+  const box = h(`<div class="caption"><div class="line"></div></div>`);
+  Object.assign(box.style, { left: `${SAFE.left}px`, right: `${1080 - SAFE.right}px`, bottom: `${1920 - BASE}px` });
+  const line = box.querySelector(".line");
+  captions.append(box);
+  tl.set(box, { visibility: "visible" }, start);
+  tl.fromTo(box, { y: 26, scale: 0.88, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.36, ease: "back.out(1.7)" }, start);
+  if (!direct) tl.to(box, { autoAlpha: 0, duration: 0.12 }, end - 0.12);
+  tl.set(box, { visibility: "hidden" }, end);
+  // Karaoke: la palabra que se dice se enciende en el acento principal, sube 3 px y crece 5 %, hasta que empieza la siguiente.
+  caption.words.forEach((wordIndex, k) => {
+    const word = EDIT.words[wordIndex];
+    const span = h(`<span class="word">${escape(word.text)}</span>`);
+    line.append(span);
+    const on = Math.max(start, word.start - 0.03);
+    const following = caption.words[k + 1];
+    const off = following !== undefined ? EDIT.words[following].start : end;
+    tl.to(span, { color: css("--principal"), scale: 1.05, y: -3, duration: 0.2, ease: "back.out(2)" }, on);
+    if (off < end) tl.to(span, { color: css("--paper"), scale: 1, y: 0, duration: 0.08 }, off - 0.03);
+  });
+});
+
+tl.set({}, {}, DATA.duration);
+window.__timelines = window.__timelines || {};
+// Los bucles de flote pueden superar el último corte. El reloj del motion termina con el guion.
+window.__timelines["main"] = DATA.footage ? tl : gsap.timeline({ paused: true }).to(tl, { time: DATA.duration, duration: DATA.duration, ease: "none" });
+tl.seek(0);
+</script>
+</body>
+</html>

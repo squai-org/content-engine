@@ -7,10 +7,11 @@ import {
   type Channel,
   type ChannelKey,
   DAY_MS,
-  DEFAULT_PLANNING,
   type Hook,
   type Item,
   type ItemEvent,
+  type MusicTrack,
+  type MusicTags,
   type Job,
   type JobEvent,
   type Learning,
@@ -33,11 +34,14 @@ import {
   type Spec,
   type Status,
   type Usage,
+  type WorkspaceUpdateInfo,
+  isBackdropFile,
 } from './domain.ts';
+import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
 /** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string };
+export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; target_seconds?: number | null };
 
 type Row = Record<string, unknown>;
 
@@ -107,6 +111,19 @@ CREATE TABLE IF NOT EXISTS hooks (
   last_fired TEXT
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workspace_updates (
+  number INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  applied TEXT NOT NULL,
+  manual TEXT NOT NULL,
+  reverted TEXT
+);
+CREATE TABLE IF NOT EXISTS workspace_backups (
+  number INTEGER NOT NULL REFERENCES workspace_updates (number),
+  path TEXT NOT NULL,
+  content BLOB,
+  PRIMARY KEY (number, path)
+);
 CREATE TABLE IF NOT EXISTS profiles (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -161,6 +178,16 @@ CREATE TABLE IF NOT EXISTS learnings (
   merged_into INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS music (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  title TEXT NOT NULL,
+  mood TEXT NOT NULL DEFAULT '',
+  bpm INTEGER,
+  duration REAL,
+  source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
 );
 `;
 
@@ -224,7 +251,13 @@ const ITEM_COLUMNS = [
   'annotations',
   'iteration',
   'footage',
+  'story_material',
+  'voiceover',
   'keep_visible',
+  'approved_at',
+  'target_seconds',
+  'music_id',
+  'music_options',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -235,6 +268,8 @@ function toItem(row: Row): Item {
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
+    music_options: JSON.parse(row.music_options as string) as string[],
+    voiceover: row.voiceover === 1,
   };
 }
 
@@ -256,6 +291,19 @@ function toLearning(row: Row): Learning {
 
 /** Lo que se puede cambiar de un aprendizaje. */
 export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'profiles' | 'status' | 'promoted_to' | 'merged_into'>>;
+
+function toMusic(row: Row): MusicTrack {
+  return {
+    id: String(row.id),
+    file: String(row.file),
+    title: String(row.title),
+    mood: String(row.mood),
+    bpm: row.bpm === null ? null : Number(row.bpm),
+    duration: row.duration === null ? null : Number(row.duration),
+    source: String(row.source),
+    created_at: String(row.created_at),
+  };
+}
 
 function toHook(row: Row): Hook {
   return { ...(row as unknown as Hook), enabled: row.enabled === 1 };
@@ -295,6 +343,33 @@ function dropColumns(db: DatabaseSync, table: string, names: string[]): void {
   }
 }
 
+/**
+ * La marca de que los reels animados de antes ya pasaron a motion. Se migra una sola vez: después, un reel sin
+ * video es uno que espera su grabación.
+ */
+export const MOTION_MIGRATION = 'migracion:motion';
+
+/** Los reels animados de antes, y los aprendizajes de su formato que salieron de ellos, pasan a motion. */
+function migrateMotion(db: DatabaseSync): void {
+  if (db.prepare('SELECT 1 FROM settings WHERE key = ?').get(MOTION_MIGRATION)) return;
+  db.exec('BEGIN');
+  try {
+    // Un reel sin video grabado (vacío o con una foto de otro formato) era un reel animado: ahora es un motion.
+    const animated = (db.prepare("SELECT id, footage FROM items WHERE format = 'reel'").all() as Row[])
+      .filter((row) => !row.footage || isBackdropFile(String(row.footage)))
+      .map((row) => String(row.id));
+    const format = db.prepare("UPDATE items SET format = 'motion' WHERE id = ?");
+    for (const id of animated) format.run(id);
+    const learning = db.prepare("UPDATE learnings SET scope_value = 'motion' WHERE scope = 'formato' AND scope_value = 'reel' AND item_id = ?");
+    for (const id of animated) learning.run(id);
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(MOTION_MIGRATION, new Date().toISOString());
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
 /** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
 const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 
@@ -317,6 +392,16 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     }
   });
   for (const column of ['hook', 'situation']) addColumn(db, 'items', column, "TEXT NOT NULL DEFAULT ''");
+  // La preproducción aprobada y la duración objetivo: columnas nuevas, vacías en las piezas de antes.
+  addColumn(db, 'items', 'approved_at', 'TEXT');
+  addColumn(db, 'items', 'target_seconds', 'REAL');
+  // La música de la pieza y sus propuestas: columnas nuevas, vacías en las piezas de antes.
+  addColumn(db, 'items', 'music_id', 'TEXT');
+  addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
+  // El selector de la story: foto o video. Las stories de antes quedan como story de foto.
+  addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
+  // La voz en off del motion: los motion de antes quedan sin voz.
+  addColumn(db, 'items', 'voiceover', 'INTEGER NOT NULL DEFAULT 0');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -352,6 +437,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     db.exec('ROLLBACK');
     throw error;
   }
+  // Hasta #117 el perfil que no guardaba su planificación tomaba la de squai del código: la conserva guardada.
+  // Un perfil creado después nace con la suya, así que esto solo agrega la de los que ya existían.
+  const keep = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
+  for (const row of db.prepare('SELECT id FROM profiles').all() as Row[]) {
+    keep.run(planningKey(row.id as string), JSON.stringify(LEGACY_PLANNING));
+  }
+  migrateMotion(db);
   const now = () => clock().toISOString();
 
   /** Las publicaciones de la pieza, una por canal, en el orden en que se activaron. */
@@ -445,8 +537,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -460,6 +552,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.hook ?? '',
         input.situation ?? '',
         input.scheduled_at ?? null,
+        input.target_seconds ?? null,
+        input.story_material ?? 'foto',
+        input.voiceover ? 1 : 0,
         at,
         at,
       );
@@ -528,7 +623,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations' || column === 'music_options') params.push(JSON.stringify(value));
+        else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);
       }
       sets.push('updated_at = ?');
@@ -951,8 +1047,82 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row ? withChannels(row) : null;
     },
 
+    /** Crea el perfil con la planificación inicial: no hereda la cantidad ni los horarios de squai. */
     createProfile(profile: ProfileIdentity): void {
       db.prepare('INSERT INTO profiles (id, name, type) VALUES (?, ?, ?)').run(profile.id, profile.name, profile.type);
+      setSetting(planningKey(profile.id), INITIAL_PLANNING);
+    },
+
+    withWorkspaceTransaction(run: () => void): void {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        run();
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+
+    hasWorkspaceUpdate(number: number): boolean {
+      return !!db.prepare('SELECT 1 FROM workspace_updates WHERE number = ?').get(number);
+    },
+
+    registerWorkspaceUpdate(number: number, title: string, manual: string[], backups: Map<string, Buffer | null>): void {
+      db.prepare('INSERT INTO workspace_updates (number, title, applied, manual) VALUES (?, ?, ?, ?)')
+        .run(number, title, now(), JSON.stringify(manual));
+      const insert = db.prepare('INSERT INTO workspace_backups (number, path, content) VALUES (?, ?, ?)');
+      for (const [path, content] of backups) insert.run(number, path, content);
+    },
+
+    workspaceBackups(number: number) {
+      return db.prepare('SELECT path, content FROM workspace_backups WHERE number = ?').all(number) as
+        { path: string; content: Uint8Array | null }[];
+    },
+
+    markWorkspaceUpdateReverted(number: number): void {
+      db.prepare('UPDATE workspace_updates SET reverted = ? WHERE number = ?').run(now(), number);
+    },
+
+    /** Los temas de la biblioteca de sonidos, del más nuevo al más viejo. */
+    listMusic(): MusicTrack[] {
+      return (db.prepare('SELECT * FROM music ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toMusic);
+    },
+
+    getMusic(id: string): MusicTrack | null {
+      const row = db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row | undefined;
+      return row ? toMusic(row) : null;
+    },
+
+    addMusic(file: string, title: string): MusicTrack {
+      const id = randomUUID();
+      db.prepare('INSERT INTO music (id, file, title, created_at) VALUES (?, ?, ?, ?)').run(id, file, title, now());
+      return toMusic(db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row);
+    },
+
+    tagMusic(id: string, tags: Partial<MusicTags>): void {
+      const fields = Object.keys(tags) as (keyof MusicTags)[];
+      if (!fields.length) return;
+      db.prepare(`UPDATE music SET ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ?`)
+        .run(...fields.map((field) => tags[field] ?? null), id);
+    },
+
+    removeMusic(id: string): void {
+      db.prepare('DELETE FROM music WHERE id = ?').run(id);
+    },
+
+    /** Los títulos de las piezas que tienen el tema como música y todavía no se publican. */
+    musicInUse(id: string): string[] {
+      const rows = db.prepare("SELECT title FROM items WHERE music_id = ? AND status != 'publicada' ORDER BY created_at").all(id) as Row[];
+      return rows.map((row) => String(row.title));
+    },
+
+    listWorkspaceUpdates(): WorkspaceUpdateInfo[] {
+      const rows = db.prepare('SELECT number, title, applied, manual, reverted FROM workspace_updates ORDER BY number DESC').all();
+      return rows.map(row => ({
+        number: Number(row.number), title: String(row.title), applied: String(row.applied), manual: JSON.parse(String(row.manual)),
+        reverted: row.reverted as string | null,
+      }));
     },
 
     listChannels,
@@ -977,9 +1147,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
     },
 
-    /** Cuántas piezas y en qué horarios planifica el perfil; lo que no guardó toma el valor por defecto. */
+    /**
+     * La planificación del perfil. Un número que no guardó (porque se agregó después) toma el inicial del
+     * documento de la actualización 117.
+     */
     getPlanning(profile = SQUAI.id): Planning {
-      return { ...DEFAULT_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
+      return { ...INITIAL_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
     },
 
     setPlanning(profile: string, planning: Planning): void {

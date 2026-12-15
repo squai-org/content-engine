@@ -5,15 +5,43 @@ Planea, produce, revisa y publica contenido de los perfiles en Instagram y Linke
 ## Lenguaje
 
 **Pieza**:
-Una publicación (post, carrusel, reel, story o texto) desde que es idea hasta que se publica. La story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
+Una publicación (post, carrusel, reel, motion, story o texto) desde que es idea hasta que se publica. El reel es siempre grabado por la persona; el motion es el video animado que producen los agentes sin grabación. La story es de foto o de video según su selector: la de foto lleva la foto que sube la persona con el texto que compone encima el productor, sin plantilla ni música, y espera esa foto como su material; la de video sigue el flujo del reel grabado (guion para grabar, música elegida, espera del video, plan de edición con subtítulos, ubicación, efectos y mezcla) y se publica como story de video; la story solo sale en Instagram; el texto es solo copy, sin template, y solo sale en LinkedIn. En LinkedIn el carrusel sale como documento PDF, una página por lámina. El post sale con su imagen y el reel y el motion como video MP4, que LinkedIn solo acepta de 3 s a 30 min: fuera de eso la publicación queda en error con el motivo.
 _Avoid_: item, post (para la unidad completa), contenido
 
 **Estado**:
-La etapa en la que está una pieza: idea, produciendo, revision, ajustes, aprobada, publicando, publicada o error.
+La etapa en la que está una pieza: idea, preproduccion, esperando-material, produciendo, revision, ajustes, aprobada, publicando, publicada o error. Produciendo equivale a la postproducción: se compone y se renderiza lo que se aprobó en la preproducción.
 _Avoid_: status (en prosa), fase
 
+**Preproducción**:
+La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
+_Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
+
+**Duración objetivo**:
+Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado o la story de video si el guion es para grabar). Sin duración objetivo manda el rango.
+_Avoid_: largo, duración (a secas, para la meta)
+
+**Esperando material**:
+El estado de un reel o una story de video con la preproducción aprobada que todavía no tiene su video grabado (o de una story de foto que todavía no tiene su foto, o de un motion con voz que todavía no tiene su voz en off). La parrilla y la ventana de la pieza muestran el guion aprobado para leer al grabar. Nada se encola mientras espera; al subir el video la producción se encola sola sobre lo aprobado. Desde aquí la pieza puede volver a preproducción para corregir el guion.
+_Avoid_: pendiente de video, sin material
+
+**Motion**:
+El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición con la biblioteca de componentes del perfil sobre el fondo de marca, con la música elegida y efectos, sin grabación de la persona en video; con voz en off, sigue los tiempos de la voz que ella graba. No tiene escena de cierre fija: el animador compone el cierre de cada pieza con el logo y, si hay, la palabra de CTA visible el mínimo del sistema de video. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
+_Avoid_: reel animado (para piezas nuevas), animación
+
+**Voz en off**:
+La voz de la persona leyendo el guion por beats de un motion con voz. En la preproducción se elige con voz o sin voz (lo propone el planner); con voz, al aprobar la pieza espera el audio, y subirlo (solo audio: mp3, wav, m4a, ogg, aac o flac) encola la producción. El servidor nivela el volumen, aplica una reducción de ruido leve y la transcribe con tiempos por palabra. La voz define la duración: cada beat empieza cuando la voz lo dice y el animador sincroniza con ella las ideas clave en pantalla, no la transcripción literal. Si dura fuera del rango del perfil la pieza avisa, pero no se corta; la música baja bajo la voz. Sin voz, el motion se produce directo con texto en pantalla, música y efectos. La pieza sigue siendo motion: no se vuelve reel.
+_Avoid_: narración, locución, audio (a secas)
+
+**Idea desde material**:
+Una pieza que nace de un video que grabó la persona o de una foto que subió, sin título. Toma el formato que se produce sobre ese material (reel o story de foto) y queda en preproducción con él y el planner por pieza en cola; si la transcripción del video falla, la pieza queda en error con el motivo. Como el material ya está, al aprobarla pasa a produciendo sin esperar material. Con una foto, en la preproducción se elige entre producir la imagen (el productor compone el texto aprobado sobre la foto) o aprobarla tal cual: la pieza pasa a revisión con la foto sola como lámina, sin producción.
+_Avoid_: pieza desde video (como nombre de etapa), subida rápida
+
+**Planner por pieza**:
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion (o el texto que va sobre la foto), copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Propone la música como el productor. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+_Avoid_: autocompletar, planner de la pieza (para la semana)
+
 **Ciclo de vida de la pieza**:
-Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar).
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
@@ -38,23 +66,27 @@ La palabra única que la persona escribe por mensaje directo para pedir más inf
 _Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
 
 **Perfil**:
-Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios); un perfil nuevo arranca con la taxonomía vacía y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
+Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates y research semanal). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la taxonomía vacía y la planificación inicial, sin las de Squai, y una persona nunca tiene servicios. Lo compartido entre perfiles (agentes, skills genéricas de formato, manifiesto, reglas de cada red en `redes/` y aprendizajes) vive en la raíz del workspace.
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
-El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
+Archivo editable en Templates que define un diseño, un marco o una biblioteca de componentes. En el reel grabado, la biblioteca declara y dibuja los gráficos que el productor combina en un plan por pieza.
 _Avoid_: template (en prosa), diseño, tema
 
 **Formato sin plantilla**:
-Un formato (post, carrusel, reel, story, y el reel con video grabado aparte) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado, la story de video y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
+**Salida estándar**:
+El MP4 que se renderiza una vez para Instagram y LinkedIn. Mide 1080×1920 y usa H.264 High, yuv420p y bitrate variable de hasta 25 Mbps. Conserva los fps del material entre 23 y 60 inclusive. Fuera de ese rango o sin grabación usa 30 fps. Lleva audio AAC a 48 kHz y 128 kbps, el índice al principio (`faststart`) y pesa hasta 300 MB. El servidor verifica el archivo antes de publicarlo. Si falla, deja la pieza en error con el motivo.
+_Avoid_: máster, versión 4K
+
 **Medios de la pieza**:
-Los archivos de una pieza: su material (el video grabado o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones.
+Los archivos de una pieza: su material (el video grabado del reel o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones ni se recorta por su duración: si sale del rango del perfil, la pieza avisa y se usa entero; solo bloquean los límites de cada red.
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con plantilla con foto. La busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post y el video grabado solo en un reel.
+La foto sobre la que se compone un post con plantilla con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -78,31 +110,31 @@ Un evento del servidor (arranque, error de una ruta, reintento o fallo de la col
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
-La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos. En el guion de un reel animado, el beat con rol `gancho` es donde esa forma se realiza.
+La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos. En el guion de un motion, el beat con rol `gancho` es donde esa forma se realiza.
 _Avoid_: hook (en prosa), arquetipo
 
 **Guion**:
-Lo que escribe el productor para un reel animado, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras (6 en el gancho, que no es una pregunta retórica; 10 en los demás) y que dure de 30 a 45 s, y calcula los segundos de cada beat; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
+Lo que escribe el productor para un motion, en lugar de láminas: una variante (concepto, mito → verdad o antes → después) y una lista de **beats**, cada uno con su rol narrativo (gancho, tensión, definición, mecanismo, ejemplo, mito, verdad, antes, después, remate o cierre), el texto en pantalla, la intención visual y los personajes que aparecen; el cierre, siempre el último, lleva además la llamada a la acción. El servidor valida el orden de roles según la variante, las palabras del gancho y de cada beat y la duración, y calcula los segundos de cada beat, con los valores del **bloque de valores** del sistema de video del perfil; si incumple, el productor reintenta con el motivo. El reel con video grabado no tiene guion: tiene plan de edición.
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+La plantilla de los motion anteriores a la biblioteca de componentes (lo que antes era el reel animado); desde la actualización 136 el motion ya no la usa, y se conserva solo para leer y previsualizar esas versiones. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de video que no recibe composición no es un marco.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:
-El HTML, SVG y GSAP de un reel animado, escrito a medida para su guion: anima cada beat en su corte sobre el timeline del marco, y el servidor la inserta en el marco y la renderiza. Se guarda con la versión de la pieza.
+El plan de gráficos de un motion, escrito a medida para su guion: los gráficos de la biblioteca de componentes, con `from` y `to` en segundos del guion, sus efectos y el cierre. El servidor lo valida (zona segura, tamaño de personajes, protagonista no repetido, logo y CTA en el cierre) y lo renderiza con la mezcla de música y efectos. Se guarda con la versión de la pieza; las versiones anteriores guardan el HTML, SVG y GSAP que iba dentro del marco.
 _Avoid_: animación (para la composición entera), escenas, HTML del reel
 
 **Personaje**:
-Una figura de Open Peeps (CC0) que aparece en un reel animado: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. Hay dos o tres **personajes de marca** que se repiten entre reels (Sofi, Tomás y Nico), con la cabeza y el pelo fijos. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
+Una figura de Open Peeps (CC0) que aparece en un video: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. En el motion, el reel grabado y la story de video son grandes (la altura mínima del sistema de video) y variados: bustos, de pie, sentados o armados por partes, solo personas con los dos ojos visibles, y el protagonista (el primero en pantalla) no se repite en las últimas piezas que dice el sistema de video. Los **personajes de marca** del perfil viven en `personajes.md` (una lista JSON con cabeza, pose, cara y, si hay, barba y accesorio), se arman con la paleta del perfil y no hay ninguno por defecto en prompts ni skills. Las composiciones anteriores siguen leyendo a Sofi, Tomás y Nico. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
 _Avoid_: avatar, mascota, peep (en prosa), ilustración
 
 **Animador**:
-El agente que escribe la composición de un reel animado a partir del guion con los segundos de cada beat. Corre dentro de la producción o la revisión del reel, después del guion; recibe su skill, el sistema de video y los aprendizajes aprobados del formato reel, y devuelve la composición en su respuesta, sin herramientas de escritura.
+El agente que escribe la composición de un motion: la lista de gráficos de la biblioteca de componentes del perfil, con `from`, `to` y cada palabra en segundos absolutos del guion, a partir de los beats con el segundo en que empieza cada uno (con voz en off, los de la voz). Corre dentro de la producción o la revisión del motion, después del guion; recibe su skill, el sistema de video, las reglas de personajes y los aprendizajes aprobados del formato, y devuelve la composición en su respuesta, sin herramientas de escritura. El servidor la valida y, si incumple, el animador reintenta con el motivo.
 _Avoid_: diseñador, motion, productor (el productor escribe el guion)
 
 **Paso de ubicación**:
-En un reel con video grabado, la segunda llamada del agente, después del plan de edición: el servidor saca del video 3 frames de cada texto (título, etiqueta o nota; los zoom no) al inicio, a la mitad y al final de su tiempo en pantalla, marcados con una cuadrícula cada 100 px, la zona segura, la franja de subtítulos y la caja y los 6 puntos (ojos, nariz, boca, orejas) de cada cara que detecta MediaPipe, y el agente los mira y devuelve un **rectángulo** libre `{x, y, w, h}` por texto. El servidor valida que cada rectángulo esté dentro de la zona segura (90 px a los lados, 290 arriba, 460 abajo), fuera de la franja de subtítulos con el tamaño mínimo (título 700×200; etiqueta y nota 300×110) y sin ningún punto de ojos, nariz ni boca de una cara en ninguno de sus 3 frames (un frame sin caras solo exige márgenes y tamaño); si incumple, el agente reintenta con el motivo. Los rectángulos válidos quedan en el plan de edición de la versión y la plantilla encaja cada texto en el suyo. Si el agente no vio los frames, los rectángulos siguen inválidos o el paso falla, los textos quedan en las posiciones fijas de la plantilla y el historial lo avisa. Una revisión pedida por la persona repite el paso.
+En un reel grabado, el servidor extrae tres fotogramas por gráfico (inicio, mitad y final), marcados con cuadrícula, zona segura, franja de subtítulos, columna de botones y caras detectadas. El agente los mira y propone un **rectángulo** libre por gráfico. El servidor comprueba el mínimo de la biblioteca y reserva el rebote y el flote al validar márgenes, subtítulos, botones y la caja completa de cada rostro. El CTA va centrado a la altura del perfil y, si hay palabra de CTA, debe mostrarla durante el mínimo dentro del corte. Rigen `zona_segura.*`, `subtitulos.franja` y `ubicacion.*` del sistema de video. Si falla, el agente reintenta con los motivos. Si la ubicación queda pendiente, la pieza pasa a revisión con aviso y solo se dibujan las posiciones fijas que superan las comprobaciones disponibles.
 _Avoid_: layout, posicionamiento, colocación
 
 **Qué no tapar**:
@@ -110,7 +142,7 @@ Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona no
 _Avoid_: zona protegida, objetos protegidos, máscara
 
 **Revisión visual**:
-El pase en que el agente mira el primer render de la pieza y puede corregirlo una sola vez. En el post con foto de fondo mira el render y solo cambia la alineación y la posición; en el reel animado el animador mira el frame clave de cada beat y puede devolver la composición corregida; en el reel con video grabado el agente mira 3 frames marcados del render por texto (las mismas marcas del **paso de ubicación**) con un checklist (caras y lo de **qué no tapar**, desbordes, subtítulos, legibilidad) y solo puede cambiar rectángulos, que se validan con las caras del material y del render. Si cambia algo, se renderiza una sola vez más. Si el agente no vio el render, la corrección sigue inválida o el pase falla (o, en un reel, el segundo render se cae), queda el primer render y el aviso "Revisión visual pendiente". En los reels el resultado queda en el historial como evento `revision-visual` y un error generalizable, como aprendizaje pendiente de formato.
+El pase en que el agente mira el primer render de la pieza y puede corregirlo una sola vez. En el post con foto de fondo mira el render y solo cambia la alineación y la posición; en el motion el animador mira el frame clave de cada beat y puede devolver la composición corregida; en el reel con video grabado el agente mira 3 frames marcados del render por texto (las mismas marcas del **paso de ubicación**) con un checklist (caras y lo de **qué no tapar**, desbordes, subtítulos, legibilidad) y solo puede cambiar rectángulos, que se validan con las caras del material y del render. Si cambia algo, se renderiza una sola vez más. Si el agente no vio el render, la corrección sigue inválida o el pase falla (o, en un reel, el segundo render se cae), queda el primer render y el aviso "Revisión visual pendiente". En los reels el resultado queda en el historial como evento `revision-visual` y un error generalizable, como aprendizaje pendiente de formato.
 _Avoid_: control de calidad, QA, verificación visual
 
 **Situación**:
@@ -118,11 +150,11 @@ El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos 28 días, cruzadas con las métricas de Instagram por permalink: las 5 mejores y las 5 peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica (menos de 10 piezas). El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas con las métricas de Instagram por permalink: las mejores y las peores por (guardados + compartidos) / alcance, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
-Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
+Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video, personajes de marca y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
 _Avoid_: biografía, perfil (para el archivo)
 
 **Ficha de servicio**:
@@ -133,8 +165,11 @@ _Avoid_: ficha técnica, brochure, datos del producto
 Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
 _Avoid_: dato inventado, cifra falsa
 
+**Boceto**:
+Hoja de escenas que se revisa dentro de produciendo antes de renderizar el video. Cada captura numerada muestra un gráfico de la composición con la zona segura marcada. El agente revisa la hoja antes de que la persona la anote o la apruebe. La automatización «Aprobar boceto», apagada por defecto, permite pasar directamente al render. La música y los efectos se revisan en el video final.
+
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un reel animado el número es el de un beat del guion: si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, una escena del boceto por su número, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. El revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza. En un motion el número es el de un beat del guion (el motion no tiene boceto): si la anotación pide movimiento o lo visual, el revisor deja el guion igual y solo se rehace la composición; si pide texto o estructura, se rehacen los beats anotados y luego la composición, y si toca un beat sin anotación queda un aviso en el historial.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -142,8 +177,25 @@ Una ejecución del revisor acotada a una lámina o al copy de una pieza en revis
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla o agente del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner o una restauración). Toda escritura al workspace guarda una; Archivos muestra el historial, la diferencia entre dos y permite restaurar una, que queda como versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+
+**Bloque de valores**:
+Los números y las listas de una regla de copy, guion o diseño, al inicio de `sistema-de-video.md` o `sistema-de-diseno.md` del perfil, una línea `clave: valor` cada uno. El servidor calcula, valida y arma la regla del agente con ellos; el texto del documento explica la regla sin repetirlos. Archivos no guarda un bloque mal formado y, si falta un valor, la ejecución falla con su nombre y su documento.
+_Avoid_: constantes, configuración (para estos valores), parámetros
+
+**Actualización del workspace**:
+Cambio numerado que el servidor aplica una sola vez al arrancar. Puede agregar, reemplazar o borrar archivos compartidos y de los perfiles. Archivos avisa si reemplazó cambios manuales. Revertir la actualización devuelve todos sus archivos al estado previo como restauración y el siguiente arranque respeta la reversión.
 _Avoid_: backup, revisión, snapshot
+
+**Anotación «música»**:
+En revisión, la persona elige otro tema de la biblioteca para el reel grabado. Si es el único ajuste, la versión nueva conserva la imagen, el plan y el copy y vuelve a mezclar la voz original, los efectos y el tema elegido.
+
+**Música de la pieza**:
+El tema de fondo que la persona elige en preproducción para un reel, un motion o una story de video. El productor propone temas de la biblioteca de sonidos según el ánimo y la duración de la pieza. El sistema de video del perfil define cuántos propone (inicialmente tres). La persona los escucha en la tarjeta, marca uno o sube otro a la biblioteca y lo marca. Sin elección no se aprueba la preproducción. La elección queda en el historial y protege el tema contra borrado hasta que la pieza se publica o cambia de tema.
+
+**Biblioteca de sonidos**:
+Los temas de música y los efectos de sonido compartidos entre perfiles, en la vista Sonidos. La persona sube cada tema a mano y lo etiqueta con ánimo, BPM, duración y enlace de origen, que respalda la licencia. El ánimo sale de una lista editable de la biblioteca. Los efectos llegan al workspace por una actualización; los primeros son los 6 sintetizados del video de prueba (pop, whoosh, step, ding, sparkle, tap). La lista inicial de temas de Pixabay sin Content ID está en `docs/musica-pixabay.md`; Pixabay no permite bajarlos de forma automática.
+_Avoid_: banco de audio, librería de música, assets de audio
 
 **Research semanal**:
 Lo que el planner investiga en la web para planificar una semana. Se guarda un archivo por semana en la carpeta `research` (fuera de las bases, visible en Archivos) y un índice apunta al último. Es contenido traído de la web, no confiable: solo el planner lo recibe, marcado así; el productor y el revisor no lo leen y no es fuente válida de cifras ni hechos de la marca.

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { activate, login, proposal, setup } from './support.ts';
 
 const SECTIONS = [
@@ -48,6 +50,8 @@ const GROW = 'Ficha de servicio de Grow.';
 const LEARN = 'Ficha de servicio de Learn.';
 const TODAY = /Hoy es 2026-12-04\./;
 const RULES = /No uses ningún dato cuya vigencia ya venció.*Usa los datos de la ficha solo si la pieza los necesita/s;
+/** Las reglas de uso de las fichas llegan en su skill, con la actualización 117. */
+const SKILLS = WORKSPACE_UPDATES.filter((update) => update.number === 117);
 
 test('el productor y el revisor reciben solo la ficha del servicio de la pieza, con la fecha de hoy', async () => {
   const prompts: { agent: string; prompt: string }[] = [];
@@ -56,6 +60,7 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
     return agent === 'revisor' ? { ...proposal, learning: '' } : structuredClone(proposal);
   });
   clock.set('2026-12-04T15:00:00Z');
+  applyWorkspaceUpdates(ctx, SKILLS);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   activate(ctx);
@@ -94,6 +99,7 @@ test('el planner recibe todas las fichas y la fecha de hoy', async () => {
     return agent === 'planner' ? { items: [], research: '' } : proposal;
   });
   clock.set('2026-12-04T15:00:00Z');
+  applyWorkspaceUpdates(ctx, SKILLS);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });

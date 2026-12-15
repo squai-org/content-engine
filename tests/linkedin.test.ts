@@ -10,7 +10,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { shareOnLinkedIn } from '../src/server/linkedin.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
-import { copies, linkedinAccount, login, proposal, reelProposal, setup, slide } from './support.ts';
+import { copies, linkedinAccount, login, produceNew, proposal, reelProposal, setup, slide } from './support.ts';
 
 const DAY = 86400000;
 
@@ -562,7 +562,7 @@ function linkedinApi(call: Call): Response {
  * Ana con su LinkedIn conectado y una pieza suya del formato dado aprobada para mañana, producida con `answer`
  * y con el copy de su LinkedIn. El render no escribe archivos: `file` deja en disco el que tocaría a cada asset.
  */
-async function mediaPiece(format: 'post' | 'reel', answer: object, file: (asset: string, index: number) => Buffer) {
+async function mediaPiece(format: 'post' | 'motion', answer: object, file: (asset: string, index: number) => Buffer) {
   const env = linkedin(linkedinApi, async () => ({ ...structuredClone(answer), copies: copies(LINKEDIN_COPY, 'ana/linkedin') }));
   const { ctx } = env;
   const { call } = await client(ctx);
@@ -572,8 +572,8 @@ async function mediaPiece(format: 'post' | 'reel', answer: object, file: (asset:
   const created = await call('/items', 'POST', { profile_id: 'ana', title: 'Con archivo', format });
   assert.equal(created.status, 201, await created.clone().text());
   const { id } = (await created.json()) as { id: string };
-  // Una pieza nueva con template se produce sola.
-  await ctx.queue.work();
+  // Una pieza nueva con template se produce sola; el reel, cuando la persona elige su música y aprueba.
+  await produceNew(ctx, id);
   const tomorrow = new Date(ctx.now().getTime() + DAY).toISOString();
   const approved = await call(`/items/${id}`, 'PATCH', { status: 'aprobada', scheduled_at: tomorrow });
   assert.equal(approved.status, 200, await approved.clone().text());
@@ -625,9 +625,9 @@ function mp4(seconds: number): Buffer {
   return Buffer.concat([box('ftyp', Buffer.from('isom0000')), box('moov', box('mvhd', mvhd)), box('mdat', Buffer.from('frames'))]);
 }
 
-test('linkedin: un reel se sube como video en partes y se publica cuando linkedin lo procesó', async () => {
+test('linkedin: un motion se sube como video en partes y se publica cuando linkedin lo procesó', async () => {
   const video = mp4(31.5);
-  const { calls, publications, item } = await mediaPiece('reel', reelProposal, () => video);
+  const { calls, publications, item } = await mediaPiece('motion', reelProposal, () => video);
   assert.match(item.assets[0], /\.mp4$/);
   assert.deepEqual(publications, [
     { network: 'linkedin', status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:share:9/', error: null },
@@ -658,7 +658,7 @@ test('linkedin: un reel se sube como video en partes y se publica cuando linkedi
 
 test('linkedin: un video fuera de 3 s a 30 min deja la publicación en error con el motivo y no sube nada', async () => {
   for (const [seconds, length] of [[2, '2 s'], [1800.5, '30 min 0,5 s']] as const) {
-    const { calls, publications } = await mediaPiece('reel', reelProposal, () => mp4(seconds));
+    const { calls, publications } = await mediaPiece('motion', reelProposal, () => mp4(seconds));
     assert.deepEqual(publications, [
       {
         network: 'linkedin',

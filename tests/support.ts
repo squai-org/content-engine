@@ -1,17 +1,34 @@
-import { cpSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { ReadableStream } from 'node:stream/web';
 import type { Executor } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
-import { type BeatRole, type Channel, InputError, type Insights, isConnected, type Item, SQUAI } from '../src/server/domain.ts';
+import {
+  type BeatRole,
+  carriesMusic,
+  type Channel,
+  captionRules,
+  guionRules,
+  InputError,
+  type Insights,
+  isConnected,
+  type Item,
+  SISTEMA_DE_DISENO,
+  SISTEMA_DE_VIDEO,
+  designRules,
+  SQUAI,
+} from '../src/server/domain.ts';
+import { readValues } from '../src/server/valores.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
-import type { Composer, CompositionJob, Photos, RenderJob } from '../src/server/render.ts';
+import { findHeadlessShell } from '../src/server/engines.ts';
+import type { Composer, CompositionJob, MediaTools, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -153,20 +170,37 @@ export const look = { seen: true, composition: '', problems: '', learning: '' };
 /** Lo que responde el editor al mirar los frames del reel grabado cuando todo está bien: no cambia rectángulos. */
 export const footageLook = { seen: true, boxes: [], problems: '', learning: '' };
 
-/** Lo que responde el animador: la composición de un reel, que va dentro del marco. */
-export const animation = {
-  composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
+/** Plan mínimo de prueba, ajustado al reloj y la palabra que recibe el animador. */
+export function motionComposition(text = 'Hola', duration = 39, word = '', sfx = '') {
+  return JSON.stringify([
+    { kind: 'chip', text, x: 540, y: 600, from: 0, to: 3 },
+    { kind: 'lockup', x: 540, y: 900, from: duration - 3, to: duration, ...(sfx ? { sfx } : {}) },
+    ...(word ? [{ kind: 'cta', text: word, x: 540, y: 1290, from: duration - 3, to: duration }] : []),
+  ]);
+}
+export const animation = { composition: motionComposition() };
+
+export const standardVideo = {
+  width: 1080, height: 1920, codec: 'h264', profile: 'High', pixelFormat: 'yuv420p', fps: 30,
+  bitrate: 25_000_000, audioCodec: 'aac', sampleRate: 48000, audioBitrate: 128000, faststart: true, bytes: 300_000_000,
 };
 
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
-  ports: { photos?: Photos; compose?: Composer } = {},
+  ports: {
+    photos?: Photos;
+    compose?: Composer;
+    frames?: MediaTools['frames'];
+    voice?: MediaTools['normalizeVoice'];
+    transcribe?: MediaTools['transcribe'];
+  } = {},
 ) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   const compositions: CompositionJob[] = [];
+  const sheets: CompositionJob[] = [];
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
@@ -204,7 +238,14 @@ export function setup(
       // El pase visual del reel grabado: sin respuesta propia, vio los frames y no corrige nada.
       if (looking && 'boxes' in properties && 'learning' in properties && !seen) return footageLook;
       // El pase visual del animador: sin respuesta propia, vio los frames y no corrige nada.
-      const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated ? answer : animation;
+      const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated && answer !== animation ? answer : {
+        composition: motionComposition(
+          'Hola',
+          Number(/Guion del reel: ([.\d]+)/.exec(input.prompt)?.[1]),
+          /Palabra de CTA: (?!ninguna)(\w+)/.exec(input.prompt)?.[1],
+          /Elige efectos sfx: ([\w-]+)/.exec(input.prompt)?.[1],
+        ),
+      };
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
       const word = (result as { cta_word?: string } | null)?.cta_word;
       return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
@@ -214,23 +255,29 @@ export function setup(
     },
     // Por defecto el render sale bien: un frame clave por beat, donde el puerto los dejaría.
     compose: async (job) => {
-      compositions.push(job);
+      (job.scenes ? sheets : compositions).push(job);
       return ports.compose ? ports.compose(job) : { frames: job.frames };
     },
     photos: ports.photos ?? (async () => PHOTO),
     media: {
+      inspectVideo: async () => standardVideo,
+      frameRate: async () => '30/1',
       normalize: async () => 20,
-      transcribe: async () => transcript,
+      // La voz en off normalizada dura lo que su transcripción, más un respiro al final.
+      normalizeVoice: ports.voice ?? (async () => 16),
+      transcribe: ports.transcribe ?? (async () => transcript),
       // Los frames marcados, donde el motor los dejaría, sin caras.
-      frames: async (_video, instants, folder) =>
-        instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] })),
+      frames:
+        ports.frames ??
+        (async (_video, instants, folder) =>
+          instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces: [] }))),
     },
     networks: { instagram, linkedin },
     monitor: createMonitor(config, store),
     log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram, linkedin };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, sheets, instagram, linkedin };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
@@ -241,6 +288,29 @@ export async function login(app: ReturnType<typeof createApp>): Promise<string> 
   return (response.headers.get('set-cookie') ?? '').split(';')[0];
 }
 
+/** Un audio mp3 mínimo: pasa la firma de bytes de la biblioteca de sonidos. */
+export const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 1)]);
+
+/** La persona sube un tema desde la tarjeta de la pieza en preproducción, lo marca como su música y aprueba. */
+export async function approveWithMusic(ctx: Context, id: string): Promise<Item> {
+  const uploaded = await lifecycle.uploadMusic(ctx, id, 'Tema.mp3', new Response(MP3).body as ReadableStream);
+  lifecycle.chooseMusic(ctx, id, uploaded.music_options[uploaded.music_options.length - 1]);
+  return lifecycle.approve(ctx, id);
+}
+
+/**
+ * Corre la cola sobre una pieza nueva y, si queda en preproducción esperando música, la persona elige un tema,
+ * aprueba y la cola produce: el camino real de un reel hasta su primera versión.
+ */
+export async function produceNew(ctx: Context, id: string): Promise<Item> {
+  await ctx.queue.work();
+  const item = ctx.store.getItem(id) as Item;
+  if (item.status !== 'preproduccion' || !item.spec || !carriesMusic(item)) return item;
+  await approveWithMusic(ctx, id);
+  await ctx.queue.work();
+  return ctx.store.getItem(id) as Item;
+}
+
 /** Lleva una pieza nueva hasta revision o aprobada por transiciones reales. */
 export async function reach(
   ctx: Context,
@@ -249,7 +319,7 @@ export async function reach(
   scheduledAt = new Date(ctx.now().getTime() + 86400000).toISOString(),
 ): Promise<Item> {
   const pieza = lifecycle.create(ctx, input);
-  await ctx.queue.work();
+  await produceNew(ctx, pieza.id);
   if (status === 'revision') return ctx.store.getItem(pieza.id) as Item;
   return lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: scheduledAt });
 }
@@ -279,7 +349,7 @@ export const guiones = {
   concepto: {
     variant: 'concepto',
     beats: [
-      beat('gancho', 5, { characters: ['sofi: sorpresa'] }),
+      beat('gancho', 5, { characters: ['peep-bust-2'] }),
       beat('tension', 6),
       beat('definicion', 6),
       beat('mecanismo', 6),
@@ -292,7 +362,7 @@ export const guiones = {
     variant: 'mito-verdad',
     beats: [
       beat('gancho', 5),
-      beat('mito', 6, { characters: ['nico: preocupacion'] }),
+      beat('mito', 6, { characters: ['peep-bust-2'] }),
       beat('verdad', 6),
       beat('verdad', 6),
       beat('ejemplo', 6),
@@ -304,7 +374,7 @@ export const guiones = {
     variant: 'antes-despues',
     beats: [
       beat('gancho', 5),
-      beat('antes', 6, { characters: ['sofi: agobio'] }),
+      beat('antes', 6, { characters: ['peep-bust-2'] }),
       beat('antes', 6),
       beat('despues', 6),
       beat('despues', 6),
@@ -315,10 +385,39 @@ export const guiones = {
 };
 
 /** La propuesta de un reel animado: el guion en lugar de las láminas. */
+/** Las reglas del guion del sistema de video del workspace de ejemplo, para lo que no pasa por una ejecución. */
+export function fixtureGuionRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
+  return guionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
+}
+
+/** Las reglas de líneas de los subtítulos del sistema de video del workspace de ejemplo. */
+export function fixtureCaptionRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
+  return captionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
+}
+
+/** Las reglas de copy y láminas del sistema de diseño del workspace de ejemplo, para lo que no pasa por una ejecución. */
+export function fixtureDesignRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-diseno.md';
+  return designRules(readValues(SISTEMA_DE_DISENO, path, readFileSync(resolve(path), 'utf8')));
+}
+
 export const reelProposal = {
   copies: proposal.copies,
   cta_word: proposal.cta_word,
-  template: 'reel-marco.html',
+  template: 'componentes.html',
   rules: [],
   guion: guiones.concepto,
 };
+
+/** El headless shell de playwright, donde lo busca el servidor o, en Windows, en su carpeta local. */
+export function headlessShell(): string | undefined {
+  const found = findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean));
+  const local = join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
+  if (found || !process.env.LOCALAPPDATA || !existsSync(local)) return found;
+  return readdirSync(local)
+    .filter((name) => name.startsWith('chromium_headless_shell-'))
+    .map((build) => join(local, build, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
+    .find((path) => existsSync(path));
+}

@@ -1,20 +1,24 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Edit, normalizeGuion, type Slide } from './domain.ts';
+import { type Beat, buildEdit, type Word, captionRules, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
+import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
 import {
   buildCompositionHtml,
   buildSlideHtml,
   type Composer,
+  type CompositionJob,
   type CompositionData,
   CompositionErrors,
   compositionData,
   gsapPath,
   localGsap,
+  type MediaTools,
   type Photos,
   type Renderer,
 } from './render.ts';
 import { templateMeta, type TemplateInfo } from './workspace.ts';
+import { outputRate } from './video-output.ts';
 
 /**
  * Template rendering: turns a template plus content into láminas or a video. The template's own
@@ -23,25 +27,44 @@ import { templateMeta, type TemplateInfo } from './workspace.ts';
 
 export type Template = TemplateInfo & { html: string };
 
-/** A recorded video already planned: its edit, where it starts and, in production, its file. */
-export type Footage = { duration: number; edit: Edit; start: number; path?: string };
-/** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
-export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: string };
 /**
- * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
+ * Un video grabado ya planificado: sus subtítulos (`edit`), dónde empieza, sus gráficos listos para la biblioteca
+ * de componentes y, al producir, su archivo.
+ */
+export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
+/**
+ * Un motion: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
+ * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y no hay subtítulos.
+ */
+export type AnimatedReel = {
+  beats: Beat[];
+  graphics?: GraphicsData;
+  composition: string;
+  cta_word: string;
+  voice?: { path: string; words: Word[] };
+};
+/**
+ * Lo que se renderiza: láminas (plantilla nativa), un motion (con la biblioteca de componentes o, si es anterior, dentro del marco) o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
  * sustituye a la foto de cada lámina.
  */
-export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
+export type Content = { service: string; mix?: import('./sounds.ts').AudioMix } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
 
-export type Engines = { renderer: Renderer; compose: Composer; photos: Photos; workspace: { tokens(): string } };
+export type Engines = {
+  renderer: Renderer;
+  compose: Composer;
+  photos: Photos;
+  media: Pick<MediaTools, 'frameRate'>;
+  /** El perfil dueño: sus tokens, su sistema de video y el catálogo de íconos, personajes y fuentes del workspace. */
+  workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader };
+};
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
-/** Lo que deja un render: los assets de la versión y, en un reel animado, el frame clave de cada beat (rutas). */
+/** Lo que deja un render: los assets de la versión y, en un motion, el frame clave de cada beat (rutas). */
 export type Rendered = { assets: string[]; frames: string[] };
 
 type Plan =
   | { engine: 'nativo'; pages: string[] }
-  | { engine: 'hyperframes'; data: CompositionData; composition?: string; footage?: string };
+  | { engine: 'hyperframes'; data: CompositionData; composition?: string; footage?: string; voice?: string };
 
 const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'hyperframes';
 
@@ -52,14 +75,19 @@ function plan(engines: Engines, template: Template, content: Content, images: st
     if ('beats' in content) {
       return {
         engine: 'hyperframes',
-        data: compositionData(content.service, content.beats, content.cta_word),
-        composition: assembleCharacters(content.composition),
+        data: {
+          ...compositionData(content.service, content.beats, content.cta_word),
+          ...(content.graphics ? { plan: content.graphics } : {}),
+          ...(content.voice ? { edit: { words: content.voice.words, captions: [] } } : {}),
+        },
+        ...(content.graphics ? {} : { composition: assembleCharacters(content.composition) }),
+        ...(content.voice ? { voice: content.voice.path } : {}),
       };
     }
-    const { duration, edit, start, path } = content.footage;
+    const { duration, edit, start, path, graphics } = content.footage;
     return {
       engine: 'hyperframes',
-      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit },
+      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit, plan: graphics },
       footage: path,
     };
   }
@@ -83,7 +111,7 @@ function summary(template: Template, content: Content, planned: Plan): [string, 
   const { edit } = content.footage;
   return [
     'Renderizando video',
-    `${seconds} s · ${edit.captions.length} subtítulos · ${edit.moments.length} animaciones · ${template.name}`,
+    `${seconds} s · ${edit.captions.length} subtítulos · ${content.footage.graphics.elements.length} gráficos · ${template.name}`,
   ];
 }
 
@@ -99,6 +127,28 @@ function embeddedPhotos(engines: Engines, template: Template, content: Content, 
     return Promise.resolve(slides.map(() => uploaded));
   }
   return Promise.all(slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
+}
+
+export async function videoJob(
+  engines: Engines, template: Template, content: Content, files: Files, signal?: AbortSignal,
+  planned = plan(engines, template, content),
+): Promise<CompositionJob> {
+  if (planned.engine !== 'hyperframes') throw new Error('El boceto necesita una composición de video.');
+  return {
+    fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
+    template: template.html,
+    tokens: engines.workspace.tokens(),
+    data: planned.data,
+    mix: content.mix,
+    ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
+    width: template.width,
+    height: template.height,
+    path: files.path(files.video),
+    frames: files.frames(planned.data.beats.length).map(files.path),
+    ...(planned.footage ? { footage: planned.footage } : {}),
+    ...(planned.voice ? { voice: planned.voice } : {}),
+    signal,
+  };
 }
 
 /**
@@ -119,18 +169,7 @@ export async function render(
   let frames: string[] = [];
   if (planned.engine === 'hyperframes') {
     assets = [files.video];
-    const verified = await engines.compose({
-      template: template.html,
-      tokens: engines.workspace.tokens(),
-      data: planned.data,
-      ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
-      width: template.width,
-      height: template.height,
-      path: files.path(files.video),
-      frames: files.frames(planned.data.beats.length).map(files.path),
-      ...(planned.footage ? { footage: planned.footage } : {}),
-      signal,
-    });
+    const verified = await engines.compose(await videoJob(engines, template, content, files, signal, planned));
     signal?.throwIfAborted();
     if ('errors' in verified) throw new CompositionErrors(verified.errors);
     frames = verified.frames;
@@ -168,28 +207,21 @@ const PLAYER = `
 })();`;
 
 const SAMPLE_WORDS =
-  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van etiquetas, notas y acercamientos.';
+  'Así se ve un video grabado con subtítulos. Cada palabra se enciende cuando se dice. Encima van gráficos, íconos y personajes.';
 
-function sampleFootage(): Footage {
+/** La muestra del reel grabado: palabras de ejemplo, sus subtítulos y gráficos de la biblioteca de la plantilla. */
+function sampleFootage(engines: Engines, template: Template, service: string): Footage {
   const words = SAMPLE_WORDS.split(' ').map((text, index) => ({
     text,
     start: 0.2 + index * 0.42,
     end: 0.2 + index * 0.42 + 0.38,
   }));
   const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
-  const built = buildEdit(transcript, {
-    trim: { start: 0, end: transcript.duration },
-    fixes: [],
-    emphasis: [6, 17],
-    hook: 'El título que abre con una [[frase clave]]',
-    cta: 'La llamada a la acción del cierre',
-    moments: [
-      { word: 8, seconds: 2, kind: 'keyword', text: 'Etiqueta' },
-      { word: 14, seconds: 2, kind: 'zoom', text: '' },
-      { word: 19, seconds: 2.2, kind: 'note', text: 'una nota a mano' },
-    ],
-  });
-  return { ...built, start: 0 };
+  const library = componentLibrary(template.html);
+  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], graphics: library.sample };
+  const values = engines.workspace.values(SISTEMA_DE_VIDEO);
+  const graphics = graphicsData(library, graphicsRules(values, service), timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
+  return { ...buildEdit(transcript, plan, captionRules(values)), start: 0, graphics };
 }
 
 const SAMPLE_SLIDES: Slide[] = [
@@ -247,28 +279,28 @@ const SAMPLE_PHOTO_SLIDE: Slide = {
   position: 'center',
 };
 
-/** El guion de muestra de un reel animado: un concepto completo que dura entre 30 y 45 s (41,7 s). */
-const SAMPLE_GUION = normalizeGuion({
-  variant: 'concepto',
-  beats: [
-    { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['sofi: sorpresa'] },
-    { role: 'tension', text: 'Le pides algo y solo responde texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['sofi: preocupacion'] },
-    { role: 'definicion', text: 'Un agente [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.' },
-    { role: 'mecanismo', text: 'Mira, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.' },
-    { role: 'ejemplo', text: 'Ordena tu bandeja y agenda reuniones', visual: 'Tarjetas de correo que se clasifican solas.' },
-    { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['sofi: alegria'] },
-    { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', cta: 'Escribe AGENTE por mensaje' },
-  ],
-}).beats;
+/**
+ * El guion de muestra de un motion: un concepto completo de 41,7 s, con los segundos de cada beat ya
+ * escritos, como los dejó el servidor, porque la composición de muestra está cortada a esos tiempos.
+ */
+const SAMPLE_GUION: Beat[] = [
+  { role: 'gancho', text: 'Un agente no es [[chat]]', visual: 'La frase entera desde el primer frame.', characters: ['sofi: sorpresa'], cta: '', seconds: 5.3 },
+  { role: 'tension', text: 'Le pides algo y solo responde texto', visual: 'Fondo oscuro, burbuja de chat que se apila.', characters: ['sofi: preocupacion'], cta: '', seconds: 6.7 },
+  { role: 'definicion', text: 'Un agente [[decide]] el siguiente paso', visual: 'La burbuja se convierte en una tarjeta.', characters: [], cta: '', seconds: 5 },
+  { role: 'mecanismo', text: 'Mira, elige herramienta, actúa y revisa', visual: 'Un ciclo de cuatro chips que se encienden.', characters: [], cta: '', seconds: 6 },
+  { role: 'ejemplo', text: 'Ordena tu bandeja y agenda reuniones', visual: 'Tarjetas de correo que se clasifican solas.', characters: [], cta: '', seconds: 5 },
+  { role: 'remate', text: 'No conversa contigo: [[trabaja]] por ti', visual: 'Vuelve la composición del gancho.', characters: ['sofi: alegria'], cta: '', seconds: 6 },
+  { role: 'cierre', text: 'Aprende a crear el tuyo', visual: 'Color del servicio y logo.', characters: [], cta: 'Escribe AGENTE por mensaje', seconds: 7.7 },
+];
 
 /** La composición del reel de ejemplo para el guion de muestra: lo que el animador escribe dentro del marco. */
 const SAMPLE_COMPOSITION = readFileSync(new URL('./reel-sample.html', import.meta.url), 'utf8');
 
 /** Sample content for a template: a recorded video or the sample reel when it animates, otherwise sample láminas. */
-function sampleContent(template: Template, service: string, slides: Slide[]): Content {
+function sampleContent(engines: Engines, template: Template, service: string, slides: Slide[]): Content {
   if (!isVideo(template)) return { service, slides };
   return template.footage
-    ? { service, footage: sampleFootage() }
+    ? { service, footage: sampleFootage(engines, template, service) }
     : { service, beats: SAMPLE_GUION, composition: SAMPLE_COMPOSITION, cta_word: 'AGENTE' };
 }
 
@@ -286,7 +318,7 @@ export function preview(engines: Engines, html: string, service: string): Previe
   const { name: _name, html: _html, ...meta } = template;
   const multiple = meta.formats.includes('carrusel') || meta.formats.includes('reel');
   const slides = template.photo ? [SAMPLE_PHOTO_SLIDE] : multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1);
-  const content = sampleContent(template, service, slides);
+  const content = sampleContent(engines, template, service, slides);
   const planned = plan(engines, template, content, slides.map((slide) => slide.photo ?? ''));
   if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
   const page = localGsap(
@@ -304,7 +336,7 @@ export function sampleTemplate(html: string): Template | null {
 
 /** La muestra solo guarda su video: los frames clave son para el pase visual de una pieza, no para la vista Plantillas. */
 export async function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
-  const { assets, frames } = await render(engines, template, sampleContent(template, service, []), files);
+  const { assets, frames } = await render(engines, template, sampleContent(engines, template, service, []), files);
   for (const frame of frames) rmSync(frame, { force: true });
   return assets;
 }

@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
 import {
   type Annotation,
-  DEFAULT_TAXONOMY,
+  guionRules,
   type Format,
   type Item,
   normalizeNewItem,
+  SISTEMA_DE_VIDEO,
   type Publication,
   type Slide,
   SQUAI,
@@ -68,19 +69,22 @@ export function loadFixtures(dir = FIXTURES_DIR): Fixture[] {
     .map((name) => JSON.parse(readFileSync(`${dir}${name}`, 'utf8')) as Fixture);
 }
 
-const SECONDS_PER_WORD = 0.5;
-
-/** La transcripción de un video grabado: una palabra cada medio segundo, desde el segundo 1. */
-function transcriptOf(text: string): Transcript {
+/**
+ * La transcripción de un video grabado, desde el segundo 1, al ritmo de lectura del sistema de video de squai:
+ * el set no tiene ritmo propio.
+ */
+function transcriptOf(text: string, workspace: Workspace): Transcript {
+  const { wordsPerSecond } = guionRules(workspace.profile(SQUAI.id).values(SISTEMA_DE_VIDEO));
   const words = text.split(/\s+/).filter(Boolean).map((word, index) => {
-    const start = 1 + index * SECONDS_PER_WORD;
-    return { text: word, start, end: start + 0.4 };
+    const start = 1 + index / wordsPerSecond;
+    return { text: word, start, end: start + 0.8 / wordsPerSecond };
   });
   return { duration: (words.at(-1)?.end ?? 0) + 1, words };
 }
 
-function itemOf(fixture: Fixture): Item {
-  const input = normalizeNewItem(fixture, DEFAULT_TAXONOMY);
+/** La pieza con la taxonomía de squai, la misma que usa la ejecución real. */
+function itemOf(fixture: Fixture, workspace: Workspace): Item {
+  const input = normalizeNewItem(fixture, workspace.taxonomy());
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
   const revising = fixture.agent === 'revisor';
   if (revising && (!fixture.proposal || !fixture.annotations?.length || fixture.transcript)) {
@@ -93,6 +97,10 @@ function itemOf(fixture: Fixture): Item {
     id: fixture.id,
     profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
+    approved_at: null,
+    music_id: null,
+    music_options: [],
+    target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
     annotations: revising ? (fixture.annotations ?? []) : [],
@@ -144,7 +152,7 @@ export async function runRegression(options: {
   const { label, fixtures, workspace, run, store, clock = Date.now, timezone = 'America/Bogota', now = () => new Date() } = options;
   const pieces: PieceResult[] = [];
   for (const fixture of fixtures) {
-    const item = itemOf(fixture);
+    const item = itemOf(fixture, workspace);
     const ctx: PromptContext = {
       workspace,
       config: { timezone },
@@ -155,7 +163,7 @@ export async function runRegression(options: {
     const request =
       agent === 'revisor'
         ? revisionRequest(ctx, agent, item)
-        : productionRequest(ctx, agent, item, fixture.transcript ? transcriptOf(fixture.transcript) : undefined);
+        : productionRequest(ctx, agent, item, fixture.transcript ? transcriptOf(fixture.transcript, workspace) : undefined);
     const piece = { id: fixture.id, agent, format: fixture.format, footage: Boolean(fixture.transcript) };
     const started = clock();
     let costUsd: number | null = null;

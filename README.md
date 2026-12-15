@@ -54,7 +54,9 @@ ssh usuario@servidor sudo content-engine-deploy
 
 Para una versión concreta: `content-engine-deploy <sha>`. Si el servicio no responde tras el despliegue, vuelve solo a la versión anterior.
 
-El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` solo los archivos mínimos que falten (agentes, manifiesto y bases vacías, en `src/server/initial-files.ts`). Nunca sobrescribe ni borra lo que ya existe: el contenido se escribe desde Archivos.
+El despliegue instala ffmpeg si falta y actualiza la unidad de systemd. Al arrancar, el servidor crea en `data/workspace` los archivos mínimos que falten y aplica en orden las actualizaciones numeradas de `src/server/workspace-updates/index.ts`. Cada número se registra una vez en SQLite. Si una actualización falla, el arranque se detiene y el error queda en los logs.
+
+En Archivos, «Actualizaciones del workspace» indica qué cambios manuales se reemplazaron. «Revertir actualización N» o `npm run workspace:revert -- N` con el entorno del servidor restaura todos los archivos afectados en todos los perfiles, incluidos los binarios, incluso si hubo cambios posteriores. Las copias previas en SQLite son independientes de la retención del historial. El siguiente arranque respeta la reversión.
 
 ## Operación
 
@@ -103,7 +105,7 @@ Tras el primer render de una plantilla con foto, el agente mira la imagen (pase 
 
 ### Reels
 
-Los reels se exportan con [HyperFrames](https://github.com/heygen-com/hyperframes): el template es un HTML con una línea de tiempo de GSAP registrada en `window.__timelines`, y HyperFrames la recorre cuadro a cuadro hasta un MP4 a 30 fps. Un template de reel lleva `<meta name="engine" content="hyperframes">`.
+Los reels se exportan con [HyperFrames](https://github.com/heygen-com/hyperframes). El template es un HTML con una línea de tiempo de GSAP registrada en `window.__timelines` y lleva `<meta name="engine" content="hyperframes">`. HyperFrames codifica la imagen una sola vez. FFmpeg copia esa pista al MP4 final con audio AAC y `faststart`. Se comprueba la [salida estándar](GLOSSARY.md) al renderizar y antes de publicar en Instagram o LinkedIn. Instala `ffprobe` junto a `ffmpeg`.
 
 El reel animado se hace con un marco: la plantilla que lleva `{{composition}}`, donde va la composición que el animador escribe para el guion. El marco recibe en `{{data}}` el objeto `service`, `duration`, `beats` (cada beat del guion con `role`, `text`, `visual`, `characters`, `cta`, `start` y `seconds`) y `cta_word`, y la duración total en `{{duration}}`. Los segundos de cada beat los calcula el servidor: 2,5 palabras por segundo, mínimo 1,5 s, +1 s si es un mecanismo o lleva personaje y al menos 3 s el cierre. El reel con video grabado usa una plantilla sin `{{composition}}`: recibe `beats` vacío y además `footage` y `edit`.
 
@@ -128,12 +130,12 @@ HyperFrames usa licencia Apache 2.0 y GSAP su licencia estándar sin costo.
 
 Un reel admite una grabación subida desde la pieza. Al subirla, el productor corre de nuevo y la ejecución hace cuatro pasos, visibles en el hilo de la pieza:
 
-1. Convierte el video a 1080×1920, 30 fps, H.264. El original se borra.
+1. Prepara el material a 1080×1920 en H.264 y conserva sus fps entre 23 y 60. Para otras tasas y para el reel animado usa 30 fps. El original se borra.
 2. Transcribe el audio palabra por palabra con Whisper local, a través de `hyperframes transcribe`.
 3. El agente recibe la transcripción y devuelve el plan de edición: recorte, correcciones, palabras resaltadas, título, animaciones y cierre.
 4. HyperFrames compone el video sobre la grabación.
 
-Los templates de video grabado llevan `<meta name="footage" content="si">` y reciben además `footage` (`src` y `start`) y `edit` (`hook`, `cta`, `words`, `captions`, `moments`). En HyperFrames, `{{footage}}` y `{{media_start}}` llenan la etiqueta `video`.
+El reel grabado usa la biblioteca editable `componentes.html`. Declara tipos y campos en `#componentes` y los dibuja en `KINDS`. Recibe `footage` (fuente y corte), `edit` (palabras y subtítulos) y `plan` (gráficos en segundos, zona segura, paleta y recursos). En Skills se editan los SVG como `icono-nombre.svg` o `personaje-nombre.svg`. La actualización 130 instala la biblioteca, las fuentes y el catálogo.
 
 La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB con `small`) en la carpeta del usuario del servicio. Necesita `cmake`, un compilador de C++ y salida a `huggingface.co`.
 

@@ -28,6 +28,8 @@ export type {
   LogLevel,
   MediaInsight,
   MissingTemplate,
+  Music,
+  SoundLibrary,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
@@ -48,6 +50,7 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
   canActivate,
@@ -57,19 +60,29 @@ export {
   DAY_MS,
   FORMATS,
   fromZonedInput,
+  graphicTexts,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  hasVoice,
+  recordsVideo,
+  STORY_MATERIALS,
+  takesBackdrop,
+  takesVoice,
   inGrid,
   interactionsOf,
   isVideo,
+  isVideoFormat,
+  missingMaterial,
   localClock,
   LOG_LEVELS,
   logLine,
   MAX_CAPTION,
   NETWORK_LABEL,
   PERFORMANCE_DIMENSIONS,
+  PLANNING_NUMBERS,
   ruleFile,
+  requiresCtaWord,
   SQUAI,
   toZonedInput,
   zonedToUtc,
@@ -88,6 +101,8 @@ export type TemplatePreview = {
 export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
+  preproduccion: 'Preproducción',
+  'esperando-material': 'Esperando material',
   produciendo: 'Produciendo',
   revision: 'En revisión',
   ajustes: 'Ajustes',
@@ -100,6 +115,7 @@ export const FORMAT_LABEL: Record<Format, string> = {
   post: 'Post',
   carrusel: 'Carrusel',
   reel: 'Reel',
+  motion: 'Motion',
   story: 'Story',
   texto: 'Texto',
 };
@@ -178,8 +194,15 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
   return uploaded(response);
 }
 
+/** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
+export async function uploadMusic(file: File, itemId?: string): Promise<void> {
+  const path = itemId ? `/api/items/${itemId}/music` : '/api/sonidos/musica';
+  const response = await fetch(`${path}?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+  await uploaded(response);
+}
+
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */
-export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo'): Promise<ItemView> {
+export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo' | 'voice'): Promise<ItemView> {
   const response = await fetch(
     `/api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
@@ -187,6 +210,17 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
   return uploaded(response);
 }
 
+/**
+ * Crea a nombre del perfil una pieza desde el material de la persona (un video grabado o una foto), sin título: el
+ * planner por pieza la completa.
+ */
+export async function createFromMaterial(kind: 'video' | 'photo', file: File, profile: string): Promise<ItemView> {
+  const response = await fetch(
+    `/api/items/from-${kind}?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
+    { method: 'POST', body: file },
+  );
+  return uploaded(response);
+}
 
 export function isBusy(status: JobStatus): boolean {
   return status === 'queued' || status === 'running';

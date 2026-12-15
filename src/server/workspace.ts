@@ -1,3 +1,4 @@
+import { isUtf8 } from 'node:buffer';
 import {
   copyFileSync,
   existsSync,
@@ -15,25 +16,39 @@ import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
-  DEFAULT_TAXONOMY,
   EFFORTS,
   FORMATS,
   isVisual,
+  isVideoFormat,
+  templateNeed,
+  composesOnPhoto,
   type FileVersion,
   type Format,
   InputError,
   type MissingTemplate,
   needLabel,
   type ProfileIdentity,
+  PROFILES_DIR,
   profileDir,
+  requiresCtaWord,
   SAFE_TOOLS,
+  SISTEMA_DE_VIDEO,
   SQUAI,
   type Taxonomy,
   type TemplateNeed,
   slug,
   type VersionOrigin,
   type VersionSource,
+  VALUE_SCHEMAS,
+  type Values,
+  type ValueSchema,
 } from './domain.ts';
+import { readValues, valueBlockProblems } from './valores.ts';
+import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
+import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
+
+/** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
+const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -54,19 +69,26 @@ const PROFILE = profileDir(SQUAI.id);
 const PROFILE_SKILLS = `${PROFILE}/skills`;
 const SKILLS = '.claude/skills';
 /** Lo que un perfil nuevo puede copiar de otro para no nacer bloqueado: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
-const COPIED = ['templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
+/** Los personajes de marca del perfil: los arma el motion con las partes de Open Peeps. */
+const BRAND_CHARACTERS_FILE = 'personajes.md';
+const COPIED = [BRAND_CHARACTERS_FILE, 'templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
 /** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana (ya movido al perfil). */
 const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
 /** La taxonomía de un perfil: pilares, servicios, embudo, llamadas a la acción, ganchos y situaciones. */
 function taxonomyFile(profile: string): string {
   return `${profileDir(profile)}/taxonomia.json`;
 }
-/** Con lo que arranca un perfil nuevo: nada; squai conserva la taxonomía de siempre. */
+/** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
-/** Una persona no vende servicios: su taxonomía nunca los tiene. */
+/** Migración aditiva al leer o guardar. Una lista explícitamente vacía desmarca todas las CTA. */
 function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  return profile.type === 'persona' ? { ...taxonomy, services: [] } : taxonomy;
+  const { ctas, ctasWithWord = ctas } = taxonomy;
+  return {
+    ...taxonomy,
+    ...(profile.type === 'persona' && { services: [] }),
+    ...(ctas.length > 0 && { ctasWithWord: ctas.filter((cta) => ctasWithWord.includes(cta)) }),
+  };
 }
 
 /** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, templates) en la carpeta de `profile`. */
@@ -88,6 +110,27 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
 /** El archivo del manifiesto de contexto dentro de su carpeta. */
 export const MANIFEST = 'manifiesto.md';
 
+/**
+ * El agente cuya sección abre la línea `## agente` del manifiesto, en minúsculas; null si la línea no es un título.
+ * Es una función y no una constante: el manifiesto se lee mientras se cargan los módulos que importan este.
+ */
+function manifestHeading(line: string): string | null {
+  return /^##\s+(\S+)\s*$/.exec(line)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * Las líneas del manifiesto con `entry` al final de la sección del agente, antes de las líneas en blanco que la
+ * separan de la siguiente; null si el agente no tiene sección.
+ */
+export function withSectionEntry(lines: string[], agent: string, entry: string): string[] | null {
+  const start = lines.findIndex((line) => manifestHeading(line) === agent);
+  if (start < 0) return null;
+  const next = lines.findIndex((line, index) => index > start && manifestHeading(line) !== null);
+  let end = next < 0 ? lines.length : next;
+  while (end > start + 1 && !lines[end - 1].trim()) end -= 1;
+  return [...lines.slice(0, end), entry, ...lines.slice(end)];
+}
+
 /** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
 export type Manifest = Record<string, Record<string, string[]>>;
 
@@ -100,9 +143,9 @@ export function parseManifest(text: string): Manifest {
   const manifest: Manifest = {};
   let section: Record<string, string[]> | null = null;
   for (const line of text.split(/\r?\n/)) {
-    const heading = /^##\s+(\S+)\s*$/.exec(line);
+    const heading = manifestHeading(line);
     if (heading) {
-      section = manifest[heading[1].toLowerCase()] ??= {};
+      section = manifest[heading] ??= {};
       continue;
     }
     const entry = /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
@@ -193,6 +236,9 @@ export function isKind(value: string): value is Kind {
 
 /** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
 export const VERSIONS_DIR = '.versiones';
+/** La biblioteca de sonidos, compartida entre perfiles: sus efectos y la lista de ánimos de los temas. */
+export const EFFECTS_DIR = 'sonidos/efectos';
+const MOODS_FILE = 'sonidos/animos.json';
 
 /** Cómo se fechan las versiones y cuántas se conservan por archivo. */
 export type Versioning = { now: () => Date; keep: number };
@@ -200,7 +246,7 @@ const DEFAULT_VERSIONING: Versioning = { now: () => new Date(), keep: DEFAULT_VE
 
 type StoredVersion = FileVersion & { content: string };
 
-function historyPath(root: string, file: string): string {
+export function historyPath(root: string, file: string): string {
   return join(root, VERSIONS_DIR, `${file}.json`);
 }
 
@@ -210,47 +256,65 @@ function readHistory(root: string, file: string): StoredVersion[] {
 
 function version(
   history: StoredVersion[],
-  content: string,
+  content: string | Uint8Array,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
 ): StoredVersion {
+  const binary = typeof content !== 'string' && !isUtf8(content);
   return {
     id: (history.at(-1)?.id ?? 0) + 1,
     at: versioning.now().toISOString(),
     origin,
     size: Buffer.byteLength(content),
     ...(source && { source }),
-    content,
+    ...(binary && { encoding: 'base64' as const }),
+    content: typeof content === 'string' ? content : Buffer.from(content).toString(binary ? 'base64' : 'utf8'),
   };
 }
 
 /**
  * La única escritura de archivos del workspace: escribe `file` (ruta relativa con '/') y guarda su
  * versión con hora y origen. Si el archivo ya existía sin historial, primero guarda lo que había
- * como `previa`, para poder volver atrás. Escribir lo mismo que la última versión no agrega otra.
+ * como `previa`, para poder volver atrás. Los lotes numerados siempre dejan versión. Devuelve si
+ * se reemplazó una edición manual en Archivos o directamente en disco.
  */
 function writeVersioned(
   root: string,
   file: string,
-  content: string,
+  content: string | Uint8Array | null,
   origin: VersionOrigin,
   versioning: Versioning,
   source?: VersionSource,
-): void {
+  update?: number,
+): boolean {
   const target = join(root, file);
   const history = readHistory(root, file);
-  if (!history.length && existsSync(target)) {
-    const previous = readFileSync(target, 'utf8');
-    if (previous !== content) history.push(version(history, previous, 'previa', versioning));
+  const last = history.at(-1);
+  let manual = false;
+  if ((!last || update) && existsSync(target)) {
+    const previous = readFileSync(target);
+    const changed = content === null || !previous.equals(Buffer.from(content));
+    const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
+    if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
+    manual = changed && (!!outside || last?.origin === 'archivos' || (last?.origin === 'restauracion' && !last.update));
   }
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-  if (history.at(-1)?.content === content) return;
-  history.push(version(history, content, origin, versioning, source));
+  if (content === null) {
+    if (origin === 'actualizacion' && !existsSync(target)) return false;
+    rmSync(target, { force: true });
+  } else {
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+    if (!update && !last?.deleted && last?.content === content) return false;
+  }
+  const entry = version(history, content ?? '', origin, versioning, source);
+  if (content === null) entry.deleted = true;
+  if (update) entry.update = update;
+  history.push(entry);
   const path = historyPath(root, file);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(history.slice(-Math.max(1, versioning.keep))));
+  return manual;
 }
 
 function readJson<T>(path: string, fallback: T): T {
@@ -374,16 +438,31 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   mkdirSync(root, { recursive: true });
   const created: string[] = [];
   for (const [file, content] of Object.entries(INITIAL_FILES)) {
-    if (existsSync(join(root, file))) continue;
+    if (existsSync(join(root, file)) || readHistory(root, file).at(-1)?.deleted) continue;
     writeVersioned(root, file, content, 'inicial', versioning);
     created.push(file);
   }
   return created;
 }
 
+/** Solo agrega la lista de CTA marcadas. Conserva las demás claves y las listas ausentes de #117. */
+function migrateCtaWords(root: string, versioning: Versioning): void {
+  const profiles = join(root, PROFILES_DIR);
+  if (!existsSync(profiles)) return;
+  for (const profile of readdirSync(profiles, { withFileTypes: true })) {
+    if (!profile.isDirectory()) continue;
+    const file = taxonomyFile(profile.name);
+    const saved = readJson<Partial<Taxonomy> | null>(join(root, file), null);
+    if (!Array.isArray(saved?.ctas) || !saved.ctas.length || 'ctasWithWord' in saved) continue;
+    const migrated = { ...saved, ctasWithWord: saved.ctas };
+    writeVersioned(root, file, `${JSON.stringify(migrated, null, 2)}\n`, 'migracion', versioning);
+  }
+}
+
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
+  migrateCtaWords(root, versioning);
   ensureInitialFiles(root, versioning);
 
   /**
@@ -401,6 +480,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     function pathFor(kind: Kind, name: string): string {
       const spec = specs[kind];
+      const drawing = kind === 'skills' && /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/.exec(name);
+      if (drawing) return join(root, VIDEO_ASSETS, drawing[1] === 'icono' ? 'icons' : 'peeps', drawing[2]);
       if (!NAME.test(name)) throw new InputError('Nombre inválido.');
       if (spec.nested) {
         if (name.includes('.')) throw new InputError('Nombre inválido.');
@@ -420,6 +501,15 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
       if (kind === 'agents') {
         const { problems } = agentSettings(content);
+        if (problems.length) throw new InputError(problems.join(' '));
+      }
+      const schema = kind === 'bases' ? VALUE_SCHEMAS.find((candidate) => candidate.document === name) : undefined;
+      if (schema) {
+        const problems = valueBlockProblems(schema, content);
+        if (problems.length) throw new InputError(problems.join(' '));
+      }
+      if (kind === 'bases' && name === BRAND_CHARACTERS_FILE) {
+        const problems = brandDrawingProblems(content);
         if (problems.length) throw new InputError(problems.join(' '));
       }
       writeVersioned(root, fileFor(kind, name), content, origin, versioning);
@@ -446,7 +536,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     function list(kind: Kind): string[] {
       const spec = specs[kind];
       const folders = kind === 'skills' ? [spec.dir, profileSkills] : [spec.dir];
-      return [...new Set(folders.flatMap((folder) => listDir(spec, folder)))].sort();
+      const names = folders.flatMap((folder) => listDir(spec, folder));
+      if (kind === 'skills') {
+        const svg = { extensions: ['.svg'], dir: VIDEO_ASSETS };
+        names.push(...listDir(svg, VIDEO_ASSETS + '/icons').map(file => 'icono-' + file));
+        names.push(...listDir(svg, VIDEO_ASSETS + '/peeps').map(file => 'personaje-' + file));
+      }
+      return [...new Set(names)].sort();
     }
 
     function read(kind: Kind, name: string): string | null {
@@ -474,7 +570,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       /** Vuelve el archivo al contenido de una versión; queda como una versión nueva. */
       restore(kind: Kind, name: string, id: number): boolean {
         const found = findVersion(kind, name, id);
-        if (!found) return false;
+        if (!found || found.deleted || found.encoding) return false;
         write(kind, name, found.content, 'restauracion');
         return true;
       },
@@ -524,6 +620,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const { profileSkill, ...own } = files(id);
     const { list, read } = own;
 
+    function people() {
+      const text = read('bases', BRAND_CHARACTERS_FILE);
+      if (!text) return [];
+      const values = readValues(SISTEMA_DE_VIDEO, profileDir(id) + '/sistema-de-video.md', read('bases', 'sistema-de-video.md'));
+      return brandDrawings(text, values.list('motion.partes_excluidas'));
+    }
+
     function templateInfo(name: string): TemplateInfo | null {
       const html = read('templates', name);
       if (!html || name.endsWith('.css')) return null;
@@ -533,32 +636,36 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /**
      * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
-     * foto. El reel animado solo se hace con un marco; el grabado, con una plantilla de video que no lo es.
+     * foto. El motion solo se hace con un marco (las de antes lo declaran como reel); el reel grabado, con una
+     * plantilla de video que no lo es.
      */
     function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
+      const video = isVideoFormat(format);
       return list('templates')
         .map(templateInfo)
         .filter(
           (info): info is TemplateInfo =>
-            (info?.formats.includes(format) ?? false) &&
-            info?.footage === footage &&
-            (!info?.photo || format === 'post') &&
-            (!backdrop || info?.photo === true) &&
-            (format === 'reel') === (info?.engine === 'hyperframes') &&
-            (format !== 'reel' || info?.marco === !footage),
+            info !== null &&
+            (info.formats.includes(format) || (format === 'motion' && info.formats.includes('reel'))) &&
+            (format === 'motion' ? info.name === 'componentes.html' : info.footage === footage) &&
+            (format !== 'reel' || !footage || info.name === 'componentes.html') &&
+            (!info.photo || format === 'post') &&
+            (!backdrop || info.photo === true) &&
+            video === (info.engine === 'hyperframes') &&
+            (!video || !info.marco),
         );
     }
 
     /**
-     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El reel va
-     * dos veces: sin video grabado (animado desde el guion) y con video grabado. El texto no lleva plantilla.
+     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El motion pide
+     * un marco. Texto, reel y story de foto se planifican sin plantilla de diseño.
      */
     function missingTemplates(): MissingTemplate[] {
-      return FORMATS.filter(isVisual).flatMap((format) =>
-        (format === 'reel' ? [false, true] : [false])
-          .filter((footage) => templatesFor({ format, footage }).length === 0)
-          .map((footage) => ({ format, footage })),
-      );
+      // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
+      return FORMATS.filter((format) => isVisual(format) && format !== 'reel' && !composesOnPhoto({ format, footage: '' }))
+        .map((format) => templateNeed({ format, footage: '' }))
+        .filter((need) => templatesFor(need).length === 0)
+        .map(({ format, footage = false }) => ({ format, footage }));
     }
 
     /** El índice del histórico del perfil: apunta al último research y lista todos, del más nuevo al más viejo. */
@@ -579,6 +686,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       templatesFor,
       missingTemplates,
       writeResearchIndex,
+
+      /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
+      values(schema: ValueSchema): Values {
+        return readValues(schema, `${profileDir(id)}/${schema.document}`, read('bases', schema.document));
+      },
 
       /** Guarda el research del perfil de la semana que empieza `from` y actualiza su índice. */
       saveResearch(from: string, to: string, text: string): void {
@@ -644,7 +756,33 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       tokens(): string {
         return read('templates', 'tokens.css') ?? '';
       },
+
+      /** Un archivo del catálogo de video del workspace, compartido por los perfiles; null si no existe. */
+      videoAsset(path: string): Buffer | null {
+        if (!VIDEO_ASSET.test(path)) return null;
+        if (path.startsWith('peeps/')) {
+          const person = people().find(row => path === 'peeps/' + row.id + '.svg');
+          if (person) return Buffer.from(brandSvg(person, file => readFileSync(join(root, 'assets', file), 'utf8')));
+        }
+        const file = join(root, VIDEO_ASSETS, path);
+        return existsSync(file) ? readFileSync(file) : null;
+      },
+
+      /** Los íconos y personajes del catálogo de video, por nombre: lo que haya en el workspace, sin preprocesar. */
+      videoCatalog(): Catalog {
+        const names = (dir: string) => {
+          const path = join(root, VIDEO_ASSETS, dir);
+          return existsSync(path)
+            ? readdirSync(path).filter((name) => name.endsWith('.svg')).map((name) => name.slice(0, -4)).sort()
+            : [];
+        };
+        return { icons: names('icons'), characters: [...names('peeps'), ...people().map(person => person.id)] };
+      },
     };
+  }
+
+  function readTaxonomy(id: string): Taxonomy {
+    return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
   }
 
   /** Lo que no dice de qué perfil es, es de squai. */
@@ -673,20 +811,43 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     profile,
     createProfile,
 
+    writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
+      return writeVersioned(root, file, content, origin, versioning, undefined, number);
+    },
+
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
     },
 
-    /** La taxonomía del perfil: lo que no guardó toma el valor por defecto. */
-    taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
-      const defaults = profile.id === SQUAI.id ? DEFAULT_TAXONOMY : EMPTY_TAXONOMY;
-      return forProfile(profile, { ...defaults, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(profile.id)), {}) });
+    /** Los ánimos posibles de un tema de la biblioteca de sonidos (vacía si no llegó ninguna lista). */
+    moods(): string[] {
+      return readJson<string[]>(join(root, MOODS_FILE), []);
     },
 
-    hasTaxonomy(profile = SQUAI.id): boolean {
-      return existsSync(join(root, taxonomyFile(profile)));
+    setMoods(moods: string[], origin: VersionOrigin): void {
+      writeVersioned(root, MOODS_FILE, `${JSON.stringify(moods, null, 2)}\n`, origin, versioning);
+    },
+
+    /** Los archivos de efectos de sonido de la biblioteca, por nombre. */
+    effects(): string[] {
+      const dir = join(root, EFFECTS_DIR);
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    },
+
+    /** La taxonomía del perfil: lo que no guardó queda vacío. */
+    taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
+      return forProfile(profile, readTaxonomy(profile.id));
+    },
+
+    requiresCtaWord({ profile_id, cta }: { profile_id: string; cta: string }): boolean {
+      return requiresCtaWord(readTaxonomy(profile_id), cta);
+    },
+
+    /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */
+    storedTaxonomy(profile = SQUAI.id): Partial<Taxonomy> | null {
+      return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
     },
 
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */

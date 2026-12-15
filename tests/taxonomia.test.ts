@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { activate, login, proposal, setup } from './support.ts';
 
 /** La app con sesión y atajos para leer y escribir por la API. */
@@ -41,9 +42,10 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
   assert.deepEqual(await get<Taxonomy>('/profiles/acme/taxonomy'), {
     pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [],
   });
-  const taxonomy = { pillars: ['Logística'], services: ['Envíos'], funnel: ['TOFU'], ctas: ['Cotizar'], hooks: ['Mito roto'], situations: ['Bodega llena'] };
-  assert.deepEqual((await call('/profiles/acme/taxonomy', 'PUT', taxonomy)).body, taxonomy);
-  const planning = { pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
+  const legacy = { pillars: ['Logística'], services: ['Envíos'], funnel: ['TOFU'], ctas: ['Cotizar'], hooks: ['Mito roto'], situations: ['Bodega llena'] };
+  const taxonomy = { ...legacy, ctasWithWord: ['Cotizar'] };
+  assert.deepEqual((await call('/profiles/acme/taxonomy', 'PUT', legacy)).body, taxonomy);
+  const planning = { ...INITIAL_PLANNING, pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
   assert.deepEqual((await call('/profiles/acme/planning', 'PUT', planning)).body, planning);
 
   assert.deepEqual(await get<Taxonomy>('/profiles/acme/taxonomy'), taxonomy);
@@ -57,6 +59,40 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
   await call('/planning', 'PUT', { pieces: 6, slots: [] });
   assert.equal((await get<Planning>('/profiles/squai/planning')).pieces, 6);
   assert.equal((await get<Planning>('/profiles/acme/planning')).pieces, 2);
+});
+
+test('cada perfil marca qué llamadas a la acción piden palabra y las anteriores nacen marcadas', async () => {
+  const { ctx } = setup(async () => proposal);
+  const { call, get } = await api(ctx);
+  const path = '/profiles/squai/taxonomy';
+  const before = await get<Taxonomy>(path);
+  assert.deepEqual(before.ctasWithWord, ['Lista de espera', 'Inscripción', 'Diagnóstico']);
+  await call(path, 'PUT', { ...before, ctasWithWord: [' Diagnóstico ', 'Descartada'] });
+  assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, ['Diagnóstico']);
+  await call(path, 'PUT', { ...before, ctasWithWord: [] });
+  assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, []);
+  // Un cliente anterior modifica otra lista sin conocer las marcas.
+  await call(path, 'PUT', { ctas: before.ctas, hooks: ['Mito'] });
+  assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, []);
+});
+
+test('PATCH conserva o borra la palabra según la CTA del perfil dueño, incluso si llega la anterior', async () => {
+  const { ctx } = setup(async () => proposal);
+  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
+  const { call } = await api(ctx);
+  await call('/profiles/acme/taxonomy', 'PUT', {
+    ctas: ['Cotizar', 'Reservar', 'Diagnóstico'], ctasWithWord: ['Cotizar', 'Reservar'],
+  });
+  const item = ctx.store.createItem({ profile_id: 'acme', title: 'Envíos', cta: 'Cotizar' });
+  const edit = async (body: object) => (await call(`/items/${item.id}`, 'PATCH', body)).body.cta_word;
+  assert.equal(await edit({ cta_word: ' guía ' }), 'GUIA');
+  assert.equal(await edit({ cta: 'Reservar' }), 'GUIA');
+  assert.equal(await edit({ cta: 'Diagnóstico', cta_word: 'GUIA' }), '');
+  assert.equal(await edit({ cta_word: 'otra' }), '');
+  assert.equal(await edit({ cta: 'Cotizar', cta_word: 'guía' }), 'GUIA');
+  assert.equal(await edit({ cta_word: '' }), '');
+  assert.equal(await edit({ cta_word: 'Guía' }), 'GUIA');
+  assert.equal(await edit({ cta: '' }), '');
 });
 
 test('perfiles: una persona no tiene servicios en su taxonomía', async () => {
@@ -81,13 +117,16 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
   const path = join(mkdtempSync(join(tmpdir(), 'ce-')), 'content.db');
   const before = createStore(path);
   const saved = { pieces: 7, slots: [{ weekday: 6, time: '08:00' }] };
+  // Una base de antes de los perfiles solo tenía la planificación de todos.
+  before.deleteSetting('planning:squai');
   before.setSetting('planning', saved);
   before.close();
 
   const store = createStore(path);
   const { get } = await api({ ...ctx, store });
-  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), saved);
-  assert.deepEqual((await get<AppStatus>('/status')).planning, saved);
+  // Con los números que no guardaba, los iniciales.
+  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), { ...INITIAL_PLANNING, ...saved });
+  assert.deepEqual((await get<AppStatus>('/status')).planning, { ...INITIAL_PLANNING, ...saved });
   // Ya migrada, la planificación de antes no queda copiada en la base.
   assert.equal(store.getSetting('planning', null), null);
 });

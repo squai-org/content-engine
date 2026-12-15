@@ -1,0 +1,18 @@
+import { bibliotecaDeGraficos } from './130-biblioteca-de-graficos.ts';
+import type { WorkspaceUpdate } from '../workspace-updates.ts';
+import { valoresDelGuion } from './115-valores-del-guion.ts';
+import { valoresDelDiseno } from './116-valores-del-diseno.ts';
+import { reglasEnSkills } from './117-reglas-en-skills.ts';
+import { duracionPorFormato } from './120-duracion-por-formato.ts';
+import { motion } from './121-motion.ts';
+import { bibliotecaDeSonidos } from './122-biblioteca-de-sonidos.ts';
+import { musicaDeLaPieza } from './123-musica-de-la-pieza.ts';
+import { disenoSonoro } from './133-diseno-sonoro.ts';
+import { ubicacion } from './132-ubicacion.ts';
+import { subtitulosKaraoke } from './131-subtitulos-karaoke.ts';
+import { storyDeFoto } from './134-story-de-foto.ts';
+import { motionComponentes } from './136-motion-componentes.ts';
+import { valoresStoryYPlanner } from './137-valores-story-y-planner.ts';
+
+/** Un módulo por actualización. No modificar números ya desplegados. */
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner];

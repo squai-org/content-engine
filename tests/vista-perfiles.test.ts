@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
-import { DEFAULT_PLANNING, type FileVersion, type Planning, type Profile, type Taxonomy } from '../src/server/domain.ts';
+import { type FileVersion, type Planning, type Profile, type Taxonomy } from '../src/server/domain.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { login, proposal, setup } from './support.ts';
 
 /** Los archivos bajo `dir` (ruta con '/'), recorriendo subcarpetas. */
@@ -45,9 +46,11 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
   assert.deepEqual(filesIn(join(ctx.workspace.root, 'bases/perfiles/jose-rico')).sort(), [
     'ficha.md',
     'icp.md',
+    'personajes.md',
     'research.md',
     'sistema-de-diseno.md',
     'sistema-de-video.md',
+    'templates/componentes.html',
     'templates/reel-marco.html',
     'voz-y-tono.md',
   ]);
@@ -120,7 +123,7 @@ test('el asistente rechaza un nombre repetido, un tipo desconocido o copiar de u
   assert.deepEqual((await call<Profile[]>('/profiles')).data.map((profile) => profile.id), ['squai']);
 });
 
-test('un perfil creado por el asistente nace con la taxonomía vacía y la planificación por defecto, aunque copie de squai', async () => {
+test('un perfil creado por el asistente nace con la taxonomía vacía y la planificación inicial, aunque copie de squai', async () => {
   const { call } = await client();
   const squai = (await call<Taxonomy>('/profiles/squai/taxonomy')).data;
   assert.ok(squai.pillars.length > 0);
@@ -128,7 +131,7 @@ test('un perfil creado por el asistente nace con la taxonomía vacía y la plani
   assert.equal((await call('/profiles', 'POST', { name: 'Acme', type: 'empresa', copyFrom: 'squai' })).status, 201);
   const empty = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
   assert.deepEqual((await call<Taxonomy>('/profiles/acme/taxonomy')).data, empty);
-  assert.deepEqual((await call<Planning>('/profiles/acme/planning')).data, DEFAULT_PLANNING);
+  assert.deepEqual((await call<Planning>('/profiles/acme/planning')).data, INITIAL_PLANNING);
 });
 
 test('un perfil nuevo nace con un marco de reel sin la marca de Squai; squai conserva la suya', async () => {
@@ -136,7 +139,7 @@ test('un perfil nuevo nace con un marco de reel sin la marca de Squai; squai con
   assert.equal((await call('/profiles', 'POST', { name: 'Ana', type: 'persona' })).status, 201);
   const marco = (profile: string) => ctx.workspace.profile(profile).read('templates', 'reel-marco.html') ?? '';
   assert.doesNotMatch(marco('ana'), /squai\.io|@heysquai|aria-label="Squai"/);
-  assert.ok(ctx.workspace.profile('ana').templatesFor({ format: 'reel' }).length > 0, 'el marco nuevo sigue siendo un marco');
+  assert.ok(ctx.workspace.profile('ana').templatesFor({ format: 'motion' }).length > 0, 'el marco nuevo sigue siendo un marco');
   const fresh = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
   assert.match(fresh, /squai\.io/);
   assert.match(fresh, /@heysquai/);

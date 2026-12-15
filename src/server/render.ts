@@ -3,7 +3,9 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
+import type { GraphicsData } from './graficos.ts';
+import type { VideoInfo } from './video-output.ts';
+import { type Beat, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -14,7 +16,8 @@ export type Photos = (url: string) => Promise<string>;
 export type TimedBeat = Beat & { start: number };
 /**
  * Los datos del video. Un reel animado lleva sus beats cronometrados y la palabra de CTA, que el
- * marco pone en la escena de cierre; un reel grabado, su video y su plan de edición, sin beats.
+ * marco pone en la escena de cierre; un reel grabado, su video, sus subtítulos (`edit`) y su plan de gráficos
+ * (`plan`), que dibuja la biblioteca de componentes, sin beats.
  */
 export type CompositionData = {
   service: string;
@@ -23,12 +26,19 @@ export type CompositionData = {
   cta_word?: string;
   footage?: { src: string; start: number };
   edit?: Edit;
+  plan?: GraphicsData;
 };
 /**
  * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
  * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
  */
 export type CompositionJob = {
+  /** Solo capturas de la composición, sin codificar video ni mezclar audio. */
+  scenes?: import('./domain.ts').Scene[];
+  /** Imagen de una versión anterior para cambiar solo la mezcla, sin pasar por HyperFrames. */
+  picture?: string;
+  mix?: import('./sounds.ts').AudioMix;
+  fps: string;
   template: string;
   /** Los tokens del perfil dueño de la plantilla: sus colores y fuentes. */
   tokens: string;
@@ -39,22 +49,33 @@ export type CompositionJob = {
   path: string;
   frames: string[];
   footage?: string;
+  /** La voz en off de un motion: se mezcla como la voz del video, bajo la que baja la música. */
+  voice?: string;
   signal?: AbortSignal;
 };
 export type { Face, FrameInstant };
 /** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
 export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
+/** El pasa-altos (Hz), el volumen integrado (LUFS) y el pico (dBFS) de la voz: los de la mezcla del perfil. */
+export type VoiceLevels = { highpass: number; lufs: number; peakDb: number };
 export type MediaTools = {
+  frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
+  inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
+  /**
+   * Deja la voz en off en `target` (AAC) con el pasa-altos y el volumen de `levels` y una reducción de ruido leve;
+   * devuelve su duración.
+   */
+  normalizeVoice: (source: string, target: string, levels: VoiceLevels, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
-  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden. */
-  frames: (video: string, instants: FrameInstant[], folder: string, signal?: AbortSignal) => Promise<MarkedFrame[]>;
+  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
+  frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
 /**
  * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
  * o los errores técnicos que lo impidieron (error de JavaScript, timeline sin registrar, duración distinta).
  */
-export type Verification = { frames: string[] } | { errors: string[] };
+export type Verification = { frames: string[]; faces?: Face[][] } | { errors: string[] };
 export type Composer = (job: CompositionJob) => Promise<Verification>;
 
 /** El render de un reel encontró errores técnicos en la composición: el animador los puede corregir. */
@@ -66,7 +87,6 @@ export class CompositionErrors extends Error {
   }
 }
 
-export const VIDEO_FPS = 30;
 const FONT_WAIT_MS = 8000;
 /** Lo que puede diferir la duración del timeline de la del guion sin contar como error (redondeo de los beats). */
 const DURATION_TOLERANCE = 0.05;
@@ -122,6 +142,36 @@ export function buildSlideHtml(
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
 
+/**
+ * La story de foto: la foto de la persona a 1080×1920 (cubre el lienzo, centrada) y, con `slide`, su texto en
+ * el rectángulo que eligió el productor, sobre un panel que asegura el contraste. Sin `slide`, solo la foto: la
+ * que se mira para detectar los rostros y ubicar el texto.
+ */
+export function storyPhotoHtml(photo: string, tokens: string, slide?: Slide): string {
+  const box = slide?.box;
+  const dark = slide?.tone !== 'oscuro';
+  const text = slide && box
+    ? `<div class="texto" style="left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px">${
+        [
+          slide.kicker ? `<p class="kicker">${escapeHtml(slide.kicker)}</p>` : '',
+          `<h1>${rich(slide.title)}</h1>`,
+          slide.body ? `<p class="body">${rich(slide.body)}</p>` : '',
+        ].join('')
+      }</div>`
+    : '';
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>
+${tokens}
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
+.foto{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;object-position:center}
+.texto{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:36px 40px;border-radius:28px;
+font-family:var(--fuente,sans-serif);color:${dark ? '#fff' : '#111'};background:${dark ? 'rgba(0,0,0,0.58)' : 'rgba(255,255,255,0.82)'}}
+.texto h1{margin:0;font-size:64px;line-height:1.08;font-weight:800}
+.texto mark{background:none;color:var(--acento,${dark ? '#ffd84d' : '#1f4fff'})}
+.texto .kicker{margin:0;font-size:30px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;opacity:0.85}
+.texto .body{margin:0;font-size:38px;line-height:1.25}
+</style></head><body><img class="foto" src="${photo}" alt="">${text}</body></html>`;
+}
+
 export function compositionData(service: string, beats: Beat[], ctaWord: string): CompositionData {
   let start = 0;
   const timed = beats.map((beat) => {
@@ -163,10 +213,14 @@ export function withoutNetwork(html: string): string {
 
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
+  // Las fuentes del plan van en su lugar de la plantilla, como reglas @font-face; no se repiten en los datos.
+  if (data.plan && !data.footage) template = template.replace(/<video\b[^>]*id="footage"[^>]*><\/video>/i, '');
+  const { fonts = '', ...plan } = data.plan ?? {};
   const values: Record<string, string> = {
     tokens,
     composition,
-    data: JSON.stringify(data).replace(/</g, '\\u003c'),
+    fonts: fonts.replace(/<\//g, '<\\/'),
+    data: JSON.stringify(data.plan ? { ...data, plan } : data).replace(/</g, '\\u003c'),
     duration: String(data.duration),
     footage: data.footage?.src ?? '',
     media_start: String(data.footage?.start ?? 0),
@@ -219,8 +273,9 @@ function faceMarks(faces: Face[]): string {
  * subtítulos, la caja y los puntos de cada cara y una cuadrícula cada 100 px rotulada encima, para
  * que el agente dé coordenadas.
  */
-export function markedFrameHtml(image: string, faces: Face[] = []): string {
-  const { left, right, top, bottom } = SAFE_ZONE;
+export function markedFrameHtml(image: string, zone: VideoZone, faces: Face[] = []): string {
+  const { left, right, top, bottom } = zone.safe;
+  const band = zone.captions;
   const grid: string[] = [];
   for (let x = 100; x < 1080; x += 100) {
     grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="1920"/>`, `<text x="${x + 4}" y="22">${x}</text>`);
@@ -239,8 +294,9 @@ svg text{fill:#fff;font:bold 22px sans-serif;paint-order:stroke;stroke:#000;stro
 <rect x="0" y="${bottom}" width="1080" height="${1920 - bottom}" ${shade}/>
 <rect x="0" y="${top}" width="${left}" height="${bottom - top}" ${shade}/>
 <rect x="${right}" y="${top}" width="${1080 - right}" height="${bottom - top}" ${shade}/>
-<rect x="${left}" y="${CAPTION_BAND.top}" width="${right - left}" height="${CAPTION_BAND.bottom - CAPTION_BAND.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
-<text x="${left + 12}" y="${CAPTION_BAND.top + 34}">SUBTÍTULOS</text>
+<rect x="${zone.buttons.left}" y="${zone.buttons.top}" width="${1080 - zone.buttons.left}" height="${1920 - zone.buttons.top}" ${shade}/>
+<rect x="${left}" y="${band.top}" width="${right - left}" height="${band.bottom - band.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
+<text x="${left + 12}" y="${band.top + 34}">SUBTÍTULOS</text>
 ${faceMarks(faces)}
 ${grid.join('\n')}
 </svg></body></html>`;
@@ -321,7 +377,7 @@ function detectFaces(page: Page, image: string): Promise<Face[]> {
  * Detecta las caras de cada frame (`source`, imagen del video a 1080×1920) con MediaPipe, lo marca y
  * lo guarda como JPG en `path`. Devuelve las caras de cada frame, en el mismo orden.
  */
-export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[]): Promise<Face[][]> {
+export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[], zone: VideoZone): Promise<Face[][]> {
   return withBrowser(executablePath, async (browser) => {
     const detecting = await browser.newPage();
     await openFaceDetector(detecting);
@@ -330,7 +386,7 @@ export function markFrames(executablePath: string | undefined, frames: { source:
     for (const frame of frames) {
       const image = `data:image/png;base64,${readFileSync(frame.source).toString('base64')}`;
       const faces = await detectFaces(detecting, image);
-      await page.setContent(markedFrameHtml(image, faces), { waitUntil: 'load' });
+      await page.setContent(markedFrameHtml(image, zone, faces), { waitUntil: 'load' });
       mkdirSync(dirname(frame.path), { recursive: true });
       await page.screenshot({ path: frame.path, type: 'jpeg', quality: 85 });
       found.push(faces);
@@ -351,7 +407,8 @@ type Timelines = { __timelines?: Record<string, { duration?: () => number; seek:
 export function verifyComposition(
   executablePath: string | undefined,
   html: string,
-  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames'>,
+  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames' | 'scenes'>,
+  background?: (at: number) => Promise<string>,
 ): Promise<Verification> {
   return withBrowser(executablePath, async (browser) => {
     const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
@@ -371,17 +428,47 @@ export function verifyComposition(
       errors.push(`El timeline dura ${Math.round(duration * 100) / 100} s; el guion dura ${job.data.duration} s.`);
     }
     if (errors.length) return { errors };
-    for (const [index, beat] of job.data.beats.entries()) {
+    const detecting = job.scenes && job.data.footage ? await browser.newPage() : null;
+    if (detecting) await openFaceDetector(detecting);
+    const faces: Face[][] = [];
+    const instants = job.scenes?.map(scene => scene.at) ?? job.data.beats.map(beat => beat.start + beat.seconds / 2);
+    for (const [index, at] of instants.entries()) {
+      const scene = job.scenes?.[index];
+      if (scene && background) {
+        const safe = job.data.plan?.safe;
+        if (!safe) throw new Error('Falta la zona segura del boceto.');
+        await page.evaluate(async ({ src, safe, number }) => {
+          document.getElementById('scene-guide')?.remove();
+          if (src) {
+            const image = new Image();
+            image.src = src;
+            await image.decode();
+            image.id = 'footage';
+            const previous = document.getElementById('footage');
+            if (previous) previous.replaceWith(image);
+            else (document.getElementById('root') ?? document.body).prepend(image);
+          }
+          const guide = document.createElement('div');
+          guide.id = 'scene-guide';
+          guide.style.cssText = `position:fixed;z-index:2147483647;left:${safe.left}px;top:${safe.top}px;width:${safe.right-safe.left}px;height:${safe.bottom-safe.top}px;outline:4px dashed #00ffdb;box-shadow:0 0 0 5px #0008`;
+          const badge = document.createElement('span');
+          badge.style.cssText = 'position:absolute;bottom:100%;left:0;background:#101820;color:white;font:bold 42px sans-serif;padding:10px 24px';
+          badge.textContent = String(number);
+          guide.append(badge);
+          document.body.append(guide);
+        }, { src: await background(at), safe, number: scene.number });
+      }
       await page
         .evaluate((time) => {
           // seek devuelve el timeline: no se devuelve a Node, que intentaría serializarlo.
           (window as unknown as Timelines).__timelines?.main?.seek(time);
-        }, beat.start + beat.seconds / 2)
+        }, at)
         .catch((error: Error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
       mkdirSync(dirname(job.frames[index]), { recursive: true });
-      await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
+      const jpg = await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
+      if (detecting) faces.push(await detectFaces(detecting, 'data:image/jpeg;base64,' + jpg.toString('base64')));
     }
-    return errors.length ? { errors } : { frames: job.frames };
+    return errors.length ? { errors } : { frames: job.frames, ...(detecting && { faces }) };
   });
 }
 

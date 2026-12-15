@@ -1,3 +1,7 @@
+import { productionRequest } from '../src/server/agents.ts';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { assembleCharacters } from '../src/server/peeps.ts';
+import { compositionCharacterViolations } from '../src/server/characters.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +14,6 @@ import {
   beatSeconds,
   guionViolations,
   normalizeGuion,
-  REEL_SECONDS,
   type Format,
   type Item,
   buildEdit,
@@ -19,40 +22,51 @@ import {
   isRecompose,
   RECOMPOSE,
   type Slide,
+  type Spec,
   unrequestedSlideChanges,
   localClock,
   normalizePlan,
   performanceOf,
   proposalViolations,
+  type ItemView,
+  type VideoZone,
+  FinalError,
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { tickWeekly } from '../src/server/automations.ts';
+import { edit as editAutomation, tickWeekly } from '../src/server/automations.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
-import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
+import { downloadPhoto, findHeadlessShell, videoComposer } from '../src/server/engines.ts';
 import { readBackdrop } from '../src/server/media.ts';
 import { buildCompositionHtml, buildSlideHtml } from '../src/server/render.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { disenoSonoro } from '../src/server/workspace-updates/133-diseno-sonoro.ts';
+import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-biblioteca-de-sonidos.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
+import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, guiones, login, PHOTO, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, motionComposition, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, headlessShell, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+
+const design = fixtureDesignRules();
 
 test('reglas de la propuesta', () => {
-  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides), []);
-  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides).length, 1);
-  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }]).length, 1);
-  assert.equal(proposalViolations('carrusel', 'Copy', [slide]).length, 1);
-  assert.equal(proposalViolations('post', '', [slide]).length, 1);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy 🙂', proposal.slides, design), []);
+  assert.equal(proposalViolations('carrusel', 'Copy 🙂🙂', proposal.slides, design).length, 1);
+  assert.equal(proposalViolations('post', 'Copy', [{ ...slide, title: 'Hola 🚀' }], design).length, 1);
+  assert.equal(proposalViolations('carrusel', 'Copy', [slide], design).length, 1);
+  assert.equal(proposalViolations('post', '', [slide], design).length, 1);
 });
 
 test('un carrusel lleva entre 4 y 8 láminas', () => {
   const slides = (count: number) => Array.from({ length: count }, () => slide);
   const rule = 'Un carrusel necesita entre 4 y 8 láminas.';
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3)), [rule]);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8)), []);
-  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9)), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(3), design), [rule]);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(4), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(8), design), []);
+  assert.deepEqual(proposalViolations('carrusel', 'Copy', slides(9), design), [rule]);
 });
 
 test('el prompt no pide kicker y el esquema acepta láminas sin kicker', async () => {
@@ -296,7 +310,7 @@ test('api: estado, conexión y analítica de instagram', async () => {
   assert.equal(await status(), true);
   assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
     ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now()),
+    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning()),
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
@@ -386,7 +400,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
       ? { items: [], research: '# Research semanal: Instagram' }
       : { items: [planned], research: '' };
   });
-  ctx.store.setPlanning('squai', { pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
+  ctx.store.setPlanning('squai', { ...ctx.store.getPlanning('squai'), pieces: 5, slots: [{ weekday: 2, time: '09:30' }] });
   const job = ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.equal(prompts.length, 2);
@@ -439,7 +453,8 @@ test('cancelar una ejecución en curso y en cola', async () => {
   const [job] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await running;
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  // La primera ejecución preproduce: la pieza está en preproducción mientras el productor escribe.
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
   const response = await app.request(`/api/jobs/${job?.id}/cancel`, { method: 'POST', headers });
   assert.equal(response.status, 200);
   await work;
@@ -628,7 +643,9 @@ test('api: vista previa de template, planificación y servidor', async () => {
       ],
     }),
   });
+  // El máximo de piezas es el de la planificación del perfil: 21 al nacer.
   assert.deepEqual(await planning.json(), {
+    ...INITIAL_PLANNING,
     pieces: 21,
     slots: [
       { weekday: 1, time: '08:00' },
@@ -644,23 +661,23 @@ test('api: vista previa de template, planificación y servidor', async () => {
   assert.ok(server.disk.total > 0);
 });
 
-test('un reel pasa del guion al animador y se compone dentro del marco con su cierre', async () => {
+test('un motion pasa del guion al animador y se compone con la biblioteca', async () => {
   const inputs: ExecutorInput[] = [];
-  const composition = '<div class="beat" data-beat="1">Un agente no es chat</div><script>MARCO.timeline.to(".beat", { opacity: 1 }, 0);</script>';
+  const composition = motionComposition();
   const { ctx, compositions, rendered } = setup(async (input) => {
     if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'animador' ? { composition } : { ...reelProposal, template: 'no-existe.html' };
   });
-  ctx.store.addLearning({ text: 'Nada se encima con el texto del beat.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: null });
+  ctx.store.addLearning({ text: 'Nada se encima con el texto del beat.', scope: { kind: 'formato', value: 'motion' }, status: 'aprobado', item_id: null });
   ctx.store.addLearning({ text: 'El carrusel cierra con una pregunta.', scope: { kind: 'formato', value: 'carrusel' }, status: 'aprobado', item_id: null });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador']);
-  assert.match(inputs[0].prompt, /para este formato: reel-marco\.html\./);
+  assert.match(inputs[0].prompt, /para este formato: componentes\.html\./);
 
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.equal(produced?.spec?.template, 'reel-marco.html');
+  assert.equal(produced?.spec?.template, 'componentes.html');
   assert.equal(produced?.spec?.composition, composition);
   assert.deepEqual(produced?.assets, [`${item.id}/v1.mp4`]);
   assert.equal(rendered.length, 0);
@@ -675,7 +692,7 @@ test('un reel pasa del guion al animador y se compone dentro del marco con su ci
   assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 5.3, 10.3, 15.3, 21.3, 26.3, 31.3]);
   assert.deepEqual(job.data.beats.map((beat) => beat.seconds), [5.3, 5, 5, 6, 5, 5, 7.7]);
   assert.equal(job.data.cta_word, produced?.cta_word);
-  assert.equal(job.composition, composition);
+  assert.equal(job.data.plan?.elements[0].text, 'Hola');
 
   // El animador: Opus, esfuerzo alto, sin herramientas de escritura, con el guion cronometrado y su contexto.
   const animador = inputs[1];
@@ -688,14 +705,10 @@ test('un reel pasa del guion al animador y se compone dentro del marco con su ci
   assert.match(animador.prompt, /Nada se encima con el texto del beat\./);
   assert.doesNotMatch(animador.prompt, /El carrusel cierra con una pregunta\./);
 
-  // El marco pone la composición y la escena de cierre: logo, squai.io, llamada a la acción y palabra de CTA.
-  const html = buildCompositionHtml(job.template, '', job.data, job.composition);
-  assert.ok(html.includes(composition));
+  const html = buildCompositionHtml(job.template, '', job.data);
   assert.match(html, /aria-label="Squai"/);
-  assert.match(html, /squai\.io/);
-  assert.match(html, /@heysquai/);
-  assert.doesNotMatch(html, /\{\{\w+\}\}/);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-marco.html']);
+  assert.doesNotMatch(html, /<video|id="closing"|\{\{\w+\}\}/);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map(template => template.name), ['componentes.html']);
 });
 
 test('api: la vista previa del reel es el marco con el reel de ejemplo, con controles y muestra en video', async () => {
@@ -745,7 +758,7 @@ test('encuentra el headless shell de playwright', () => {
   );
 });
 
-test('plan de edición: correcciones, recorte, subtítulos y momentos', () => {
+test('plan de edición: correcciones, recorte, subtítulos y gráficos', () => {
   const source = { duration: 20, words: transcript };
   const plan = normalizePlan(
     {
@@ -755,38 +768,20 @@ test('plan de edición: correcciones, recorte, subtítulos y momentos', () => {
         { from: 11, to: 12, text: 'el agente' },
         { from: 99, to: 3, text: 'x' },
       ],
-      emphasis: [4, 12, 500],
-      hook: '¿Qué es un [[agente]]?',
-      cta: 'Inscríbete',
-      moments: [
-        { word: 8, seconds: 9, kind: 'keyword', text: 'IA' },
-        { word: 10, seconds: 2, kind: 'zoom', text: 'sobra' },
-        { word: 2, seconds: 2, kind: 'baile' as never, text: 'x' },
-      ],
+      graphics: [{ kind: 'tag', x: 540, y: 500, from: 8, to: 10, text: 'IA' }],
     },
     source,
   );
   assert.equal(plan.fixes.length, 2);
-  assert.deepEqual(plan.emphasis, [4, 12, 14]);
-  assert.deepEqual(plan.moments, [
-    { word: 8, seconds: 3, kind: 'keyword', text: 'IA' },
-    { word: 10, seconds: 2, kind: 'zoom', text: '' },
-  ]);
-  const { duration, edit } = buildEdit(source, plan);
+  assert.equal(plan.graphics[0].text, 'IA');
+  const { duration, edit } = buildEdit(source, plan, fixtureCaptionRules());
   assert.equal(duration, 14.5);
   const text = edit.words.map((word) => word.text).join(' ');
   assert.equal(text, '¿Sabes qué es un agente Es un proceso con inteligencia artificial el agente decide');
   assert.equal(edit.words[0].start, 0.5);
-  assert.deepEqual(
-    edit.words.filter((word) => word.strong).map((word) => word.text),
-    ['agente', 'el', 'agente'],
-  );
-  assert.ok(edit.captions.every((caption) => caption.words.length <= 3));
+  assert.ok(edit.captions.every((caption) => caption.words.map((index) => edit.words[index].text).join(' ').length <= 26));
   assert.deepEqual(edit.captions.flatMap((caption) => caption.words), edit.words.map((_, index) => index));
-  assert.deepEqual(edit.moments.map((moment) => [moment.kind, moment.start]), [
-    ['keyword', 8.5],
-    ['zoom', 10.5],
-  ]);
+
   assert.equal(normalizePlan({ trim: { start: 5, end: 6 } }, source).trim.end, 20);
 });
 
@@ -800,20 +795,20 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const { ctx, compositions } = setup(async (input) => {
     if (placing(input) || footageLooking(input)) return placed;
     prompts.push(input.prompt);
+    const answer = answers.shift()!;
     return {
       copies: copies('Un agente decide solo.'),
       rules: [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }],
       cta_word: 'LISTA',
-      template: 'video-hyperframes.html',
+      template: 'componentes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
       fixes: [{ from: 11, to: 12, text: 'el agente' }],
-      emphasis: [4],
-      cta: 'Inscríbete',
-      moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
-      ...answers.shift(),
+      graphics: footagePlan.graphics.map((g, i) => i ? g : { ...g, text: answer.hook }),
+      learning: answer.learning,
     };
   });
+  applyWorkspaceUpdates(ctx, [bibliotecaDeSonidos, disenoSonoro]);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
@@ -825,41 +820,62 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const uploaded = await upload(item.id, 'KGBQ2465.MOV');
   assert.equal(uploaded.status, 200);
   assert.equal(ctx.store.getItem(item.id)?.footage, `${item.id}/material-original.mov`);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
 
+  // Con video grabado la preproducción es obligatoria: el plan de edición espera la aprobación sin renderizar.
+  await ctx.queue.work();
+  const preproduced = ctx.store.getItem(item.id);
+  assert.equal(preproduced?.status, 'preproduccion');
+  assert.equal(compositions.length, 0);
+  const preproduction = ctx.store.listJobEvents(ctx.store.latestJob(item.id)?.id as string).filter((event) => event.kind === 'step');
+  assert.deepEqual(preproduction.map((event) => event.name), [
+    'Preparando el video',
+    'Transcribiendo el audio',
+    'Transcripción lista',
+    'La edición incumple reglas',
+    'Preproducción lista',
+  ]);
+  // Sin música elegida no se aprueba; la persona sube un tema desde la tarjeta y lo marca.
+  assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 409);
+  const withTrack = (await (await app.request(`/api/items/${item.id}/music?name=tema.mp3`, { method: 'POST', headers, body: MP3 })).json()) as ItemView;
+  const chosen = await app.request(`/api/items/${item.id}/music`, {
+    method: 'PUT',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ music_id: withTrack.music_choices[0].id }),
+  });
+  editAutomation(ctx, 'aprobar-boceto', { enabled: true });
+  assert.equal(chosen.status, 200);
+  assert.equal((await app.request(`/api/items/${item.id}/approve`, { method: 'POST', headers })).status, 200);
   await ctx.queue.work();
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
   assert.equal(produced?.footage, `${item.id}/material.mp4`);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material-original.mov')), false);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[0], /<skill nombre="edicion-video">/);
+  assert.match(prompts[0], /<skill nombre="graficos-sobre-video">/);
+  assert.match(prompts[0], /<skill nombre="diseno-sonoro">/);
   assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
-  assert.match(prompts[0], /para video grabado: video-hyperframes\.html\./);
-  assert.match(prompts[1], /Falta hook/);
+  assert.match(prompts[0], /para video grabado: componentes\.html\./);
+  assert.match(prompts[1], /«text» es un texto/);
   const [job] = compositions;
   assert.equal(job.footage, join(ctx.config.dataDir, 'media', item.id, 'material.mp4'));
   assert.deepEqual(job.data.footage, { src: '', start: 0.5 });
   assert.equal(job.data.duration, 14.5);
-  assert.equal(job.data.edit?.hook, '¿Qué es un [[agente]]?');
+  assert.equal(job.data.plan?.elements[0].text, '¿Qué es un [[agente]]?');
   assert.match(job.data.edit?.words.map((word) => word.text).join(' ') ?? '', /el agente decide$/);
-  assert.equal(produced?.spec?.template, 'video-hyperframes.html');
-  assert.equal(produced?.spec?.edit?.cta, 'Inscríbete');
+  assert.equal(produced?.spec?.template, 'componentes.html');
+  assert.equal(produced?.spec?.edit?.graphics[1].text, 'IA');
+  assert.equal(job.data.plan?.elements[1].from, 8.5);
   assert.deepEqual(produced?.spec?.rules, [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }]);
   const steps = ctx.store
     .listJobEvents(ctx.store.latestJob(item.id)?.id as string)
     .filter((event) => event.kind === 'step')
     .map((event) => event.name);
   assert.deepEqual(steps, [
-    'Preparando el video',
-    'Transcribiendo el audio',
-    'Transcripción lista',
-    'La edición incumple reglas',
     'Ubicando los textos',
     'Ubicación',
-    'Renderizando video',
     'Revisión visual',
     'Propuesta lista',
   ]);
@@ -872,7 +888,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   await ctx.queue.work();
   assert.match(prompts[2], /Edición actual:/);
   assert.match(prompts[2], /El hook no debe ser pregunta/);
-  assert.equal(compositions[1].data.edit?.hook, 'Agentes, [[sin humo]]');
+  assert.equal(compositions[1].data.plan?.elements[0].text, 'Agentes, [[sin humo]]');
   assert.equal(ctx.store.getItem(item.id)?.iteration, 2);
   assert.equal(existsSync(join(ctx.config.dataDir, 'media', item.id, 'material.json')), true);
   assert.equal(ctx.store.listLearnings('pendiente')[0].text, 'El hook no pregunta.');
@@ -880,7 +896,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   const sample = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ content: readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates/video-hyperframes.html'), 'utf8') }),
+    body: JSON.stringify({ content: readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates/componentes.html'), 'utf8') }),
   });
   const preview = (await sample.json()) as { footage: boolean; slides: string[] };
   assert.equal(preview.footage, true);
@@ -978,12 +994,15 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
     'Dato verificable de la ficha',
   ]);
   assert.ok(seeded.situations.length > 0);
-  // Una taxonomía guardada antes de que existieran las listas nuevas las recibe por defecto.
+  // Una taxonomía de squai guardada antes de que existieran las listas nuevas las recibe al arrancar.
   writeFileSync(
     join(ctx.workspace.root, 'bases/perfiles/squai/taxonomia.json'),
     JSON.stringify({ pillars: ['Anti-humo'], services: [], funnel: [], ctas: [] }),
   );
+  const { queue: _, ...parts } = ctx;
+  createContext(parts);
   assert.deepEqual((await status()).hooks, seeded.hooks);
+  assert.deepEqual((await status()).pillars, ['Anti-humo']);
   const saved = await app.request('/api/taxonomy', {
     method: 'PUT',
     headers,
@@ -1818,8 +1837,8 @@ test('un guion válido de cada variante llega a revisión con los segundos de ca
   for (const [variant, seconds] of Object.entries(expected)) {
     const guion = guiones[variant as keyof typeof guiones];
     const { ctx, compositions } = setup(async () => ({ ...reelProposal, guion }));
-    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+    await produceNew(ctx, item.id);
     const produced = ctx.store.getItem(item.id);
     assert.equal(produced?.status, 'revision', variant);
     assert.equal(produced?.spec?.guion?.variant, variant);
@@ -1855,8 +1874,8 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
       prompts.push(prompt);
       return { ...reelProposal, guion: { variant: 'concepto', beats: broken } };
     });
-    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+    await produceNew(ctx, item.id);
     assert.equal(prompts.length, 2, name);
     assert.match(prompts[1], reason, name);
     // La cola reintenta la ejecución hasta su máximo; después la pieza queda en error.
@@ -1873,19 +1892,18 @@ test('un guion que incumple se reintenta con el motivo y, si insiste, la pieza q
   // Si el reintento corrige el guion, la pieza llega a revisión.
   const answers = [{ ...reelProposal, guion: { variant: 'concepto', beats: at(0, { text: '¿Qué es un agente?' }) } }, reelProposal];
   const { ctx } = setup(async () => answers.shift());
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
 
-test('el esquema del reel animado es el guion, sin láminas', async () => {
+test('el esquema del motion es el guion, sin láminas', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
     inputs.push(input);
     return reelProposal;
   });
-  lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' }).id);
   const schema = inputs[0].schema as { properties: Record<string, { properties: Record<string, { items: { properties: object } }> }> };
   assert.equal('slides' in schema.properties, false);
   assert.deepEqual(Object.keys(schema.properties.guion.properties.beats.items.properties), ['role', 'text', 'visual', 'characters', 'cta']);
@@ -1902,7 +1920,7 @@ test('el revisor ajusta el guion de un reel con el mismo esquema y el reel se co
       ? { ...reelProposal, guion: { variant: 'concepto', beats: shorter }, learning: '', learning_scope: 'formato' }
       : reelProposal;
   });
-  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'motion', service: 'One' });
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'guion', text: 'Ejemplo más corto' }], status: 'ajustes' });
   await ctx.queue.work();
   const revised = ctx.store.getItem(item.id);
@@ -1926,7 +1944,7 @@ test('el planner puede proponer un reel animado sin voz en off y la estrategia p
               title: 'Qué es un agente de IA',
               message: 'Reel animado sin voz en off: qué es un agente y cómo decide.',
               pillar: 'Entender la IA',
-              format: 'reel',
+              format: 'motion',
               service: 'One',
               funnel: 'TOFU',
               cta: 'Lista de espera',
@@ -1942,14 +1960,14 @@ test('el planner puede proponer un reel animado sin voz en off y la estrategia p
   await ctx.queue.work();
 
   const [reel] = ctx.store.listItems();
-  assert.equal(reel.format, 'reel');
+  assert.equal(reel.format, 'motion');
   const planner = inputs.find((input) => input.agent === 'planner');
   assert.doesNotMatch(planner?.prompt ?? '', /únicamente con voz en off|Sin voz en off no se planifican/);
   assert.match(planner?.prompt ?? '', /Reels animados sin voz en off/);
   assert.match(planner?.prompt ?? '', /En la escena de cierre y en el cierre del copy/);
 });
 
-test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decorado ya no existen', async () => {
+test('motion solo ofrece la biblioteca aunque quede un marco anterior', async () => {
   const { ctx } = setup(async () => reelProposal);
   assert.equal(ctx.workspace.list('templates').includes('reel-hyperframes.html'), false);
   const marco = ctx.workspace.read('templates', 'reel-marco.html') ?? '';
@@ -1958,8 +1976,8 @@ test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decor
 
   // Una plantilla de reel animado sin lugar para la composición no es un marco: no se ofrece.
   ctx.workspace.write('templates', 'reel-viejo.html', marco.replace('{{composition}}', ''), 'archivos');
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel' }).map((template) => template.name), ['reel-marco.html']);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), ['video-hyperframes.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), ['componentes.html']);
   assert.deepEqual(ctx.workspace.missingTemplates(), []);
 });
 
@@ -1970,8 +1988,8 @@ test('una composición vacía se reintenta con el motivo y, si insiste, la pieza
     prompts.push(prompt);
     return { composition: '  ' };
   });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /La composición está vacía/);
   const failed = ctx.store.getItem(item.id);
@@ -1986,29 +2004,12 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
   ensureInitialFiles(root);
   const settings = createWorkspace(root).agentSettings('animador');
   assert.deepEqual(settings, { tools: ['Read', 'Glob', 'Grep', 'Skill'], model: 'claude-opus-5-5', maxTurns: 30, effort: 'high' });
-  assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- reel: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
+  assert.match(INITIAL_FILES['contexto/manifiesto.md'], /## animador\n\n- motion: sistema-de-video\.md, aprendizajes\.md, animador-reel\n/);
 });
 
 test('un personaje declarado en la composición llega ensamblado como SVG en línea con sus grupos', async () => {
   const peep = '<peep id="sofi" character="Sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" class="hero"></peep>';
-  const prompts: Record<string, string> = {};
-  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
-    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
-    prompts[agent] = prompt;
-    return agent === 'animador' ? { composition: `<section class="beat">${peep}</section>` } : reelProposal;
-  });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  for (const agent of ['productor', 'animador']) {
-    assert.match(prompts[agent], /Catálogo de personajes/, agent);
-    assert.match(prompts[agent], /`sofi` \(Sofi\)/, agent);
-    assert.match(prompts[agent], /`sorpresa`: /, agent);
-    assert.match(prompts[agent], /`pie-senala-1`: /, agent);
-  }
-  assert.match(prompts.animador, /<peep character=/);
-  assert.match(prompts.animador, /MARCO\.peep/);
-  const html = compositions[0].composition ?? '';
+  const html = assembleCharacters(peep);
   assert.doesNotMatch(html, /<peep/);
   assert.match(html, /<svg class="peep hero" id="sofi" data-peep="Sofi" data-type="pie"/);
   for (const group of ['peep-shape', 'peep-body', 'peep-head', 'peep-hair']) assert.match(html, new RegExp(`class="${group}"`), group);
@@ -2021,25 +2022,10 @@ test('un personaje declarado en la composición llega ensamblado como SVG en lí
   assert.doesNotMatch(html, /data-accessory=/);
   assert.match(html, /fill="currentColor"/);
   assert.doesNotMatch(html, /#000000/);
-  // La versión guarda la composición tal como la escribió el animador, sin el SVG ensamblado.
-  assert.equal(ctx.store.getItem(item.id)?.spec?.composition, `<section class="beat">${peep}</section>`);
 });
 
-test('un personaje, pose, cara o accesorio inexistente en la composición se rechaza con el motivo y se reintenta', async () => {
-  const prompts: string[] = [];
-  const answers = [
-    '<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>',
-    '<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>',
-  ];
-  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
-    if (agent !== 'animador') return reelProposal;
-    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
-    prompts.push(prompt);
-    return { composition: answers[prompts.length - 1] };
-  });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
-  assert.equal(prompts.length, 2);
+test('las composiciones históricas siguen validando personajes, poses, caras y logos', () => {
+  const problems = compositionCharacterViolations('<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>');
   for (const reason of [
     /No existe el personaje "lucas"\. Personajes de marca: sofi, tomas, nico\./,
     /no existe la pose "pie-volar"/,
@@ -2047,9 +2033,8 @@ test('un personaje, pose, cara o accesorio inexistente en la composición se rec
     /no existe el accesorio "sombrero"/,
     /sus poses son todas del mismo tipo/,
     /No existe el logo "copilot"/,
-  ]) assert.match(prompts[1], reason);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  const html = compositions[0].composition ?? '';
+  ]) assert.match(problems.join(' '), reason);
+  const html = assembleCharacters('<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>');
   assert.match(html, /data-peep="nico" data-type="busto"/);
   assert.match(html, /data-accessory="lentes"/);
   assert.match(html, /<svg class="tool-logo" data-logo="claude"/);
@@ -2059,17 +2044,17 @@ test('un guion con un personaje, cara o pose inexistente se reintenta con el mot
   const prompts: string[] = [];
   const invalid = {
     ...reelProposal,
-    guion: { ...guiones.concepto, beats: guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, characters: ['Leo', 'sofi: volando'] } : beat)) },
+    guion: { ...guiones.concepto, beats: guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, characters: ['Leo', 'peep-bust-2: volando'] } : beat)) },
   };
   const { ctx } = setup(async ({ agent, prompt }) => {
     if (agent === 'animador') return animation;
     prompts.push(prompt);
     return prompts.length === 1 ? invalid : reelProposal;
   });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"\. Personajes de marca: sofi, tomas, nico\./);
+  assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"/);
   assert.match(prompts[1], /El beat 2 \(tension\): "volando" no es una cara ni una pose del catálogo/);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
@@ -2078,7 +2063,7 @@ function numberedAnimator(prompts: string[], answer: (input: ExecutorInput) => u
   return async (input: ExecutorInput) => {
     if (input.agent !== 'animador' || isVisualPass(input)) return answer(input);
     prompts.push(input.prompt);
-    return { composition: `<section>intento ${prompts.length}</section>` };
+    return { composition: motionComposition(`intento ${prompts.length}`) };
   };
 }
 
@@ -2091,17 +2076,17 @@ test('un error técnico del render vuelve al animador con el mensaje exacto y el
   const { ctx, compositions } = setup(numberedAnimator(prompts), {}, {
     compose: async (job) => verdicts.shift() ?? { frames: job.frames },
   });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   const done = ctx.store.getItem(item.id);
   assert.equal(done?.status, 'revision');
   assert.equal(prompts.length, 3);
   assert.match(prompts[1], /Error de JavaScript en la página: boom is not defined/);
-  assert.match(prompts[1], /<section>intento 1<\/section>/);
+  assert.match(prompts[1], /intento 1/);
   assert.match(prompts[2], /El timeline dura 20 s; el guion dura 27 s\./);
-  assert.match(prompts[2], /<section>intento 2<\/section>/);
+  assert.match(prompts[2], /intento 2/);
   assert.equal(compositions.length, 3);
-  assert.equal(done?.spec?.composition, '<section>intento 3</section>');
+  assert.equal(done?.spec?.composition, motionComposition('intento 3'));
   const corrections = ctx.store.listEvents(item.id).filter((event) => event.kind === 'correccion').reverse();
   assert.equal(corrections.length, 2);
   assert.match(corrections[0].detail, /Corrección automática 1 de 2: Error de JavaScript en la página: boom is not defined/);
@@ -2121,8 +2106,8 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   // Primera producción: la pieza queda en error sin video, pero con su guion y la última composición,
   // así la persona pide un ajuste concreto del movimiento (o la vuelve a producir).
   broken = true;
-  const first = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const first = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, first.id);
   const failed = ctx.store.getItem(first.id) as Item;
   assert.equal(failed.status, 'error');
   assert.match(failed.error ?? '', /El reel no se pudo renderizar tras 2 correcciones automáticas: El timeline main no está registrado/);
@@ -2131,7 +2116,7 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   assert.equal(ctx.store.listJobs()[0].status, 'failed');
   assert.equal(failed.assets.length, 0);
   assert.deepEqual(failed.spec?.guion?.beats.map((beat) => beat.text), guiones.concepto.beats.map((beat) => beat.text));
-  assert.equal(failed.spec?.composition, '<section>intento 3</section>');
+  assert.equal(failed.spec?.composition, motionComposition('intento 3'));
   assert.ok(lifecycle.allowed(failed).runs.includes('produce'));
   // Sin video no se aprueba; sí se pasa a revisión para pedir el ajuste.
   assert.deepEqual(lifecycle.allowed(failed).moves, ['idea', 'revision']);
@@ -2142,12 +2127,12 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   const adjusted = ctx.store.getItem(first.id) as Item;
   assert.equal(adjusted.status, 'revision');
   assert.equal(adjusted.assets.length, 1);
-  assert.match(prompts[3], /Composición actual:\n<section>intento 3<\/section>/);
+  assert.match(prompts[3], /Composición actual:\n.*intento 3/);
   assert.match(prompts[3], /Sin el contador del beat 2/);
 
   // Con una versión que ya renderizó, el ajuste que falla deja la pieza en error con su video, y la persona pide otro ajuste.
   broken = false;
-  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'motion', service: 'One' });
   const assets = item.assets;
   broken = true;
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'guion', text: 'Más lento el mecanismo' }], status: 'ajustes' });
@@ -2164,8 +2149,8 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
 
 test('un render correcto entrega un frame clave por beat, en la carpeta de la versión', async () => {
   const { ctx, compositions } = setup(async () => reelProposal);
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const [job] = compositions;
   assert.equal(job.frames.length, guiones.concepto.beats.length);
@@ -2175,8 +2160,7 @@ test('un render correcto entrega un frame clave por beat, en la carpeta de la ve
   assert.ok(job.frames.every((frame) => frame.endsWith('.jpg')));
 });
 
-const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&display=swap">';
-const VALID_COMPOSITION = `${FONTS}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg><section data-beat="0">Hola</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const VALID_COMPOSITION = motionComposition();
 
 const REJECTED_COMPOSITIONS: Record<string, [string, RegExp]> = {
   'un script con src': [`<script src="app.js"></script>`, /<script src>/],
@@ -2202,13 +2186,13 @@ for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS
       prompts.push(prompt);
       return { composition: prompts.length === 1 ? composition : VALID_COMPOSITION };
     });
-    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-    await ctx.queue.work();
+    const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+    await produceNew(ctx, item.id);
     assert.equal(prompts.length, 2);
     assert.match(prompts[1], reason);
     assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
     assert.equal(compositions.length, 1);
-    assert.equal(compositions[0].composition, VALID_COMPOSITION);
+    assert.equal(compositions[0].data.plan?.elements[0].text, 'Hola');
   });
 }
 
@@ -2216,8 +2200,8 @@ test('una composición que sigue con un script externo deja la pieza en error co
   const { ctx, compositions } = setup(async ({ agent }) =>
     agent === 'animador' ? { composition: '<script src="https://cdn.example.com/x.js"></script>' } : reelProposal,
   );
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   const failed = ctx.store.getItem(item.id);
   assert.equal(failed?.status, 'error');
   assert.match(failed?.error ?? '', /La composición incumple reglas: .*<script src>/);
@@ -2231,7 +2215,7 @@ async function reelInReview(revision: (input: ExecutorInput) => object) {
     if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'revisor' ? revision(input) : reelProposal;
   });
-  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'reel', service: 'One' });
+  const item = await reach(ctx, 'revision', { title: 'Qué es un agente', format: 'motion', service: 'One' });
   const ask = async (annotations: { target: 'general' | 'copy' | 'guion' | number; text: string }[]) => {
     lifecycle.edit(ctx, item.id, { annotations, status: 'ajustes' });
     await ctx.queue.work();
@@ -2318,7 +2302,7 @@ test('un reel anota sus beats por número y rechaza uno que no existe', async ()
 /** El pase visual del animador: el que pide los frames de los beats con `seen` en su esquema. */
 const isReelLook = (input: ExecutorInput) => input.agent === 'animador' && isVisualPass(input);
 
-const CORRECTED = `${FONTS}<section data-beat="0" style="font-size: 60px">Corregida</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const CORRECTED = motionComposition('Corregida');
 const looked = (answer: object = {}) => ({ seen: true, composition: '', problems: '', learning: '', ...answer });
 
 async function reelLook(look: (input: ExecutorInput) => object, ports: Parameters<typeof setup>[2] = {}) {
@@ -2330,8 +2314,8 @@ async function reelLook(look: (input: ExecutorInput) => object, ports: Parameter
     passes.push(input);
     return look(input);
   }, {}, ports);
-  const created = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const created = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, created.id);
   return { ctx, item: ctx.store.getItem(created.id), passes, compositions, animations };
 }
 
@@ -2354,8 +2338,8 @@ test('pase visual del reel: una corrección válida se renderiza una vez más y 
   const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: CORRECTED, problems: 'El título desborda en el beat 3.' }));
   assert.equal(passes.length, 1);
   assert.equal(compositions.length, 2);
-  assert.equal(compositions[0].composition, VALID_COMPOSITION);
-  assert.equal(compositions[1].composition, CORRECTED);
+  assert.equal(compositions[0].data.plan?.elements[0].text, 'Hola');
+  assert.equal(compositions[1].data.plan?.elements[0].text, 'Corregida');
   // La corrección va a su propio archivo: el primer render queda intacto hasta que la corrección sale bien.
   assert.notEqual(compositions[1].path, compositions[0].path);
   assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(item?.assets[0] ?? '?'));
@@ -2388,7 +2372,7 @@ test('pase visual del reel: una corrección inválida se reintenta una vez y, si
 test('pase visual del reel: si la corrección falla al verificarse, queda el primer render y nunca hay más de dos renders', async () => {
   const { ctx, item, passes, compositions } = await reelLook(
     () => looked({ composition: CORRECTED }),
-    { compose: async (job) => (job.composition === CORRECTED ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
+    { compose: async (job) => (job.data.plan?.elements[0].text === 'Corregida' ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
   );
   assert.equal(item?.status, 'revision');
   assert.equal(passes.length, 1);
@@ -2403,7 +2387,7 @@ test('pase visual del reel: si el segundo render se cae por cualquier motivo, qu
     () => looked({ composition: CORRECTED }),
     {
       compose: async (job) => {
-        if (job.composition === CORRECTED) throw new Error('ffmpeg terminó con código 1');
+        if (job.data.plan?.elements[0].text === 'Corregida') throw new Error('ffmpeg terminó con código 1');
         return { frames: job.frames };
       },
     },
@@ -2424,7 +2408,7 @@ test('pase visual del reel: si el pase falla, el reel sigue con el primer render
   assert.match(lookEvents(ctx, item!.id)[0].detail, /Revisión visual pendiente: falló el pase del agente/);
 });
 
-test('pase visual del reel: un error generalizable queda como aprendizaje pendiente de formato reel y, aprobado, llega al animador', async () => {
+test('pase visual del reel: un error generalizable queda como aprendizaje pendiente de formato motion y, aprobado, llega al animador', async () => {
   const learning = 'Los títulos de más de 6 palabras desbordan: bajar el tamaño del texto.';
   let looks = 0;
   const { ctx, item, animations } = await reelLook(() =>
@@ -2432,16 +2416,14 @@ test('pase visual del reel: un error generalizable queda como aprendizaje pendie
   );
   const [pending] = ctx.store.listLearnings('pendiente');
   assert.equal(pending.text, learning);
-  assert.deepEqual(pending.scope, { kind: 'formato', value: 'reel' });
+  assert.deepEqual(pending.scope, { kind: 'formato', value: 'motion' });
   assert.equal(pending.item_id, item?.id);
   assert.equal(item?.spec?.composition, CORRECTED);
   // Nada se aplica sin aprobación: el animador de la siguiente pieza no lo ve hasta entonces.
-  lifecycle.create(ctx, { title: 'Otro reel', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Otro reel', format: 'motion', service: 'One' }).id);
   assert.ok(!animations[1].includes(learning));
-  learnings.approve(ctx, pending.id, { scope: 'formato', value: 'reel' });
-  lifecycle.create(ctx, { title: 'Un tercer reel', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  learnings.approve(ctx, pending.id, { scope: 'formato', value: 'motion' });
+  await produceNew(ctx, lifecycle.create(ctx, { title: 'Un tercer reel', format: 'motion', service: 'One' }).id);
   assert.ok(animations[2].includes(learning));
 });
 
@@ -2463,8 +2445,8 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
   assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
   assert.equal(readFileSync(join(root, 'bases/perfiles/squai/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
 
-  assert.ok(workspace.templatesFor({ format: 'reel' }).some((template) => template.name === 'reel-marco.html'));
-  const context = workspace.agentContext('animador', 'reel', ['Un aprendizaje aprobado del reel.']);
+  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'componentes.html'));
+  const context = workspace.agentContext('animador', 'motion', ['Un aprendizaje aprobado del reel.']);
   assert.deepEqual(context.skills.map((skill) => skill.name), ['animador-reel']);
   assert.deepEqual(context.bases.map((base) => base.name), ['sistema-de-video.md', 'aprendizajes.md']);
   assert.match(context.bases[0].text, /Reglas propias del video/);
@@ -2473,33 +2455,33 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
   assert.deepEqual(workspace.agentContext('productor', 'reel').bases.map((base) => base.name), ['voz-y-tono.md', 'sistema-de-video.md']);
 });
 
-/** El plan de edición de los tests de ubicación: título, una etiqueta, un zoom y una nota. */
+/** El plan de edición de los tests de ubicación: título, una etiqueta, un logo y una nota. */
 const footagePlan = {
   copies: copies('Un agente decide solo.'),
   rules: [],
   cta_word: 'LISTA',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: '',
   trim: { start: 0.5, end: 15 },
   fixes: [],
-  emphasis: [],
-  hook: 'Un agente [[decide]] solo',
-  cta: 'Inscríbete',
-  moments: [
-    { word: 8, seconds: 2, kind: 'keyword', text: 'IA' },
-    { word: 10, seconds: 2, kind: 'zoom', text: '' },
-    { word: 12, seconds: 2, kind: 'note', text: 'Ojo aquí' },
+  graphics: [
+    { kind: 'chip', text: 'Un agente [[decide]] solo', from: 0, to: 2, x: 540, y: 500, sfx: 'pop' },
+    { kind: 'tag', text: 'IA', from: 8, to: 9, x: 540, y: 700 },
+    { kind: 'lockup', from: 10, to: 11, x: 230, y: 340 },
+    { kind: 'note', text: 'Ojo aquí', from: 12, to: 14, x: 540, y: 900 },
   ],
 };
-const titleBox = { x: 120, y: 300, w: 840, h: 240 };
+const titleBox = { x: 160, y: 300, w: 760, h: 240 };
 const tagBox = { x: 600, y: 700, w: 360, h: 140 };
-const noteBox = { x: 100, y: 900, w: 400, h: 160 };
+const logoBox = { x: 120, y: 300, w: 320, h: 120 };
+const noteBox = { x: 120, y: 900, w: 400, h: 160 };
 const placed = {
   seen: true,
   boxes: [
-    { element: 'titulo', ...titleBox },
-    { element: 'momento-1', ...tagBox },
-    { element: 'momento-3', ...noteBox },
+    { element: 'grafico-1', ...titleBox },
+    { element: 'grafico-2', ...tagBox },
+    { element: 'grafico-4', ...noteBox },
+    { element: 'grafico-3', ...logoBox },
   ],
   problems: '',
 };
@@ -2523,6 +2505,8 @@ async function recordedReel(
   keepVisible = '',
   look: (input: ExecutorInput) => unknown = () => ({ seen: true, boxes: [], problems: '', learning: '' }),
   ports: Parameters<typeof setup>[2] = {},
+  plan = footagePlan,
+  automatic = true,
 ) {
   const prompts: string[] = [];
   const placements: ExecutorInput[] = [];
@@ -2533,16 +2517,27 @@ async function recordedReel(
       looks.push(input);
       return look(input);
     }
-    if (!placing(input)) return footagePlan;
+    if (!placing(input)) return input.prompt.includes('Gráfico 2: Cambia IA')
+      ? { ...footagePlan, trim: { start: 0, end: 20 }, graphics: footagePlan.graphics.map(g => ({ ...g, text: 'Nuevo' })) }
+      : plan;
     placements.push(input);
     return place(input);
-  }, {}, ports);
+  }, {}, {
+    ...ports,
+    compose: ports.compose ?? (async job => ({
+      frames: job.frames,
+      faces: job.scenes?.map(({ number, at }) => faces({ element: `grafico-${number}`, at })),
+    })),
+  });
+  applyWorkspaceUpdates(env.ctx, [bibliotecaDeSonidos]);
   const instants: { element: string; at: number }[][] = [];
+  const zones: VideoZone[] = [];
   const media = env.ctx.media;
   const original = media.frames;
-  media.frames = async (video, wanted, folder, signal) => {
+  media.frames = async (video, wanted, folder, zone, signal) => {
     instants.push(wanted);
-    return (await original(video, wanted, folder, signal)).map((frame) => ({ ...frame, faces: faces(frame) }));
+    zones.push(zone);
+    return (await original(video, wanted, folder, zone, signal)).map((frame) => ({ ...frame, faces: faces(frame) }));
   };
   const app = createApp(env.ctx);
   const headers = { cookie: await login(app) };
@@ -2551,42 +2546,147 @@ async function recordedReel(
     await app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ keep_visible: keepVisible }) });
   }
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
-  await env.ctx.queue.work();
-  return { ...env, app, headers, item, prompts, placements, looks, instants };
+  // Con video grabado la preproducción es obligatoria: la persona elige la música y aprueba el plan antes de editarlo.
+  if (automatic) editAutomation(env.ctx, 'aprobar-boceto', { enabled: true });
+  await produceNew(env.ctx, item.id);
+  return { ...env, app, headers, item, prompts, placements, looks, instants, zones };
 }
+
+test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte', async () => {
+  const { ctx, item, compositions } = await recordedReel(() => placed);
+  const mix = compositions[0].mix;
+  assert.ok(mix);
+  const track = ctx.store.getMusic(ctx.store.getItem(item.id)!.music_id!)!;
+  assert.ok(mix.music.endsWith(join(...track.file.split('/'))));
+  assert.deepEqual(mix.effects, [{ path: join(ctx.workspace.root, 'sonidos/efectos/pop.wav'), at: 0.5 }]);
+  assert.equal(mix.bedDb, -16.5);
+});
+
+test('anotación música cambia solo el tema y reutiliza la imagen de la versión', async () => {
+  const { ctx, app, headers, item, prompts, compositions } = await recordedReel(() => placed);
+  const before = ctx.store.getItem(item.id)!;
+  const count = prompts.length;
+  const track = ctx.store.addMusic('_musica/otro.mp3', 'Otro');
+  const profile = ctx.workspace.profile(before.profile_id);
+  const file = 'sistema-de-video.md';
+  const settings = profile.read('bases', file)!;
+  profile.write('bases', file, settings.replace('mezcla.lufs: -14', 'mezcla.lufs: -20'), 'archivos');
+  const result = await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH', headers,
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'musica', text: track.id }] }),
+  });
+  assert.equal(result.status, 200);
+  await ctx.queue.work();
+  const after = ctx.store.getItem(item.id)!;
+  assert.equal(after.status, 'revision');
+  assert.equal(after.music_id, track.id);
+  assert.equal(after.iteration, before.iteration + 1);
+  assert.deepEqual(after.spec, before.spec);
+  assert.deepEqual(after.annotations, []);
+  assert.equal(prompts.length, count);
+  assert.equal(compositions[1].mix?.lufs, -20);
+  assert.match(eventsOf(ctx, item.id, 'ajustes').join(' '), /Música: Otro/);
+  assert.equal(compositions[1].picture, compositions[0].path);
+  assert.notEqual(compositions[1].path, compositions[0].path);
+  assert.ok(compositions[1].mix?.music.endsWith('otro.mp3'));
+  assert.deepEqual(compositions[1].mix?.effects, compositions[0].mix?.effects);
+});
+
+test('una versión antigua sin música conserva su imagen y exige elegir tema antes de producir otra', async () => {
+  const { ctx, item } = await recordedReel(() => placed);
+  const legacy = ctx.store.updateItem(item.id, { music_id: null });
+  for (const status of ['revision', 'error'] as const) {
+    ctx.store.setStatus(item.id, status, null);
+    assert.throws(() => lifecycle.requestRun(ctx, 'produce', item.id), /música/);
+    assert.deepEqual(ctx.store.getItem(item.id)?.assets, legacy.assets);
+    assert.ok(lifecycle.view(ctx, ctx.store.getItem(item.id)!).allowed.music);
+  }
+  lifecycle.chooseMusic(ctx, item.id, legacy.music_options[0]);
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
+});
+
+test('remezcla real mide el AAC final y respeta el objetivo de volumen del perfil', async t => {
+  if (spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg');
+  const { ctx, compositions } = await recordedReel(() => placed);
+  const job = compositions[0];
+  const picture = join(ctx.config.dataDir, 'imagen.mp4');
+  const music = join(ctx.config.dataDir, 'cama.wav');
+  const path = join(ctx.config.dataDir, 'mezcla.mp4');
+  const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', ...args]);
+  ffmpeg('-i', 'color=s=1080x1920:r=25:d=3', '-f', 'lavfi', '-i', 'sine=440:d=3', '-c:v', 'libx264', '-preset', 'veryfast', picture);
+  ffmpeg('-i', 'sine=700:d=0.75', music);
+  const compose = videoComposer(ctx.config);
+  const mix = job.mix!;
+  for (const lufs of [-14, -20]) {
+    await compose({
+      ...job, fps: '25', picture, footage: picture, path,
+      data: { ...job.data, duration: 3, edit: {
+        words: [{ text: 'voz', start: 0, end: 1.1 }], captions: [],
+      } },
+      mix: { ...mix, music, lufs, effects: [...mix.effects, ...mix.effects] },
+    });
+    const report = spawnSync('ffmpeg', ['-i', path, '-vn', '-af', 'ebur128=peak=sample', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.split('Summary:').pop()!;
+    assert.ok(Math.abs(Number(/I:\s+(-?[\d.]+) LUFS/.exec(report)?.[1]) - lufs) <= 1, report);
+    assert.ok(Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(report)?.[1]) <= -1.5, report);
+    // Aísla el tono de la cama (700 Hz) de la voz (440 Hz) en dos ventanas sin fundido.
+    const samples = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-']);
+    function bed(at: number) {
+      let cos = 0, sin = 0;
+      for (let i = 0; i < 9600; i++) {
+        const angle = 2 * Math.PI * 700 * i / 48000;
+        const sample = samples.readFloatLE((at * 48000 + i) * 4);
+        cos += sample * Math.cos(angle);
+        sin += sample * Math.sin(angle);
+      }
+      return Math.hypot(cos, sin);
+    }
+    const change = 20 * Math.log10(bed(0.85) / bed(1.6));
+    assert.ok(Math.abs(change + 7) < 1, `Ducking medido: ${change} dB`);
+  }
+});
 
 const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string) =>
   ctx.store.listEvents(id).filter((event) => event.kind === kind).map((event) => event.detail);
 
 test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus rectángulos llegan a la composición y a la versión', async () => {
-  const { ctx, item, placements, instants, compositions } = await recordedReel(() => placed);
+  const { ctx, item, placements, instants, zones, compositions } = await recordedReel(() => placed);
   assert.equal(placements.length, 1);
+  // La zona segura y la franja de subtítulos del sistema de video marcan los frames y llegan a la composición.
+  const zone = { safe: { left: 65, right: 1015, top: 250, bottom: 1580 }, captions: { top: 1420, bottom: 1500 } };
+  assert.deepEqual(zones[0], { ...zone, buttons: { left: 900, top: 1100 }, ctaY: 1290, bounce: 1.21, float: 10 });
   assert.deepEqual(instants[0], [
-    { element: 'titulo', at: 0.5 },
-    { element: 'titulo', at: 2 },
-    { element: 'titulo', at: 3.5 },
-    { element: 'momento-1', at: 9 },
-    { element: 'momento-1', at: 10 },
-    { element: 'momento-1', at: 11 },
-    { element: 'momento-3', at: 13 },
-    { element: 'momento-3', at: 14 },
-    { element: 'momento-3', at: 15 },
+    { element: 'grafico-1', at: 1 },
+    { element: 'grafico-1', at: 2.4 },
+    { element: 'grafico-1', at: 3.8 },
+    { element: 'grafico-2', at: 9 },
+    { element: 'grafico-2', at: 9.9 },
+    { element: 'grafico-2', at: 10.8 },
+    { element: 'grafico-3', at: 11 },
+    { element: 'grafico-3', at: 11.9 },
+    { element: 'grafico-3', at: 12.8 },
+    { element: 'grafico-4', at: 13 },
+    { element: 'grafico-4', at: 14 },
+    { element: 'grafico-4', at: 15 },
   ]);
   const [input] = placements;
   const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
-  assert.equal(frames.length, 9);
+  assert.equal(frames.length, 12);
   assert.ok(frames.every((frame) => input.dirs?.includes(dirname(frame))));
-  assert.match(input.prompt, /`titulo`[^\n]*Un agente \[\[decide\]\] solo/);
-  assert.match(input.prompt, /`momento-1`[^\n]*IA/);
-  assert.match(input.prompt, /`momento-3`[^\n]*Ojo aquí/);
-  assert.doesNotMatch(input.prompt, /`momento-2`/);
+  assert.match(input.prompt, /`grafico-1`[^\n]*Un agente \[\[decide\]\] solo/);
+  assert.match(input.prompt, /`grafico-2`[^\n]*IA/);
+  assert.match(input.prompt, /`grafico-4`[^\n]*Ojo aquí/);
+  assert.match(input.prompt, /`grafico-3`/);
 
   const [job] = compositions;
-  assert.deepEqual(job.data.edit?.hook_box, titleBox);
-  assert.deepEqual(job.data.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  assert.deepEqual(job.data.plan?.elements[0].box, titleBox);
+  assert.deepEqual(job.data.plan?.elements.slice(1).map((moment) => moment.box), [tagBox, logoBox, noteBox]);
+  assert.deepEqual({ safe: job.data.plan?.safe, captions: job.data.plan?.captions }, zone);
+  assert.match(input.prompt, /x ≥ 65, x \+ w ≤ 1015, y ≥ 250, y \+ h ≤ 1580/);
+  assert.match(input.prompt, /franja de subtítulos \(y 1420–1500\)/);
   const produced = ctx.store.getItem(item.id);
-  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
-  assert.deepEqual(produced?.spec?.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  assert.deepEqual(produced?.spec?.edit?.graphics[0].box, titleBox);
+  assert.deepEqual(produced?.spec?.edit?.graphics.slice(1).map((moment) => moment.box), [tagBox, logoBox, noteBox]);
   assert.equal(eventsOf(ctx, item.id, 'ubicacion').length, 1);
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
 });
@@ -2595,18 +2695,18 @@ test('ubicación del reel grabado: un rectángulo fuera de la zona segura, en lo
   const wrong = {
     ...placed,
     boxes: [
-      { element: 'titulo', ...titleBox, x: 40 },
-      { element: 'momento-1', ...tagBox, y: 1100 },
-      { element: 'momento-3', ...noteBox, w: 200 },
+      { element: 'grafico-1', ...titleBox, x: 40 },
+      { element: 'grafico-2', ...tagBox, y: 1400 },
+      { element: 'grafico-4', ...noteBox, w: 200 },
     ],
   };
   const answers = [wrong, placed];
   const { ctx, item, placements, compositions } = await recordedReel(() => answers.shift());
   assert.equal(placements.length, 2);
-  assert.match(placements[1].prompt, /`titulo` sale de la zona segura/);
-  assert.match(placements[1].prompt, /`momento-1` toca la franja de subtítulos/);
-  assert.match(placements[1].prompt, /`momento-3` mide 200×160: el mínimo es 300×110/);
-  assert.deepEqual(compositions[0].data.edit?.hook_box, titleBox);
+  assert.match(placements[1].prompt, /`grafico-1` sale de la zona segura: x entre 65 y 1015, y entre 250 y 1580/);
+  assert.match(placements[1].prompt, /`grafico-2` toca la franja de subtítulos \(y 1420–1500\)/);
+  assert.match(placements[1].prompt, /`grafico-4` mide 200×160: el mínimo es 260×110/);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, titleBox);
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
 });
 
@@ -2624,61 +2724,64 @@ const face: FaceAt = {
 };
 
 test('ubicación del reel grabado: un rectángulo sobre ojos, nariz o boca de una cara en cualquiera de sus 3 frames se reintenta con el motivo', async () => {
-  const lowered = { x: 120, y: 700, w: 840, h: 240 };
-  const answers = [placed, { ...placed, boxes: [{ element: 'titulo', ...lowered }, ...placed.boxes.slice(1)] }];
+  const lowered = { x: 160, y: 800, w: 760, h: 240 };
+  const answers = [placed, { ...placed, boxes: [{ element: 'grafico-1', ...lowered }, ...placed.boxes.slice(1)] }];
   // La cara aparece solo en el frame de la mitad del título; la etiqueta y la nota quedan lejos.
   const { ctx, item, placements, compositions } = await recordedReel(
     () => answers.shift(),
-    (instant) => (instant.element === 'titulo' && instant.at === 2 ? [face] : []),
+    (instant) => (instant.element === 'grafico-1' && instant.at === 2.4 ? [face] : []),
   );
   assert.match(placements[0].prompt, /evita la caja de la cara/i);
-  assert.match(placements[0].prompt, /frente o borde/);
+  assert.doesNotMatch(placements[0].prompt, /frente o borde/);
   assert.match(placements[0].prompt, /nunca quites un texto/i);
   assert.equal(placements.length, 2);
-  assert.match(placements[1].prompt, /`titulo` tapa ojos y nariz de una cara en el frame de 2\.00 s/);
-  assert.doesNotMatch(placements[1].prompt, /`momento-\d` tapa/);
-  assert.deepEqual(compositions[0].data.edit?.hook_box, lowered);
+  assert.match(placements[1].prompt, /`grafico-1` tapa ojos y nariz de una cara en el frame de 2\.40 s/);
+  assert.doesNotMatch(placements[1].prompt, /`grafico-[24]` tapa/);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, lowered);
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
 });
 
-test('ubicación del reel grabado: tocar la caja de la cara o las orejas no bloquea; la boca sí', async () => {
+test('ubicación del reel grabado: protege toda la caja de la cara aunque solo roce una oreja', async () => {
   // A mitad de la etiqueta la cara baja: ojos en y 680, nariz en 780, boca en 880, oreja derecha en (320, 710).
   const lower = { box: { ...face.box, y: 510 }, points: face.points.map((point) => ({ ...point, y: point.y + 260 })) };
   const overMouth = { x: 400, y: 820, w: 300, h: 110 };
-  const overEar = { x: 90, y: 650, w: 300, h: 110 };
+  const overEar = { x: 110, y: 650, w: 300, h: 110 };
   const answers = [
-    { ...placed, boxes: [placed.boxes[0], { element: 'momento-1', ...overMouth }, placed.boxes[2]] },
-    { ...placed, boxes: [placed.boxes[0], { element: 'momento-1', ...overEar }, placed.boxes[2]] },
+    { ...placed, boxes: [placed.boxes[0], { element: 'grafico-2', ...overMouth }, placed.boxes[2], placed.boxes[3]] },
+    { ...placed, boxes: [placed.boxes[0], { element: 'grafico-2', ...overEar }, placed.boxes[2], placed.boxes[3]] },
   ];
-  const { placements, compositions } = await recordedReel(
+  const { placements, ctx, item } = await recordedReel(
     () => answers.shift(),
-    (instant) => (instant.at === 10 ? [lower] : []),
+    (instant) => (instant.at === 9.9 ? [lower] : []),
   );
   assert.equal(placements.length, 2);
-  assert.match(placements[1].prompt, /`momento-1` tapa boca de una cara en el frame de 10\.00 s/);
-  assert.doesNotMatch(placements[1].prompt, /`(titulo|momento-3)` tapa/);
-  assert.deepEqual(compositions[0].data.edit?.moments[0].box, overEar);
+  assert.match(placements[1].prompt, /`grafico-2` tapa boca de una cara en el frame de 9\.90 s/);
+  assert.doesNotMatch(placements[1].prompt, /`(grafico-1|grafico-4)` tapa/);
+  const warnings = eventsOf(ctx, item.id, 'aviso');
+  assert.ok(warnings.some((warning) => /grafico-2. tapa una cara/.test(warning)));
+  // La posición fija de la etiqueta también tapa la cara: no se dibuja y el aviso lo dice.
+  assert.ok(warnings.includes('Gráficos omitidos: grafico-2 (tag «IA») no tiene una posición fija segura.'));
 });
 
 test('ubicación del reel grabado: si los rectángulos siguen inválidos, quedan las posiciones fijas y el aviso', async () => {
-  const wrong = { ...placed, boxes: [{ element: 'titulo', ...titleBox, h: 100 }] };
+  const wrong = { ...placed, boxes: [{ element: 'grafico-1', ...titleBox, h: 100 }] };
   const { ctx, item, placements, compositions } = await recordedReel(() => wrong);
   assert.equal(placements.length, 2);
   assert.equal(compositions.length, 1);
-  assert.equal(compositions[0].data.edit?.hook_box, undefined);
-  assert.ok(compositions[0].data.edit?.moments.every((moment) => !moment.box));
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 440, y: 455, w: 200, h: 90 });
+  assert.equal(compositions[0].data.plan?.elements.length, 4);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  assert.equal(ctx.store.getItem(item.id)?.spec?.edit?.hook_box, undefined);
+  assert.equal(ctx.store.getItem(item.id)?.spec?.edit?.graphics[0].box, undefined);
   const [warning] = eventsOf(ctx, item.id, 'aviso');
   assert.match(warning, /^Ubicación pendiente: los rectángulos incumplen reglas/);
-  assert.match(warning, /Falta el rectángulo de `momento-1`/);
+  assert.match(warning, /Falta el rectángulo de `grafico-2`/);
   assert.deepEqual(eventsOf(ctx, item.id, 'ubicacion'), []);
 });
 
 test('ubicación del reel grabado: si el agente no vio los frames, quedan las posiciones fijas y el aviso', async () => {
   const { ctx, item, placements, compositions } = await recordedReel(() => ({ seen: false, boxes: [], problems: '' }));
   assert.equal(placements.length, 1);
-  assert.equal(compositions[0].data.edit?.hook_box, undefined);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 440, y: 455, w: 200, h: 90 });
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), [
     'Ubicación pendiente: el agente no pudo ver los frames; los textos quedan en sus posiciones fijas.',
@@ -2698,7 +2801,7 @@ test('ubicación del reel grabado: si fallan los frames, el reel sigue con las p
   await ctx.queue.work();
   assert.equal(placements.length, 1);
   assert.equal(compositions.length, 2);
-  assert.equal(compositions[1].data.edit?.hook_box, undefined);
+  assert.deepEqual(compositions[1].data.plan?.elements[0].box, { x: 440, y: 455, w: 200, h: 90 });
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso').filter((detail) => detail.startsWith('Ubicación')), [
     'Ubicación pendiente: falló el paso de ubicación; los textos quedan en sus posiciones fijas.',
@@ -2706,8 +2809,8 @@ test('ubicación del reel grabado: si fallan los frames, el reel sigue con las p
 });
 
 test('ubicación del reel grabado: una revisión pedida por la persona vuelve a sacar frames y a ubicar', async () => {
-  const moved = { x: 140, y: 320, w: 800, h: 220 };
-  const answers = [placed, { ...placed, boxes: [{ element: 'titulo', ...moved }, ...placed.boxes.slice(1)] }];
+  const moved = { x: 160, y: 320, w: 760, h: 220 };
+  const answers = [placed, { ...placed, boxes: [{ element: 'grafico-1', ...moved }, ...placed.boxes.slice(1)] }];
   const { ctx, item, placements, instants, compositions, app, headers, prompts } = await recordedReel(() => answers.shift());
   await app.request(`/api/items/${item.id}`, {
     method: 'PATCH',
@@ -2717,15 +2820,15 @@ test('ubicación del reel grabado: una revisión pedida por la persona vuelve a 
   await ctx.queue.work();
   // El revisor ve la edición actual sin rectángulos: los vuelve a poner el paso de ubicación.
   const revising = prompts.find((prompt) => prompt.includes('Edición actual:')) ?? '';
-  assert.match(revising, /"hook": "Un agente \[\[decide\]\] solo"/);
+  assert.match(revising, /"text": "Un agente \[\[decide\]\] solo"/);
   assert.doesNotMatch(revising, /hook_box|"box"/);
-  // Cada producción saca frames del material y del render.
-  assert.equal(instants.length, 4);
+  // Cada producción saca frames del material.
+  assert.equal(instants.length, 2);
   assert.equal(placements.length, 2);
-  assert.deepEqual(compositions[1].data.edit?.hook_box, moved);
+  assert.deepEqual(compositions[1].data.plan?.elements[0].box, moved);
   const revised = ctx.store.getItem(item.id);
   assert.equal(revised?.iteration, 2);
-  assert.deepEqual(revised?.spec?.edit?.hook_box, moved);
+  assert.deepEqual(revised?.spec?.edit?.graphics[0].box, moved);
   assert.equal(eventsOf(ctx, item.id, 'ubicacion').length, 2);
 });
 
@@ -2773,32 +2876,31 @@ test('qué no tapar: vacío, el paso de ubicación solo protege la cara', async 
 
 /** Lo que responde el pase visual del reel grabado. */
 const footageLooked = (answer: object = {}) => ({ seen: true, boxes: [], problems: '', learning: '', ...answer });
-const movedTitle = { x: 120, y: 320, w: 840, h: 260 };
-const correctedBoxes = [{ element: 'titulo', ...movedTitle }, ...placed.boxes.slice(1)];
+const movedTitle = { x: 160, y: 320, w: 760, h: 260 };
+const correctedBoxes = [{ element: 'grafico-1', ...movedTitle }, ...placed.boxes.slice(1)];
 const visualEvents = (ctx: ReturnType<typeof setup>['ctx'], id: string) =>
   ctx.store
     .listEvents(id)
     .filter((event) => event.kind === 'revision-visual' || (event.kind === 'aviso' && /Revisión visual/.test(event.detail)));
 
-test('pase visual del reel grabado: corre una vez, mira los frames del render y «qué no tapar» y, si todo está bien, no renderiza más', async () => {
-  const { ctx, item, looks, instants, compositions } = await recordedReel(() => placed, undefined, 'la taza');
+test('pase visual del reel grabado: corre una vez, mira la hoja de escenas y «qué no tapar» y, si todo está bien, no renderiza más', async () => {
+  const { ctx, item, looks, instants, sheets, compositions } = await recordedReel(() => placed, undefined, 'la taza');
   assert.equal(looks.length, 1);
   assert.equal(compositions.length, 1);
-  // Los frames del render, en el tiempo del video cortado: el corte empieza en 0.5 s del material.
-  assert.equal(instants.length, 2);
-  assert.deepEqual(instants[1], instants[0].map(({ element, at }) => ({ element, at: Math.round((at - 0.5) * 100) / 100 })));
+  assert.equal(instants.length, 1);
+  assert.deepEqual(sheets[0].scenes?.map(s => s.at), [1.9, 9.4, 11.4, 13.5]);
   const [input] = looks;
   const frames = [...input.prompt.matchAll(/`([^`]+\.jpg)`/g)].map((match) => match[1]);
-  assert.equal(frames.length, 9);
+  assert.equal(frames.length, 4);
   assert.ok(frames.every((frame) => input.dirs?.includes(dirname(frame))));
   assert.match(input.prompt, /Read/);
-  assert.match(input.prompt, /`titulo`[^\n]*Un agente \[\[decide\]\] solo/);
-  assert.match(input.prompt, /"x":120,"y":300,"w":840,"h":240/);
+  assert.match(input.prompt, /`grafico-1`[^\n]*Un agente \[\[decide\]\] solo/);
+  assert.match(input.prompt, /"x":160,"y":300,"w":760,"h":240/);
   assert.match(input.prompt, /Además de la cara, no tapes: la taza\./);
   assert.match(input.prompt, /no cambias los textos ni los tiempos/i);
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  assert.deepEqual(produced?.spec?.edit?.graphics[0].box, titleBox);
   const [event] = visualEvents(ctx, item.id);
   assert.equal(event.kind, 'revision-visual');
   assert.match(event.detail, /quedan igual/i);
@@ -2810,28 +2912,30 @@ test('pase visual del reel grabado: devolver los mismos rectángulos no renderiz
   assert.match(visualEvents(ctx, item.id)[0].detail, /quedan igual/i);
 });
 
-test('pase visual del reel grabado: una corrección válida se renderiza exactamente una vez más y queda en la versión', async () => {
-  const { ctx, item, looks, compositions } = await recordedReel(
+test('pase visual del reel grabado: una corrección válida regenera solo la hoja y queda en la versión', async () => {
+  const { ctx, item, looks, sheets, compositions } = await recordedReel(
     () => placed,
     undefined,
     '',
     () => footageLooked({ boxes: correctedBoxes, problems: 'El título desborda su rectángulo.' }),
   );
   assert.equal(looks.length, 1);
-  assert.equal(compositions.length, 2);
-  assert.deepEqual(compositions[0].data.edit?.hook_box, titleBox);
-  assert.deepEqual(compositions[1].data.edit?.hook_box, movedTitle);
-  assert.deepEqual(compositions[1].data.edit?.moments.map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  assert.equal(compositions.length, 1);
+  assert.equal(sheets.length, 2);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, movedTitle);
+  assert.deepEqual(sheets[0].data.plan?.elements[0].box, titleBox);
+  assert.deepEqual(sheets[1].data.plan?.elements[0].box, movedTitle);
+  assert.deepEqual(sheets[1].data.plan?.elements.slice(1).map((moment) => moment.box), [tagBox, logoBox, noteBox]);
   // Los textos y los tiempos no cambian: solo los rectángulos.
-  assert.equal(compositions[1].data.edit?.hook, compositions[0].data.edit?.hook);
+  assert.equal(sheets[1].data.plan?.elements[0].text, sheets[0].data.plan?.elements[0].text);
   assert.deepEqual(
-    compositions[1].data.edit?.moments.map(({ start, text }) => [start, text]),
-    compositions[0].data.edit?.moments.map(({ start, text }) => [start, text]),
+    sheets[1].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
+    sheets[0].data.plan?.elements.slice(1).map(({ from, text }) => [from, text]),
   );
-  assert.notEqual(compositions[1].path, compositions[0].path);
+  assert.notEqual(sheets[1].path, sheets[0].path);
   const produced = ctx.store.getItem(item.id);
-  assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
-  assert.deepEqual(produced?.spec?.edit?.hook_box, movedTitle);
+  assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
+  assert.deepEqual(produced?.spec?.edit?.graphics[0].box, movedTitle);
   const [event] = visualEvents(ctx, item.id);
   assert.equal(event.kind, 'revision-visual');
   assert.match(event.detail, /El título desborda su rectángulo\./);
@@ -2843,19 +2947,19 @@ test('pase visual del reel grabado: si no vio los frames queda el primer render 
   assert.equal(compositions.length, 1);
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  assert.deepEqual(produced?.spec?.edit?.graphics[0].box, titleBox);
   const [event] = visualEvents(ctx, item.id);
   assert.equal(event.kind, 'aviso');
   assert.match(event.detail, /Revisión visual pendiente: el agente no pudo ver los frames/);
 });
 
 test('pase visual del reel grabado: una corrección inválida se reintenta con el motivo y, si sigue inválida, queda el primer render con el aviso', async () => {
-  const wrong = footageLooked({ boxes: [{ element: 'titulo', ...movedTitle, y: 1100 }, ...placed.boxes.slice(1)] });
+  const wrong = footageLooked({ boxes: [{ element: 'grafico-1', ...movedTitle, y: 1200 }, ...placed.boxes.slice(1)] });
   const { ctx, item, looks, compositions } = await recordedReel(() => placed, undefined, '', () => wrong);
   assert.equal(looks.length, 2);
-  assert.match(looks[1].prompt, /`titulo` toca la franja de subtítulos/);
+  assert.match(looks[1].prompt, /`grafico-1` toca la franja de subtítulos/);
   assert.equal(compositions.length, 1);
-  assert.deepEqual(ctx.store.getItem(item.id)?.spec?.edit?.hook_box, titleBox);
+  assert.deepEqual(ctx.store.getItem(item.id)?.spec?.edit?.graphics[0].box, titleBox);
   const [event] = visualEvents(ctx, item.id);
   assert.equal(event.kind, 'aviso');
   assert.match(event.detail, /Revisión visual pendiente: .*incumplen reglas/);
@@ -2867,18 +2971,18 @@ test('pase visual del reel grabado: una corrección sobre los ojos de una cara e
   const answers = [footageLooked({ boxes: correctedBoxes }), footageLooked({ boxes: placed.boxes })];
   const { looks, compositions } = await recordedReel(
     () => placed,
-    (instant) => (instant.element === 'titulo' && instant.at === 1.5 ? [lowered] : []),
+    (instant) => (instant.element === 'grafico-1' && instant.at === 1.9 ? [lowered] : []),
     '',
     () => answers.shift(),
   );
   assert.equal(looks.length, 2);
-  assert.match(looks[1].prompt, /`titulo` tapa ojos/);
+  assert.match(looks[1].prompt, /`grafico-1` tapa ojos/);
   assert.equal(compositions.length, 1);
 });
 
-test('pase visual del reel grabado: si el segundo render se cae, queda el primer render intacto con el aviso y nunca hay más de dos renders', async () => {
+test('pase visual del reel grabado: si la segunda hoja falla, se conserva la primera con aviso', async () => {
   let renders = 0;
-  const { ctx, item, compositions } = await recordedReel(
+  const { ctx, item, sheets, compositions } = await recordedReel(
     () => placed,
     undefined,
     '',
@@ -2890,11 +2994,12 @@ test('pase visual del reel grabado: si el segundo render se cae, queda el primer
       },
     },
   );
-  assert.equal(compositions.length, 2);
+  assert.equal(sheets.length, 2);
+  assert.equal(compositions.length, 1);
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
   assert.ok(compositions[0].path.replace(/\\/g, '/').endsWith(produced?.assets[0] ?? '?'));
-  assert.deepEqual(produced?.spec?.edit?.hook_box, titleBox);
+  assert.deepEqual(produced?.spec?.edit?.graphics[0].box, titleBox);
   assert.match(visualEvents(ctx, item.id)[0].detail, /Revisión visual pendiente: la corrección no se pudo renderizar/);
 });
 
@@ -2975,8 +3080,8 @@ test('el productor recibe el ritmo del guion desde el servidor y, si se pasa, cu
     prompts.push(prompt);
     return answers.shift();
   });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
-  await ctx.queue.work();
+  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
   // El ritmo llega en el mensaje, no depende de que la skill del workspace esté al día.
   assert.match(prompts[0], /1 s de entrada más el texto a 1,5 palabras por segundo, mínimo 3,5 s/);
   assert.match(prompts[0], /manda sobre cualquier skill o base/);
@@ -2996,20 +3101,263 @@ test('al ajustar un reel que ya no cabe en el ritmo, el revisor puede recortar b
 });
 
 test('el ritmo del reel animado deja leer el texto con las animaciones: 1,5 palabras por segundo, mínimo 3,5 s y de 30 a 45 s', () => {
-  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion' as const, text, characters, cta: '' });
+  const rules = fixtureGuionRules();
+  const beat = (text: string, characters: string[] = []) => ({ role: 'definicion', text, characters, cta: '' });
   // 1 s de entrada más 6 palabras a 1,5 por segundo.
-  assert.equal(beatSeconds(beat(words(6))), 5);
+  assert.equal(beatSeconds(beat(words(6)), rules), 5);
   // Un beat corto dura al menos 3,5 s.
-  assert.equal(beatSeconds(beat(words(2))), 3.5);
+  assert.equal(beatSeconds(beat(words(2)), rules), 3.5);
   // Con personaje, 1 s más.
-  assert.equal(beatSeconds(beat(words(6), ['Ana'])), 6);
-  assert.deepEqual(REEL_SECONDS, { min: 30, max: 45 });
+  assert.equal(beatSeconds(beat(words(6), ['Ana']), rules), 6);
+  assert.deepEqual(rules.seconds, { min: 30, max: 45 });
 });
 
 test('el gancho del reel animado admite 6 palabras y no 7', () => {
   const { beats } = guiones.concepto;
-  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) });
-  const hookProblems = (text: string) => guionViolations(withHook(text)).filter((problem) => /gancho admite/.test(problem));
+  const rules = fixtureGuionRules();
+  const withHook = (text: string) => normalizeGuion({ variant: 'concepto', beats: beats.map((entry, index) => (index === 0 ? { ...entry, text } : entry)) }, rules);
+  const hookProblems = (text: string) => guionViolations(withHook(text), rules).filter((problem) => /gancho admite/.test(problem));
   assert.deepEqual(hookProblems(words(6)), []);
   assert.deepEqual(hookProblems(words(7)), ['El beat 1 (gancho) tiene 7 palabras; el gancho admite máximo 6.']);
+});
+
+test('anotar un gráfico conserva corte y ubicación de los demás aunque el agente proponga reemplazarlos', async () => {
+  let first = true;
+  const { ctx, item, headers, app } = await recordedReel(() => {
+    if (first) {
+      first = false;
+      return placed;
+    }
+    return { ...placed, boxes: [{ element: 'grafico-1', ...titleBox, y: 600 }, ...placed.boxes.slice(1)] };
+  });
+  const before = ctx.store.getItem(item.id)!.spec!.edit!;
+  const response = await app.request(`/api/items/${item.id}`, {
+    method: 'PATCH', headers,
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 2, text: 'Cambia IA' }] }),
+  });
+  assert.equal(response.status, 200);
+  await ctx.queue.work();
+  const after = ctx.store.getItem(item.id)!.spec!.edit!;
+  assert.equal(after.graphics[1].text, 'Nuevo');
+  assert.deepEqual(after, { ...before, graphics: before.graphics.map((g, i) => i === 1 ? { ...g, text: 'Nuevo' } : g) });
+});
+
+test('ubicación: el rebote y el flote invaden margen, botones y franja aunque las cajas quietas caben', async () => {
+  const wrong = { ...placed, boxes: [
+    { element: 'grafico-1', ...titleBox, x: 80 },
+    { element: 'grafico-2', ...tagBox, y: 950 },
+    { element: 'grafico-4', ...noteBox, y: 1250 },
+  ] };
+  const answers = [wrong, placed];
+  const { placements, compositions } = await recordedReel(() => answers.shift());
+  assert.equal(placements.length, 2);
+  assert.match(placements[1].prompt, /grafico-1. sale de la zona segura/);
+  assert.match(placements[1].prompt, /grafico-2. toca la columna de botones/);
+  assert.match(placements[1].prompt, /grafico-4. toca la franja de subtítulos/);
+  assert.deepEqual(compositions[0].data.plan?.elements[1].box, tagBox);
+});
+
+test('palabra de CTA: exige la palabra completa durante el mínimo dentro del corte', () => {
+  const { ctx } = setup(async () => null);
+  const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One', cta: 'Diagnóstico' });
+  const { check } = productionRequest(ctx, 'productor', item, { duration: 20, words: transcript });
+  const cta = { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 };
+  const problems = (change: object) => check({ ...footagePlan, graphics: [{ ...cta, ...change }] }).join(' ');
+  assert.match(problems({ text: 'LISTADO' }), /LISTA.*1.5 s/);
+  assert.match(problems({ from: 13 }), /LISTA.*1.5 s/);
+  assert.equal(problems({}), '');
+});
+
+test('ubicación pendiente: tampoco se compone una posición fija que tapa la cara', async () => {
+  const { compositions, ctx, item } = await recordedReel(() => placed, frame => frame.element === 'grafico-1' ? [face] : []);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.equal(compositions[0].data.plan?.elements.some(g => g.kind === 'chip'), false);
+  assert.ok(eventsOf(ctx, item.id, 'aviso').some(detail => /grafico-1.*cara/.test(detail)));
+});
+
+test('pase visual: avisa si el render revela un rostro bajo el gráfico aunque el agente no corrija', async () => {
+  const { ctx, item, looks } = await recordedReel(() => placed,
+    frame => frame.element === 'grafico-1' && frame.at === 1.9 ? [face] : []);
+  assert.equal(looks.length, 2);
+  assert.match(looks[1].prompt, /grafico-1.*cara/);
+  assert.ok(eventsOf(ctx, item.id, 'aviso').some(detail => /Revisión visual pendiente.*cara/.test(detail)));
+});
+
+test('ubicación del CTA: rechaza el centro incorrecto y el rebote sobre subtítulos antes de componer', async () => {
+  const box = { element: 'grafico-1', x: 300, y: 1235, w: 480, h: 110 };
+  const answers = [{ ...box, x: 250, y: 1290 }, box];
+  const plan = { ...footagePlan, graphics: [{ kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 }] };
+  const { placements, compositions } = await recordedReel(
+    () => ({ seen: true, boxes: [answers.shift()], problems: '' }), undefined, '', undefined, {}, plan,
+  );
+  assert.equal(placements.length, 2);
+  assert.match(placements[1].prompt, /debe estar centrado en \(540, 1290\)/);
+  assert.match(placements[1].prompt, /grafico-1. toca la franja de subtítulos/);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 300, y: 1235, w: 480, h: 110 });
+});
+
+test('boceto: el agente revisa una captura por gráfico y la pieza espera sin MP4', async () => {
+  const { ctx, item, looks, compositions, sheets } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const saved = ctx.store.getItem(item.id)!;
+  assert.equal(saved.status, 'produciendo');
+  assert.equal(saved.iteration, 0);
+  assert.equal(compositions.length, 0);
+  assert.equal(sheets.length, 1);
+  assert.equal(sheets[0].frames.length, 4);
+  assert.equal(looks.length, 1);
+  assert.deepEqual(saved.spec?.sketch?.scenes.map(s => s.number), [1, 2, 3, 4]);
+  for (const path of sheets[0].frames) assert.ok(looks[0].prompt.includes(path));
+});
+
+test('boceto: aprobar encola una sola mezcla con la composición revisada', async () => {
+  const { ctx, item, app, headers, looks, placements, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const id = ctx.store.getItem(item.id)!.spec!.sketch!.id;
+  const approve = () => app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id, approve: true }) });
+  assert.equal((await approve()).status, 200);
+  assert.equal(ctx.store.latestJob(item.id)?.status, 'queued');
+  assert.equal((await approve()).status, 409);
+  await ctx.queue.work();
+  assert.equal(looks.length, 1);
+  assert.equal(placements.length, 1);
+  assert.equal(compositions.length, 1);
+  assert.ok(compositions[0].mix);
+  assert.deepEqual(compositions[0].data.plan, JSON.parse(JSON.stringify(sheets[0].data.plan)));
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+});
+
+test('boceto: anotar solo la escena 2 conserva las demás y exige aprobar la hoja nueva', async () => {
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const before = ctx.store.getItem(item.id)!.spec!;
+  const review = (body: object) => app.request(`/api/items/${item.id}/sketch`, {
+    method: 'POST', headers, body: JSON.stringify({ id: before.sketch!.id, ...body }),
+  });
+  assert.equal((await review({ annotations: [{ target: 5, text: 'No existe' }] })).status, 400);
+  assert.equal((await review({ annotations: [{ target: 2, text: 'Cambia IA' }] })).status, 200);
+  await ctx.queue.work();
+  assert.equal(sheets.length, 2);
+  assert.equal(compositions.length, 0);
+  const [first, second] = sheets.map(sheet => sheet.data.plan!.elements);
+  assert.equal(second[1].text, 'Nuevo');
+  for (const i of [0, 2, 3]) assert.deepEqual(second[i], first[i]);
+  assert.equal(sheets[1].data.footage?.start, sheets[0].data.footage?.start);
+  assert.equal((await review({ approve: true })).status, 409);
+  assert.ok(ctx.store.listEvents(item.id).some(e => e.kind === 'anotacion-boceto' && e.detail.includes('Escena 2: Cambia IA')));
+
+  // La hoja nueva se aprueba y el render final usa exactamente su plan.
+  const next = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: next.id, approve: true }) });
+  await ctx.queue.work();
+  assert.deepEqual(compositions[0].data.plan, JSON.parse(JSON.stringify(sheets[1].data.plan)));
+  assert.equal(ctx.store.getItem(item.id)?.spec?.edit?.graphics[1].text, 'Nuevo');
+});
+
+test('boceto: si el render final falla, reintentar reanuda la hoja aprobada y el historial la registra', async () => {
+  let failing = true;
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {
+    compose: async job => {
+      if (!job.scenes && failing) throw new FinalError('HyperFrames se cayó');
+      return { frames: job.frames };
+    },
+  }, footagePlan, false);
+  const first = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: first.id, approve: true }) });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+
+  // Reintentar desde el error renderiza exactamente lo aprobado, sin otra hoja ni otro plan.
+  failing = false;
+  lifecycle.requestRun(ctx, 'produce', item.id);
+  await ctx.queue.work();
+  const done = ctx.store.getItem(item.id)!;
+  assert.equal(done.status, 'revision');
+  assert.equal(sheets.length, 1);
+  assert.deepEqual(compositions.at(-1)?.data.plan, JSON.parse(JSON.stringify(sheets[0].data.plan)));
+  assert.equal(done.spec?.sketch, undefined);
+  const kinds = ctx.store.listEvents(item.id).map(e => e.kind);
+  assert.ok(['boceto', 'aprobacion-boceto', 'propuesta'].every(kind => kinds.includes(kind)));
+});
+
+test('boceto: volver a preproducción descarta la hoja aprobada y pide una nueva', async () => {
+  let failing = true;
+  const { ctx, item, app, headers, sheets, compositions } = await recordedReel(() => placed, undefined, '', undefined, {
+    compose: async job => {
+      if (!job.scenes && failing) throw new FinalError('HyperFrames se cayó');
+      return { frames: job.frames };
+    },
+  }, footagePlan, false);
+  const first = ctx.store.getItem(item.id)!.spec!.sketch!;
+  await app.request(`/api/items/${item.id}/sketch`, { method: 'POST', headers, body: JSON.stringify({ id: first.id, approve: true }) });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'error');
+
+  failing = false;
+  lifecycle.edit(ctx, item.id, { status: 'preproduccion' });
+  assert.equal(ctx.store.getItem(item.id)?.spec?.sketch, undefined);
+  lifecycle.approve(ctx, item.id);
+  await ctx.queue.work();
+  const again = ctx.store.getItem(item.id)!;
+  assert.equal(again.status, 'produciendo');
+  assert.equal(sheets.length, 2);
+  assert.notEqual(again.spec?.sketch?.id, first.id);
+  assert.equal(compositions.length, 1, 'solo el render que falló');
+});
+
+test('boceto real: cada escena es el fotograma del video con la composición, la zona segura y su número', async t => {
+  const shell = headlessShell();
+  if (!shell || spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg y el headless shell');
+  const { ctx, sheets } = await recordedReel(() => placed, undefined, '', undefined, {}, footagePlan, false);
+  const footage = join(ctx.config.dataDir, 'rojo.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=1080x1920:r=25:d=20', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', footage]);
+  const result = await videoComposer({ ...ctx.config, headlessShellPath: shell })({ ...sheets[0], footage });
+  assert.ok('frames' in result, JSON.stringify(result));
+  assert.equal(result.frames.length, 4);
+  assert.equal(result.faces?.length, 4);
+  const pixel = (file: string, x: number, y: number) => [...execFileSync('ffmpeg', [
+    '-loglevel', 'error', '-i', file, '-vf', `format=rgb24,crop=2:2:${x}:${y}`, '-frames:v', '1', '-f', 'rawvideo', '-',
+  ])].slice(0, 3);
+  const { left } = sheets[0].data.plan!.safe;
+  for (const frame of result.frames) {
+    assert.ok(existsSync(frame));
+    // Fuera de la zona segura se ve el video; su borde lleva la guía.
+    const [r, g, b] = pixel(frame, 20, 960);
+    assert.ok(r > 180 && g < 80 && b < 80, `video ${[r, g, b]}`);
+    const [gr, gg, gb] = pixel(frame, left - 2, 960);
+    assert.ok(gg > 180 && gb > 130 && gr < gg - 60, `guía ${[gr, gg, gb]}`);
+  }
+});
+
+test('personajes del reel grabado: tamaño mínimo y protagonista distinto de las últimas piezas, como en el motion', () => {
+  const { ctx } = setup(async () => null);
+  const before = ctx.store.createItem({ title: 'Anterior', format: 'reel', service: 'One' });
+  const hero = { kind: 'peep', src: 'peep-bust-2', x: 800, y: 1100, from: 3, to: 6 };
+  ctx.store.updateItem(before.id, { spec: { template: 'componentes.html', slides: [], script: '', rules: [], edit: { ...footagePlan, graphics: [hero] } } as Spec });
+  const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One', cta: 'Diagnóstico' });
+  const { check, prompt } = productionRequest(ctx, 'productor', item, { duration: 20, words: transcript });
+  const cta = { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 };
+  const problems = (change: object) => check({ ...footagePlan, graphics: [cta, { ...hero, ...change }] }).join(' ');
+  assert.match(problems({}), /protagonista peep-bust-2 se repite en las últimas 5 piezas/);
+  assert.match(problems({ src: 'peep-standing-2', h: 300 }), /personaje debe medir al menos 470 px/);
+  assert.equal(problems({ src: 'peep-standing-2' }), '');
+  assert.match(prompt, /Personajes de al menos 470 px\. El primero en pantalla es protagonista\. Evita los de las últimas 5 piezas: peep-bust-2/);
+});
+
+test('ubicación pendiente: si el CTA o el logo no tienen posición fija segura, el aviso los nombra y dice que se pierde el logo', async () => {
+  const near = (x: number, y: number): FaceAt => ({
+    box: { x: x - 60, y: y - 60, w: 120, h: 120 },
+    points: [{ x, y }, { x: x + 5, y }, { x, y: y + 5 }, { x: x + 5, y: y + 5 }, { x: x - 5, y }, { x, y: y - 5 }],
+  });
+  const plan = { ...footagePlan, graphics: [
+    { kind: 'lockup', x: 230, y: 340, from: 0, to: 2 },
+    { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 },
+  ] };
+  const { ctx, item, compositions } = await recordedReel(
+    () => ({ seen: false, boxes: [], problems: '' }), () => [near(230, 340), near(540, 1290)], '', undefined, {}, plan,
+  );
+  const reel = ctx.store.getItem(item.id);
+  assert.equal(reel?.status, 'revision');
+  assert.deepEqual(compositions[0].data.plan?.elements, []);
+  assert.deepEqual(eventsOf(ctx, item.id, 'aviso').sort(), [
+    `Gráficos omitidos: grafico-1 (lockup) y grafico-2 (cta «Escribe LISTA») no tienen una posición fija segura; el video queda sin el logo.`,
+    'Ubicación pendiente: el agente no pudo ver los frames; los textos quedan en sus posiciones fijas.',
+  ]);
 });

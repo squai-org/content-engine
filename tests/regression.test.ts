@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
-import { DEFAULT_TAXONOMY, normalizeNewItem } from '../src/server/domain.ts';
+import { normalizeNewItem } from '../src/server/domain.ts';
+import { SQUAI_TAXONOMY } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import {
   compareRuns,
   type Fixture,
@@ -19,7 +20,7 @@ const workspace = () => fixtureWorkspace(mkdtempSync(join(tmpdir(), 'ce-reg-')))
 const base = { origen: 'reconstruida' as const, pillar: 'Anti-humo', service: 'One', funnel: 'TOFU', cta: 'Lista de espera' };
 const carrusel: Fixture = { ...base, id: 'carrusel-a', title: 'Qué delegar a un agente', message: 'Tres tareas.', format: 'carrusel' };
 const post: Fixture = { ...base, id: 'post-a', title: 'La IA no piensa por ti', message: 'Tesis.', format: 'post' };
-const reel: Fixture = { ...base, id: 'reel-a', title: 'Qué es un agente', message: 'Explicación.', format: 'reel' };
+const reel: Fixture = { ...base, id: 'reel-a', title: 'Qué es un agente', message: 'Explicación.', format: 'motion' };
 const grabado: Fixture = {
   ...base,
   id: 'reel-grabado-a',
@@ -32,14 +33,11 @@ const grabado: Fixture = {
 const goodPlan = {
   copies: copies('Tesis directa.'),
   cta_word: 'AGENTE',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Hoy les cuento qué es un agente',
   trim: { start: 0, end: 5 },
   fixes: [],
-  emphasis: [3],
-  hook: 'Qué es un [[agente]]',
-  cta: 'Escríbenos',
-  moments: [{ word: 3, seconds: 2, kind: 'keyword', text: 'Agente' }],
+  graphics: [{ kind: 'tag', text: 'Qué es un [[agente]]', x: 540, y: 500, from: 0, to: 2 }],
 };
 
 /** Executor medido falso: responde según la pieza y avanza el reloj por la "duración" de cada corrida. */
@@ -57,16 +55,16 @@ function fakeRun(answers: Record<string, unknown>, tick: { now: number }, costUs
   return { run, seen };
 }
 
-test('las piezas de regresión cubren carrusel, post, reel y reel con video grabado', () => {
+test('las piezas de regresión cubren carrusel, post, motion y reel con video grabado', () => {
   const fixtures = loadFixtures();
   assert.ok(fixtures.length >= 8 && fixtures.length <= 12, `hay ${fixtures.length} fixtures`);
   assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
   for (const fixture of fixtures) {
-    assert.equal(normalizeNewItem(fixture, DEFAULT_TAXONOMY).ok, true, fixture.id);
+    assert.equal(normalizeNewItem(fixture, SQUAI_TAXONOMY).ok, true, fixture.id);
     assert.ok(fixture.origen, fixture.id);
   }
   const kinds = new Set(fixtures.map((fixture) => `${fixture.format}${fixture.transcript ? '+video' : ''}`));
-  for (const kind of ['carrusel', 'post', 'reel', 'reel+video']) assert.ok(kinds.has(kind), kind);
+  for (const kind of ['carrusel', 'post', 'motion', 'reel+video']) assert.ok(kinds.has(kind), kind);
   assert.ok(fixtures.some((fixture) => fixture.agent === 'revisor'), 'una fixture del revisor');
   assert.ok(fixtures.filter((fixture) => fixture.transcript).every((fixture) => fixture.format === 'reel'));
 });
@@ -79,7 +77,7 @@ test('el reporte de una pieza trae sus incumplimientos, costo y duración', asyn
   assert.equal(result.label, 'antes');
   assert.deepEqual(
     { id: piece.id, violations: piece.violations, costUsd: piece.costUsd, durationMs: piece.durationMs, error: piece.error },
-    { id: 'post-a', violations: ['Un post o story necesita exactamente una lámina.'], costUsd: 0.05, durationMs: 2000, error: null },
+    { id: 'post-a', violations: ['Un post necesita exactamente una lámina.'], costUsd: 0.05, durationMs: 2000, error: null },
   );
   // El agente real recibe lo mismo que en producción: el prompt de la pieza más el contrato.
   assert.match(seen[0].prompt, /La IA no piensa por ti/);
@@ -107,11 +105,11 @@ test('el reporte lista las reglas del código que incumple la propuesta', async 
 
 test('un reel con video grabado recibe la transcripción y se revisa su plan de edición', async () => {
   const tick = { now: 0 };
-  const { run, seen } = fakeRun({ 'Mi primer agente': { ...goodPlan, hook: '' } }, tick);
+  const { run, seen } = fakeRun({ 'Mi primer agente': { ...goodPlan, graphics: [{ ...goodPlan.graphics[0], text: '' }] } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [grabado], workspace: workspace(), run, clock: () => tick.now });
   assert.match(seen[0].prompt, /\n0\t1\.00\tHoy\n/);
-  assert.match(seen[0].prompt, /edicion-video/);
-  assert.deepEqual(result.pieces[0].violations, ['Falta hook: el título que abre el video.']);
+  assert.match(seen[0].prompt, /graficos-sobre-video/);
+  assert.deepEqual(result.pieces[0].violations, ['El gráfico 1 (tag): «text» es un texto.']);
 });
 
 test('un plan de edición que cumple no deja incumplimientos', async () => {
@@ -183,7 +181,7 @@ test('comparar marca las piezas que solo están en una corrida', async () => {
 test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
   const tick = { now: 0 };
   const withFigure = { ...proposal, copies: copies('Delegar bien ahorra un 37 % del tiempo.') };
-  const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, cta: 'Ahorra 8 horas' } }, tick);
+  const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, graphics: [{ ...goodPlan.graphics[0], text: 'Ahorra 8 horas' }] } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, grabado], workspace: workspace(), run, clock: () => tick.now });
   assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);
   assert.match(result.pieces[1].violations.join('\n'), /Cifras sin respaldo[^\n]*"8 horas"/);
@@ -221,4 +219,20 @@ test('con un store, los prompts del set de regresión llevan los aprendizajes ap
   const store = { listLearnings: () => [approved] } as unknown as Parameters<typeof runRegression>[0]['store'];
   await runRegression({ label: 'x', fixtures: [post], workspace: workspace(), run, store, clock: () => tick.now });
   assert.match(seen[0].prompt, /Nunca abras con una pregunta retórica\./);
+});
+
+test('el set de regresión usa los valores del sistema de video de squai: el límite del gancho y el ritmo de la transcripción', async () => {
+  const tick = { now: 0 };
+  const files = workspace();
+  const squai = files.profile('squai');
+  const video = squai.read('bases', 'sistema-de-video.md') ?? '';
+  const edited = video
+    .replace(/^guion\.palabras_maximas_del_gancho:.*$/m, 'guion.palabras_maximas_del_gancho: 4')
+    .replace(/^guion\.palabras_por_segundo:.*$/m, 'guion.palabras_por_segundo: 4');
+  squai.write('bases', 'sistema-de-video.md', edited, 'archivos');
+  const { run, seen } = fakeRun({ 'Qué es un agente': reelProposal, 'Mi primer agente': goodPlan }, tick);
+  const result = await runRegression({ label: 'x', fixtures: [reel, grabado], workspace: files, run, clock: () => tick.now });
+  assert.ok(result.pieces[0].violations.includes('El beat 1 (gancho) tiene 5 palabras; el gancho admite máximo 4.'));
+  // La transcripción del video grabado avanza al mismo ritmo: una palabra cada cuarto de segundo con 4 por segundo.
+  assert.match(seen[1].prompt, /\n0\t1\.00\tHoy\n1\t1\.25\tles\n/);
 });

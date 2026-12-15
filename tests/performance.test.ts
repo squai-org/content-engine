@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { type InsightsView, type Item, type MediaInsight, performanceOf, type PublishedLink } from '../src/server/domain.ts';
+import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { login, proposal, setup } from './support.ts';
 
 const NOW = new Date('2026-11-30T12:00:00Z');
@@ -65,7 +66,7 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
     metrics('https://instagram.com/p/vieja', { saved: 90, timestamp: '2026-10-01T12:00:00+0000' }),
     metrics('https://instagram.com/p/ajena', { saved: 90 }),
   ];
-  const performance = performanceOf(items, links, media, NOW);
+  const performance = performanceOf(items, links, media, NOW, INITIAL_PLANNING);
 
   assert.equal(performance.days, 28);
   assert.equal(performance.pieces, 8);
@@ -110,12 +111,12 @@ test('rendimiento reciente: ranking por (guardados + compartidos) / alcance, agr
 test('rendimiento reciente: sin aviso de muestra chica desde 10 piezas, y sin piezas no hay ranking', () => {
   const titles = Array.from({ length: 10 }, (_, index) => `p${index}`);
   const { items, links } = pieces(titles.map((title) => ({ title })));
-  const enough = performanceOf(items, links, titles.map((title) => metrics(`https://instagram.com/p/${title}`, {})), NOW);
+  const enough = performanceOf(items, links, titles.map((title) => metrics(`https://instagram.com/p/${title}`, {})), NOW, INITIAL_PLANNING);
   assert.equal(enough.pieces, 10);
   assert.equal(enough.warning, '');
   assert.equal(enough.best.length + enough.worst.length, 10);
 
-  const empty = performanceOf(items, links, [], NOW);
+  const empty = performanceOf(items, links, [], NOW, INITIAL_PLANNING);
   assert.equal(empty.pieces, 0);
   assert.deepEqual([empty.best, empty.worst, empty.groups.hook], [[], [], []]);
   assert.deepEqual(empty.conversions, { total: 0, pieces: 0 });
@@ -131,7 +132,7 @@ test('api: Analítica entrega el mismo rendimiento reciente que lee el planner',
   instagram.connected = true;
   instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', { saved: 4, shares: 4, reach: 80 })] };
   const body = (await (await app.request('/api/insights?refresh=1', { headers })).json()) as InsightsView;
-  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW));
+  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW, ctx.store.getPlanning()));
   assert.deepEqual(
     body.performance.best.map((piece) => [piece.title, piece.rate]),
     [['p', 0.1]],

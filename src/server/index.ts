@@ -15,6 +15,8 @@ import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
+import { applyWorkspaceUpdates } from './workspace-updates.ts';
+import { WORKSPACE_UPDATES } from './workspace-updates/index.ts';
 
 const config = loadConfig();
 mkdirSync(mediaFolder(config).root, { recursive: true });
@@ -44,6 +46,7 @@ const ctx = createContext({
   log,
 });
 
+applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));
 serve({ fetch: createApp(ctx).fetch, port: config.port, hostname: config.host });
 console.log(`content-engine en ${config.publicUrl}`);

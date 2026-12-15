@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -85,7 +85,7 @@ test('un workspace existente se migra al perfil squai al arrancar: conserva cont
   assert.doesNotMatch(after[`${SQUAI}/skills/post-foto-squai/SKILL.md`], /\.claude\/skills\/post-foto-squai/);
 
   // Archivos muestra lo mismo que antes, con el historial de cada archivo movido.
-  assert.deepEqual(workspace.list('bases'), ['estrategia.md', 'ficha.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
+  assert.deepEqual(workspace.list('bases'), ['estrategia.md', 'ficha.md', 'icp.md', 'personajes.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
   assert.deepEqual(workspace.list('servicios'), ['grow.md', 'learn.md', 'one.md']);
   assert.ok(workspace.list('templates').includes('editorial.html'));
   assert.ok(workspace.list('skills').includes('carrusel-squai'));
@@ -125,15 +125,17 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     `${SQUAI}/estrategia.md`,
     `${SQUAI}/ficha.md`,
     `${SQUAI}/icp.md`,
+    `${SQUAI}/personajes.md`,
     `${SQUAI}/research.md`,
     `${SQUAI}/sistema-de-diseno.md`,
     `${SQUAI}/sistema-de-video.md`,
+    `${SQUAI}/templates/componentes.html`,
     `${SQUAI}/templates/reel-marco.html`,
     `${SQUAI}/voz-y-tono.md`,
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);
-  assert.ok(workspace.templatesFor({ format: 'reel' }).some((template) => template.name === 'reel-marco.html'));
+  assert.deepEqual(workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
 });
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {
@@ -154,9 +156,28 @@ test('una base con la columna avatar en perfiles la pierde al arrancar: la foto 
   assert.deepEqual(columns, ['id', 'name', 'type']);
 });
 
+test('la migración solo agrega las marcas de palabra a las CTA existentes de cada perfil', () => {
+  const { ctx } = setup(async () => proposal);
+  const root = ctx.workspace.root;
+  const dir = join(root, 'bases/perfiles/acme');
+  mkdirSync(dir, { recursive: true });
+  const saved = { pillars: ['Logística'], ctas: ['Cotizar', 'Consultar'] };
+  writeFileSync(join(dir, 'taxonomia.json'), JSON.stringify(saved));
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: [] }, 'archivos');
+
+  const migrated = createWorkspace(root);
+  assert.deepEqual(migrated.storedTaxonomy('acme'), { ...saved, ctasWithWord: ['Cotizar', 'Consultar'] });
+  assert.deepEqual(migrated.storedTaxonomy()?.ctasWithWord, []);
+  const before = snapshot(root);
+  createWorkspace(root);
+  assert.deepEqual(snapshot(root), before);
+});
+
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
   const { ctx } = setup(async () => proposal);
   const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };
+  // La versión anterior guardaba la taxonomía en la base y no tenía archivo.
+  rmSync(join(ctx.workspace.root, SQUAI, 'taxonomia.json'));
   ctx.store.setSetting('taxonomy', saved);
   const { queue: _, ...parts } = ctx;
 

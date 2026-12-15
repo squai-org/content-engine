@@ -1,11 +1,16 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
+import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
+import { mp4Index } from './mp4.ts';
+import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
 import {
   buildCompositionHtml,
   type Composer,
@@ -17,7 +22,6 @@ import {
   markFrames,
   verifyComposition,
   withoutNetwork,
-  VIDEO_FPS,
 } from './render.ts';
 
 const PHOTO_HOST = 'images.pexels.com';
@@ -128,7 +132,6 @@ function hyperframesCli(): string {
 }
 
 const HYPERFRAMES_ENV = { HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_SKIP_SKILLS: '1' };
-const MAX_FOOTAGE_SECONDS = 180;
 
 /** El Chromium sin interfaz que usan HyperFrames y las marcas de los frames: el de la config o el de Playwright. */
 function headlessShell(config: Config): string | undefined {
@@ -138,20 +141,69 @@ function headlessShell(config: Config): string | undefined {
   );
 }
 
+const execute = promisify(execFile);
+
+async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
+  const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
+  try {
+    const { stdout } = await execute(ffprobe, ['-v', 'error', ...entries, path], { signal, windowsHide: true });
+    return stdout.trim();
+  } catch (error) {
+    signal?.throwIfAborted();
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Falta ffprobe junto a ffmpeg en el servidor.');
+    throw new Error(`No pude verificar el video: ${(error as Error).message.slice(-400)}`);
+  }
+}
+
+/** La duración en segundos de un archivo ya normalizado, según ffmpeg. */
+async function measure(config: Config, path: string, what: string, signal?: AbortSignal): Promise<number> {
+  const probe = await run(config.ffmpegPath, ['-hide_banner', '-i', path], { signal });
+  const time = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(probe.output);
+  if (!time) throw new Error(`No pude medir la duración del ${what}.`);
+  return Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+}
+
 export function mediaTools(config: Config): MediaTools {
+  const frameRate = (path: string, signal?: AbortSignal) =>
+    probe(config, path, ['-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0'], signal);
   return {
+    frameRate,
+
+    async inspectVideo(path) {
+      const { size: bytes } = await stat(path);
+      if (bytes > MAX_VIDEO_BYTES) throw new Error('El video debe pesar hasta 300 MB.');
+      const { faststart, audioBitrate, videoMaxBitrate } = await mp4Index(path, bytes);
+      const data = await probe(config, path, [
+        '-show_entries', 'stream=codec_type,codec_name,profile,width,height,pix_fmt,avg_frame_rate,bit_rate,sample_rate',
+        '-of', 'json',
+      ]);
+      const { streams } = JSON.parse(data) as { streams: Record<string, string | number>[] };
+      const video = streams.find((stream) => stream.codec_type === 'video');
+      const audio = streams.find((stream) => stream.codec_type === 'audio');
+      if (!video) throw new Error('El MP4 no tiene pista de video.');
+      if (!audio) throw new Error('El MP4 no tiene audio AAC.');
+      return {
+        bytes, faststart,
+        width: Number(video.width), height: Number(video.height),
+        codec: String(video.codec_name), profile: String(video.profile), pixelFormat: String(video.pix_fmt),
+        fps: fpsNumber(String(video.avg_frame_rate)), bitrate: Math.max(Number(video.bit_rate), videoMaxBitrate ?? 0),
+        audioCodec: String(audio.codec_name), sampleRate: Number(audio.sample_rate),
+        audioBitrate: audioBitrate ?? Number(audio.bit_rate),
+      };
+    },
+
     async normalize(source, target, signal) {
       mkdirSync(dirname(target), { recursive: true });
+      const fps = outputRate(await frameRate(source, signal));
       const result = await run(
         config.ffmpegPath,
         [
           '-y', '-hide_banner',
           '-i', source,
-          '-t', String(MAX_FOOTAGE_SECONDS),
           '-map', '0:v:0', '-map', '0:a:0?',
-          '-vf', 'scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30',
-          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', '30',
-          '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+          '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${fps}`,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-g', String(Math.round(fpsNumber(fps))),
+          '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2',
           '-movflags', '+faststart',
           target,
         ],
@@ -163,10 +215,32 @@ export function mediaTools(config: Config): MediaTools {
       if (result.code !== 0 || !existsSync(target)) {
         throw new Error(`No pude leer el video subido: ${result.output.trim().slice(-400)}`);
       }
-      const probe = await run(config.ffmpegPath, ['-hide_banner', '-i', target], { signal });
-      const time = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(probe.output);
-      if (!time) throw new Error('No pude medir la duración del video.');
-      return Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+      return measure(config, target, 'video', signal);
+    },
+
+    // Voz sola, en AAC: sin graves de ruido, con reducción de ruido leve y el volumen nivelado a la mezcla del perfil.
+    async normalizeVoice(source, target, levels, signal) {
+      mkdirSync(dirname(target), { recursive: true });
+      const result = await run(
+        config.ffmpegPath,
+        [
+          '-y', '-hide_banner',
+          '-i', source,
+          '-map', '0:a:0', '-vn',
+          '-af', `highpass=f=${levels.highpass},afftdn=nr=10:nf=-40,loudnorm=I=${levels.lufs}:TP=${levels.peakDb}:LRA=11`,
+          '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '1',
+          '-movflags', '+faststart',
+          target,
+        ],
+        { signal },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') throw new Error('Falta ffmpeg en el servidor. Instálalo o define FFMPEG_PATH.');
+        throw error;
+      });
+      if (result.code !== 0 || !existsSync(target)) {
+        throw new Error(`No pude leer la voz en off subida: ${result.output.trim().slice(-400)}`);
+      }
+      return measure(config, target, 'audio', signal);
     },
 
     async transcribe(path, signal) {
@@ -199,7 +273,7 @@ export function mediaTools(config: Config): MediaTools {
     },
 
     // ffmpeg saca cada frame del video ya normalizado (1080×1920); en Chromium, MediaPipe detecta las caras y se dibujan las marcas.
-    async frames(video, instants, folder, signal) {
+    async frames(video, instants, folder, zone, signal) {
       const raw = join(folder, 'crudos');
       mkdirSync(raw, { recursive: true });
       const frames = instants.map((instant, index) => ({
@@ -223,7 +297,7 @@ export function mediaTools(config: Config): MediaTools {
             throw new Error(`No pude sacar el frame de ${frame.at} s: ${result.output.trim().slice(-400) || result.code}`);
           }
         }
-        const faces = await markFrames(headlessShell(config), frames);
+        const faces = await markFrames(headlessShell(config), frames, zone);
         signal?.throwIfAborted();
         return frames.map(({ source: _source, ...frame }, index) => ({ ...frame, faces: faces[index] ?? [] }));
       } finally {
@@ -233,23 +307,94 @@ export function mediaTools(config: Config): MediaTools {
   };
 }
 
-async function ensureAudio(ffmpeg: string, path: string, signal?: AbortSignal): Promise<void> {
-  const probe = await run(ffmpeg, ['-hide_banner', '-i', path], { signal });
-  if (/Stream #\d+:\d+.*Audio:/.test(probe.output)) return;
-  const silent = `${path}.audio.mp4`;
+const amplitude = (db: number) => 10 ** (db / 20);
+const meter = 'ebur128=peak=sample:framelog=verbose';
+
+/** Agrupa palabras cercanas y deja que la cama se recupere en cada pausa larga y al cierre. */
+function envelope(job: CompositionJob, mix: AudioMix) {
+  const spans: { start: number; end: number }[] = [];
+  for (const { start, end } of job.data.edit?.words ?? []) {
+    const last = spans.at(-1);
+    if (last && start - last.end <= mix.pause) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
+  const speech = spans.map(({ start, end }) =>
+    `clip(min(1+(t-${start})/${mix.attack},1+(${end}-t)/${mix.release}),0,1)`);
+  return speech.length ? `volume='1-(1-${amplitude(mix.duckDb)})*min(1,${speech.join('+')})':eval=frame` : 'anull';
+}
+
+function levels(output: string) {
+  const summary = output.split('Summary:').at(-1)!;
+  const lufs = Number(/I:\s+(-?[\d.]+) LUFS/.exec(summary)?.[1]);
+  const peak = Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(summary)?.[1]);
+  if (!Number.isFinite(lufs) || !Number.isFinite(peak)) throw new Error('No se pudo medir la mezcla o el audio está en silencio.');
+  return { lufs, peak };
+}
+
+/** Una pista por entrada, también cuando se superponen. Normaliza sobre PCM y verifica el AAC decodificado. */
+async function mixVideo(config: Config, picture: string, job: CompositionJob, voice: string[], mix: AudioMix) {
+  const { duration } = job.data;
+  const temp = join(config.dataDir, 'cache', 'mezcla', randomUUID());
+  mkdirSync(temp, { recursive: true });
+  const pcm = join(temp, 'mezcla.wav');
+  const ffmpeg = async (...args: string[]) => {
+    const result = await run(config.ffmpegPath, ['-hide_banner', '-nostats', '-y', ...args], { signal: job.signal });
+    if (result.code !== 0) throw new Error(`Falló la mezcla de audio: ${result.output.slice(-800)}`);
+    return result.output;
+  };
+  try {
+    const format = 'aformat=sample_rates=48000:channel_layouts=stereo';
+    const inputs = [...voice, '-stream_loop', '-1', '-i', mix.music];
+    const filters = [
+      `[0:a:0]${format},highpass=f=${mix.highpass},apad,atrim=duration=${duration}[voice]`,
+      `[1:a:0]${format},atrim=duration=${duration},volume=${mix.bedDb}dB,${envelope(job, mix)},` +
+        `afade=t=in:d=${Math.min(duration, mix.fadeIn)},afade=t=out:st=${Math.max(0, duration - mix.fadeOut)}:d=${Math.min(duration, mix.fadeOut)}[bed]`,
+    ];
+    const tracks = ['[voice]', '[bed]'];
+    mix.effects.forEach(({ path, at }, i) => {
+      inputs.push('-i', path);
+      tracks.push(`[fx${i}]`);
+      filters.push(`[${i + 2}:a:0]${format},volume=${mix.effectDb}dB,adelay=${Math.round(at * 48000)}S:all=1[fx${i}]`);
+    });
+    filters.push(`${tracks.join('')}amix=inputs=${tracks.length}:duration=first:normalize=0,${meter}[mix]`);
+    const raw = levels(await ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_f32le', pcm));
+    let gain = mix.lufs - raw.lufs;
+    let ceiling = mix.peakDb;
+    for (let attempt = 0; ; attempt++) {
+      await ffmpeg('-i', picture, '-i', pcm, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+        '-af', `volume=${gain}dB,alimiter=limit=${amplitude(ceiling)}:level=false:latency=true,apad`,
+        '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE), '-movflags', '+faststart', job.path);
+      const { lufs, peak } = levels(await ffmpeg('-i', job.path, '-vn', '-af', meter, '-f', 'null', '-'));
+      if (Math.abs(lufs - mix.lufs) <= 1 && peak <= mix.peakDb) return;
+      if (attempt >= 3) throw new Error(`Mezcla fuera del objetivo del perfil: ${lufs} LUFS, pico ${peak} dBFS.`);
+      // El AAC puede aumentar los picos. Compensa el exceso medido y el redondeo del medidor.
+      if (peak > mix.peakDb) ceiling -= peak - mix.peakDb + 0.2;
+      gain += mix.lufs - lufs;
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
+/** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan; la voz en off, al inicio. */
+async function muxVideo(config: Config, picture: string, job: CompositionJob) {
+  const source = job.footage ?? job.voice ?? picture;
+  const audio = await probe(config, source, ['-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0'], job.signal);
+  const input = audio
+    ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]
+    : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
+  if (job.mix) return mixVideo(config, picture, job, input, job.mix);
   const mixed = await run(
-    ffmpeg,
+    config.ffmpegPath,
     [
-      '-y', '-loglevel', 'error',
-      '-i', path,
-      '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-      '-shortest', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
-      silent,
+      '-y', '-loglevel', 'error', '-i', picture, ...input,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
+      '-af', 'apad', '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE),
+      '-movflags', '+faststart', job.path,
     ],
-    { signal },
+    { signal: job.signal },
   );
   if (mixed.code !== 0) throw new Error(`ffmpeg falló: ${mixed.output.trim()}`);
-  renameSync(silent, path);
 }
 
 export function videoComposer(config: Config): Composer {
@@ -263,25 +408,39 @@ export function videoComposer(config: Config): Composer {
       copyFileSync(gsapPath(), join(project, 'gsap.min.js'));
       const data = { ...job.data };
       if (job.footage && data.footage) {
-        symlinkSync(job.footage, join(project, 'footage.mp4'));
+        const attach = process.platform === 'win32' ? copyFileSync : symlinkSync;
+        attach(job.footage, join(project, 'footage.mp4'));
         data.footage = { ...data.footage, src: 'footage.mp4' };
       }
       const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
+      // El audio del material se incorpora directamente en muxVideo, sin pasar por el AAC de HyperFrames.
+      const html = job.footage ? page.replace(/<video\b(?=[^>]*\bsrc=["']footage\.mp4["'])/gi, '<video muted') : page;
       writeFileSync(
         join(project, 'index.html'),
-        localGsap(job.composition === undefined ? page : withoutNetwork(page), '<script src="gsap.min.js"></script>'),
+        localGsap(job.composition === undefined ? html : withoutNetwork(html), '<script src="gsap.min.js"></script>'),
       );
+      const picture = join(project, 'picture.mp4');
+      // Reservar espacio para el búfer VBR, el audio y las tablas del MP4, también en videos largos.
+      const budget = Math.floor(MAX_VIDEO_BYTES * 8 * 0.98 / (job.data.duration + 1) - AUDIO_BITRATE);
+      const cap = String(Math.min(MAX_VIDEO_BITRATE, budget));
       const result = await run(
         process.execPath,
-        [hyperframesCli(), 'render', project, '-o', job.path, '--fps', String(VIDEO_FPS), '--workers', String(WORKERS), '--quiet'],
+        [
+          hyperframesCli(), 'render', project, '-o', picture, '--fps', job.fps,
+          '--resolution', 'portrait', '--sdr', '--chroma-subsampling', '420',
+          '--crf', '18', '--max-bitrate', cap, '--buffer-size', cap,
+          '--workers', String(WORKERS), '--quiet',
+        ],
         {
           signal: job.signal,
           env: { ...process.env, ...HYPERFRAMES_ENV, ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}) },
         },
       );
-      if (result.code !== 0 || !existsSync(job.path)) {
+      if (result.code !== 0 || !existsSync(picture)) {
         throw new Error(`HyperFrames no pudo renderizar: ${result.output.trim().slice(-600) || result.code}`);
       }
+      await muxVideo(config, picture, job);
+      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
@@ -289,6 +448,25 @@ export function videoComposer(config: Config): Composer {
 
   return async (job) => {
     mkdirSync(dirname(job.path), { recursive: true });
+    if (job.scenes) {
+      // El navegador dibuja el plan. FFmpeg aporta solo los fotogramas pedidos, sin depender del códec de Chromium.
+      const html = buildCompositionHtml(job.template, job.tokens, job.data, job.composition);
+      const page = localGsap(withoutNetwork(html), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+      return verifyComposition(shell, page, job, async at => {
+        if (!job.footage) return '';
+        const { stdout } = await execute(config.ffmpegPath, [
+          '-loglevel', 'error', '-ss', String(at + (job.data.footage?.start ?? 0)), '-i', job.footage,
+          '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-',
+        ], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, signal: job.signal, windowsHide: true });
+        if (!stdout.length) throw new Error(`No se pudo capturar la escena en ${at} s.`);
+        return 'data:image/png;base64,' + stdout.toString('base64');
+      });
+    }
+    if (job.picture) {
+      await muxVideo(config, job.picture, job);
+      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
+      return { frames: [] };
+    }
     // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
     if (job.composition !== undefined) {
       const page = localGsap(
@@ -300,7 +478,6 @@ export function videoComposer(config: Config): Composer {
       if ('errors' in verified) return verified;
     }
     await hyperframes(job);
-    await ensureAudio(config.ffmpegPath, job.path, job.signal);
     return { frames: job.composition !== undefined ? job.frames : [] };
   };
 }

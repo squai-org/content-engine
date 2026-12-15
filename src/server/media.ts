@@ -35,6 +35,7 @@ type CachedTranscript = { duration: number; words: Words | null };
 
 const FOOTAGE = 'material';
 const BACKDROP = `${FOOTAGE}-foto`;
+const VOICE = `${FOOTAGE}-voz`;
 const isJpeg = (head: Buffer) => head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
 /** Foto de fondo admitida: por extensión, su tipo y la firma que tienen los primeros bytes de ese formato. */
 const BACKDROP_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
@@ -70,8 +71,51 @@ function startOf(file: string): Buffer {
     closeSync(descriptor);
   }
 }
+/** Audio admitido en la biblioteca de sonidos: por extensión, su tipo y la firma de los primeros bytes. */
+const AUDIO_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
+  '.mp3': {
+    mime: 'audio/mpeg',
+    matches: (head) => head.subarray(0, 3).toString() === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0),
+  },
+  '.wav': {
+    mime: 'audio/wav',
+    matches: (head) => head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8, 12).toString() === 'WAVE',
+  },
+  '.m4a': { mime: 'audio/mp4', matches: (head) => head.subarray(4, 8).toString() === 'ftyp' },
+  '.ogg': { mime: 'audio/ogg', matches: (head) => head.subarray(0, 4).toString() === 'OggS' },
+  '.aac': { mime: 'audio/aac', matches: (head) => head[0] === 0xff && (head[1] & 0xf6) === 0xf0 },
+  '.flac': { mime: 'audio/flac', matches: (head) => head.subarray(0, 4).toString() === 'fLaC' },
+};
+export const AUDIO_EXTENSIONS = Object.keys(AUDIO_TYPES);
+export const AUDIO_MIME = Object.fromEntries(Object.entries(AUDIO_TYPES).map(([extension, { mime }]) => [extension, mime]));
+const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
+const MUSIC = '_musica';
+
 const SAMPLES = '_muestras';
 const KEEP_SAMPLES = 6;
+
+/**
+ * Recibe una subida en un temporal `<base>-<uuid>.incoming` (dos subidas a la vez no se pisan), con
+ * tope de tamaño y la revisión de sus primeros bytes. Si algo falla, no queda nada en disco.
+ */
+async function receive(base: string, body: ReadableStream, max: number, tooBig: string, check: (head: Buffer) => void): Promise<string> {
+  const incoming = `${base}-${randomUUID()}.incoming`;
+  let size = 0;
+  const limit = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      size += chunk.length;
+      done(size > max ? new InputError(tooBig) : null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(body), limit, createWriteStream(incoming));
+    check(startOf(incoming));
+    return incoming;
+  } catch (error) {
+    rmSync(incoming, { force: true });
+    throw error;
+  }
+}
 
 /**
  * The media of every pieza under `<dataDir>/media`. An asset is a path relative to that folder
@@ -93,6 +137,7 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
     retake: () => files(`${prefix}-b`),
   });
   const footage = (id: string) => `${id}/${FOOTAGE}.mp4`;
+  const voice = (id: string) => `${id}/${VOICE}.m4a`;
   const transcriptPath = (id: string) => path(`${id}/${FOOTAGE}.json`);
 
   return {
@@ -136,29 +181,31 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
     },
 
     /**
+     * Guarda la voz en off de un motion como su material, solo si de verdad es audio de su extensión (hasta 50 MB).
+     * Se valida antes de reemplazar nada: si falla, queda la voz anterior con su transcripción.
+     */
+    async saveVoice(id: string, extension: string, body: ReadableStream): Promise<string> {
+      const dir = folderOf(id);
+      const incoming = await receive(join(dir, VOICE), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
+        if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
+      });
+      for (const name of readdirSync(dir)) {
+        if (name.startsWith(FOOTAGE) && !name.endsWith('.incoming')) rmSync(join(dir, name), { force: true });
+      }
+      const asset = `${id}/${FOOTAGE}-original${extension}`;
+      renameSync(incoming, path(asset));
+      return asset;
+    },
+
+    /**
      * Stores the foto de fondo of a post as its material, replacing the previous photo only (a post has no
      * transcript to keep). The upload is validated before it replaces anything: on failure the old photo stays.
      */
     async saveBackdrop(id: string, extension: string, body: ReadableStream): Promise<string> {
       const dir = folderOf(id);
-      // Nombre único: dos subidas a la vez no escriben el mismo archivo temporal.
-      const incoming = join(dir, `${BACKDROP}-${randomUUID()}.incoming`);
-      let size = 0;
-      const limit = new Transform({
-        transform(chunk: Buffer, _encoding, done) {
-          size += chunk.length;
-          done(size > PHOTO_MAX_BYTES ? new InputError(PHOTO_TOO_BIG) : null, chunk);
-        },
+      const incoming = await receive(join(dir, BACKDROP), body, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, (head) => {
+        if (!BACKDROP_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es una imagen ${extension}.`);
       });
-      try {
-        await pipeline(Readable.fromWeb(body), limit, createWriteStream(incoming));
-        if (!BACKDROP_TYPES[extension]?.matches(startOf(incoming))) {
-          throw new InputError(`El archivo no es una imagen ${extension}.`);
-        }
-      } catch (error) {
-        rmSync(incoming, { force: true });
-        throw error;
-      }
       for (const name of readdirSync(dir)) {
         // Solo la foto anterior: el temporal de otra subida en curso es de esa subida.
         if (name.startsWith(BACKDROP) && !name.endsWith('.incoming')) rmSync(join(dir, name), { force: true });
@@ -168,24 +215,38 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
       return asset;
     },
 
-    footage,
+    /** Guarda un tema de la biblioteca de sonidos si de verdad es audio de su extensión (hasta 50 MB). */
+    async saveMusic(extension: string, body: ReadableStream): Promise<string> {
+      const incoming = await receive(join(folderOf(MUSIC), 'tema'), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
+        if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
+      });
+      const asset = `${MUSIC}/${randomUUID()}${extension}`;
+      renameSync(incoming, path(asset));
+      return asset;
+    },
 
-    /** Writes the normalized footage of the pieza from `source` and starts its transcript cache. */
+    footage,
+    /** La voz en off normalizada de un motion. */
+    voice,
+
+    /** Writes the normalized material of the pieza (`target`: its footage or its voice) from `source` and starts its transcript cache. */
     async normalizeFootage(
       id: string,
       source: string,
       normalize: (source: string, target: string) => Promise<number>,
-    ): Promise<void> {
+      target = footage(id),
+    ): Promise<number> {
       rmSync(transcriptPath(id), { force: true });
-      const duration = await normalize(path(source), path(footage(id)));
+      const duration = await normalize(path(source), path(target));
       writeFileSync(transcriptPath(id), JSON.stringify({ duration, words: null } satisfies CachedTranscript));
+      return duration;
     },
 
-    /** The transcript of the normalized footage; `transcribe` runs only when it is not cached yet. */
-    async transcript(id: string, transcribe: (path: string) => Promise<Words>): Promise<Transcript> {
+    /** The transcript of the normalized material (`asset`); `transcribe` runs only when it is not cached yet. */
+    async transcript(id: string, transcribe: (path: string) => Promise<Words>, asset = footage(id)): Promise<Transcript> {
       const saved = JSON.parse(readFileSync(transcriptPath(id), 'utf8')) as CachedTranscript;
       if (!saved.words) {
-        saved.words = await transcribe(path(footage(id)));
+        saved.words = await transcribe(path(asset));
         writeFileSync(transcriptPath(id), JSON.stringify(saved));
       }
       return { duration: saved.duration, words: saved.words };

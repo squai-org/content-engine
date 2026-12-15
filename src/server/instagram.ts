@@ -1,7 +1,7 @@
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Logger } from './logger.ts';
-import { type Account, type Channel, InputError, type Insights, isVideo, type MediaInsight } from './domain.ts';
+import { type Account, type Channel, InputError, type Insights, isVideo, isVideoFormat, type MediaInsight } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
@@ -87,8 +87,8 @@ export function graphInstagram(deps: Deps): NetworkClient {
       });
     } else if (publication.format === 'story') {
       creationId = await container(channel, { ...mediaParams(first), media_type: 'STORIES' });
-    } else if (publication.format === 'reel') {
-      if (!isVideo(first)) throw new Error('Un reel necesita un archivo de video.');
+    } else if (isVideoFormat(publication.format)) {
+      if (!isVideo(first)) throw new Error(`Un ${publication.format} necesita un archivo de video.`);
       creationId = await container(channel, { media_type: 'REELS', video_url: first, caption: publication.caption });
     } else {
       creationId = await container(channel, { image_url: first, caption: publication.caption });

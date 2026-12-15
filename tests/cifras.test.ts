@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ItemEvent } from '../src/server/domain.ts';
-import { activate, copies, login, proposal, setup } from './support.ts';
+import { activate, copies, login, produceNew, proposal, setup } from './support.ts';
 
 type Answer = Record<string, unknown>;
 
@@ -121,24 +121,22 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
     if (!('boxes' in ((schema as { properties?: object }).properties ?? {}))) prompts.push(prompt);
     return {
       copies: copies('Tesis.'),
-      template: 'video-hyperframes.html',
+      template: 'componentes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
       fixes: [],
-      emphasis: [4],
-      hook: 'Un [[agente]] te ahorra 8 horas',
-      cta: 'Inscríbete',
-      cta_word: 'AGENTE',
-      moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+            cta_word: 'AGENTE',
+  graphics: [{ kind: 'tag', text: 'Un [[agente]] te ahorra 8 horas', x: 540, y: 500, from: 0, to: 2 }],
     };
   });
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
-  await ctx.queue.work();
+  // Con video grabado la preproducción es obligatoria: el plan se revisa al preproducir, se elige la música y se aprueba.
+  await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /Cifras sin respaldo[^\n]*"8 horas"/);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
   assert.equal(ctx.store.listEvents(item.id).find((event) => event.kind === 'cifras')?.detail, '8 horas');
 });

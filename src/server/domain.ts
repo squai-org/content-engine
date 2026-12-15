@@ -1,5 +1,7 @@
 export const STATUSES = [
   'idea',
+  'preproduccion',
+  'esperando-material',
   'produciendo',
   'revision',
   'ajustes',
@@ -13,17 +15,21 @@ export type Status = (typeof STATUSES)[number];
 /** Un día en milisegundos. */
 export const DAY_MS = 86_400_000;
 
-export const FORMATS = ['post', 'carrusel', 'reel', 'story', 'texto'] as const;
+/** `reel`: el video que graba la persona; `motion`: el video animado que producen los agentes sin grabación. */
+export const FORMATS = ['post', 'carrusel', 'reel', 'motion', 'story', 'texto'] as const;
 export type Format = (typeof FORMATS)[number];
+
+/** El formato sale como video: el reel grabado y el motion. */
+export const isVideoFormat = (format: Format): boolean => format === 'reel' || format === 'motion';
 
 /** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
 export const isVisual = (format: Format): boolean => format !== 'texto';
 
-/** Un formato para el que no hay plantilla utilizable; `footage` distingue el reel con video grabado. */
+/** Un formato para el que no hay plantilla utilizable; `footage` es la de video grabado (el reel). */
 export type MissingTemplate = { format: Format; footage: boolean };
 
 /**
- * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (reel); con
+ * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (el reel); con
  * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
@@ -58,64 +64,63 @@ export type Slide = {
   photo?: string;
   align?: SlideAlign;
   position?: string;
+  /** Story de foto: dónde va el texto sobre la foto, en px del lienzo 1080×1920, y su tono (claro sobre panel oscuro u oscuro sobre panel claro). */
+  box?: Box;
+  tone?: TextTone;
 };
+/** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
+export const TEXT_TONES = ['claro', 'oscuro'] as const;
+export type TextTone = (typeof TEXT_TONES)[number];
 export type Word = { text: string; start: number; end: number };
-export type MomentKind = 'keyword' | 'zoom' | 'note';
-export const MOMENT_KINDS: MomentKind[] = ['keyword', 'zoom', 'note'];
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
-/** `hook_box` y el `box` de cada etiqueta o nota los pone el paso de ubicación; sin ellos, posiciones fijas. */
+/**
+ * Un gráfico del plan del reel grabado: su tipo y los campos que ese tipo declara en la biblioteca de
+ * componentes (la plantilla del workspace). `from`, `to` y los demás campos de tipo palabra son índices de
+ * la transcripción. `box` lo pone el paso de ubicación; sin él, el gráfico va en su `x`/`y`.
+ */
+export type Graphic = { kind: string; from: number; to: number; box?: Box } & Record<string, unknown>;
+/** El plan del reel grabado: el corte, las correcciones de los subtítulos y los gráficos. */
 export type EditPlan = {
   trim: { start: number; end: number };
   fixes: { from: number; to: number; text: string }[];
-  emphasis: number[];
-  hook: string;
-  hook_box?: Box;
-  cta: string;
-  moments: { word: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
+  graphics: Graphic[];
 };
-/** `hook_box` y el `box` de cada etiqueta o nota son opcionales: sin rectángulo la plantilla usa sus posiciones fijas. */
+/**
+ * Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus bloques de una
+ * línea. Un bloque termina (`end`) donde empieza el siguiente si el cambio es directo; si no, en su última palabra.
+ */
 export type Edit = {
-  hook: string;
-  hook_box?: Box;
-  cta: string;
-  words: (Word & { strong: boolean })[];
+  words: Word[];
   captions: { start: number; end: number; words: number[] }[];
-  moments: { start: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
 };
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
 export type AppliedRule = { base: string; rule: string };
-/** El rol narrativo de un beat del guion de un reel animado. */
-export const BEAT_ROLES = [
-  'gancho',
-  'tension',
-  'definicion',
-  'mecanismo',
-  'ejemplo',
-  'remate',
-  'cierre',
-  'mito',
-  'verdad',
-  'antes',
-  'despues',
-] as const;
-export type BeatRole = (typeof BEAT_ROLES)[number];
-export const GUION_VARIANTS = ['concepto', 'mito-verdad', 'antes-despues'] as const;
-export type GuionVariant = (typeof GUION_VARIANTS)[number];
+/**
+ * El rol narrativo de un beat del guion de un motion. Los roles y las variantes los declara el bloque de
+ * valores del sistema de video del perfil; el código solo conoce el gancho, que abre, el cierre, que termina, y el
+ * mecanismo, que suma segundos.
+ */
+export type BeatRole = string;
+export type GuionVariant = string;
 /**
  * Un beat del guion: su rol, el texto en pantalla (con `[[ ]]` para el resaltado), la intención visual
  * y los personajes que aparecen. El cierre lleva además la llamada a la acción corta. `seconds` lo
  * calcula el servidor.
  */
 export type Beat = { role: BeatRole; text: string; visual: string; characters: string[]; cta: string; seconds: number };
-/** El guion de un reel animado: su variante narrativa y sus beats, en orden. */
+/** El guion de un motion: su variante narrativa y sus beats, en orden. */
 export type Guion = { variant: GuionVariant; beats: Beat[] };
 /**
- * `guion`: el de un reel animado, que reemplaza a las láminas (`slides` queda vacío). `composition`: el
- * HTML, SVG y GSAP que escribió el animador para ese guion y que el servidor inserta en el marco.
+ * `guion`: el de un motion, que reemplaza a las láminas (`slides` queda vacío). `composition`: la
+ * lista JSON de gráficos de la biblioteca de componentes que escribió el animador para ese guion; en las versiones
+ * anteriores, el HTML, SVG y GSAP que el servidor insertaba en el marco.
  */
+export type Scene = { number: number; at: number; asset: string };
+export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
 export type Spec = {
+  sketch?: Sketch;
   template: string;
   slides: Slide[];
   script: string;
@@ -126,10 +131,10 @@ export type Spec = {
 };
 
 /**
- * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
+ * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un motion y la
  * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
-export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
+export type AnnotationTarget = 'musica' | 'general' | 'copy' | 'guion' | number | ChannelId;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
@@ -153,37 +158,165 @@ export type Item = {
   profile_id: string;
   scheduled_at: string | null;
   status: Status;
+  /**
+   * Cuándo se aprobó la preproducción (guion, mensaje, copy y campos); null mientras no se aprueba. Producir
+   * la primera versión exige esta aprobación: sin ella, producir la pieza es preproducirla.
+   */
+  approved_at: string | null;
+  /** La duración objetivo de una pieza de video, en segundos, dentro del rango de su formato; null sin proponer. */
+  target_seconds: number | null;
+  /** La música de la pieza: el tema de la biblioteca de sonidos que eligió la persona; null sin elegir. */
+  music_id: string | null;
+  /** Los temas que el productor propuso en la preproducción y los que subió la persona desde la pieza, por id. */
+  music_options: string[];
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
   iteration: number;
   error: string | null;
   footage: string;
+  /** El material de una story: la foto que sube la persona o su video grabado (el selector de la story). */
+  story_material: StoryMaterial;
+  /** El motion con voz en off: la persona graba su voz leyendo el guion y el video sigue sus tiempos. */
+  voiceover: boolean;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
   created_at: string;
   updated_at: string;
 };
 
+/** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
+export const STORY_MATERIALS = ['foto', 'video'] as const;
+export type StoryMaterial = (typeof STORY_MATERIALS)[number];
+export const isStoryMaterial = (value: unknown): value is StoryMaterial => STORY_MATERIALS.includes(value as StoryMaterial);
+
+type MaterialOf = Pick<Item, 'format' | 'footage'> & Partial<Pick<Item, 'story_material' | 'voiceover'>>;
+
+/**
+ * El selector de la story, único para la de foto y la de video: qué material lleva; null si no es story. Sin
+ * elegir, foto.
+ */
+export const storyMaterial = (item: MaterialOf): StoryMaterial | null =>
+  item.format === 'story' ? (item.story_material ?? 'foto') : null;
+
 /**
  * El material de la pieza es una foto de fondo (`material-foto.<jpg|png|webp>`) o un video grabado. Se
  * distingue por el archivo y no por el formato: al cambiar el formato el material queda en la pieza.
  */
-const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
+export const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
 
-/** Un post con foto de fondo subida por la persona. */
-export const hasBackdrop = (item: Pick<Item, 'format' | 'footage'>): boolean =>
-  item.format === 'post' && isBackdropFile(item.footage);
+/** La voz en off es un archivo de audio: un video o una foto que quedaron de otro formato no cuentan como voz. */
+const isAudioFile = (asset: string): boolean => /\.(?:mp3|wav|m4a|ogg|aac|flac)$/i.test(asset);
 
-/** Un reel con video grabado: se edita en lugar de animarse desde el guion. */
-export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
-  item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
+/** Los formatos que admiten una foto de fondo subida por la persona: el post y la story de foto. */
+export const takesBackdrop = (item: MaterialOf): boolean => item.format === 'post' || storyMaterial(item) === 'foto';
 
-/** La plantilla que necesita producir la pieza. */
-export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
-  format: item.format,
-  footage: hasRecordedVideo(item),
-  backdrop: hasBackdrop(item),
+/** Un post o una story de foto con foto de fondo subida por la persona. */
+export const hasBackdrop = (item: MaterialOf): boolean => takesBackdrop(item) && isBackdropFile(item.footage);
+
+/**
+ * La story de foto: el productor compone el texto encima de la foto que sube la persona, sin plantilla ni
+ * música, cuidando el contraste, las zonas seguras de la story y los rostros.
+ */
+export const composesOnPhoto = (item: MaterialOf): boolean => storyMaterial(item) === 'foto';
+
+/**
+ * La story de foto con su foto ya subida se puede aprobar tal cual: la persona solo refina la información y se
+ * publica la foto sola, sin que el productor componga encima.
+ */
+export const publishesPhotoAsIs = (item: MaterialOf): boolean => composesOnPhoto(item) && hasBackdrop(item);
+
+/**
+ * La pieza se edita sobre un video que graba la persona: el reel y la story de video siguen el mismo flujo
+ * (guion para grabar, música, espera del video, plan de edición, subtítulos, ubicación y mezcla).
+ */
+export const recordsVideo = (item: MaterialOf): boolean => item.format === 'reel' || storyMaterial(item) === 'video';
+
+/**
+ * El formato como el que se produce la pieza visual: la story de video se produce como un reel (guion sin láminas,
+ * plantilla de video grabado, mismo lienzo 9:16) y se publica como story.
+ */
+export const producedAs = (item: MaterialOf): Format => (recordsVideo(item) ? 'reel' : item.format);
+
+/** Un reel o una story de video con su video grabado ya subido: se edita sobre ese video. */
+export const hasRecordedVideo = (item: MaterialOf): boolean =>
+  recordsVideo(item) && !!item.footage && !isBackdropFile(item.footage) && !isAudioFile(item.footage);
+
+/**
+ * El motion con voz en off: la persona graba su voz leyendo el guion por beats y el animador sigue sus tiempos. Sin
+ * voz, el motion va con texto en pantalla, música y efectos. Sigue siendo motion: no se vuelve reel.
+ */
+export const takesVoice = (item: MaterialOf): boolean => item.format === 'motion' && item.voiceover === true;
+
+/** Un motion con voz con su voz en off ya subida. */
+export const hasVoice = (item: MaterialOf): boolean => takesVoice(item) && isAudioFile(item.footage);
+
+/** El material que la persona aporta a la pieza: el video grabado del reel, la foto de la story o la voz del motion. */
+export type MaterialNeed = 'video' | 'foto' | 'voz';
+
+/**
+ * El material que necesita la pieza, o null si se produce sin material de la persona. Es la única fuente de esa
+ * decisión: el reel y la story de video se graban; la story de foto lleva la foto de la persona; el motion con voz,
+ * la voz en off; el motion sin voz, el post, el carrusel y el texto no esperan material.
+ */
+export const materialNeed = (item: MaterialOf): MaterialNeed | null =>
+  recordsVideo(item) ? 'video' : composesOnPhoto(item) ? 'foto' : takesVoice(item) ? 'voz' : null;
+
+/** Los selectores de la pieza que deciden su material: el de la story y la voz en off del motion. */
+type MaterialChoice = Pick<Item, 'story_material' | 'voiceover'>;
+const MATERIAL_CHOICES: readonly MaterialChoice[] = [
+  ...STORY_MATERIALS.map((story_material) => ({ story_material, voiceover: false })),
+  { story_material: 'foto', voiceover: true },
+];
+
+/**
+ * Los selectores con que el formato se produce sobre ese material de la persona (la story de un video es story
+ * de video); null si el formato no se produce sobre él.
+ */
+export const materialChoice = (format: Format, need: MaterialNeed): MaterialChoice | null =>
+  MATERIAL_CHOICES.find((choice) => materialNeed({ format, footage: '', ...choice }) === need) ?? null;
+
+/** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
+export const formatsFor = (need: MaterialNeed): Format[] => FORMATS.filter((format) => materialChoice(format, need) !== null);
+
+/**
+ * Le falta a la pieza el material que necesita. Cuenta solo el del tipo pedido: una foto de fondo que quedó de
+ * otro formato no es el video del reel, y un video no es la foto de la story.
+ */
+export const missingMaterial = (item: MaterialOf): boolean => {
+  const need = materialNeed(item);
+  return need === 'video' ? !hasRecordedVideo(item) : need === 'foto' ? !hasBackdrop(item) : need === 'voz' ? !hasVoice(item) : false;
+};
+
+/** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
+export const durationKey = (item: MaterialOf): string | null =>
+  item.format === 'reel'
+    ? 'duracion.reel-grabado'
+    : item.format === 'motion'
+      ? 'duracion.motion'
+      : storyMaterial(item) === 'video'
+        ? 'duracion.story-video'
+        : null;
+
+/** Toda pieza de video lleva música de fondo, que elige la persona en la preproducción; las imágenes, no. */
+export const carriesMusic = (item: MaterialOf): boolean => durationKey(item) !== null;
+
+/**
+ * La preproducción es obligatoria cuando la pieza necesita material o lleva música: nadie graba ni se produce
+ * sin un guion aprobado y una música elegida. En las demás, la automatización «Aprobar preproducción» decide si
+ * se detiene a aprobar.
+ */
+export const preproductionRequired = (item: MaterialOf): boolean =>
+  materialNeed(item) !== null || carriesMusic(item);
+
+/**
+ * La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. La
+ * story de video comparte esa plantilla del reel: el mismo lienzo 9:16 con sus zonas seguras.
+ */
+export const templateNeed = (item: MaterialOf): TemplateNeed => ({
+  format: producedAs(item),
+  footage: recordsVideo(item),
+  backdrop: item.format === 'post' && hasBackdrop(item),
 });
 
 /** La anotación que deja el servidor cuando la persona cambia la foto de fondo de una pieza ya producida. */
@@ -206,9 +339,13 @@ export const FIGURES_EVENT = 'cifras';
  */
 export function currentFigures(events: ItemEvent[]): string | null {
   const version = events.findIndex((event) => event.kind === 'propuesta' || event.kind === 'ajustes');
-  const previous = version < 0 ? undefined : events[version + 1];
+  // Entre las cifras de la preproducción y su versión quedan la aprobación y el paso de etapa.
+  const previous = version < 0 ? undefined : events.slice(version + 1).find((event) => !STAGE_EVENTS.includes(event.kind));
   return previous?.kind === FIGURES_EVENT ? previous.detail : null;
 }
+
+/** Los eventos de la preproducción: llegar a ella, aprobarla y pasar de etapa. */
+const STAGE_EVENTS = ['preproduccion', 'aprobacion', 'estado'];
 
 export const JOB_STATUSES = ['queued', 'running', 'done', 'failed', 'cancelled'] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
@@ -278,6 +415,12 @@ export type Allowed = {
   /** Se puede regenerar solo una lámina o el copy. */
   regenerate: boolean;
   conversions: boolean;
+  /** La preproducción está lista para aprobarse. */
+  approve: boolean;
+  /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
+  as_is: boolean;
+  /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
+  music: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -285,8 +428,14 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
+  duration_range: Range | null;
+  /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
+  music_choices: Music[];
   /** El nombre del perfil dueño. */
   owner: string;
+  /** Solo en el detalle, para editar con las opciones del perfil dueño. */
+  taxonomy?: Taxonomy;
   /** Dónde sale la pieza: un canal por publicación, con su estado. */
   active_channels: ItemChannel[];
   events?: ItemEvent[];
@@ -321,15 +470,12 @@ export function interactionsOf(media: MediaInsight): number {
 
 export const PERFORMANCE_DIMENSIONS = ['hook', 'situation', 'pillar', 'format', 'cta'] as const;
 export type PerformanceDimension = (typeof PERFORMANCE_DIMENSIONS)[number];
-/** Cuántos días hacia atrás mira el rendimiento reciente, desde la fecha de publicación en Instagram. */
-export const PERFORMANCE_DAYS = 28;
-/** Cuántas piezas van en las mejores y en las peores. */
-export const PERFORMANCE_RANKING = 5;
 /**
- * Con menos piezas medidas que esto en `PERFORMANCE_DAYS` días, el rendimiento reciente avisa que la
- * muestra es chica. Para otro período el umbral se escala: 3 piezas en una semana.
+ * Cómo se mide el rendimiento reciente, de la planificación del perfil: cuántos días mira hacia atrás desde la
+ * fecha de publicación en Instagram, cuántas piezas van en las mejores y en las peores, y con menos de cuántas
+ * piezas medidas en esos días avisa que la muestra es chica (para otro período el umbral se escala).
  */
-export const PERFORMANCE_MIN_SAMPLE = 10;
+export type PerformanceSettings = Pick<Planning, 'performance_days' | 'performance_ranking' | 'performance_min_sample'>;
 
 /** Las piezas publicadas que comparten un valor (`''` si no lo definen) y lo que sumaron en Instagram. */
 export type PerformanceGroup = {
@@ -379,7 +525,7 @@ function rateOf(savesShares: number, reach: number): number {
 
 /**
  * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
- * publicadas en los últimos `PERFORMANCE_DAYS` días: las mejores y peores por (guardados +
+ * publicadas en los últimos `days` días (por defecto, los de `settings`): las mejores y peores por (guardados +
  * compartidos) / alcance, los agregados por gancho, situación, pilar, formato y CTA (de la mejor a
  * la peor tasa), las conversiones registradas y el aviso de muestra chica. Sin alcance, la pieza
  * cuenta en los agregados pero no entra al ranking.
@@ -389,7 +535,8 @@ export function performanceOf(
   links: PublishedLink[],
   media: MediaInsight[],
   now: Date,
-  days = PERFORMANCE_DAYS,
+  settings: PerformanceSettings,
+  days = settings.performance_days,
 ): Performance {
   const since = now.getTime() - days * DAY_MS;
   const metricsOf = (item: Item) =>
@@ -450,12 +597,13 @@ export function performanceOf(
   const registered = published.filter(({ item }) => item.conversions !== null);
   const pieces = published.length;
   const sum = (field: 'reach' | 'saved' | 'shares') => published.reduce((acc, { metrics }) => acc + (metrics[field] ?? 0), 0);
-  const minSample = Math.ceil((PERFORMANCE_MIN_SAMPLE * days) / PERFORMANCE_DAYS);
+  const minSample = Math.ceil((settings.performance_min_sample * days) / settings.performance_days);
+  const ranking = settings.performance_ranking;
   return {
     days,
     pieces,
-    best: ranked.slice(0, PERFORMANCE_RANKING),
-    worst: ranked.slice(PERFORMANCE_RANKING).slice(-PERFORMANCE_RANKING).reverse(),
+    best: ranked.slice(0, ranking),
+    worst: ranked.slice(ranking).slice(-ranking).reverse(),
     groups: Object.fromEntries(PERFORMANCE_DIMENSIONS.map((dimension) => [dimension, byDimension(dimension)])) as Performance['groups'],
     totals: { reach: sum('reach'), saved: sum('saved'), shares: sum('shares') },
     unmeasured,
@@ -515,11 +663,47 @@ export type Taxonomy = {
   services: string[];
   funnel: string[];
   ctas: string[];
+  /** Subconjunto que pide palabra por mensaje directo. Las taxonomías anteriores las marcaban todas. */
+  ctasWithWord?: string[];
   hooks: string[];
   situations: string[];
 };
+
+export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
+  const value = cta.trim();
+  return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? true);
+}
+
 export type Slot = { weekday: number; time: string };
-export type Planning = { pieces: number; slots: Slot[] };
+/**
+ * La planificación de un perfil: cuántas piezas y en qué horarios, y los números del planner y del análisis.
+ * Con qué valores nace un perfil lo dice el documento de la actualización 117, no el código.
+ */
+export type Planning = {
+  pieces: number;
+  slots: Slot[];
+  /** Tope de piezas por planificación: no se guarda una cantidad mayor ni se crean más ideas. */
+  max_pieces: number;
+  /** Cuántos títulos recientes recibe el planner para no repetirlos. */
+  recent_titles: number;
+  performance_days: number;
+  performance_ranking: number;
+  performance_min_sample: number;
+  /** Cuántos días mira hacia atrás el informe semanal. */
+  report_days: number;
+  /** Cuántos horarios libres recibe el planner por pieza para ubicar una pieza que nace del material. */
+  piece_slots: number;
+};
+/** Los números de la planificación, que se editan como enteros mayores que 0. */
+export const PLANNING_NUMBERS = [
+  'max_pieces',
+  'recent_titles',
+  'performance_days',
+  'performance_ranking',
+  'performance_min_sample',
+  'report_days',
+  'piece_slots',
+] as const satisfies readonly (keyof Planning)[];
 
 /** Lo que devuelve GET /api/status. Las fechas de las piezas se leen y se escriben en `timezone`. */
 export type AppStatus = {
@@ -754,6 +938,7 @@ export type Learning = {
  * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
  */
 export type VersionOrigin =
+  | 'actualizacion'
   | 'archivos'
   | 'inicial'
   | 'semilla'
@@ -766,8 +951,26 @@ export type VersionOrigin =
   | 'copia';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
+/** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
+export type MusicTags = { title: string; mood: string; bpm: number | null; duration: number | null; source: string };
+/** Un tema de música de la biblioteca de sonidos, compartida entre perfiles. `file` es su asset en medios. */
+export type MusicTrack = MusicTags & { id: string; file: string; created_at: string };
+export type Music = MusicTrack & { url: string };
+export type SoundEffect = { name: string; url: string };
+/** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
+export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[] };
+export type WorkspaceUpdateInfo = { number: number; title: string; applied: string; manual: string[]; reverted: string | null };
 /** Una versión guardada de una base, skill, plantilla o agente (sin su contenido). */
-export type FileVersion = { id: number; at: string; origin: VersionOrigin; size: number; source?: VersionSource };
+export type FileVersion = {
+  id: number;
+  at: string;
+  origin: VersionOrigin;
+  size: number;
+  source?: VersionSource;
+  update?: number;
+  deleted?: boolean;
+  encoding?: 'base64';
+};
 export type DiffLine = { op: 'same' | 'add' | 'remove'; text: string };
 
 export const PROFILE_TYPES = ['empresa', 'persona'] as const;
@@ -786,10 +989,10 @@ export type PlannerProfiles = { profiles: string[]; options: Profile[] };
 export const SQUAI: ProfileIdentity = { id: 'squai', name: 'Squai', type: 'empresa' };
 
 /**
- * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel como video y el carrusel como
+ * Lo que publica LinkedIn: el texto solo, el post con su imagen, el reel y el motion como video y el carrusel como
  * documento PDF. Una story nunca sale ahí.
  */
-const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'carrusel'];
+const LINKEDIN_FORMATS: Format[] = ['texto', 'post', 'reel', 'motion', 'carrusel'];
 
 /** La red admite el formato: Instagram todos menos el texto y LinkedIn los suyos. */
 export function formatFits(format: Format, network: Network): boolean {
@@ -818,44 +1021,6 @@ export function slug(text: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 }
-
-export const DEFAULT_PLANNING: Planning = {
-  pieces: 4,
-  slots: [
-    { weekday: 1, time: '12:00' },
-    { weekday: 2, time: '12:00' },
-    { weekday: 4, time: '12:00' },
-    { weekday: 5, time: '12:00' },
-  ],
-};
-
-export const DEFAULT_TAXONOMY: Taxonomy = {
-  pillars: [
-    'Entender la IA',
-    'IA en el trabajo',
-    'Anti-humo',
-    'Adopción en organizaciones',
-    'Detrás de Squai',
-  ],
-  services: ['One', 'Grow', 'Learn'],
-  funnel: ['TOFU', 'MOFU', 'BOFU'],
-  ctas: ['Lista de espera', 'Inscripción', 'Diagnóstico'],
-  hooks: [
-    'Situación vivida',
-    'Creencia corregida',
-    'Error común con su corrección',
-    'Antes/después de una instrucción',
-    'Pregunta con respuesta inmediata',
-    'Dato verificable de la ficha',
-  ],
-  situations: [
-    'Usa IA a ratos y sin criterio',
-    'Quiere empezar y no sabe por dónde',
-    'Dueño de pyme con datos dispersos',
-    'Directivo de colegio que decide cómo adoptar IA',
-    'Docente que debe enseñar con IA',
-  ],
-};
 
 export function isStatus(value: unknown): value is Status {
   return STATUSES.includes(value as Status);
@@ -919,6 +1084,30 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
   return new Date(valid.length ? Math.min(...valid) : before);
 }
 
+/** Cuántos días hacia adelante se buscan horarios libres en la planificación. */
+export const SLOT_HORIZON_DAYS = 28;
+
+/**
+ * Los próximos horarios de la planificación que no ocupa ninguna pieza (`taken`, instantes ISO), del más
+ * cercano al más lejano, hasta `limit`, dentro de los próximos SLOT_HORIZON_DAYS días.
+ */
+export function freeSlots(slots: Slot[], taken: string[], now: Date, timezone: string, limit = Number.POSITIVE_INFINITY): string[] {
+  const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
+  const free: string[] = [];
+  for (let offset = 0; offset < SLOT_HORIZON_DAYS && free.length < limit; offset += 1) {
+    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
+    const times = slots
+      .filter((slot) => slot.weekday === clock.weekday)
+      .map((slot) => slot.time)
+      .sort();
+    for (const time of times) {
+      const candidate = zonedToUtc(clock.date, time, timezone);
+      if (candidate > now && !busy.has(candidate.toISOString().slice(0, 16)) && free.length < limit) free.push(candidate.toISOString());
+    }
+  }
+  return free;
+}
+
 /** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */
 export function toZonedInput(iso: string | null, timezone: string): string {
   if (!iso) return '';
@@ -943,6 +1132,10 @@ const FORMAT_ALIASES: Record<string, Format> = {
   stories: 'story',
   video: 'reel',
   reels: 'reel',
+  animado: 'motion',
+  animacion: 'motion',
+  'animación': 'motion',
+  'reel animado': 'motion',
 };
 
 export function normalizeFormat(value: unknown): Format | null {
@@ -965,6 +1158,10 @@ export type NewItem = {
   scheduled_at: string | null;
   first_comment: string;
   keep_visible: string;
+  /** El selector de la story: foto (sin elegir) o video. */
+  story_material: StoryMaterial;
+  /** El motion con voz en off (sin elegir, sin voz). */
+  voiceover: boolean;
 };
 
 export type NewItemResult =
@@ -1010,6 +1207,8 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
       scheduled_at,
       first_comment: text('first_comment'),
       keep_visible: text('keep_visible').trim(),
+      story_material: isStoryMaterial(raw.story_material) ? raw.story_material : 'foto',
+      voiceover: raw.voiceover === true,
     },
   };
 }
@@ -1018,35 +1217,48 @@ const EMOJI = /\p{Extended_Pictographic}/gu;
 export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
-export function proposalViolations(format: Format, copy: string, slides: Slide[]): string[] {
-  return [...copyViolations(copy), ...slideViolations(format, slides)];
+export function proposalViolations(format: Format, copy: string, slides: Slide[], rules: DesignRules): string[] {
+  return [...copyViolations(copy, rules), ...slideViolations(format, slides, rules)];
 }
 
-/** Las reglas del copy de un canal; vacío si sirve. */
-export function copyViolations(copy: string): string[] {
+/** "un emoji", "2 emojis": la cantidad con su palabra, en singular si es una. */
+function counted(count: number, one: string, many: string): string {
+  return count === 1 ? one : `${count} ${many}`;
+}
+
+/** Las reglas del copy de un canal: los límites de la red y los emojis del sistema de diseño; vacío si sirve. */
+export function copyViolations(copy: string, rules: DesignRules): string[] {
   const problems: string[] = [];
   if (!copy.trim()) problems.push('El copy está vacío.');
   if (copy.length > MAX_CAPTION) problems.push(`El copy supera ${MAX_CAPTION} caracteres.`);
-  if ((copy.match(EMOJI) ?? []).length > 1) problems.push('El copy admite máximo un emoji.');
+  if ((copy.match(EMOJI) ?? []).length > rules.copyEmojis) {
+    problems.push(rules.copyEmojis ? `El copy admite máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}.` : 'El copy no admite emojis.');
+  }
   if ((copy.match(/#[\p{L}\p{N}_]+/gu) ?? []).length > MAX_HASHTAGS) {
     problems.push(`El copy supera ${MAX_HASHTAGS} hashtags.`);
   }
   return problems;
 }
 
-/** Las reglas de la pieza visual: sin emojis, la cantidad de láminas del formato y un título por lámina. */
-export function slideViolations(format: Format, slides: Slide[]): string[] {
-  const problems: string[] = [];
+/** Los emojis del texto de la pieza visual (láminas o guion), según el sistema de diseño. */
+export function visualEmojiViolations(text: string, rules: DesignRules): string[] {
+  if ((text.match(EMOJI) ?? []).length <= rules.visualEmojis) return [];
+  return [rules.visualEmojis ? `La pieza visual admite máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}.` : 'La pieza visual no admite emojis.'];
+}
+
+/** Las reglas de la pieza visual: los emojis y la cantidad de láminas del formato, y un título por lámina. */
+export function slideViolations(format: Format, slides: Slide[], rules: DesignRules): string[] {
   const visualText = slides
     .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
     .join(' ');
-  if (EMOJI.test(visualText)) problems.push('La pieza visual no admite emojis.');
-  EMOJI.lastIndex = 0;
-  if (format === 'carrusel' && (slides.length < 4 || slides.length > 8)) {
-    problems.push('Un carrusel necesita entre 4 y 8 láminas.');
-  }
-  if ((format === 'post' || format === 'story') && slides.length !== 1) {
-    problems.push('Un post o story necesita exactamente una lámina.');
+  const problems = visualEmojiViolations(visualText, rules);
+  const count = rules.slides[format];
+  if (count && (slides.length < count.min || slides.length > count.max)) {
+    problems.push(
+      count.min === count.max
+        ? `Un ${format} necesita exactamente ${counted(count.min, 'una lámina', 'láminas')}.`
+        : `Un ${format} necesita entre ${count.min} y ${count.max} láminas.`,
+    );
   }
   if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
   if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
@@ -1058,9 +1270,9 @@ const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
  * Reglas de las láminas de una plantilla con foto de fondo: alineación, posición de la foto, foto de
- * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y un solo resaltado de 1 a 3 palabras en el título.
+ * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y el resaltado del título del sistema de diseño.
  */
-export function photoViolations(slides: Slide[], backdrop: boolean): string[] {
+export function photoViolations(slides: Slide[], backdrop: boolean, rules: DesignRules): string[] {
   const problems: string[] = [];
   for (const slide of slides) {
     if (!slide.align || !SLIDE_ALIGNS.includes(slide.align)) {
@@ -1073,21 +1285,50 @@ export function photoViolations(slides: Slide[], backdrop: boolean): string[] {
     if (!backdrop && !PEXELS_PHOTO.test(slide.photo ?? '')) {
       problems.push('La foto es una URL images.pexels.com/photos/<id>/... que apareció en los resultados.');
     }
-    problems.push(...highlightViolations(slide.title));
+    problems.push(...highlightViolations(slide.title, rules));
   }
   return problems;
 }
 
-/** El título de una lámina con foto lleva un solo resaltado de 1 a 3 palabras. */
-export function highlightViolations(title: string): string[] {
+/** Cuántos resaltados lleva el título con foto y de cuántas palabras, como se los pide la regla. */
+function highlightRule(rules: DesignRules): string {
+  const { highlights, highlightWords } = rules;
+  const amount = highlights === 1 ? 'un solo resaltado' : `${highlights} resaltados`;
+  return `${amount} de ${highlightWords.min} a ${highlightWords.max} palabras`;
+}
+
+/** El título de una lámina con foto lleva los resaltados del sistema de diseño, cada uno de las palabras que dice. */
+export function highlightViolations(title: string, rules: DesignRules): string[] {
   const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
-  if (highlights.length !== 1) return ['El título lleva un solo resaltado, escrito [[así]].'];
-  if (highlights[0][1].trim().split(/\s+/).length > 3) return ['El resaltado del título es de 1 a 3 palabras.'];
+  if (highlights.length !== rules.highlights) {
+    return [`El título lleva ${rules.highlights === 1 ? 'un solo resaltado' : `${rules.highlights} resaltados`}, escrito [[así]].`];
+  }
+  const { min, max } = rules.highlightWords;
+  if (highlights.some(([, text]) => {
+    const count = text.trim().split(/\s+/).length;
+    return count < min || count > max;
+  })) {
+    return [`El resaltado del título es de ${min} a ${max} palabras.`];
+  }
   return [];
 }
 
-/** Cuántas piezas con fecha, las más recientes, no pueden compartir palabra de CTA. */
-export const CTA_WORD_WINDOW = 10;
+/**
+ * Las reglas de copy y láminas que llegan al agente: las mismas con las que el servidor valida. `photo`
+ * suma la del título con foto, para los formatos que pueden llevarla.
+ */
+export function designBrief(format: Format, rules: DesignRules, photo: boolean): string {
+  const count = rules.slides[format];
+  return [
+    'Reglas del sistema de diseño:',
+    `- El copy lleva ${rules.copyEmojis ? `máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}` : 'ningún emoji'}.`,
+    format === 'texto' ? '' : `- La pieza visual ${rules.visualEmojis ? `lleva máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}` : 'no lleva emojis'}.`,
+    count ? `- Un ${format} lleva ${count.min === count.max ? counted(count.min, 'una lámina', 'láminas') : `de ${count.min} a ${count.max} láminas`}.` : '',
+    photo ? `- Con plantilla de foto de fondo, el título lleva ${highlightRule(rules)}, escrito [[así]].` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 /** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
 export function withoutAccents(text: string): string {
@@ -1127,60 +1368,416 @@ export function ruleFile(path: string): FileLink | null {
   return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
 }
 
-/**
- * Problemas de la palabra de CTA de una pieza: una sola palabra y no repetida entre `recent`. Puede faltar:
- * solo la lleva una pieza cuya CTA pide escribir una palabra por mensaje directo.
- */
-export function ctaWordViolations(word: string, recent: string[]): string[] {
+/** Solo una CTA marcada exige una palabra, única entre las piezas recientes. */
+export function ctaWordViolations(word: string, recent: string[], rules: DesignRules, required: boolean): string[] {
+  if (!required) return [];
   const normalized = normalizeCtaWord(word);
-  if (!normalized) return [];
+  if (!normalized) return ['Falta la palabra de CTA.'];
   if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
   if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
-    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${CTA_WORD_WINDOW} piezas; elige otra.`];
+    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${rules.ctaWordWindow} piezas; elige otra.`];
   }
   return [];
 }
 
 /**
- * El ritmo de lectura en pantalla: 1,5 palabras por segundo, más lento que un subtítulo (unas 2,8 en
- * español a 17 caracteres por segundo), porque el texto compite con la ilustración y sus animaciones y
- * quien mira no lo espera. A 2 palabras por segundo no alcanzaba a leerse.
+ * Los tipos de un valor: `numero` (1,5 o 1.5), `si-no`, `lista` (separada por comas), `rango` (`30 a 45`) y
+ * `orden` (una lista cuyos pasos pueden llevar `?` si pueden faltar, `+` si se repiten o `*` si las dos).
  */
-const WORDS_PER_SECOND = 1.5;
-/** Lo que tarda el texto en entrar y en que el ojo lo encuentre, antes de poder leerlo. */
-const ENTRY_SECONDS = 1;
-const MIN_BEAT_SECONDS = 3.5;
-const MIN_CLOSING_SECONDS = 5;
-const MAX_HOOK_BEAT_WORDS = 6;
-const MAX_BEAT_WORDS = 10;
-export const REEL_SECONDS = { min: 30, max: 45 };
+export type ValueType = 'numero' | 'si-no' | 'lista' | 'rango' | 'orden';
+export type Range = { min: number; max: number };
+/** Un paso de un `orden`: su nombre, si puede faltar y si puede repetirse seguido. */
+export type OrderStep = { name: string; optional: boolean; repeat: boolean };
+
+/**
+ * Lo que lleva el bloque de valores de un documento del perfil. Una clave que termina en `.*` admite
+ * cualquier nombre después del punto (`guion.orden.*` → `guion.orden.concepto`). `check` revisa lo que un
+ * valor dice de otro; solo mira los valores presentes.
+ */
+export type ValueSchema = {
+  document: string;
+  keys: Record<string, ValueType>;
+  check?: (values: Values) => string[];
+};
+
+/** Los valores de un documento, ya validados. Pedir uno que falta lanza un error con su nombre y su documento. */
+export type Values = {
+  has(key: string): boolean;
+  /** Las claves presentes que empiezan con `prefix`, sin el prefijo: `names('guion.orden.')` → `['concepto', …]`. */
+  names(prefix: string): string[];
+  number(key: string): number;
+  flag(key: string): boolean;
+  list(key: string): string[];
+  range(key: string): Range;
+  order(key: string): OrderStep[];
+  /** Falla como un valor que falta: para una clave con `.*` de la que no hay ninguna. */
+  missing(key: string): never;
+};
+
+/**
+ * El bloque de valores del sistema de video de cada perfil (`sistema-de-video.md`): el ritmo, las palabras, las
+ * variantes y la duración del guion del motion. El documento explica la regla sin repetir los números.
+ */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+export const SISTEMA_DE_VIDEO: ValueSchema = {
+  document: 'sistema-de-video.md',
+  keys: {
+    'guion.palabras_por_segundo': 'numero',
+    'guion.segundos_de_entrada': 'numero',
+    'guion.segundos_minimos_por_beat': 'numero',
+    'guion.segundos_extra_con_personaje_o_mecanismo': 'numero',
+    'guion.segundos_minimos_del_cierre': 'numero',
+    'guion.palabras_maximas_del_gancho': 'numero',
+    'guion.palabras_maximas_por_beat': 'numero',
+    'guion.gancho_puede_ser_pregunta': 'si-no',
+    'guion.roles': 'lista',
+    'guion.orden.*': 'orden',
+    'duracion.motion': 'rango',
+    'duracion.reel-grabado': 'rango',
+    'duracion.story-video': 'rango',
+    'mezcla.cama-db': 'numero',
+    'mezcla.ducking-db': 'numero',
+    'mezcla.ataque-s': 'numero',
+    'mezcla.recuperacion-s': 'numero',
+    'mezcla.pausa-s': 'numero',
+    'mezcla.entrada-s': 'numero',
+    'mezcla.salida-s': 'numero',
+    'mezcla.efectos-db': 'numero',
+    'mezcla.voz-hz': 'numero',
+    'mezcla.lufs': 'numero',
+    'mezcla.pico-db': 'numero',
+    'musica.propuestas': 'numero',
+    'graficos.acento.principal.*': 'lista',
+    'graficos.acento.secundario': 'lista',
+    'graficos.proporcion_secundario': 'numero',
+    'graficos.ritmo_segundos': 'rango',
+    'graficos.color.papel': 'lista',
+    'graficos.color.tinta': 'lista',
+    'graficos.sticker.factor': 'numero',
+    'graficos.sticker.margen': 'numero',
+    'graficos.sticker.desplazamiento': 'numero',
+    'graficos.personajes.excluidos': 'lista',
+    'graficos.personajes.criatura.*': 'lista',
+    'zona_segura.arriba': 'numero',
+    'zona_segura.abajo': 'numero',
+    'zona_segura.lados': 'numero',
+    'ubicacion.botones_x': 'numero',
+    'ubicacion.botones_y': 'numero',
+    'ubicacion.cta_y': 'numero',
+    'ubicacion.cta_segundos': 'numero',
+    'motion.partes_excluidas': 'lista',
+    'motion.altura_personaje': 'numero',
+    'motion.piezas_sin_repetir': 'numero',
+    'ubicacion.rebote': 'numero',
+    'ubicacion.flote': 'numero',
+    'subtitulos.franja': 'rango',
+    'subtitulos.palabras': 'numero',
+    'subtitulos.caracteres': 'numero',
+    'subtitulos.caracteres_maximos': 'numero',
+    'subtitulos.pausa_segundos': 'numero',
+    'subtitulos.conector_hasta_caracteres': 'numero',
+    'subtitulos.cambio_directo_segundos': 'numero',
+    'subtitulos.conectores': 'lista',
+  },
+  check(values) {
+    const problems: string[] = [];
+    const colors = [
+      ...values.names('graficos.acento.principal.').map((name) => `graficos.acento.principal.${name}`),
+      'graficos.acento.secundario',
+      'graficos.color.papel',
+      'graficos.color.tinta',
+    ];
+    for (const key of colors) {
+      if (values.has(key) && (values.list(key).length !== 1 || !HEX_COLOR.test(values.list(key)[0]))) problems.push(`${key} es un color, como #8A8EF9.`);
+    }
+    if (values.has('graficos.proporcion_secundario') && !(values.number('graficos.proporcion_secundario') >= 0 && values.number('graficos.proporcion_secundario') <= 1)) {
+      problems.push('graficos.proporcion_secundario va de 0 a 1.');
+    }
+    for (const key of ['graficos.sticker.factor', 'graficos.sticker.margen', 'graficos.sticker.desplazamiento']) {
+      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
+    }
+    if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
+      problems.push('guion.palabras_por_segundo es mayor que 0.');
+    }
+    for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados']) {
+      if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
+    }
+    for (const key of ['ubicacion.botones_x', 'ubicacion.botones_y', 'ubicacion.cta_y', 'ubicacion.flote']) {
+      const max = key === 'ubicacion.botones_x' ? CANVAS.width : CANVAS.height;
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0 || values.number(key) > max)) {
+        problems.push(`${key} debe ser un entero de 0 a ${max} px.`);
+      }
+    }
+    if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
+    for (const key of ['motion.altura_personaje', 'motion.piezas_sin_repetir']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) <= 0)) problems.push(key + ' debe ser un entero positivo.');
+    }
+    if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
+    if (values.has('subtitulos.franja')) {
+      const band = values.range('subtitulos.franja');
+      if (!(band.min >= 0 && band.max <= CANVAS.height)) problems.push(`subtitulos.franja va de 0 a ${CANVAS.height} px.`);
+    }
+    for (const key of ['subtitulos.palabras', 'subtitulos.caracteres', 'subtitulos.caracteres_maximos', 'subtitulos.conector_hasta_caracteres']) {
+      if (values.has(key) && !(Number.isSafeInteger(values.number(key)) && values.number(key) >= 1)) problems.push(`${key} es un entero positivo.`);
+    }
+    for (const key of ['subtitulos.pausa_segundos', 'subtitulos.cambio_directo_segundos']) {
+      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
+    }
+    for (const key of ['mezcla.ataque-s', 'mezcla.recuperacion-s', 'mezcla.entrada-s', 'mezcla.salida-s', 'mezcla.voz-hz']) {
+      if (values.has(key) && values.number(key) <= 0) problems.push(`${key} es mayor que 0.`);
+    }
+    if (values.has('mezcla.pausa-s') && values.number('mezcla.pausa-s') < 0) problems.push('mezcla.pausa-s no es negativa.');
+    for (const key of ['mezcla.ducking-db', 'mezcla.pico-db']) {
+      if (values.has(key) && values.number(key) > 0) problems.push(`${key} no supera 0 dB.`);
+    }
+    if (values.has('musica.propuestas')) {
+      const count = values.number('musica.propuestas');
+      if (!Number.isSafeInteger(count) || count < 1) problems.push('musica.propuestas es un entero positivo.');
+    }
+    if (!values.has('guion.roles')) return problems;
+    const roles = values.list('guion.roles');
+    for (const role of [HOOK, CLOSING]) if (!roles.includes(role)) problems.push(`guion.roles incluye ${role}.`);
+    for (const variant of values.names('guion.orden.')) {
+      const unknown = values.order(`guion.orden.${variant}`).filter((step) => !roles.includes(step.name));
+      if (unknown.length) problems.push(`guion.orden.${variant} usa roles que no están en guion.roles: ${unknown.map((step) => step.name).join(', ')}.`);
+    }
+    return problems;
+  },
+};
+
+/** Los formatos cuya cantidad de láminas dice el sistema de diseño: un texto no lleva láminas. */
+const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== 'texto');
+
+/**
+ * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
+ * la pieza visual, las láminas de cada formato, el resaltado del título con foto, cuántas piezas recientes no
+ * repiten la palabra de CTA y el tamaño del texto de la story de foto. Los límites de cada red siguen en el código.
+ */
+export const SISTEMA_DE_DISENO: ValueSchema = {
+  document: 'sistema-de-diseno.md',
+  keys: {
+    'copy.emojis_maximos': 'numero',
+    'visual.emojis_maximos': 'numero',
+    'laminas.*': 'rango',
+    'titulo_con_foto.resaltados': 'numero',
+    'titulo_con_foto.palabras_por_resaltado': 'rango',
+    'cta.piezas_sin_repetir_palabra': 'numero',
+    'story_foto.texto_ancho_minimo': 'numero',
+    'story_foto.texto_alto_minimo': 'numero',
+    'story_foto.texto_alto_sin_ubicacion': 'numero',
+  },
+  check(values) {
+    const problems: string[] = [];
+    for (const format of values.names('laminas.')) {
+      if (!SLIDE_FORMATS.includes(format as Format)) {
+        problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
+      }
+    }
+    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados', 'cta.piezas_sin_repetir_palabra']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
+    }
+    if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
+      problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
+    }
+    for (const key of ['story_foto.texto_ancho_minimo', 'story_foto.texto_alto_minimo', 'story_foto.texto_alto_sin_ubicacion']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 1)) problems.push(`${key} es un entero positivo, en px.`);
+    }
+    if (
+      values.has('story_foto.texto_alto_minimo') &&
+      values.has('story_foto.texto_alto_sin_ubicacion') &&
+      values.number('story_foto.texto_alto_sin_ubicacion') < values.number('story_foto.texto_alto_minimo')
+    ) {
+      problems.push('story_foto.texto_alto_sin_ubicacion no es menor que story_foto.texto_alto_minimo.');
+    }
+    return problems;
+  },
+};
+
+/** Las reglas de copy y láminas de un perfil, leídas del bloque de valores de su sistema de diseño. */
+export type DesignRules = {
+  copyEmojis: number;
+  visualEmojis: number;
+  /** Las láminas de cada formato que el documento limita; el que no aparece no tiene límite. */
+  slides: Partial<Record<Format, Range>>;
+  highlights: number;
+  highlightWords: Range;
+  ctaWordWindow: number;
+};
+
+export function designRules(values: Values): DesignRules {
+  const formats = values.names('laminas.');
+  if (!formats.length) values.missing('laminas.*');
+  return {
+    copyEmojis: values.number('copy.emojis_maximos'),
+    visualEmojis: values.number('visual.emojis_maximos'),
+    slides: Object.fromEntries(formats.map((format) => [format, values.range(`laminas.${format}`)])),
+    highlights: values.number('titulo_con_foto.resaltados'),
+    highlightWords: values.range('titulo_con_foto.palabras_por_resaltado'),
+    ctaWordWindow: values.number('cta.piezas_sin_repetir_palabra'),
+  };
+}
+
+/** Los bloques de valores que se validan al guardar su documento desde Archivos. */
+export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO, SISTEMA_DE_DISENO];
+
+/** Los roles que el código reconoce por nombre: el gancho abre, el cierre termina y el mecanismo suma segundos. */
+const HOOK = 'gancho';
+const CLOSING = 'cierre';
+const MECHANISM = 'mecanismo';
+
+/** Las reglas del guion del motion de un perfil, leídas del bloque de valores de su sistema de video. */
+export type GuionRules = {
+  wordsPerSecond: number;
+  entrySeconds: number;
+  minBeatSeconds: number;
+  extraSeconds: number;
+  minClosingSeconds: number;
+  maxHookWords: number;
+  maxBeatWords: number;
+  hookMayAsk: boolean;
+  roles: string[];
+  /** El orden de roles de cada variante. */
+  variants: Record<string, OrderStep[]>;
+  seconds: Range;
+};
+
+/**
+ * Las reglas del guion; falla con el nombre del valor y el documento si falta alguno, también la duración de
+ * `durationKey` (la del formato de video de la pieza: la del reel grabado, si el guion es para grabar).
+ */
+export function guionRules(values: Values, durationKey = 'duracion.motion'): GuionRules {
+  const variants = Object.fromEntries(values.names('guion.orden.').map((name) => [name, values.order(`guion.orden.${name}`)]));
+  if (!Object.keys(variants).length) values.missing('guion.orden.<variante>');
+  return {
+    wordsPerSecond: values.number('guion.palabras_por_segundo'),
+    entrySeconds: values.number('guion.segundos_de_entrada'),
+    minBeatSeconds: values.number('guion.segundos_minimos_por_beat'),
+    extraSeconds: values.number('guion.segundos_extra_con_personaje_o_mecanismo'),
+    minClosingSeconds: values.number('guion.segundos_minimos_del_cierre'),
+    maxHookWords: values.number('guion.palabras_maximas_del_gancho'),
+    maxBeatWords: values.number('guion.palabras_maximas_por_beat'),
+    hookMayAsk: values.flag('guion.gancho_puede_ser_pregunta'),
+    roles: values.list('guion.roles'),
+    variants,
+    seconds: values.range(durationKey),
+  };
+}
 
 /** Las palabras de un texto, sin contar las marcas de resaltado. */
 const wordCount = (text: string): number => text.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /**
- * Los segundos de un beat: 1 s de entrada más su texto a 1,5 palabras por segundo, mínimo 3,5 s; +1 s si
- * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA,
- * y dura al menos 5 s.
+ * Los segundos de un beat: la entrada más su texto al ritmo de lectura, con un mínimo; más los segundos extra si
+ * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA, y tiene
+ * su propio mínimo.
  */
-export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>): number {
-  const words = wordCount(beat.text) + (beat.role === 'cierre' ? wordCount(beat.cta) + 1 : 0);
-  const reading = Math.max(MIN_BEAT_SECONDS, ENTRY_SECONDS + words / WORDS_PER_SECOND);
-  const seconds = reading + (beat.role === 'mecanismo' || beat.characters.length ? 1 : 0);
-  return tenths(beat.role === 'cierre' ? Math.max(MIN_CLOSING_SECONDS, seconds) : seconds);
+export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>, rules: GuionRules): number {
+  const words = spokenWords(beat);
+  const reading = Math.max(rules.minBeatSeconds, rules.entrySeconds + words / rules.wordsPerSecond);
+  const seconds = reading + (beat.role === MECHANISM || beat.characters.length ? rules.extraSeconds : 0);
+  return tenths(beat.role === CLOSING ? Math.max(rules.minClosingSeconds, seconds) : seconds);
 }
 
-const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
+/** Las palabras que se dicen en el beat: su texto y, en el cierre, la llamada a la acción y la palabra de CTA. */
+const spokenWords = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): number =>
+  wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
+
+/** Una palabra como se compara entre el guion y la voz: sin tildes, mayúsculas ni signos. */
+const spokenToken = (text: string): string => withoutAccents(text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/** Las palabras que se dicen en el beat, listas para comparar con la voz. */
+const spokenTokens = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): string[] =>
+  `${beat.text} ${beat.role === CLOSING ? beat.cta : ''}`.replace(/\[\[|\]\]/g, '').split(/\s+/).map(spokenToken).filter(Boolean);
 
 /**
- * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de las
- * mismas constantes que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
+ * Para cada palabra del guion, la palabra de la voz que la dice: la subsecuencia común más larga, que salta
+ * muletillas, palabras cambiadas y omitidas; -1 si la voz no la dice.
  */
-export const GUION_TIMING_BRIEF = [
-  `Duración del reel animado. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${ENTRY_SECONDS} s de entrada más el texto a ${decimal(WORDS_PER_SECOND)} palabras por segundo, mínimo ${decimal(MIN_BEAT_SECONDS)} s; +1 s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${MIN_CLOSING_SECONDS} s.`,
-  `La suma va de ${REEL_SECONDS.min} a ${REEL_SECONDS.max} s. Un beat de ${MAX_BEAT_WORDS} palabras dura ${decimal(tenths(ENTRY_SECONDS + MAX_BEAT_WORDS / WORDS_PER_SECOND))} s, así que caben unos 5 a 8 beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / WORDS_PER_SECOND)} s).`,
-].join(' ');
+function alignWords(script: string[], voice: string[]): number[] {
+  const common = Array.from({ length: script.length + 1 }, () => new Array<number>(voice.length + 1).fill(0));
+  for (let i = script.length - 1; i >= 0; i--) {
+    for (let j = voice.length - 1; j >= 0; j--) {
+      common[i][j] = script[i] === voice[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+    }
+  }
+  const said = new Array<number>(script.length).fill(-1);
+  for (let i = 0, j = 0; i < script.length && j < voice.length; ) {
+    if (script[i] === voice[j]) said[i++] = j++;
+    else if (common[i + 1][j] >= common[i][j + 1]) i++;
+    else j++;
+  }
+  return said;
+}
+
+/**
+ * Los beats del guion con los tiempos reales de la voz en off que los lee. El texto del guion se alinea con la
+ * transcripción: cada beat empieza en la palabra de la voz que dice su primera palabra o, si la voz la cambió, en
+ * la que ocupa su lugar antes de la primera que reconoce; el primero, al inicio. Un beat del que la voz no dice
+ * ninguna palabra reconocible se ubica entre las palabras reconocidas que lo rodean, en proporción a las palabras
+ * del guion. La voz define la duración: el último termina cuando ella, redondeado hacia arriba a la décima para no
+ * cortarla. La voz trae al menos una palabra.
+ */
+export function voicedBeats(beats: Beat[], voice: Transcript): Beat[] {
+  const end = Math.ceil(voice.duration * 10) / 10;
+  const { words } = voice;
+  const script = beats.map(spokenTokens);
+  const total = script.flat();
+  const anchors = alignWords(total, words.map((word) => spokenToken(word.text)))
+    .map((word, position) => ({ word, position }))
+    .filter(({ word }) => word >= 0);
+  let from = 0;
+  let previous = 0;
+  const starts = beats.map((_, index) => {
+    const to = from + script[index].length;
+    const before = anchors.findLast(({ position }) => position < from) ?? { word: -1, position: -1 };
+    const own = anchors.find(({ position }) => position >= from && position < to);
+    const after = anchors.find(({ position }) => position >= to) ?? { word: words.length, position: total.length };
+    const word = own
+      ? Math.max(before.word + 1, own.word - (own.position - from))
+      : before.word + 1 + Math.round(((from - before.position - 1) * (after.word - before.word - 1)) / Math.max(1, after.position - before.position - 1));
+    from = to;
+    if (index === 0) return 0;
+    previous = Math.max(previous, Math.min(end, tenths(words[Math.min(words.length - 1, word)].start)));
+    return previous;
+  });
+  return beats.map((beat, index) => ({ ...beat, seconds: tenths((starts[index + 1] ?? end) - starts[index]) }));
+}
+
+export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
+
+/**
+ * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de los mismos
+ * valores que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
+ */
+export function guionTimingBrief(rules: GuionRules): string {
+  const longest = tenths(rules.entrySeconds + rules.maxBeatWords / rules.wordsPerSecond);
+  const fewest = Math.max(1, Math.ceil(rules.seconds.min / Math.max(longest, rules.minBeatSeconds)));
+  const most = Math.max(fewest, Math.floor(rules.seconds.max / rules.minBeatSeconds));
+  return [
+    `Duración del motion. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${decimal(rules.entrySeconds)} s de entrada más el texto a ${decimal(rules.wordsPerSecond)} palabras por segundo, mínimo ${decimal(rules.minBeatSeconds)} s; +${decimal(rules.extraSeconds)} s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${decimal(rules.minClosingSeconds)} s.`,
+    `La suma va de ${decimal(rules.seconds.min)} a ${decimal(rules.seconds.max)} s. Un beat de ${rules.maxBeatWords} palabras dura ${decimal(longest)} s, así que caben unos ${fewest} a ${most} beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / rules.wordsPerSecond)} s).`,
+    guionWordsBrief(rules),
+  ].join(' ');
+}
+
+/** Las palabras del guion como se le dicen al agente, desde los mismos valores con que se validan. */
+function guionWordsBrief(rules: GuionRules): string {
+  const question = rules.hookMayAsk ? '' : ' y nunca es una pregunta retórica';
+  const orders = Object.entries(rules.variants).map(([variant, steps]) => `${variant}: ${orderLabel(steps)}`);
+  return `El gancho lleva máximo ${rules.maxHookWords} palabras${question}; los demás beats, máximo ${rules.maxBeatWords}. Variantes y orden de roles: ${orders.join('; ')}.`;
+}
+
+/**
+ * Con una duración objetivo el guion se ajusta a ella y no al rango del formato: medio beat mínimo hacia cada
+ * lado, lo que deja margen para que la suma de beats llegue.
+ */
+export function withTargetSeconds(rules: GuionRules, target: number | null): GuionRules {
+  if (target === null) return rules;
+  const slack = rules.minBeatSeconds / 2;
+  return { ...rules, seconds: { min: tenths(target - slack), max: tenths(target + slack) } };
+}
 
 /** La duración del guion: la suma de sus beats. */
 const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, beat) => sum + beat.seconds, 0));
@@ -1189,57 +1786,23 @@ const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, b
  * El guion que devolvió el agente, con las entradas mal formadas vacías y los segundos de cada beat
  * calculados aquí: el agente no los decide.
  */
-export function normalizeGuion(input: unknown): Guion {
+export function normalizeGuion(input: unknown, rules: GuionRules): Guion {
   const raw = (input ?? {}) as Record<string, unknown>;
   const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
   const beats = (Array.isArray(raw.beats) ? raw.beats : []).map((entry): Beat => {
     const beat = (entry ?? {}) as Record<string, unknown>;
     const characters = (Array.isArray(beat.characters) ? beat.characters : []).map(text).filter(Boolean);
-    const shaped = { role: text(beat.role) as BeatRole, text: text(beat.text), visual: text(beat.visual), characters, cta: text(beat.cta) };
-    return { ...shaped, seconds: beatSeconds(shaped) };
+    const shaped = { role: text(beat.role), text: text(beat.text), visual: text(beat.visual), characters, cta: text(beat.cta) };
+    return { ...shaped, seconds: beatSeconds(shaped, rules) };
   });
-  return { variant: text(raw.variant) as GuionVariant, beats };
+  return { variant: text(raw.variant), beats };
 }
 
-/** Un paso del orden de una variante: si puede faltar y si puede repetirse en beats seguidos. */
-type Step = { role: BeatRole; optional?: boolean; repeat?: boolean };
-const many = (role: BeatRole, optional = false): Step => ({ role, optional, repeat: true });
-/** El orden de roles de cada variante. El gancho abre y el cierre termina, una sola vez cada uno. */
-const VARIANT_ORDER: Record<GuionVariant, Step[]> = {
-  concepto: [
-    { role: 'gancho' },
-    many('tension', true),
-    many('definicion'),
-    many('mecanismo'),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-  'mito-verdad': [
-    { role: 'gancho' },
-    many('mito'),
-    many('verdad'),
-    many('mecanismo', true),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-  'antes-despues': [
-    { role: 'gancho' },
-    many('tension', true),
-    many('antes'),
-    many('despues'),
-    many('ejemplo', true),
-    { role: 'remate' },
-    { role: 'cierre' },
-  ],
-};
-
-function followsOrder(roles: BeatRole[], steps: Step[]): boolean {
+function followsOrder(roles: BeatRole[], steps: OrderStep[]): boolean {
   let next = 0;
   for (const step of steps) {
     let count = 0;
-    while (next < roles.length && roles[next] === step.role && (count === 0 || step.repeat)) {
+    while (next < roles.length && roles[next] === step.name && (count === 0 || step.repeat)) {
       next += 1;
       count += 1;
     }
@@ -1248,11 +1811,11 @@ function followsOrder(roles: BeatRole[], steps: Step[]): boolean {
   return next === roles.length;
 }
 
-const orderLabel = (steps: Step[]) =>
-  steps.map((step) => `${step.role}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
+const orderLabel = (steps: OrderStep[]) =>
+  steps.map((step) => `${step.name}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
 
 /**
- * El guion de la pieza como se lee en la revisión: los beats de un reel animado, uno por párrafo con
+ * El guion de la pieza como se lee en la revisión: los beats de un motion, uno por párrafo con
  * su rol y sus segundos, o el texto de `script` si la pieza no tiene beats.
  */
 export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
@@ -1262,15 +1825,15 @@ export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
     .join('\n\n');
 }
 
-/** Las reglas del guion de un reel animado; vacío si sirve. */
-export function guionViolations(guion: Guion): string[] {
+/** Las reglas del guion de un motion; vacío si sirve. */
+export function guionViolations(guion: Guion, rules: GuionRules): string[] {
   const problems: string[] = [];
-  const order = VARIANT_ORDER[guion.variant];
-  if (!order) problems.push(`La variante del guion es una de: ${GUION_VARIANTS.join(', ')}.`);
-  const unknown = guion.beats.filter((beat) => !BEAT_ROLES.includes(beat.role));
-  if (unknown.length) problems.push(`Roles que no existen: ${unknown.map((beat) => `"${beat.role}"`).join(', ')}. Usa: ${BEAT_ROLES.join(', ')}.`);
+  const order = Object.hasOwn(rules.variants, guion.variant) ? rules.variants[guion.variant] : undefined;
+  if (!order) problems.push(`La variante del guion es una de: ${Object.keys(rules.variants).join(', ')}.`);
+  const unknown = guion.beats.filter((beat) => !rules.roles.includes(beat.role));
+  if (unknown.length) problems.push(`Roles que no existen: ${unknown.map((beat) => `"${beat.role}"`).join(', ')}. Usa: ${rules.roles.join(', ')}.`);
   const roles = guion.beats.map((beat) => beat.role);
-  if (roles.at(-1) !== 'cierre') problems.push('El último beat del guion es siempre cierre.');
+  if (roles.at(-1) !== CLOSING) problems.push(`El último beat del guion es siempre ${CLOSING}.`);
   if (order && !followsOrder(roles, order)) {
     problems.push(`El guion ${guion.variant} va en este orden: ${orderLabel(order)}. Llegó: ${roles.join(' → ') || 'nada'}.`);
   }
@@ -1278,26 +1841,26 @@ export function guionViolations(guion: Guion): string[] {
     const label = `El beat ${index + 1} (${beat.role})`;
     const count = wordCount(beat.text);
     if (!count) problems.push(`${label} necesita text.`);
-    if (beat.role === 'gancho') {
-      if (count > MAX_HOOK_BEAT_WORDS) problems.push(`${label} tiene ${count} palabras; el gancho admite máximo ${MAX_HOOK_BEAT_WORDS}.`);
-      if (/[¿?]/.test(beat.text)) problems.push(`${label} es una pregunta; el gancho no es una pregunta retórica: afírmalo.`);
-    } else if (count > MAX_BEAT_WORDS) {
-      problems.push(`${label} tiene ${count} palabras; cada beat admite máximo ${MAX_BEAT_WORDS}.`);
+    if (beat.role === HOOK) {
+      if (count > rules.maxHookWords) problems.push(`${label} tiene ${count} palabras; el gancho admite máximo ${rules.maxHookWords}.`);
+      if (!rules.hookMayAsk && /[¿?]/.test(beat.text)) problems.push(`${label} es una pregunta; el gancho no es una pregunta retórica: afírmalo.`);
+    } else if (count > rules.maxBeatWords) {
+      problems.push(`${label} tiene ${count} palabras; cada beat admite máximo ${rules.maxBeatWords}.`);
     }
-    if (beat.role === 'cierre' && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
+    if (beat.role === CLOSING && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
   });
-  if (guion.beats.some((beat) => `${beat.text} ${beat.cta}`.match(EMOJI))) problems.push('La pieza visual no admite emojis.');
   const seconds = guionSeconds(guion);
-  if (seconds < REEL_SECONDS.min || seconds > REEL_SECONDS.max) {
-    const gap = seconds > REEL_SECONDS.max ? `Sobran ${tenths(seconds - REEL_SECONDS.max)} s.` : `Faltan ${tenths(REEL_SECONDS.min - seconds)} s.`;
+  const { min, max } = rules.seconds;
+  if (seconds < min || seconds > max) {
+    const gap = seconds > max ? `Sobran ${tenths(seconds - max)} s.` : `Faltan ${tenths(min - seconds)} s.`;
     const perBeat = guion.beats.map((beat, index) => `${index + 1} ${beat.role} ${beat.seconds} s`).join(' · ');
-    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${REEL_SECONDS.min} y ${REEL_SECONDS.max} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
+    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${decimal(min)} y ${decimal(max)} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
   }
   return problems;
 }
 
 const MAX_COMPOSITION_BYTES = 200 * 1024;
-/** Los únicos hosts a los que un reel animado puede pedir algo: las fuentes de Google. */
+/** Los únicos hosts a los que un motion puede pedir algo: las fuentes de Google. */
 export const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 /** Los espacios de nombres de SVG no piden nada a la red. */
 const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
@@ -1342,13 +1905,10 @@ export function compositionViolations(composition: unknown): string[] {
   return problems;
 }
 
-const CAPTION_WORDS = 3;
-const CAPTION_CHARS = 16;
-const CAPTION_GAP = 0.45;
 const MIN_CUT_SECONDS = 3;
-const MAX_MOMENTS = 10;
-const MAX_HOOK_WORDS = 9;
 const round = (value: number) => Math.round(value * 100) / 100;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript): EditPlan {
   const last = transcript.words.length - 1;
@@ -1364,147 +1924,169 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
     fixes: (Array.isArray(input.fixes) ? input.fixes : [])
       .map((fix) => ({ from: index(fix.from), to: index(fix.to), text: String(fix.text ?? '').trim() }))
       .filter((fix) => fix.to >= fix.from),
-    emphasis: (Array.isArray(input.emphasis) ? input.emphasis : []).map(index),
-    hook: String(input.hook ?? '').trim(),
-    cta: String(input.cta ?? '').trim(),
-    moments: (Array.isArray(input.moments) ? input.moments : [])
-      .filter((moment) => MOMENT_KINDS.includes(moment.kind))
-      .map((moment) => ({
-        word: index(moment.word),
-        seconds: Math.min(3, Math.max(1.2, Number(moment.seconds) || 2)),
-        kind: moment.kind,
-        text: moment.kind === 'zoom' ? '' : String(moment.text ?? '').trim(),
-      })),
+    // Los gráficos quedan como los escribió el productor: la biblioteca de componentes los valida.
+    graphics: (Array.isArray(input.graphics) ? input.graphics : []).filter(isRecord) as Graphic[],
   };
 }
 
-/** Las reglas del plan de edición de un reel grabado, sin su copy. */
-export function planViolations(plan: EditPlan): string[] {
-  const problems = slideViolations('reel', [
-    { kicker: '', title: plan.hook || 'x', body: plan.cta },
-    ...plan.moments.map((moment) => ({ kicker: '', title: moment.text || 'x', body: '' })),
-    { kicker: '', title: 'x', body: '' },
-  ]);
-  const words = plan.hook.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
-  if (!words) problems.push('Falta hook: el título que abre el video.');
-  if (words > MAX_HOOK_WORDS) problems.push(`hook admite máximo ${MAX_HOOK_WORDS} palabras.`);
-  if (plan.moments.length > MAX_MOMENTS) problems.push(`moments admite máximo ${MAX_MOMENTS}.`);
-  if (plan.moments.some((moment) => moment.kind !== 'zoom' && !moment.text)) {
-    problems.push('Cada moment de tipo keyword o note necesita text.');
-  }
-  return problems;
+/** Los textos de un gráfico, también los de sus listas: lo que se lee en pantalla. */
+export function graphicTexts(graphic: Record<string, unknown>): string[] {
+  return Object.entries(graphic).flatMap(([key, value]) => {
+    if (key === 'text' && typeof value === 'string') return [value];
+    return Array.isArray(value) ? value.filter(isRecord).flatMap(graphicTexts) : [];
+  });
+}
+
+/** Las reglas del plan de un reel grabado que no dependen de la biblioteca de componentes, sin su copy. */
+export function planViolations(plan: EditPlan, rules: DesignRules): string[] {
+  return visualEmojiViolations(plan.graphics.flatMap(graphicTexts).join(' '), rules);
 }
 
 /** Las palabras del video con las correcciones aplicadas, cada una con el índice de la palabra original. */
-function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { strong: boolean; origin: number })[] {
+function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { origin: number })[] {
   const fixed = new Map<number, EditPlan['fixes'][number]>();
   for (const fix of plan.fixes) fixed.set(fix.from, fix);
-  const strong = new Set(plan.emphasis);
-  const all: (Word & { strong: boolean; origin: number })[] = [];
+  const all: (Word & { origin: number })[] = [];
   for (let index = 0; index < transcript.words.length; index += 1) {
     const fix = fixed.get(index);
     if (!fix) {
-      all.push({ ...transcript.words[index], strong: strong.has(index), origin: index });
+      all.push({ ...transcript.words[index], origin: index });
       continue;
     }
-    const from = transcript.words[fix.from].start;
-    const to = transcript.words[fix.to].end;
+    const replaced = transcript.words.slice(fix.from, fix.to + 1);
     const tokens = fix.text.split(/\s+/).filter(Boolean);
-    const marked = Array.from({ length: fix.to - fix.from + 1 }, (_, offset) => fix.from + offset).some(
-      (origin) => strong.has(origin),
-    );
-    tokens.forEach((text, position) => {
-      all.push({
-        text,
-        start: round(from + ((to - from) * position) / tokens.length),
-        end: round(from + ((to - from) * (position + 1)) / tokens.length),
-        strong: marked,
-        origin: fix.from,
-      });
-    });
+    // La corrección cambia solo el texto: con la misma cantidad de palabras cada una conserva su tiempo de Whisper.
+    if (tokens.length === replaced.length) {
+      tokens.forEach((text, position) => all.push({ text, start: replaced[position].start, end: replaced[position].end, origin: fix.from }));
+    } else {
+      // Con otra cantidad, las nuevas se reparten dentro del tramo original según su largo, sin huecos ni solapes.
+      const from = replaced[0].start;
+      const span = replaced[replaced.length - 1].end - from;
+      const total = tokens.reduce((sum, text) => sum + text.length, 0);
+      let spent = 0;
+      for (const text of tokens) {
+        const start = from + (span * spent) / total;
+        spent += text.length;
+        all.push({ text, start: round(start), end: round(from + (span * spent) / total), origin: fix.from });
+      }
+    }
     index = fix.to;
   }
   return all;
 }
 
-/** Cada moment del plan con su inicio en el video editado (desde el corte), en orden; fuera del corte no queda. */
-function timedMoments(all: (Word & { origin: number })[], plan: EditPlan) {
-  const { start, end } = plan.trim;
-  return plan.moments
-    .map((moment, index) => {
-      const word = all.find((entry) => entry.origin >= moment.word) ?? all[all.length - 1];
-      return { ...moment, index, start: round((word?.start ?? start) - start) };
-    })
-    .filter((moment) => moment.start >= 0 && moment.start < end - start)
-    .sort((a, b) => a.start - b.start);
+/**
+ * El segundo del video editado (desde el corte) en que empieza (`start`) o termina (`end`) la palabra `index`
+ * de la transcripción, con las correcciones aplicadas. Puede quedar fuera del corte: negativo o más allá del final.
+ */
+export function wordClock(transcript: Transcript, plan: EditPlan): (index: number, edge?: 'start' | 'end') => number {
+  const all = fixedWords(transcript, plan);
+  return (index, edge = 'start') => {
+    const word =
+      edge === 'start'
+        ? (all.find((entry) => entry.origin >= index) ?? all[all.length - 1])
+        : ([...all].reverse().find((entry) => entry.origin <= index) ?? all[0]);
+    return round((word?.[edge] ?? plan.trim.start) - plan.trim.start);
+  };
 }
 
-export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: number; edit: Edit } {
-  const all = fixedWords(transcript, plan);
-  const { start, end } = plan.trim;
-  const kept = all.filter((word) => word.start >= start - 0.05 && word.end <= end + 0.05);
-  const words = kept.map((word) => ({
-    text: word.text,
-    start: round(Math.max(0, word.start - start)),
-    end: round(word.end - start),
-    strong: word.strong,
-  }));
+/**
+ * Las reglas de líneas de los subtítulos del sistema de video del perfil: cada bloque es una sola línea de hasta
+ * `words` palabras o `chars` caracteres y nunca más de `maxChars`; corta en la puntuación y en las pausas de más de
+ * `pause` s; no termina en un conector (`connectors`) mientras tenga menos de `connectorChars` caracteres; el
+ * cambio es directo si el siguiente empieza en menos de `directSwitch` s.
+ */
+export type CaptionRules = {
+  words: number;
+  chars: number;
+  maxChars: number;
+  pause: number;
+  connectorChars: number;
+  directSwitch: number;
+  connectors: string[];
+};
+
+export function captionRules(values: Values): CaptionRules {
+  return {
+    words: values.number('subtitulos.palabras'),
+    chars: values.number('subtitulos.caracteres'),
+    maxChars: values.number('subtitulos.caracteres_maximos'),
+    pause: values.number('subtitulos.pausa_segundos'),
+    connectorChars: values.number('subtitulos.conector_hasta_caracteres'),
+    directSwitch: values.number('subtitulos.cambio_directo_segundos'),
+    connectors: values.list('subtitulos.conectores').map((word) => word.toLowerCase()),
+  };
+}
+
+/** Los bloques de una línea de los subtítulos, según las reglas de líneas. */
+function captionBlocks(words: Word[], rules: CaptionRules): Edit['captions'] {
+  const connectors = new Set(rules.connectors);
   const captions: Edit['captions'] = [];
   let group: number[] = [];
-  const close = () => {
-    if (!group.length) return;
-    captions.push({ start: words[group[0]].start, end: round(words[group[group.length - 1]].end + 0.15), words: group });
-    group = [];
-  };
+  const text = (indexes: number[]) => indexes.map((index) => words[index].text).join(' ');
   words.forEach((word, index) => {
-    const length = group.reduce((sum, entry) => sum + words[entry].text.length + 1, 0) + word.text.length;
-    if (group.length && length > CAPTION_CHARS) close();
     group.push(index);
     const next = words[index + 1];
-    if (group.length >= CAPTION_WORDS || /[.?!,;:]$/.test(word.text) || !next || next.start - word.end > CAPTION_GAP) {
-      close();
+    const current = text(group);
+    const longer = next ? current.length + 1 + next.text.length : Infinity;
+    const pause = next ? next.start - word.end : Infinity;
+    const full = group.length >= rules.words || longer > rules.chars;
+    const hanging = connectors.has(word.text.toLowerCase()) && current.length < rules.connectorChars;
+    if (/[.,!?;:…]$/.test(word.text) || pause > rules.pause || longer > rules.maxChars || (full && !hanging)) {
+      captions.push({ start: words[group[0]].start, end: word.end, words: group });
+      group = [];
     }
   });
   captions.forEach((caption, index) => {
     const next = captions[index + 1];
-    if (next && next.start - caption.end < 0.6) caption.end = next.start;
+    if (next && next.start - caption.end < rules.directSwitch) caption.end = next.start;
   });
-  const moments = timedMoments(all, plan).map(({ start, seconds, kind, text, box }) => ({
-    start,
-    seconds,
-    kind,
-    text,
-    ...(box ? { box } : {}),
-  }));
-  return {
-    duration: round(end - start),
-    edit: { hook: plan.hook, ...(plan.hook_box ? { hook_box: plan.hook_box } : {}), cta: plan.cta, words, captions, moments },
-  };
+  return captions;
 }
 
-/** Lo que dura el título en pantalla al abrir el video. */
-export const HOOK_SECONDS = 3;
-/**
- * Un texto del reel grabado que se ubica según el video: el título (`titulo`) o una etiqueta o nota
- * (`momento-N`, el moment N del plan, desde 1). `from` y `to`, su tiempo en pantalla en segundos del
- * video subido (antes del corte).
- */
-export type Placeable = { element: string; kind: 'hook' | 'keyword' | 'note'; text: string; from: number; to: number };
-
-/** Los textos del plan que se ubican, en orden de aparición; los `zoom` no se ubican. */
-export function placeables(transcript: Transcript, plan: EditPlan): Placeable[] {
+export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules): { duration: number; edit: Edit } {
+  const all = fixedWords(transcript, plan);
   const { start, end } = plan.trim;
-  const hook: Placeable = { element: 'titulo', kind: 'hook', text: plan.hook, from: start, to: round(Math.min(end, start + HOOK_SECONDS)) };
-  const moments = timedMoments(fixedWords(transcript, plan), plan)
-    .filter((moment) => moment.kind !== 'zoom')
-    .map((moment): Placeable => ({
-      element: `momento-${moment.index + 1}`,
-      kind: moment.kind as 'keyword' | 'note',
-      text: moment.text,
-      from: round(start + moment.start),
-      to: round(Math.min(end, start + moment.start + moment.seconds)),
+  const duration = round(end - start);
+  // Una palabra en el borde del corte se queda si su mitad está dentro; su tiempo no pasa de los bordes.
+  const words = all
+    .filter((word) => (word.start + word.end) / 2 >= start && (word.start + word.end) / 2 <= end)
+    .map((word) => ({
+      text: word.text,
+      start: round(Math.max(0, word.start - start)),
+      end: round(Math.min(duration, word.end - start)),
     }));
-  return [hook, ...moments];
+  return { duration, edit: { words, captions: captionBlocks(words, rules) } };
+}
+
+/**
+ * Un gráfico del reel grabado que se ubica según el video (\`grafico-N\`, el gráfico N del plan, desde 1). \`from\`
+ * y \`to\`, su tiempo en pantalla en segundos del video subido (antes del corte); \`min\`, el rectángulo mínimo
+ * que su tipo declara en la biblioteca de componentes.
+ */
+export type Placeable = { element: string; kind: string; text: string; from: number; to: number; min: { w: number; h: number } };
+
+/** El nombre con que el paso de ubicación y las anotaciones nombran el gráfico N del plan (desde 1). */
+export const graphicElement = (index: number) => `grafico-${index + 1}`;
+
+/**
+ * Los gráficos del plan que se ubican, en orden de aparición: los de los tipos que declaran un rectángulo
+ * mínimo (\`boxes\`, por tipo) y que quedan dentro del corte.
+ */
+export function placeables(transcript: Transcript, plan: EditPlan, boxes: (graphic: Graphic) => { w: number; h: number } | undefined): Placeable[] {
+  const { start, end } = plan.trim;
+  const clock = wordClock(transcript, plan);
+  return plan.graphics
+    .flatMap((graphic, index): Placeable[] => {
+      const min = boxes(graphic);
+      if (!min) return [];
+      const from = round(start + Math.max(0, clock(Number(graphic.from) || 0)));
+      const to = round(Math.min(end, start + clock(Number(graphic.to) || 0, 'end')));
+      if (to <= from) return [];
+      const text = graphicTexts(graphic).join(' · ') || String(graphic.icon ?? graphic.src ?? graphic.kind);
+      return [{ element: graphicElement(index), kind: graphic.kind, text, from, to, min }];
+    })
+    .sort((a, b) => a.from - b.from);
 }
 
 /** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
@@ -1517,15 +2099,41 @@ export function placementInstants(elements: Placeable[]): FrameInstant[] {
 
 /** El lienzo del reel, en px. */
 export const CANVAS = { width: 1080, height: 1920 };
-/** La zona segura del reel y la franja de subtítulos, en px del lienzo 1080×1920. */
-export const SAFE_ZONE = { left: 90, right: 990, top: 290, bottom: 1460 };
-export const CAPTION_BAND = { top: 1150, bottom: 1410 };
-/** El tamaño mínimo del rectángulo de cada tipo de texto. */
-export const MIN_BOX: Record<Placeable['kind'], { w: number; h: number }> = {
-  hook: { w: 700, h: 200 },
-  keyword: { w: 300, h: 110 },
-  note: { w: 300, h: 110 },
+/** La zona segura de Reels y Stories, por sus bordes en px del lienzo 1080×1920. */
+export type SafeZone = { left: number; right: number; top: number; bottom: number };
+/** La zona segura y la franja de subtítulos del reel (la base de los subtítulos es su borde de abajo). */
+export type VideoZone = {
+  safe: SafeZone;
+  captions: { top: number; bottom: number };
+  buttons: { left: number; top: number };
+  ctaY: number;
+  bounce: number;
+  float: number;
 };
+
+/** La zona segura del sistema de video del perfil: lo que tapan arriba, abajo y a los lados los controles de la red. */
+export function safeZone(values: Values): SafeZone {
+  const sides = values.number('zona_segura.lados');
+  return {
+    left: sides,
+    right: CANVAS.width - sides,
+    top: values.number('zona_segura.arriba'),
+    bottom: CANVAS.height - values.number('zona_segura.abajo'),
+  };
+}
+
+/** La zona segura y la franja de subtítulos del sistema de video del perfil. */
+export function videoZone(values: Values): VideoZone {
+  const band = values.range('subtitulos.franja');
+  return {
+    safe: safeZone(values),
+    captions: { top: band.min, bottom: band.max },
+    buttons: { left: values.number('ubicacion.botones_x'), top: values.number('ubicacion.botones_y') },
+    ctaY: values.number('ubicacion.cta_y'),
+    bounce: values.number('ubicacion.rebote'),
+    float: values.number('ubicacion.flote'),
+  };
+}
 
 export type PlacedBox = Box & { element: string };
 
@@ -1550,7 +2158,8 @@ function coveredParts(box: Box, face: Face): string[] {
   return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
 }
 
-function listed(parts: string[]): string {
+/** Las partes en una frase: «a, b y c». */
+export function enumerated(parts: string[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
 }
 
@@ -1565,37 +2174,46 @@ export function placedBoxes(input: unknown): Map<string, Box> {
   return boxes;
 }
 
-/**
- * Lo que incumple cada rectángulo: zona segura, franja de subtítulos, tamaño mínimo y, en cada frame
- * del texto (`frames`), ojos, nariz o boca de una cara detectada; vacío si sirven. Un frame sin caras
- * solo deja las reglas de márgenes y tamaño.
- */
-export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, frames: FacesAt[] = []): string[] {
+/** La caja máxima durante el rebote centrado y el flote vertical. */
+export function motionBox(box: Box, { bounce, float }: VideoZone): Box {
+  const w = box.w * bounce;
+  const h = box.h * bounce + 2 * float;
+  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
+}
+
+/** Valida el área animada contra el perfil y toda la cara en cada fotograma. */
+export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zone: VideoZone, frames: FacesAt[] = []): string[] {
+  const { safe, captions } = zone;
   const problems: string[] = [];
-  for (const { element, kind } of elements) {
+  for (const { element, min, kind } of elements) {
     const box = boxes.get(element);
     if (!box) {
       problems.push(`Falta el rectángulo de \`${element}\`.`);
       continue;
     }
-    const { x, y, w, h } = box;
-    if (x < SAFE_ZONE.left || x + w > SAFE_ZONE.right || y < SAFE_ZONE.top || y + h > SAFE_ZONE.bottom) {
-      problems.push(
-        `El rectángulo de \`${element}\` sale de la zona segura: x entre ${SAFE_ZONE.left} y ${SAFE_ZONE.right}, y entre ${SAFE_ZONE.top} y ${SAFE_ZONE.bottom}.`,
-      );
+    const area = motionBox(box, zone);
+    const { x, y, w, h } = area;
+    if (x + w > zone.buttons.left && y + h > zone.buttons.top) {
+      problems.push(`El rectángulo de \`${element}\` toca la columna de botones (x ≥ ${zone.buttons.left}, y ≥ ${zone.buttons.top}).`);
     }
-    if (y < CAPTION_BAND.bottom && y + h > CAPTION_BAND.top) {
-      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`);
+    if (kind === 'cta' && (box.x + box.w / 2 !== CANVAS.width / 2 || box.y + box.h / 2 !== zone.ctaY)) {
+      problems.push(`El CTA de \`${element}\` debe estar centrado en (${CANVAS.width / 2}, ${zone.ctaY}).`);
     }
-    const min = MIN_BOX[kind];
-    if (w < min.w || h < min.h) {
-      problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
+    if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
+      problems.push(`El rectángulo de \`${element}\` sale de la zona segura: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
+    }
+    if (y < captions.bottom && y + h > captions.top) {
+      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${captions.top}–${captions.bottom}).`);
+    }
+    if (box.w < min.w || box.h < min.h) {
+      problems.push(`El rectángulo de \`${element}\` mide ${box.w}×${box.h}: el mínimo es ${min.w}×${min.h}.`);
     }
     for (const frame of frames.filter((entry) => entry.element === element)) {
       for (const face of frame.faces) {
-        const parts = coveredParts(box, face);
-        if (parts.length) {
-          problems.push(`El rectángulo de \`${element}\` tapa ${listed(parts)} de una cara en el frame de ${frame.at.toFixed(2)} s.`);
+        const parts = coveredParts(area, face);
+        const rect = face.box;
+        if (parts.length || (x < rect.x + rect.w && x + w > rect.x && y < rect.y + rect.h && y + h > rect.y)) {
+          problems.push(`El rectángulo de \`${element}\` tapa ${parts.length ? enumerated(parts) + ' de ' : ''}una cara en el frame de ${frame.at.toFixed(2)} s.`);
         }
       }
     }
@@ -1603,26 +2221,56 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
   return problems;
 }
 
-/** El plan con los rectángulos de cada texto ubicado; sin `boxes`, sin rectángulos (posiciones fijas). */
-export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): EditPlan {
-  const { hook_box: _hook, ...rest } = plan;
-  const hook = boxes.get('titulo');
+/**
+ * El rectángulo del texto de una story de foto según el sistema de diseño del perfil: su tamaño mínimo, para que
+ * se lea, y el alto con que va arriba, en la zona segura, cuando no se pudo ubicar.
+ */
+export type StoryTextRules = { min: { w: number; h: number }; fallbackHeight: number };
+
+export function storyTextRules(values: Values): StoryTextRules {
   return {
-    ...rest,
-    ...(hook ? { hook_box: hook } : {}),
-    moments: plan.moments.map(({ box: _box, ...moment }, index) => {
-      const box = boxes.get(`momento-${index + 1}`);
-      return box && moment.kind !== 'zoom' ? { ...moment, box } : moment;
+    min: { w: values.number('story_foto.texto_ancho_minimo'), h: values.number('story_foto.texto_alto_minimo') },
+    fallbackHeight: values.number('story_foto.texto_alto_sin_ubicacion'),
+  };
+}
+
+/**
+ * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
+ * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
+ */
+export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: StoryTextRules['min'], faces: Face[] = []): string[] {
+  if (!box) return ['Falta el rectángulo del texto.'];
+  const problems: string[] = [];
+  const { x, y, w, h } = box;
+  if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
+    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
+  }
+  if (w < min.w || h < min.h) {
+    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
+  }
+  for (const face of faces) {
+    const parts = coveredParts(box, face);
+    if (parts.length) problems.push(`El rectángulo del texto tapa ${enumerated(parts)} de una cara de la foto.`);
+  }
+  return problems;
+}
+
+/** El plan con el rectángulo de cada gráfico ubicado; sin `boxes`, sin rectángulos (cada gráfico en su x/y). */
+export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): EditPlan {
+  return {
+    ...plan,
+    graphics: plan.graphics.map(({ box: _box, ...graphic }, index) => {
+      const box = boxes.get(graphicElement(index));
+      return (box ? { ...graphic, box } : graphic) as Graphic;
     }),
   };
 }
 
-/** Los rectángulos que ya lleva el plan, por elemento (`titulo`, `momento-N`): lo inverso de `withBoxes`. */
+/** Los rectángulos que ya lleva el plan, por elemento (`grafico-N`): lo inverso de `withBoxes`. */
 export function planBoxes(plan: EditPlan): Map<string, Box> {
   const boxes = new Map<string, Box>();
-  if (plan.hook_box) boxes.set('titulo', plan.hook_box);
-  plan.moments.forEach((moment, index) => {
-    if (moment.box) boxes.set(`momento-${index + 1}`, moment.box);
+  plan.graphics.forEach((graphic, index) => {
+    if (graphic.box) boxes.set(graphicElement(index), graphic.box);
   });
   return boxes;
 }
@@ -1692,6 +2340,7 @@ function isAnnotationTarget(value: unknown): value is AnnotationTarget {
     value === 'general' ||
     value === 'copy' ||
     value === 'guion' ||
+    value === 'musica' ||
     (typeof value === 'string' && CHANNEL_ID.test(value)) ||
     (Number.isInteger(value) && (value as number) >= 1)
   );
@@ -1713,12 +2362,25 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   return annotations;
 }
 
-/** Qué cuenta un número de anotación: el beat del guion de un reel animado, o la lámina de las demás piezas. */
-export type AnnotationUnit = 'Beat' | 'Lámina';
+/**
+ * Qué cuenta un número de anotación: el beat del guion de un motion, el gráfico del plan de un reel
+ * grabado o la lámina de las demás piezas.
+ */
+export type AnnotationUnit = 'Escena' | 'Beat' | 'Gráfico' | 'Lámina';
 
-export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): AnnotationUnit => (item.spec?.guion ? 'Beat' : 'Lámina');
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion' | 'edit'> | null }): AnnotationUnit =>
+  item.spec?.guion ? 'Beat' : item.spec?.edit ? 'Gráfico' : 'Lámina';
+
+/** Cuántas partes anotables por número tiene la pieza: beats, gráficos o láminas. */
+export function annotatableParts(item: { spec: Pick<Spec, 'guion' | 'edit' | 'slides'> | null }): number {
+  const unit = annotationUnit(item);
+  if (unit === 'Beat') return item.spec?.guion?.beats.length ?? 0;
+  if (unit === 'Gráfico') return item.spec?.edit?.graphics?.length ?? 0;
+  return item.spec?.slides.length ?? 0;
+}
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
+  if (target === 'musica') return 'Música';
   if (typeof target === 'number') return `${unit} ${target}`;
   if (target === 'general' || target === 'copy' || target === 'guion') return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
   return `Copy de ${target}`;
@@ -1729,7 +2391,7 @@ export function annotationList(annotations: Annotation[], unit: AnnotationUnit =
   return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
 }
 
-/** Si alguna anotación pide cambiar el texto o la estructura de un reel animado: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
+/** Si alguna anotación pide cambiar el texto o la estructura de un motion: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
 export const asksText = (annotations: Annotation[]): boolean => annotations.some((annotation) => annotation.target !== 'general');
 
 /**

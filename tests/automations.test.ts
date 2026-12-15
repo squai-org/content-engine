@@ -31,7 +31,7 @@ test('al entrar a un estado encola la acción con el agente de su automatizació
   const [job] = ctx.store.listJobs();
   assert.equal(job.action, 'produce');
   assert.equal(job.agent, 'revisor');
-  assert.equal(ctx.store.getItem(pieza.id)?.status, 'produciendo');
+  assert.equal(ctx.store.getItem(pieza.id)?.status, 'preproduccion');
 });
 
 test('apagada no se dispara sola, pero sigue eligiendo el agente y se dispara a mano', () => {

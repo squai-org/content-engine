@@ -1,16 +1,19 @@
-import { type DragEvent, useMemo, useState } from 'react';
+import { type DragEvent, useMemo, useRef, useState } from 'react';
 import {
   api,
   channelId,
+  createFromMaterial,
   DAY_MS,
   FORMAT_LABEL,
   type GridFilter,
+  guionText,
   inGrid,
   type ItemChannel,
   type ItemView,
   localClock,
   NETWORK_LABEL,
   type Network,
+  SQUAI,
   STATUS_LABEL,
   zonedToUtc,
 } from '../api.ts';
@@ -81,6 +84,22 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   const [target, setTarget] = useState<string | null>(null);
   const [profile, setProfile] = useState('');
   const [channel, setChannel] = useState('');
+  const videoInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [fromMaterial, setFromMaterial] = useState<{ busy: 'video' | 'photo' | null; error: string }>({ busy: null, error: '' });
+
+  /** La pieza nace del video o de la foto, a nombre del perfil filtrado: el planner la completa y se abre para seguirla. */
+  async function sendMaterial(kind: 'video' | 'photo', file: File) {
+    setFromMaterial({ busy: kind, error: '' });
+    try {
+      const created = await createFromMaterial(kind, file, profile || SQUAI.id);
+      setFromMaterial({ busy: null, error: '' });
+      onChanged();
+      onOpen(created.id);
+    } catch (failure) {
+      setFromMaterial({ busy: null, error: (failure as Error).message });
+    }
+  }
   const todayKey = dayKey(today(timezone));
   const options = useMemo(() => filterOptions(items), [items]);
   const shown = useMemo(() => {
@@ -194,11 +213,50 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
               </option>
             ))}
         </select>
+        <input
+          ref={videoInput}
+          type="file"
+          accept=".mp4,.mov,.m4v,.webm,video/*"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void sendMaterial('video', file);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          disabled={fromMaterial.busy !== null}
+          title="Sube un video grabado: el planner completa la pieza y la ubica en la parrilla"
+          onClick={() => videoInput.current?.click()}
+        >
+          {fromMaterial.busy === 'video' ? 'Subiendo video…' : 'Desde video'}
+        </button>
+        <input
+          ref={photoInput}
+          type="file"
+          accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void sendMaterial('photo', file);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          disabled={fromMaterial.busy !== null}
+          title="Sube una foto: el planner la mira, completa la pieza y la ubica en la parrilla"
+          onClick={() => photoInput.current?.click()}
+        >
+          {fromMaterial.busy === 'photo' ? 'Subiendo foto…' : 'Desde foto'}
+        </button>
         <button type="button" className="primary" onClick={() => onCreate(null)}>
           <Icon name="plus" size={14} />
           Nueva idea
         </button>
       </header>
+      {fromMaterial.error && <p className="banner error flush">{fromMaterial.error}</p>}
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.
@@ -263,12 +321,13 @@ function Chip({
   timezone: string;
   large?: boolean;
 }) {
+  const script = item.status === 'esperando-material' && item.spec ? guionText(item.spec) : '';
   return (
     <button
       type="button"
       draggable
       className={`chip s-${item.status}${large ? ' large' : ''}`}
-      title={`${item.title} · ${STATUS_LABEL[item.status]} · ${FORMAT_LABEL[item.format]}`}
+      title={`${item.title} · ${STATUS_LABEL[item.status]} · ${FORMAT_LABEL[item.format]}${script ? '\n' + script : ''}`}
       onDragStart={(event) => event.dataTransfer.setData('text/plain', item.id)}
       onDoubleClick={(event) => event.stopPropagation()}
       onClick={() => onOpen(item.id)}
@@ -279,8 +338,10 @@ function Chip({
         <span className="chip-meta">
           <span className="chip-dot" />
           {item.scheduled_at && localClock(new Date(item.scheduled_at), timezone).time}
-          {large && ` · ${FORMAT_LABEL[item.format]} · ${STATUS_LABEL[item.status]}`}
+          {large && ` · ${FORMAT_LABEL[item.format]}`}
+          {(large || script) && ` · ${STATUS_LABEL[item.status]}`}
         </span>
+        {large && script && <span className="chip-title">{item.spec?.guion?.beats[0]?.text ?? script}</span>}
         <span className="chip-channels">
           <span className="chip-owner">{item.owner}</span>
           {item.active_channels.map((channel) => (

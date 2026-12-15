@@ -4,6 +4,7 @@
  * los ensambla `peeps.ts`. Los átomos vienen de `assets/open-peeps` (CC0, ver su LICENSE.md).
  */
 
+import { readFileSync } from 'node:fs';
 import type { Guion } from './domain.ts';
 
 /** El tipo de cuerpo de una pose: cada uno tiene su lienzo y su lugar para la cabeza. */
@@ -159,12 +160,8 @@ export const BEARDS: Part[] = [
   'Moustache 4', 'Moustache 5', 'Moustache 6', 'Moustache 7', 'Moustache 8', 'Moustache 9',
 ].map(beard);
 
-/** Los personajes de marca: se repiten entre reels para que la audiencia los reconozca. */
-export const BRAND_CHARACTERS: BrandCharacter[] = [
-  { id: 'sofi', name: 'Sofi', head: 'long-curly', description: 'pelo largo y rizado; la que aprende a usar la IA con criterio' },
-  { id: 'tomas', name: 'Tomás', head: 'short-3', description: 'pelo corto ondulado; el que dirige un equipo o un colegio' },
-  { id: 'nico', name: 'Nico', head: 'afro', accessory: 'lentes', description: 'afro y lentes; el que arma agentes y automatizaciones' },
-];
+/** Catálogo inicial para interpretar composiciones históricas sin perfil. */
+export const BRAND_CHARACTERS: BrandCharacter[] = JSON.parse(readFileSync(new URL('./workspace-updates/assets/136-personajes.md', import.meta.url), 'utf8'));
 
 /** Los logos de herramientas, solo como referencia nominal: se muestran tal cual, nunca como protagonistas. */
 export const TOOL_LOGOS: Part[] = [
@@ -189,13 +186,13 @@ export const findToolLogo = (id: string) => byId(TOOL_LOGOS, id);
 const characterNames = () => BRAND_CHARACTERS.map((entry) => entry.id).join(', ');
 
 /**
- * Lo que un beat del guion dice de sus personajes: `sofi`, o `sofi: sorpresa` con una cara o una pose del
+ * Lo que un beat del guion dice de sus personajes: un identificador, solo o con una cara o una pose del
  * catálogo. Vacío si existe todo.
  */
-function characterEntryViolations(entry: string): string[] {
+function characterEntryViolations(entry: string, names: string[]): string[] {
   const [name, ...rest] = entry.split(':');
   const wanted = rest.join(':').trim();
-  if (!brandCharacter(name)) return [`No existe el personaje "${name.trim()}". Personajes de marca: ${characterNames()}.`];
+  if (!names.includes(plain(name))) return [`No existe el personaje "${name.trim()}". Usa el catálogo del perfil.`];
   if (wanted && !findFace(wanted) && !findPose(wanted)) {
     return [`"${wanted}" no es una cara ni una pose del catálogo de personajes. Escribe "${name.trim()}: <cara o pose>".`];
   }
@@ -203,9 +200,9 @@ function characterEntryViolations(entry: string): string[] {
 }
 
 /** Los personajes que declaran los beats del guion; vacío si existen todos. */
-export function guionCharacterViolations(guion: Guion): string[] {
+export function guionCharacterViolations(guion: Guion, names: string[]): string[] {
   return guion.beats.flatMap((beat, index) =>
-    beat.characters.flatMap((entry) => characterEntryViolations(entry).map((problem) => `El beat ${index + 1} (${beat.role}): ${problem}`)),
+    beat.characters.flatMap((entry) => characterEntryViolations(entry, names).map((problem) => `El beat ${index + 1} (${beat.role}): ${problem}`)),
   );
 }
 

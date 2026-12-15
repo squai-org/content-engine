@@ -11,7 +11,7 @@ const idea = (title: string, extra: Record<string, unknown> = {}) => ({
   title,
   message: 'm',
   pillar: '',
-  format: 'reel',
+  format: 'motion',
   service: '',
   funnel: '',
   cta: '',
@@ -112,7 +112,7 @@ test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomí
 
 test('una idea con un formato sin template en su perfil dueño se descarta, y el prompt solo ofrece los que tiene', async () => {
   const { plans, executor } = planner((profile) => ({
-    items: [idea(`Post de ${profile}`, { format: 'post' }), idea(`Reel de ${profile}`, { format: 'reel' })],
+    items: [idea(`Post de ${profile}`, { format: 'post' }), idea(`Motion de ${profile}`, { format: 'motion' })],
     research: '',
   }));
   const { ctx } = setup(executor);
@@ -123,8 +123,8 @@ test('una idea con un formato sin template en su perfil dueño se descarta, y el
   await plan(ctx);
 
   const anaPrompt = plans.find((entry) => entry.profile === ana)?.prompt ?? '';
-  assert.match(anaPrompt, /\nFormatos: reel\.\n/);
-  assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Post de squai', `Reel de ${ana}`, 'Reel de squai'].sort());
+  assert.match(anaPrompt, /\nFormatos: reel \([^)]+\), motion \(video animado[^\n]+\)\.\n/);
+  assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Post de squai', `Motion de ${ana}`, 'Motion de squai'].sort());
   const job = ctx.store.listJobs().find((entry) => entry.action === 'plan');
   const discarded = ctx.store.listJobEvents(job?.id as string).find((event) => event.name === 'Ideas descartadas de Ana');
   assert.match(discarded?.body ?? '', new RegExp(`"Post de ${ana}" con formato "post", sin template en Ana`));
@@ -167,7 +167,7 @@ test('un perfil sin estrategia se planifica igual con su taxonomía y sus bases'
   const [only] = plans;
   assert.equal(only.profile, ana);
   assert.doesNotMatch(only.prompt, /estrategia\.md/);
-  assert.match(only.prompt, /Cantidad: \d+ piezas\./);
+  assert.match(only.prompt, /Cantidad: \d+ piezas; nunca más de \d+\./);
   assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.profile_id]), [[`Idea de ${ana}`, ana]]);
   assert.equal(ctx.store.listJobs().find((job) => job.action === 'plan')?.status, 'done');
 });
