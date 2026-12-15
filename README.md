@@ -135,7 +135,7 @@ Un reel admite una grabación subida desde la pieza. Al subirla, el productor co
 3. El agente recibe la transcripción y devuelve el plan de edición: recorte, correcciones, palabras resaltadas, título, animaciones y cierre.
 4. HyperFrames compone el video sobre la grabación.
 
-Los templates de video grabado llevan `<meta name="footage" content="si">` y reciben además `footage` (`src` y `start`) y `edit` (`hook`, `cta`, `words`, `captions`, `moments`). En HyperFrames, `{{footage}}` y `{{media_start}}` llenan la etiqueta `video`.
+El reel grabado usa la biblioteca editable `componentes.html`. Declara tipos y campos en `#componentes` y los dibuja en `KINDS`. Recibe `footage` (fuente y corte), `edit` (palabras y subtítulos) y `plan` (gráficos en segundos, zona segura, paleta y recursos). En Skills se editan los SVG como `icono-nombre.svg` o `personaje-nombre.svg`. La actualización 130 instala la biblioteca, las fuentes y el catálogo.
 
 La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB con `small`) en la carpeta del usuario del servicio. Necesita `cmake`, un compilador de C++ y salida a `huggingface.co`.
 

@@ -18,7 +18,7 @@ async function harness(executor = async () => structuredClone(single) as object)
   return { ...world, get, send };
 }
 
-test('la API informa los formatos sin plantilla utilizable, con el reel de video grabado aparte', async () => {
+test('la API informa los formatos sin plantilla utilizable, sin exigir diseño fijo al reel', async () => {
   const { get, ctx } = await harness();
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, []);
 
@@ -29,10 +29,9 @@ test('la API informa los formatos sin plantilla utilizable, con el reel de video
   removeCarousel(ctx);
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [{ format: 'carrusel', footage: false }]);
 
-  ctx.workspace.remove('templates', 'video-hyperframes.html');
+  ctx.workspace.remove('templates', 'componentes.html');
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [
     { format: 'carrusel', footage: false },
-    { format: 'reel', footage: true },
   ]);
 });
 
@@ -101,33 +100,24 @@ test('el planner solo enumera los formatos con plantilla y descarta sus ideas de
   assert.match(discarded?.body ?? '', /"Idea carrusel" con formato "carrusel", sin template en Squai/);
 });
 
-test('un reel con video grabado sin plantilla de video grabado recibe el mismo tratamiento', async () => {
-  const { get, send, ctx } = await harness();
-  const video = ctx.workspace.read('templates', 'video-hyperframes.html') as string;
-  ctx.workspace.remove('templates', 'video-hyperframes.html');
+test('el reel se preproduce sin plantilla de diseño aunque falte la biblioteca', async () => {
+  const { send, ctx } = await harness();
+  ctx.workspace.remove('templates', 'componentes.html');
   const reel = ctx.store.createItem({ title: 'Reel', format: 'reel' });
-
   const uploaded = await send('POST', `/api/items/${reel.id}/footage?name=a.mov`, 'video');
   assert.equal(uploaded.status, 200);
   const item = (await uploaded.json()) as ItemView;
-  assert.equal(item.status, 'idea');
-  assert.equal(item.missing_template, true);
-  assert.deepEqual(ctx.store.listJobs(), []);
-  const { events } = await get<Detail>(`/api/items/${reel.id}`);
-  assert.ok(events.some((event) => event.kind === 'aviso' && /reel con video grabado/.test(event.detail)));
-
-  await send('PUT', '/api/files/templates/video-hyperframes.html', { content: video });
-  assert.equal((await send('POST', `/api/items/${reel.id}/run`, { action: 'produce' })).status, 200);
+  assert.equal(item.status, 'preproduccion');
+  assert.equal(item.missing_template, false);
   assert.equal(ctx.store.listJobs().length, 1);
 });
 
-test('los formatos sin plantilla son los del perfil pedido: un perfil nuevo solo trae el marco del reel animado', async () => {
+test('los formatos sin plantilla son los del perfil pedido: un perfil nuevo trae marco y biblioteca', async () => {
   const { get, send, ctx } = await harness();
   profiles.create(ctx, { name: 'Acme', type: 'empresa' });
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=acme')).missing, [
     { format: 'post', footage: false },
     { format: 'carrusel', footage: false },
-    { format: 'reel', footage: true },
   ]);
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
   assert.equal((await send('GET', '/api/templates?profile=nadie')).status, 404);

@@ -102,21 +102,19 @@ test('con la automatización prendida, post y carrusel pasan por preproducción 
 const edit = {
   copies: copies('Un agente decide solo.'),
   cta_word: 'LISTA',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Guion corregido.',
   trim: { start: 0.5, end: 15 },
   fixes: [{ from: 11, to: 12, text: 'el agente' }],
   emphasis: [4],
-  hook: '¿Qué es un [[agente]]?',
-  cta: 'Inscríbete',
-  moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+  graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
   learning: '',
 };
 
 test('un reel con video grabado necesita material: se detiene en preproducción aunque la automatización esté prendida', async () => {
   const plans: unknown[] = [];
   const { ctx, compositions, rendered } = setup(async (input) => {
-    if ('moments' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
+    if ('graphics' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
     return structuredClone(edit);
   });
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
@@ -128,7 +126,7 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
   assert.equal(preproducido.status, 'preproduccion');
   assert.equal(preproducido.iteration, 0);
   assert.equal(preproducido.spec?.script, 'Guion corregido.');
-  assert.equal(preproducido.spec?.edit?.hook, '¿Qué es un [[agente]]?');
+  assert.equal(preproducido.spec?.edit?.graphics[0].text, '¿Qué es un [[agente]]?');
   assert.equal(rendered.length + compositions.length, 0);
   assert.ok(!events(ctx, reel.id).some((event) => event.startsWith('aprobacion')));
 
@@ -325,4 +323,45 @@ test('por HTTP la persona corrige la preproducción, la duración y la aprueba',
   assert.equal(approved.status, 200);
   assert.equal(((await approved.json()) as ItemView).status, 'produciendo');
   assert.equal((await call(`/api/items/${pieza.id}/approve`, 'POST')).status, 409);
+});
+
+test('al producir se comprueba el plan aprobado contra el factor vigente del perfil', async () => {
+  const { ctx, compositions } = setup(async () => ({
+    ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 220, y: 500, from: 0, to: 2 }],
+  }));
+  const reel = lifecycle.create(ctx, { title: 'Idea', format: 'reel', service: 'One' });
+  const media = mediaFolder(ctx.config);
+  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await ctx.queue.work();
+  const files = ctx.workspace.profile('squai');
+  const video = files.read('bases', 'sistema-de-video.md')!;
+  files.write('bases', 'sistema-de-video.md', video.replace('graficos.sticker.factor: 1,5', 'graficos.sticker.factor: 2'), 'archivos');
+  await approveWithMusic(ctx, reel.id);
+  await ctx.queue.work();
+  assert.equal(compositions.length, 0);
+  assert.equal(ctx.store.getItem(reel.id)?.status, 'error');
+  assert.match(ctx.store.latestJob(reel.id)?.error ?? '', /320 px/);
+});
+
+test('la ubicación no puede reducir la zona reservada al sticker por debajo de su ancho real', async () => {
+  const prompts: string[] = [];
+  const { ctx, compositions } = setup(async (input) => {
+    const schema = (input.schema as { properties: object }).properties;
+    if ('learning' in schema) return { seen: true, boxes: [], problems: '', learning: '' };
+    if ('boxes' in schema) {
+      prompts.push(input.prompt);
+      return { seen: true, boxes: [{ element: 'grafico-1', x: 90, y: 400, w: prompts.length === 1 ? 170 : 240, h: 240 }], problems: '' };
+    }
+    return { ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 450, y: 500, from: 0, to: 2 }] };
+  });
+  const reel = lifecycle.create(ctx, { title: 'Idea', format: 'reel', service: 'One' });
+  const media = mediaFolder(ctx.config);
+  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await ctx.queue.work();
+  await approveWithMusic(ctx, reel.id);
+  await ctx.queue.work();
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /240×240/);
+  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 90, y: 400, w: 240, h: 240 });
+  assert.ok(compositions[0].data.plan?.assets['sticker/secundario/bulb']);
 });

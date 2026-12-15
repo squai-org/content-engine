@@ -11,6 +11,7 @@ import {
   FORMATS,
   type Format,
   fromZonedInput,
+  graphicTexts,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
@@ -370,6 +371,14 @@ export function ItemModal({
     ),
     ...(item?.spec?.slides ?? []).map(
       (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
+    ),
+    // En un reel grabado se anota cada gráfico del plan: rehacerlo no toca los demás.
+    ...(item?.spec?.edit?.graphics ?? []).map(
+      (graphic, index): [AnnotationTarget, string, string] => [
+        index + 1,
+        `Gráfico ${index + 1}`,
+        [graphic.kind, ...graphicTexts(graphic)].join(': ') || graphic.kind,
+      ],
     ),
     ...(guion ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
   ];

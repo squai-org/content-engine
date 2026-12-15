@@ -60,6 +60,7 @@ export {
   DAY_MS,
   FORMATS,
   fromZonedInput,
+  graphicTexts,
   guionText,
   hasBackdrop,
   hasRecordedVideo,

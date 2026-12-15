@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Edit, type Slide } from './domain.ts';
+import { type Beat, buildEdit, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
+import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
 import {
@@ -25,8 +26,11 @@ import { outputRate } from './video-output.ts';
 
 export type Template = TemplateInfo & { html: string };
 
-/** A recorded video already planned: its edit, where it starts and, in production, its file. */
-export type Footage = { duration: number; edit: Edit; start: number; path?: string };
+/**
+ * Un video grabado ya planificado: sus subtítulos (`edit`), dónde empieza, sus gráficos listos para la biblioteca
+ * de componentes y, al producir, su archivo.
+ */
+export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
 /** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
 export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: string };
 /**
@@ -41,7 +45,8 @@ export type Engines = {
   compose: Composer;
   photos: Photos;
   media: Pick<MediaTools, 'frameRate'>;
-  workspace: { tokens(): string };
+  /** El perfil dueño: sus tokens, su sistema de video y el catálogo de íconos, personajes y fuentes del workspace. */
+  workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader };
 };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
 /** Lo que deja un render: los assets de la versión y, en un reel animado, el frame clave de cada beat (rutas). */
@@ -64,10 +69,10 @@ function plan(engines: Engines, template: Template, content: Content, images: st
         composition: assembleCharacters(content.composition),
       };
     }
-    const { duration, edit, start, path } = content.footage;
+    const { duration, edit, start, path, graphics } = content.footage;
     return {
       engine: 'hyperframes',
-      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit },
+      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit, plan: graphics },
       footage: path,
     };
   }
@@ -91,7 +96,7 @@ function summary(template: Template, content: Content, planned: Plan): [string, 
   const { edit } = content.footage;
   return [
     'Renderizando video',
-    `${seconds} s · ${edit.captions.length} subtítulos · ${edit.moments.length} animaciones · ${template.name}`,
+    `${seconds} s · ${edit.captions.length} subtítulos · ${content.footage.graphics.elements.length} gráficos · ${template.name}`,
   ];
 }
 
@@ -177,28 +182,21 @@ const PLAYER = `
 })();`;
 
 const SAMPLE_WORDS =
-  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van etiquetas, notas y acercamientos.';
+  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van gráficos, íconos y personajes.';
 
-function sampleFootage(): Footage {
+/** La muestra del reel grabado: palabras de ejemplo, sus subtítulos y gráficos de la biblioteca de la plantilla. */
+function sampleFootage(engines: Engines, template: Template, service: string): Footage {
   const words = SAMPLE_WORDS.split(' ').map((text, index) => ({
     text,
     start: 0.2 + index * 0.42,
     end: 0.2 + index * 0.42 + 0.38,
   }));
   const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
-  const built = buildEdit(transcript, {
-    trim: { start: 0, end: transcript.duration },
-    fixes: [],
-    emphasis: [6, 17],
-    hook: 'El título que abre con una [[frase clave]]',
-    cta: 'La llamada a la acción del cierre',
-    moments: [
-      { word: 8, seconds: 2, kind: 'keyword', text: 'Etiqueta' },
-      { word: 14, seconds: 2, kind: 'zoom', text: '' },
-      { word: 19, seconds: 2.2, kind: 'note', text: 'una nota a mano' },
-    ],
-  });
-  return { ...built, start: 0 };
+  const library = componentLibrary(template.html);
+  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], emphasis: [6, 17], graphics: library.sample };
+  const rules = graphicsRules(engines.workspace.values(SISTEMA_DE_VIDEO), service);
+  const graphics = graphicsData(library, rules, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
+  return { ...buildEdit(transcript, plan), start: 0, graphics };
 }
 
 const SAMPLE_SLIDES: Slide[] = [
@@ -274,10 +272,10 @@ const SAMPLE_GUION: Beat[] = [
 const SAMPLE_COMPOSITION = readFileSync(new URL('./reel-sample.html', import.meta.url), 'utf8');
 
 /** Sample content for a template: a recorded video or the sample reel when it animates, otherwise sample láminas. */
-function sampleContent(template: Template, service: string, slides: Slide[]): Content {
+function sampleContent(engines: Engines, template: Template, service: string, slides: Slide[]): Content {
   if (!isVideo(template)) return { service, slides };
   return template.footage
-    ? { service, footage: sampleFootage() }
+    ? { service, footage: sampleFootage(engines, template, service) }
     : { service, beats: SAMPLE_GUION, composition: SAMPLE_COMPOSITION, cta_word: 'AGENTE' };
 }
 
@@ -295,7 +293,7 @@ export function preview(engines: Engines, html: string, service: string): Previe
   const { name: _name, html: _html, ...meta } = template;
   const multiple = meta.formats.includes('carrusel') || meta.formats.includes('reel');
   const slides = template.photo ? [SAMPLE_PHOTO_SLIDE] : multiple ? SAMPLE_SLIDES : SAMPLE_SLIDES.slice(0, 1);
-  const content = sampleContent(template, service, slides);
+  const content = sampleContent(engines, template, service, slides);
   const planned = plan(engines, template, content, slides.map((slide) => slide.photo ?? ''));
   if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
   const page = localGsap(
@@ -313,7 +311,7 @@ export function sampleTemplate(html: string): Template | null {
 
 /** La muestra solo guarda su video: los frames clave son para el pase visual de una pieza, no para la vista Plantillas. */
 export async function renderSample(engines: Engines, template: Template, service: string, files: Files): Promise<string[]> {
-  const { assets, frames } = await render(engines, template, sampleContent(template, service, []), files);
+  const { assets, frames } = await render(engines, template, sampleContent(engines, template, service, []), files);
   for (const frame of frames) rmSync(frame, { force: true });
   return assets;
 }

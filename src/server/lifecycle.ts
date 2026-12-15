@@ -26,6 +26,7 @@ import {
   annotationLabel,
   annotationList,
   annotationUnit,
+  annotatableParts,
   canActivate,
   type ChannelOption,
   type Format,
@@ -141,7 +142,7 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 /** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace'>, item: Item): string | null {
   // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-  if (!isVisual(item.format) || composesOnPhoto(item)) return null;
+  if (!isVisual(item.format) || item.format === 'reel' || composesOnPhoto(item)) return null;
   const need = templateNeed(item);
   if (ctx.workspace.profile(item.profile_id).templatesFor(need).length) return null;
   return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
@@ -427,7 +428,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     }
   }
   const unit = annotationUnit(item);
-  const parts = (unit === 'Beat' ? item.spec?.guion?.beats.length : item.spec?.slides.length) ?? 0;
+  const parts = annotatableParts(item);
   const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
   if (missing) throw new LifecycleError(`La pieza no tiene ${unit.toLowerCase()} ${missing.target}.`, 400);
   for (const key of changed(item, patch)) {

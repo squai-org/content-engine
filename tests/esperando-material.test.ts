@@ -72,18 +72,16 @@ test('la actualización 121 da al motion el contexto del reel animado en el mani
 const edit = {
   copies: copies('Copy que el productor escribe de nuevo.'),
   cta_word: 'OTRA',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Guion del video.',
   trim: { start: 0.5, end: 15 },
   fixes: [],
   emphasis: [4],
-  hook: '¿Qué es un [[agente]]?',
-  cta: 'Inscríbete',
-  moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+  graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
   learning: '',
 };
 
-const editing = (input: ExecutorInput) => 'moments' in ((input.schema as { properties?: object }).properties ?? {});
+const editing = (input: ExecutorInput) => 'graphics' in ((input.schema as { properties?: object }).properties ?? {});
 
 function upload(ctx: Context, id: string, name = '.mov') {
   const media = mediaFolder(ctx.config);

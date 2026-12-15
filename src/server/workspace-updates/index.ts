@@ -1,3 +1,4 @@
+import { bibliotecaDeGraficos } from './130-biblioteca-de-graficos.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { valoresDelGuion } from './115-valores-del-guion.ts';
 import { valoresDelDiseno } from './116-valores-del-diseno.ts';
@@ -9,4 +10,4 @@ import { musicaDeLaPieza } from './123-musica-de-la-pieza.ts';
 import { storyDeFoto } from './134-story-de-foto.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, storyDeFoto];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, storyDeFoto];

@@ -21,7 +21,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - story: diseno-pieza
 - reel: sistema-de-video.md, diseno-pieza, video-reel
 - motion: sistema-de-video.md, diseno-pieza, video-reel
-- reel-grabado: sistema-de-video.md, edicion-video
+- reel-grabado: sistema-de-video.md, graficos-sobre-video
 
 ## revisor
 
@@ -31,7 +31,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - story: diseno-pieza
 - reel: sistema-de-video.md, diseno-pieza, video-reel
 - motion: sistema-de-video.md, diseno-pieza, video-reel
-- reel-grabado: sistema-de-video.md, edicion-video
+- reel-grabado: sistema-de-video.md, graficos-sobre-video
 
 ## animador
 

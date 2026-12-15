@@ -38,18 +38,16 @@ const pieza = (scheduled_at: string) => ({
 const edit = {
   copies: copies('Copy que el productor escribe de nuevo.'),
   cta_word: '',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Guion del video.',
   trim: { start: 0.5, end: 15 },
   fixes: [],
   emphasis: [4],
-  hook: '¿Qué es un [[agente]]?',
-  cta: 'Inscríbete',
-  moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+  graphics: [{ kind: 'tag', text: 'IA', x: 540, y: 500, from: 8, to: 9 }],
   learning: '',
 };
 
-const editing = (input: ExecutorInput) => 'moments' in ((input.schema as { properties?: object }).properties ?? {});
+const editing = (input: ExecutorInput) => 'graphics' in ((input.schema as { properties?: object }).properties ?? {});
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);
 
 // Domingo 15 de noviembre de 2026, 18:30 en Bogotá. Los horarios del perfil: lunes y miércoles a las 09:00.

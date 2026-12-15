@@ -66,11 +66,11 @@ Quién habla: una empresa o una persona, con toda su configuración en `bases/pe
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
-El diseño con el que una pieza se convierte en láminas o en video. Declara su tamaño, los formatos para los que sirve y si se anima como video.
+Archivo editable en Templates que define un diseño, un marco o una biblioteca de componentes. En el reel grabado, la biblioteca declara y dibuja los gráficos que el productor combina en un plan por pieza.
 _Avoid_: template (en prosa), diseño, tema
 
 **Formato sin plantilla**:
-Un formato (post, carrusel, motion, story o reel, que necesita una plantilla de video grabado aunque el video todavía no llegue) para el que ninguna plantilla sirve. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
