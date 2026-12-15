@@ -8,6 +8,7 @@ import type { ReadableStream } from 'node:stream/web';
 import type { Context } from './context.ts';
 import { InputError, SISTEMA_DE_VIDEO, type Item, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary } from './domain.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
+import type { VoiceLevels } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 
 type SoundsContext = Pick<Context, 'config' | 'store' | 'workspace'>;
@@ -27,6 +28,12 @@ export function effectFiles({ workspace }: Pick<Context, 'workspace'>) {
   return new Map(workspace.effects()
     .filter((file) => AUDIO_EXTENSIONS.includes(extname(file).toLowerCase()))
     .map((file) => [basename(file, extname(file)), file]));
+}
+
+/** El pasa-altos y los niveles de la voz: los de la mezcla del sistema de video del perfil de la pieza. */
+export function voiceLevels(ctx: Pick<Context, 'workspace'>, item: Item): VoiceLevels {
+  const values = ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO);
+  return { highpass: values.number('mezcla.voz-hz'), lufs: values.number('mezcla.lufs'), peakDb: values.number('mezcla.pico-db') };
 }
 
 export function audioMix(ctx: SoundsContext, item: Item, elements: { from: number; sfx?: unknown }[]) {
@@ -50,9 +57,7 @@ export function audioMix(ctx: SoundsContext, item: Item, elements: { from: numbe
     fadeIn: values.number('mezcla.entrada-s'),
     fadeOut: values.number('mezcla.salida-s'),
     effectDb: values.number('mezcla.efectos-db'),
-    highpass: values.number('mezcla.voz-hz'),
-    lufs: values.number('mezcla.lufs'),
-    peakDb: values.number('mezcla.pico-db'),
+    ...voiceLevels(ctx, item),
   };
 }
 

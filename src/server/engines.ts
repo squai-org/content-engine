@@ -218,8 +218,8 @@ export function mediaTools(config: Config): MediaTools {
       return measure(config, target, 'video', signal);
     },
 
-    // Voz sola, en AAC: sin graves de ruido, con reducción de ruido leve y el volumen nivelado.
-    async normalizeVoice(source, target, signal) {
+    // Voz sola, en AAC: sin graves de ruido, con reducción de ruido leve y el volumen nivelado a la mezcla del perfil.
+    async normalizeVoice(source, target, levels, signal) {
       mkdirSync(dirname(target), { recursive: true });
       const result = await run(
         config.ffmpegPath,
@@ -227,7 +227,7 @@ export function mediaTools(config: Config): MediaTools {
           '-y', '-hide_banner',
           '-i', source,
           '-map', '0:a:0', '-vn',
-          '-af', 'highpass=f=70,afftdn=nr=10:nf=-40,loudnorm=I=-16:TP=-1.5:LRA=11',
+          '-af', `highpass=f=${levels.highpass},afftdn=nr=10:nf=-40,loudnorm=I=${levels.lufs}:TP=${levels.peakDb}:LRA=11`,
           '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '1',
           '-movflags', '+faststart',
           target,

@@ -1500,9 +1500,10 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
 async function prepareVoice(run: Run, item: Item): Promise<Voice> {
   const { ctx } = run;
   const media = mediaFolder(ctx.config);
+  const levels = sounds.voiceLevels(ctx, item);
   const voice = await lifecycle.normalizeVoice(ctx, item, (source, target) => {
     log(run, 'step', 'Preparando la voz en off', 'Volumen nivelado y reducción de ruido leve.');
-    return logged(run, 'normalizar.error', 'No se preparó la voz en off', () => ctx.media.normalizeVoice(source, target, run.signal));
+    return logged(run, 'normalizar.error', 'No se preparó la voz en off', () => ctx.media.normalizeVoice(source, target, levels, run.signal));
   });
   const transcript = await media.transcript(item.id, async (path) => {
     log(run, 'step', 'Transcribiendo la voz en off', 'Whisper local, palabra por palabra.');

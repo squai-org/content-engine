@@ -3,9 +3,10 @@ import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
-import type { Item, ItemView } from '../src/server/domain.ts';
+import { SQUAI, type Item, type ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
+import type { VoiceLevels } from '../src/server/render.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { activate, approveWithMusic, login, MP3, reelProposal, setup, transcript } from './support.ts';
@@ -14,7 +15,7 @@ const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event
 
 /** Un motion con el contexto de prueba: la biblioteca de sonidos y la voz en off que normaliza el puerto de medios. */
 function voiceWorld(seconds = 16) {
-  const normalized: { source: string; target: string }[] = [];
+  const normalized: { source: string; target: string; levels: VoiceLevels }[] = [];
   const transcribed: string[] = [];
   const prompts: string[] = [];
   const world = setup(
@@ -24,8 +25,8 @@ function voiceWorld(seconds = 16) {
     },
     {},
     {
-      voice: async (source, target) => {
-        normalized.push({ source, target });
+      voice: async (source, target, levels) => {
+        normalized.push({ source, target, levels });
         return seconds;
       },
       transcribe: async (path) => {
@@ -66,6 +67,9 @@ test('motion con voz espera la voz en off; al subirla se normaliza, se transcrib
   assert.equal((await voice('voz.mp3', 'no es audio')).status, 400);
   assert.equal(ctx.store.getItem(motion.id)?.footage, '');
 
+  // El pasa-altos y los niveles de la voz salen de la mezcla del sistema de video del perfil.
+  const files = ctx.workspace.profile(SQUAI.id);
+  files.write('bases', 'sistema-de-video.md', (files.read('bases', 'sistema-de-video.md') ?? '').replace(/^mezcla\.voz-hz:.*$/m, 'mezcla.voz-hz: 95'), 'archivos');
   const uploaded = await voice('voz.mp3', MP3);
   assert.equal(uploaded.status, 200);
   assert.equal(((await uploaded.json()) as ItemView).status, 'produciendo');
@@ -77,6 +81,7 @@ test('motion con voz espera la voz en off; al subirla se normaliza, se transcrib
   const media = mediaFolder(ctx.config);
   assert.deepEqual(normalized.map(({ source }) => source), [media.path(`${motion.id}/material-original.mp3`)]);
   assert.deepEqual(transcribed, [normalized[0].target]);
+  assert.deepEqual(normalized[0].levels, { highpass: 95, lufs: -14, peakDb: -1.5 });
 
   // La voz define la duración y los beats (cada uno empieza en la palabra de la voz que le toca: 15 palabras dichas
   // en 45 del guion); la música baja bajo sus palabras; no hay subtítulos literales.
