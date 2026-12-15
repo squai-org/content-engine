@@ -10,6 +10,7 @@ import { GUION_VALUES } from './workspace-updates/115-valores-del-guion.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { DURATION_VALUES } from './workspace-updates/120-duracion-por-formato.ts';
 import { GRAPHICS_VALUES, initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
+import { MOTION_VALUES, PERSONAJES } from './workspace-updates/136-motion-componentes.ts';
 import { MIX_VALUES } from './workspace-updates/133-diseno-sonoro.ts';
 import { withMusic } from './workspace-updates/123-musica-de-la-pieza.ts';
 import { PLACEMENT_VALUES } from './workspace-updates/132-ubicacion.ts';
@@ -52,7 +53,8 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES),
-    [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES),
+    [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
+    [`${dir}/personajes.md`]: PERSONAJES,
     [`${dir}/templates/componentes.html`]: initialComponents(id),
     [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
@@ -88,9 +90,9 @@ export const INITIAL_FILES: Record<string, string> = {
   ),
   '.claude/agents/animador.md': agent(
     'animador',
-    'Escribe la composición de un reel animado (HTML, SVG y GSAP) dentro del marco, a partir del guion.',
+    'Compone el motion a partir del guion con la biblioteca de componentes.',
     30,
-    'Eres el animador de la marca.\n\nRecibes el guion de un reel animado con los segundos de cada beat y escribes su composición: el HTML, SVG y GSAP que van dentro del marco. Tu skill, el sistema de video y los aprendizajes aprobados del formato reel llegan en el mensaje.\n\nEl servidor es dueño del tiempo; tú, del movimiento. El marco pone el lienzo, los colores, las fuentes y la escena de cierre.\n\nDevuelves la composición en tu respuesta; no escribes archivos.',
+    'Escribe el plan de gráficos del motion en segundos del guion con la biblioteca del perfil. Sigue la skill animador-reel. Incluye el cierre. Devuelve solo la respuesta pedida, sin escribir archivos.',
     { tools: 'Read, Glob, Grep, Skill', model: 'claude-opus-5-5' },
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto

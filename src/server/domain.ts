@@ -1429,6 +1429,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'ubicacion.botones_y': 'numero',
     'ubicacion.cta_y': 'numero',
     'ubicacion.cta_segundos': 'numero',
+    'motion.partes_excluidas': 'lista',
+    'motion.altura_personaje': 'numero',
+    'motion.piezas_sin_repetir': 'numero',
     'ubicacion.rebote': 'numero',
     'ubicacion.flote': 'numero',
     'subtitulos.franja': 'rango',
@@ -1470,6 +1473,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
       }
     }
     if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
+    for (const key of ['motion.altura_personaje', 'motion.piezas_sin_repetir']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) <= 0)) problems.push(key + ' debe ser un entero positivo.');
+    }
     if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
     if (values.has('subtitulos.franja')) {
       const band = values.range('subtitulos.franja');

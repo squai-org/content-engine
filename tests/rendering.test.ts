@@ -32,7 +32,7 @@ import { fixtureCaptionRules, fixtureGuionRules, guiones, slide, transcript } fr
 
 /** El marco de squai y la skill del animador con que nace el workspace. */
 const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
-const ANIMATOR_SKILL_PATH = join(import.meta.dirname, '..', 'src', 'server', 'initial', 'animador-reel.md');
+const ANIMATOR_SKILL_PATH = join(import.meta.dirname, 'fixtures', 'animador-anterior.md');
 
 const VIDEO = INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'];
 const values = () => readValues(SISTEMA_DE_VIDEO, 'sistema-de-video.md', readFileSync('tests/fixtures/workspace/bases/sistema-de-video.md', 'utf8'));
