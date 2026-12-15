@@ -133,6 +133,7 @@ import {
   graphicsRules,
   graphicsSchema,
   graphicsViolations,
+  withDefaults,
   ctaViolations,
   planTexts,
   timedGraphics,
@@ -142,7 +143,7 @@ import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
-import { motionPlan, rotation, type MotionPlanning } from './motion.ts';
+import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
 import { guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
@@ -468,7 +469,7 @@ export type PromptContext = Pick<Context, 'workspace'> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados y los canales de la pieza; el set de regresión no tiene canales. */
-  store?: Pick<Context['store'], 'listLearnings'> & Partial<Pick<Context['store'], 'listPublications'>>;
+  store?: Pick<Context['store'], 'listLearnings'> & Partial<Pick<Context['store'], 'listPublications' | 'listItems'>>;
 };
 
 /**
@@ -829,8 +830,9 @@ function transcriptBrief(transcript: Transcript): string {
 }
 
 /**
- * Con qué se planifica un reel grabado: la plantilla de video grabado del perfil dueño, su biblioteca de
- * componentes, las reglas de gráficos de su sistema de video y el catálogo de íconos y personajes del workspace.
+ * Con qué se planifica un video con gráficos (reel grabado, story de video y motion): la plantilla de video grabado
+ * del perfil dueño, su biblioteca de componentes, las reglas de gráficos y de personajes de su sistema de video y el
+ * catálogo de íconos y personajes del workspace.
  */
 type FootagePlanning = {
   effects: string[];
@@ -840,6 +842,7 @@ type FootagePlanning = {
   /** Las reglas de líneas de los subtítulos del perfil. */
   captions: CaptionRules;
   catalog: ReturnType<ProfileFiles['videoCatalog']>;
+  characters: CharacterRules;
 };
 
 function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
@@ -853,11 +856,13 @@ function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.
     rules: graphicsRules(values, item.service),
     captions: captionRules(values),
     catalog: profile.videoCatalog(),
+    // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
+    characters: rotation(item, ctx.store?.listItems?.() ?? [], values),
   };
 }
 
-const planningBrief = ({ library, rules, catalog, effects }: FootagePlanning) =>
-  [graphicsBrief(library, rules, catalog), effects.length
+const planningBrief = ({ library, rules, catalog, effects, characters }: FootagePlanning) =>
+  [graphicsBrief(library, rules, catalog), charactersBrief(characters), effects.length
     ? `Aplica diseno-sonoro: elige un efecto sfx por gráfico en su entrada. Opciones: ${effects.join(', ')}.`
     : 'Sin efectos disponibles: omite sfx.'].join('\n');
 
@@ -1271,6 +1276,11 @@ function editProblems(
   said: string,
 ): string[] {
   const plan = normalizePlan(output, transcript);
+  const graphics = Array.isArray(output.graphics) ? output.graphics : [];
+  const filled = graphics.flatMap((graphic) => {
+    const kind = planning.library.kinds[graphic?.kind];
+    return kind ? [withDefaults(graphic, kind, planning.library.common)] : [];
+  });
   return [
     ...copiesProblems(output.copies, design),
     ...planViolations(plan, design),
@@ -1281,6 +1291,7 @@ function editProblems(
       words: transcript.words.length,
       said,
     }),
+    ...characterViolations(filled, planning.characters),
     ...(requiresWord ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
     ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
@@ -1975,9 +1986,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
   };
-  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: {
-    ...footagePlanning(ctx, item), ...rotation(item, ctx.store.listItems(), owner(ctx, item).values(SISTEMA_DE_VIDEO)),
-  } } : null;
+  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: footagePlanning(ctx, item) } : null;
   const draw = template && rerender
     ? reel
       ? async (files: Files) => {
@@ -2119,7 +2128,7 @@ type CompositionAnswer = { composition: string };
 type Voice = { path: string; transcript: Transcript };
 
 /** Un reel animado que el animador compone y el servidor renderiza; con voz en off, sus beats ya siguen la voz. */
-type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: MotionPlanning; voice?: Voice };
+type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: FootagePlanning; voice?: Voice };
 
 /** El render de un reel animado junto con la composición con que se hizo. */
 type ComposedReel = Rendered & { composition: string };
@@ -2207,7 +2216,7 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     voiceBrief(reel.voice),
     graphicsBrief(library, rules, catalog, true),
-    'Personajes de al menos ' + reel.planning.height + ' px. El primero en pantalla es protagonista. Evita los de las últimas ' + reel.planning.window + ' piezas: ' + reel.planning.recent.join(', '),
+    charactersBrief(reel.planning.characters),
     'Fondo de marca. Compón el cierre con lockup. Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
     'Reserva rebote ×' + rules.zone.bounce + ' y flote ±' + rules.zone.float + ' px. Elige efectos sfx: ' + effects.join(', '),
     adjustmentBrief(item),

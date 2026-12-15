@@ -22,6 +22,7 @@ import {
   isRecompose,
   RECOMPOSE,
   type Slide,
+  type Spec,
   unrequestedSlideChanges,
   localClock,
   normalizePlan,
@@ -3320,4 +3321,19 @@ test('boceto real: cada escena es el fotograma del video con la composición, la
     const [gr, gg, gb] = pixel(frame, left - 2, 960);
     assert.ok(gg > 180 && gb > 130 && gr < gg - 60, `guía ${[gr, gg, gb]}`);
   }
+});
+
+test('personajes del reel grabado: tamaño mínimo y protagonista distinto de las últimas piezas, como en el motion', () => {
+  const { ctx } = setup(async () => null);
+  const before = ctx.store.createItem({ title: 'Anterior', format: 'reel', service: 'One' });
+  const hero = { kind: 'peep', src: 'peep-bust-2', x: 800, y: 1100, from: 3, to: 6 };
+  ctx.store.updateItem(before.id, { spec: { template: 'componentes.html', slides: [], script: '', rules: [], edit: { ...footagePlan, graphics: [hero] } } as Spec });
+  const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One', cta: 'Diagnóstico' });
+  const { check, prompt } = productionRequest(ctx, 'productor', item, { duration: 20, words: transcript });
+  const cta = { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 };
+  const problems = (change: object) => check({ ...footagePlan, graphics: [cta, { ...hero, ...change }] }).join(' ');
+  assert.match(problems({}), /protagonista peep-bust-2 se repite en las últimas 5 piezas/);
+  assert.match(problems({ src: 'peep-standing-2', h: 300 }), /personaje debe medir al menos 470 px/);
+  assert.equal(problems({ src: 'peep-standing-2' }), '');
+  assert.match(prompt, /Personajes de al menos 470 px\. El primero en pantalla es protagonista\. Evita los de las últimas 5 piezas: peep-bust-2/);
 });
