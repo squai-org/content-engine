@@ -775,3 +775,26 @@ test('la biblioteca muestra el sticker al factor del perfil y el CTA en acento p
     await browser.close();
   }
 });
+
+test('motion sin grabación, con y sin voz, registra el timeline del guion y dibuja la biblioteca al avanzar', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  const beat = { role: 'gancho', text: 'Uno', visual: '', characters: [], cta: '' };
+  const beats = [{ ...beat, start: 0, seconds: 1 }, { ...beat, start: 1, seconds: 2 }, { ...beat, start: 3, seconds: 1 }];
+  const plan = graphics([
+    { kind: 'tag', text: 'Herramienta', x: 540, y: 900, from: 1, to: 3 },
+    { kind: 'lockup', x: 540, y: 900, from: 3, to: 4 },
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), 'motion-'));
+  try {
+    for (const edit of [undefined, { words: [], captions: [] }]) {
+      const data: CompositionData = { service: 'Grow', duration: 4, beats, plan, ...(edit && { edit }) };
+      const html = localGsap(withoutNetwork(buildCompositionHtml(VIDEO, '', data)), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+      const frames = beats.map((_, index) => join(dir, `${edit ? 'voz' : 'mudo'}-${index}.jpg`));
+      assert.deepEqual(await verifyComposition(shell, html, { data, width: 1080, height: 1920, frames }), { frames });
+      const [empty, tag, lockup] = frames.map(frame => readFileSync(frame));
+      assert.notDeepEqual(tag, empty, 'el tag se ve a los 2 s');
+      assert.notDeepEqual(lockup, empty, 'el logo se ve a los 3,5 s');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
