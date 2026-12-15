@@ -226,14 +226,12 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   const edit = {
     copies: copies('Un agente decide solo.'),
     cta_word: 'LISTA',
-    template: 'video-hyperframes.html',
+    template: 'componentes.html',
     script: 'Guion corregido.',
     trim: { start: 0.5, end: 15 },
     fixes: [{ from: 11, to: 12, text: 'el agente' }],
     emphasis: [4],
-    hook: '¿Qué es un [[agente]]?',
-    cta: 'Inscríbete',
-    moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+      graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
     learning: '',
   };
   const { ctx } = setup(async () => structuredClone(edit));

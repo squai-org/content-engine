@@ -51,8 +51,6 @@ import {
   isConnected,
   type Job,
   localClock,
-  MIN_BOX,
-  MOMENT_KINDS,
   normalizeCtaWord,
   normalizeGuion,
   SISTEMA_DE_DISENO,
@@ -95,12 +93,25 @@ import {
   templateNeed,
   type Transcript,
   unrequestedBeatChanges,
+  type Annotation,
   withBoxes,
   unrequestedSlideChanges,
   type Usage,
   withRegenerated,
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
+import {
+  type ComponentLibrary,
+  componentLibrary,
+  graphicsBrief,
+  graphicsData,
+  type GraphicsRules,
+  graphicsRules,
+  graphicsSchema,
+  graphicsViolations,
+  planTexts,
+  timedGraphics,
+} from './graficos.ts';
 import * as learnings from './learnings.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder } from './media.ts';
@@ -344,36 +355,16 @@ const EDIT_PROPERTIES = {
     },
   },
   emphasis: { type: 'array', items: INDEX },
-  hook: { type: 'string' },
-  cta: { type: 'string' },
-  moments: {
-    type: 'array',
-    items: {
-      type: 'object',
-      properties: {
-        word: INDEX,
-        seconds: { type: 'number' },
-        kind: { type: 'string', enum: MOMENT_KINDS },
-        text: { type: 'string' },
-      },
-      required: ['word', 'seconds', 'kind', 'text'],
-      additionalProperties: false,
-    },
-  },
 };
-const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'hook', 'cta', 'moments'];
-const EDIT_SCHEMA = {
+const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'graphics'];
+
+/** El plan del reel grabado: copy, corte, subtítulos y los gráficos con los tipos y campos de la biblioteca de componentes. */
+const editSchema = (library: ComponentLibrary, revising: boolean) => ({
   type: 'object',
-  properties: EDIT_PROPERTIES,
-  required: EDIT_REQUIRED,
+  properties: { ...EDIT_PROPERTIES, graphics: graphicsSchema(library), ...(revising ? LEARNING_PROPERTIES : {}) },
+  required: [...EDIT_REQUIRED, ...(revising ? ['learning', 'learning_scope'] : [])],
   additionalProperties: false,
-};
-const EDIT_REVISION_SCHEMA = {
-  type: 'object',
-  properties: { ...EDIT_PROPERTIES, ...LEARNING_PROPERTIES },
-  required: [...EDIT_REQUIRED, 'learning', 'learning_scope'],
-  additionalProperties: false,
-};
+});
 
 const PLAN_SCHEMA = {
   type: 'object',
@@ -797,16 +788,36 @@ function transcriptBrief(transcript: Transcript): string {
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
 }
 
-function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[]): string {
+/**
+ * Con qué se planifica un reel grabado: la plantilla de video grabado del perfil dueño, su biblioteca de
+ * componentes, las reglas de gráficos de su sistema de video y el catálogo de íconos y personajes del workspace.
+ */
+type FootagePlanning = { template: Template; library: ComponentLibrary; rules: GraphicsRules; catalog: ReturnType<ProfileFiles['videoCatalog']> };
+
+function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
+  const profile = owner(ctx, item);
+  const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
+  return {
+    template,
+    library: componentLibrary(template.html),
+    rules: graphicsRules(profile.values(SISTEMA_DE_VIDEO), item.service),
+    catalog: profile.videoCatalog(),
+  };
+}
+
+const planningBrief = ({ library, rules, catalog }: FootagePlanning) => graphicsBrief(library, rules, catalog);
+
+function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[], planning: FootagePlanning): string {
   return [
     contextBrief(ctx, agent, item),
-    'Planifica la edición de este reel a partir del video grabado, con un copy por canal. Aplica tus skills y las de este mensaje.',
+    'Planifica la edición de este reel a partir del video grabado, con un copy por canal: el corte, los subtítulos y el plan de gráficos. Aplica tus skills y las de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     approvedGuionBrief(item),
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    planningBrief(planning),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
     rulesBrief(item),
@@ -821,7 +832,7 @@ function approvedGuionBrief(item: Item): string {
   return text ? `Guion aprobado que la persona leyó al grabar; el copy y la palabra de CTA ya están aprobados:\n${text}` : '';
 }
 
-function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript): string {
+function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript, planning: FootagePlanning): string {
   return [
     contextBrief(ctx, agent, item),
     'Aplica las anotaciones del revisor humano a la edición de este reel grabado. Aplica tus skills y las de este mensaje.',
@@ -829,9 +840,13 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
-    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
-    `Anotaciones:\n${annotationList(item.annotations)}`,
+    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
+    `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    planningBrief(planning),
+    graphicsOnly(item.annotations)
+      ? 'Las anotaciones apuntan a gráficos del plan por número (el gráfico N es el elemento N de `graphics`, desde 1): rehaz solo esos gráficos y devuelve los demás, el corte y los subtítulos tal cual.'
+      : '',
     ctaBrief(ctx, item, recentCtaWords(ctx, item)),
     designBriefOf(ctx, item),
     rulesBrief(item),
@@ -1161,11 +1176,30 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
   return (output) => ({ ...output, copies: copiesFor(channels, output.copies) });
 }
 
-/** Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. */
-function editProblems(output: EditProposal, transcript: Transcript, recent: string[], design: DesignRules, requiresWord: boolean): string[] {
+/** Lo que dice el reel grabado: la transcripción y el guion aprobado; con eso se decide si una criatura está mencionada. */
+const saidIn = (item: Item, transcript: Transcript) => [transcript.words.map((word) => word.text).join(' '), item.spec ? guionText(item.spec) : ''].join(' ');
+
+/**
+ * Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. Los gráficos se
+ * validan contra la biblioteca de componentes de la plantilla y el sistema de video del perfil.
+ */
+function editProblems(
+  output: EditProposal,
+  transcript: Transcript,
+  recent: string[],
+  design: DesignRules,
+  requiresWord: boolean,
+  planning: FootagePlanning,
+  said: string,
+): string[] {
   return [
     ...copiesProblems(output.copies, design),
     ...planViolations(normalizePlan(output, transcript), design),
+    ...graphicsViolations(Array.isArray(output.graphics) ? output.graphics : [], planning.library, planning.rules, {
+      catalog: planning.catalog,
+      words: transcript.words.length,
+      said,
+    }),
     ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
 }
@@ -1194,14 +1228,7 @@ function proposalFigures(ctx: PromptContext, item: Item, output: Proposal, guion
 /** Cifras sin respaldo de un plan de edición. Lo que dice la persona en el video grabado también las respalda. */
 function editFigures(ctx: PromptContext, item: Item, output: EditProposal, transcript: Transcript): Figure[] {
   const plan = normalizePlan(output, transcript);
-  const texts = [
-    ...output.copies.map((copy) => copy.copy),
-    output.script ?? '',
-    plan.hook,
-    plan.cta,
-    ...plan.fixes.map((fix) => fix.text),
-    ...plan.moments.map((moment) => moment.text),
-  ];
+  const texts = [...output.copies.map((copy) => copy.copy), output.script ?? '', ...plan.fixes.map((fix) => fix.text), ...planTexts(plan)];
   const said = transcript.words.map((word) => word.text).join(' ');
   return unsupportedFigures(texts, [...figureSources(ctx, item), said]);
 }
@@ -1267,12 +1294,14 @@ function editReview(
   item: Item,
   transcript: Transcript,
   recentCtaWords: string[],
+  planning: FootagePlanning,
   scope: (output: EditProposal) => EditProposal = (output) => output,
 ): Review<EditProposal> {
   const copies = withCopies<EditProposal>(ctx, item);
   const design = designRulesOf(ctx, item);
+  const said = saidIn(item, transcript);
   return {
-    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design, ctx.workspace.requiresCtaWord(item)),
+    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design, ctx.workspace.requiresCtaWord(item), planning, said),
     figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
   };
 }
@@ -1310,10 +1339,12 @@ export function productionRequest(
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   if (transcript) {
-    const check = problemsOf(editReview(ctx, item, transcript, recentCtaWords));
+    const planning = footagePlanning(ctx, item);
+    const check = problemsOf(editReview(ctx, item, transcript, recentCtaWords, planning));
+    const schema = editSchema(planning.library, false);
     return {
-      prompt: withContract(editPrompt(ctx, agent, item, transcript, recentCtaWords), EDIT_SCHEMA),
-      schema: EDIT_SCHEMA,
+      prompt: withContract(editPrompt(ctx, agent, item, transcript, recentCtaWords, planning), schema),
+      schema,
       check: (output) => check(output as EditProposal),
     };
   }
@@ -1391,24 +1422,52 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   return { video, transcript };
 }
 
+/** Si todas las anotaciones apuntan a gráficos del plan por número: entonces solo esos gráficos se rehacen. */
+const graphicsOnly = (annotations: Annotation[]): boolean =>
+  annotations.length > 0 && annotations.every((annotation) => typeof annotation.target === 'number');
+
+/**
+ * El plan anterior con solo los gráficos anotados tomados de la respuesta: el corte, las correcciones, el
+ * resaltado, el guion, la palabra de CTA y los demás gráficos quedan como estaban. Si la respuesta omite un gráfico, se conserva el anterior.
+ */
+function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): EditProposal {
+  const asked = new Set(item.annotations.map((annotation) => annotation.target));
+  const answered = Array.isArray(output.graphics) ? output.graphics : [];
+  const graphics = withBoxes(previous).graphics.flatMap((graphic, index) => {
+    if (!asked.has(index + 1)) return [graphic];
+    return [answered[index] ?? graphic];
+  });
+  return {
+    ...output,
+    trim: previous.trim,
+    fixes: previous.fixes,
+    emphasis: previous.emphasis,
+    graphics,
+    script: item.spec?.script ?? output.script,
+    cta_word: item.cta_word || output.cta_word,
+  };
+}
+
 /** Pide el plan de edición del video grabado sobre su transcripción y lo revisa con las reglas de siempre. */
 async function askEdit(run: Run, item: Item, transcript: Transcript, revising: boolean): Promise<EditProposal> {
   const { ctx } = run;
+  const planning = footagePlanning(ctx, item);
   const prompt = revising
-    ? editRevisePrompt(ctx, run.job.agent, item, transcript)
-    : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item));
-  const schema = revising ? EDIT_REVISION_SCHEMA : EDIT_SCHEMA;
+    ? editRevisePrompt(ctx, run.job.agent, item, transcript, planning)
+    : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item), planning);
   const current = channelsOf(ctx, item);
   const fullLength = lifecycle.exceededRange(ctx, item, transcript.duration);
+  const previous = item.spec?.edit;
   const scope = (output: EditProposal) => {
-    const plan = revising ? channelScoped(item, current, output) : output;
+    let plan = revising ? channelScoped(item, current, output) : output;
+    if (revising && previous?.graphics && graphicsOnly(item.annotations)) plan = graphicScoped(item, previous, plan);
     return fullLength ? { ...plan, trim: { start: 0, end: transcript.duration } } : plan;
   };
   const answer = await askVersion<EditProposal>(run, item, {
     prompt,
-    schema,
+    schema: editSchema(planning.library, revising),
     failure: 'La edición incumple reglas',
-    review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), scope),
+    review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), planning, scope),
   });
   return scope(withCopies<EditProposal>(ctx, item)(answer));
 }
@@ -1422,16 +1481,33 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   const output = !approved && !revising && item.iteration === 0 && item.approved_at
     ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
     : plan;
-  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript));
-
-  const template = withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(output.template ?? '', { format: 'reel', footage: true }));
+  const planning = footagePlanning(ctx, item, output.template ?? '');
+  const { template, library, rules } = planning;
+  const previous = item.spec?.edit;
+  const scoped = revising && previous?.graphics && graphicsOnly(item.annotations);
+  const changed = new Set(item.annotations.map(({ target }) => target));
+  const preserve = (next: EditPlan): EditPlan => {
+    if (!scoped || !previous) return next;
+    const graphics = next.graphics.map((graphic, index) => changed.has(index + 1) ? graphic : previous.graphics[index]);
+    return { ...next, graphics };
+  };
+  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript), library);
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
-  const draw = (plan: EditPlan) =>
-    rendered(run, item, template, {
+  const read = (path: string) => owner(ctx, item).videoAsset(path);
+  // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
+  const draw = (candidate: EditPlan) => {
+    const plan = preserve(candidate);
+    return rendered(run, item, template, {
       service: item.service,
-      footage: { ...buildEdit(transcript, plan), start: plan.trim.start, path: mediaFolder(ctx.config).path(video) },
+      footage: {
+        ...buildEdit(transcript, plan),
+        start: plan.trim.start,
+        graphics: graphicsData(library, rules, timedGraphics(transcript, plan, library), read),
+        path: mediaFolder(ctx.config).path(video),
+      },
     });
+  };
   const updated = await lifecycle.recordVersion(
     ctx,
     item,
@@ -1441,7 +1517,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
       spec,
       render: async (files) => {
         const recorded = await footageLook(run, item, placement, draw, files);
-        spec.edit = recorded.plan;
+        spec.edit = preserve(recorded.plan);
         return recorded.assets;
       },
     },
@@ -1478,7 +1554,6 @@ const PLACEMENT_SCHEMA = {
   additionalProperties: false,
 };
 
-const PLACEABLE_KINDS: Record<Placeable['kind'], string> = { hook: 'título', keyword: 'etiqueta', note: 'nota a mano' };
 
 /** Las marcas de cada frame que miran la ubicación y el pase visual del reel grabado. */
 const FRAME_MARKS = `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
@@ -1487,9 +1562,9 @@ const FRAME_MARKS = `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} c
 function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (element: Placeable) => string[] = () => []): string {
   return elements
     .map((element) => {
-      const min = MIN_BOX[element.kind];
+      const { min } = element;
       return [
-        `- \`${element.element}\` (${PLACEABLE_KINDS[element.kind]}, mínimo ${min.w}×${min.h}): ${element.text}`,
+        `- \`${element.element}\` (${element.kind}, mínimo ${min.w}×${min.h}): ${element.text}`,
         ...extra(element),
         ...frames.filter((frame) => frame.element === element.element).map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
       ].join('\n');
@@ -1533,9 +1608,10 @@ type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]
  * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
  * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
  */
-async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan): Promise<PlacedPlan> {
+async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, library: ComponentLibrary): Promise<PlacedPlan> {
   const { ctx } = run;
-  const elements = placeables(transcript, plan);
+  const boxes = Object.fromEntries(Object.entries(library.kinds).flatMap(([kind, spec]) => (spec.box ? [[kind, spec.box]] : [])));
+  const elements = placeables(transcript, plan, boxes);
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
@@ -2185,8 +2261,10 @@ async function produce(run: Run): Promise<void> {
   if (item.status !== 'produciendo') return;
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
   const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
+  // Un plan aprobado antes de la biblioteca de componentes no trae gráficos: se pide uno nuevo.
+  const approvedPlan = approved?.edit && Array.isArray(approved.edit.graphics) ? approved.edit : null;
   const updated = hasRecordedVideo(item)
-    ? (await editFootage(run, item, false, approved?.edit ? approvedEdit(ctx, item, { ...approved, edit: approved.edit }) : undefined)).updated
+    ? (await editFootage(run, item, false, approvedPlan ? approvedEdit(ctx, item, { ...approved!, edit: approvedPlan }) : undefined)).updated
     : await applyProposal(
         run,
         item,

@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
+import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
 import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
 
@@ -15,7 +16,8 @@ export type Photos = (url: string) => Promise<string>;
 export type TimedBeat = Beat & { start: number };
 /**
  * Los datos del video. Un reel animado lleva sus beats cronometrados y la palabra de CTA, que el
- * marco pone en la escena de cierre; un reel grabado, su video y su plan de edición, sin beats.
+ * marco pone en la escena de cierre; un reel grabado, su video, sus subtítulos (`edit`) y su plan de gráficos
+ * (`plan`), que dibuja la biblioteca de componentes, sin beats.
  */
 export type CompositionData = {
   service: string;
@@ -24,6 +26,7 @@ export type CompositionData = {
   cta_word?: string;
   footage?: { src: string; start: number };
   edit?: Edit;
+  plan?: GraphicsData;
 };
 /**
  * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
@@ -166,10 +169,13 @@ export function withoutNetwork(html: string): string {
 
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
+  // Las fuentes del plan van en su lugar de la plantilla, como reglas @font-face; no se repiten en los datos.
+  const { fonts = '', ...plan } = data.plan ?? {};
   const values: Record<string, string> = {
     tokens,
     composition,
-    data: JSON.stringify(data).replace(/</g, '\\u003c'),
+    fonts: fonts.replace(/<\//g, '<\\/'),
+    data: JSON.stringify(data.plan ? { ...data, plan } : data).replace(/</g, '\\u003c'),
     duration: String(data.duration),
     footage: data.footage?.src ?? '',
     media_start: String(data.footage?.start ?? 0),

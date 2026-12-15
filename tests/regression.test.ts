@@ -33,14 +33,12 @@ const grabado: Fixture = {
 const goodPlan = {
   copies: copies('Tesis directa.'),
   cta_word: 'AGENTE',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Hoy les cuento qué es un agente',
   trim: { start: 0, end: 5 },
   fixes: [],
   emphasis: [3],
-  hook: 'Qué es un [[agente]]',
-  cta: 'Escríbenos',
-  moments: [{ word: 3, seconds: 2, kind: 'keyword', text: 'Agente' }],
+    graphics: [{ kind: 'tag', text: 'Qué es un [[agente]]', x: 540, y: 500, from: 0, to: 2 }],
 };
 
 /** Executor medido falso: responde según la pieza y avanza el reloj por la "duración" de cada corrida. */
@@ -108,11 +106,11 @@ test('el reporte lista las reglas del código que incumple la propuesta', async 
 
 test('un reel con video grabado recibe la transcripción y se revisa su plan de edición', async () => {
   const tick = { now: 0 };
-  const { run, seen } = fakeRun({ 'Mi primer agente': { ...goodPlan, hook: '' } }, tick);
+  const { run, seen } = fakeRun({ 'Mi primer agente': { ...goodPlan, graphics: [{ ...goodPlan.graphics[0], text: '' }] } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [grabado], workspace: workspace(), run, clock: () => tick.now });
   assert.match(seen[0].prompt, /\n0\t1\.00\tHoy\n/);
-  assert.match(seen[0].prompt, /edicion-video/);
-  assert.deepEqual(result.pieces[0].violations, ['Falta hook: el título que abre el video.']);
+  assert.match(seen[0].prompt, /graficos-sobre-video/);
+  assert.deepEqual(result.pieces[0].violations, ['El gráfico 1 (tag): «text» es un texto.']);
 });
 
 test('un plan de edición que cumple no deja incumplimientos', async () => {
@@ -184,7 +182,7 @@ test('comparar marca las piezas que solo están en una corrida', async () => {
 test('el reporte incluye las cifras sin respaldo de la respuesta', async () => {
   const tick = { now: 0 };
   const withFigure = { ...proposal, copies: copies('Delegar bien ahorra un 37 % del tiempo.') };
-  const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, cta: 'Ahorra 8 horas' } }, tick);
+  const { run } = fakeRun({ 'Qué delegar a un agente': withFigure, 'Mi primer agente': { ...goodPlan, graphics: [{ ...goodPlan.graphics[0], text: 'Ahorra 8 horas' }] } }, tick);
   const result = await runRegression({ label: 'x', fixtures: [carrusel, grabado], workspace: workspace(), run, clock: () => tick.now });
   assert.match(result.pieces[0].violations.join('\n'), /Cifras sin respaldo[^\n]*"37 %"/);
   assert.match(result.pieces[1].violations.join('\n'), /Cifras sin respaldo[^\n]*"8 horas"/);

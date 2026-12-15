@@ -121,15 +121,13 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
     if (!('boxes' in ((schema as { properties?: object }).properties ?? {}))) prompts.push(prompt);
     return {
       copies: copies('Tesis.'),
-      template: 'video-hyperframes.html',
+      template: 'componentes.html',
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
       fixes: [],
       emphasis: [4],
-      hook: 'Un [[agente]] te ahorra 8 horas',
-      cta: 'Inscríbete',
-      cta_word: 'AGENTE',
-      moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+            cta_word: 'AGENTE',
+  graphics: [{ kind: 'tag', text: 'Un [[agente]] te ahorra 8 horas', x: 540, y: 500, from: 0, to: 2 }],
     };
   });
   const app = createApp(ctx);

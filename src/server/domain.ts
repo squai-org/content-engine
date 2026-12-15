@@ -66,28 +66,25 @@ export type Slide = {
   position?: string;
 };
 export type Word = { text: string; start: number; end: number };
-export type MomentKind = 'keyword' | 'zoom' | 'note';
-export const MOMENT_KINDS: MomentKind[] = ['keyword', 'zoom', 'note'];
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
-/** `hook_box` y el `box` de cada etiqueta o nota los pone el paso de ubicación; sin ellos, posiciones fijas. */
+/**
+ * Un gráfico del plan del reel grabado: su tipo y los campos que ese tipo declara en la biblioteca de
+ * componentes (la plantilla del workspace). `from`, `to` y los demás campos de tipo palabra son índices de
+ * la transcripción. `box` lo pone el paso de ubicación; sin él, el gráfico va en su `x`/`y`.
+ */
+export type Graphic = { kind: string; from: number; to: number; box?: Box } & Record<string, unknown>;
+/** El plan del reel grabado: el corte, las correcciones y el resaltado de los subtítulos, y los gráficos. */
 export type EditPlan = {
   trim: { start: number; end: number };
   fixes: { from: number; to: number; text: string }[];
   emphasis: number[];
-  hook: string;
-  hook_box?: Box;
-  cta: string;
-  moments: { word: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
+  graphics: Graphic[];
 };
-/** `hook_box` y el `box` de cada etiqueta o nota son opcionales: sin rectángulo la plantilla usa sus posiciones fijas. */
+/** Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus grupos. */
 export type Edit = {
-  hook: string;
-  hook_box?: Box;
-  cta: string;
   words: (Word & { strong: boolean })[];
   captions: { start: number; end: number; words: number[] }[];
-  moments: { start: number; seconds: number; kind: MomentKind; text: string; box?: Box }[];
 };
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
@@ -1289,6 +1286,8 @@ export type Values = {
  * El bloque de valores del sistema de video de cada perfil (`sistema-de-video.md`): el ritmo, las palabras, las
  * variantes y la duración del guion del motion. El documento explica la regla sin repetir los números.
  */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
 export const SISTEMA_DE_VIDEO: ValueSchema = {
   document: 'sistema-de-video.md',
   keys: {
@@ -1306,9 +1305,35 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'duracion.reel-grabado': 'rango',
     'duracion.story-video': 'rango',
     'musica.propuestas': 'numero',
+    'graficos.acento.principal.*': 'lista',
+    'graficos.acento.secundario': 'lista',
+    'graficos.proporcion_secundario': 'numero',
+    'graficos.ritmo_segundos': 'rango',
+    'graficos.color.papel': 'lista',
+    'graficos.color.tinta': 'lista',
+    'graficos.sticker.factor': 'numero',
+    'graficos.sticker.margen': 'numero',
+    'graficos.sticker.desplazamiento': 'numero',
+    'graficos.personajes.excluidos': 'lista',
+    'graficos.personajes.criatura.*': 'lista',
   },
   check(values) {
     const problems: string[] = [];
+    const colors = [
+      ...values.names('graficos.acento.principal.').map((name) => `graficos.acento.principal.${name}`),
+      'graficos.acento.secundario',
+      'graficos.color.papel',
+      'graficos.color.tinta',
+    ];
+    for (const key of colors) {
+      if (values.has(key) && (values.list(key).length !== 1 || !HEX_COLOR.test(values.list(key)[0]))) problems.push(`${key} es un color, como #8A8EF9.`);
+    }
+    if (values.has('graficos.proporcion_secundario') && !(values.number('graficos.proporcion_secundario') >= 0 && values.number('graficos.proporcion_secundario') <= 1)) {
+      problems.push('graficos.proporcion_secundario va de 0 a 1.');
+    }
+    for (const key of ['graficos.sticker.factor', 'graficos.sticker.margen', 'graficos.sticker.desplazamiento']) {
+      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
+    }
     if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
       problems.push('guion.palabras_por_segundo es mayor que 0.');
     }
@@ -1612,9 +1637,9 @@ const CAPTION_WORDS = 3;
 const CAPTION_CHARS = 16;
 const CAPTION_GAP = 0.45;
 const MIN_CUT_SECONDS = 3;
-const MAX_MOMENTS = 10;
-const MAX_HOOK_WORDS = 9;
 const round = (value: number) => Math.round(value * 100) / 100;
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript): EditPlan {
   const last = transcript.words.length - 1;
@@ -1631,30 +1656,22 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
       .map((fix) => ({ from: index(fix.from), to: index(fix.to), text: String(fix.text ?? '').trim() }))
       .filter((fix) => fix.to >= fix.from),
     emphasis: (Array.isArray(input.emphasis) ? input.emphasis : []).map(index),
-    hook: String(input.hook ?? '').trim(),
-    cta: String(input.cta ?? '').trim(),
-    moments: (Array.isArray(input.moments) ? input.moments : [])
-      .filter((moment) => MOMENT_KINDS.includes(moment.kind))
-      .map((moment) => ({
-        word: index(moment.word),
-        seconds: Math.min(3, Math.max(1.2, Number(moment.seconds) || 2)),
-        kind: moment.kind,
-        text: moment.kind === 'zoom' ? '' : String(moment.text ?? '').trim(),
-      })),
+    // Los gráficos quedan como los escribió el productor: la biblioteca de componentes los valida.
+    graphics: (Array.isArray(input.graphics) ? input.graphics : []).filter(isRecord) as Graphic[],
   };
 }
 
-/** Las reglas del plan de edición de un reel grabado, sin su copy. */
+/** Los textos de un gráfico, también los de sus listas: lo que se lee en pantalla. */
+export function graphicTexts(graphic: Record<string, unknown>): string[] {
+  return Object.entries(graphic).flatMap(([key, value]) => {
+    if (key === 'text' && typeof value === 'string') return [value];
+    return Array.isArray(value) ? value.filter(isRecord).flatMap(graphicTexts) : [];
+  });
+}
+
+/** Las reglas del plan de un reel grabado que no dependen de la biblioteca de componentes, sin su copy. */
 export function planViolations(plan: EditPlan, rules: DesignRules): string[] {
-  const problems = visualEmojiViolations([plan.hook, plan.cta, ...plan.moments.map((moment) => moment.text)].join(' '), rules);
-  const words = plan.hook.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
-  if (!words) problems.push('Falta hook: el título que abre el video.');
-  if (words > MAX_HOOK_WORDS) problems.push(`hook admite máximo ${MAX_HOOK_WORDS} palabras.`);
-  if (plan.moments.length > MAX_MOMENTS) problems.push(`moments admite máximo ${MAX_MOMENTS}.`);
-  if (plan.moments.some((moment) => moment.kind !== 'zoom' && !moment.text)) {
-    problems.push('Cada moment de tipo keyword o note necesita text.');
-  }
-  return problems;
+  return visualEmojiViolations(plan.graphics.flatMap(graphicTexts).join(' '), rules);
 }
 
 /** Las palabras del video con las correcciones aplicadas, cada una con el índice de la palabra original. */
@@ -1689,16 +1706,19 @@ function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { strong: b
   return all;
 }
 
-/** Cada moment del plan con su inicio en el video editado (desde el corte), en orden; fuera del corte no queda. */
-function timedMoments(all: (Word & { origin: number })[], plan: EditPlan) {
-  const { start, end } = plan.trim;
-  return plan.moments
-    .map((moment, index) => {
-      const word = all.find((entry) => entry.origin >= moment.word) ?? all[all.length - 1];
-      return { ...moment, index, start: round((word?.start ?? start) - start) };
-    })
-    .filter((moment) => moment.start >= 0 && moment.start < end - start)
-    .sort((a, b) => a.start - b.start);
+/**
+ * El segundo del video editado (desde el corte) en que empieza (`start`) o termina (`end`) la palabra `index`
+ * de la transcripción, con las correcciones aplicadas. Puede quedar fuera del corte: negativo o más allá del final.
+ */
+export function wordClock(transcript: Transcript, plan: EditPlan): (index: number, edge?: 'start' | 'end') => number {
+  const all = fixedWords(transcript, plan);
+  return (index, edge = 'start') => {
+    const word =
+      edge === 'start'
+        ? (all.find((entry) => entry.origin >= index) ?? all[all.length - 1])
+        : ([...all].reverse().find((entry) => entry.origin <= index) ?? all[0]);
+    return round((word?.[edge] ?? plan.trim.start) - plan.trim.start);
+  };
 }
 
 export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: number; edit: Edit } {
@@ -1731,42 +1751,37 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
     const next = captions[index + 1];
     if (next && next.start - caption.end < 0.6) caption.end = next.start;
   });
-  const moments = timedMoments(all, plan).map(({ start, seconds, kind, text, box }) => ({
-    start,
-    seconds,
-    kind,
-    text,
-    ...(box ? { box } : {}),
-  }));
-  return {
-    duration: round(end - start),
-    edit: { hook: plan.hook, ...(plan.hook_box ? { hook_box: plan.hook_box } : {}), cta: plan.cta, words, captions, moments },
-  };
+  return { duration: round(end - start), edit: { words, captions } };
 }
 
-/** Lo que dura el título en pantalla al abrir el video. */
-export const HOOK_SECONDS = 3;
 /**
- * Un texto del reel grabado que se ubica según el video: el título (`titulo`) o una etiqueta o nota
- * (`momento-N`, el moment N del plan, desde 1). `from` y `to`, su tiempo en pantalla en segundos del
- * video subido (antes del corte).
+ * Un gráfico del reel grabado que se ubica según el video (\`grafico-N\`, el gráfico N del plan, desde 1). \`from\`
+ * y \`to\`, su tiempo en pantalla en segundos del video subido (antes del corte); \`min\`, el rectángulo mínimo
+ * que su tipo declara en la biblioteca de componentes.
  */
-export type Placeable = { element: string; kind: 'hook' | 'keyword' | 'note'; text: string; from: number; to: number };
+export type Placeable = { element: string; kind: string; text: string; from: number; to: number; min: { w: number; h: number } };
 
-/** Los textos del plan que se ubican, en orden de aparición; los `zoom` no se ubican. */
-export function placeables(transcript: Transcript, plan: EditPlan): Placeable[] {
+/** El nombre con que el paso de ubicación y las anotaciones nombran el gráfico N del plan (desde 1). */
+export const graphicElement = (index: number) => `grafico-${index + 1}`;
+
+/**
+ * Los gráficos del plan que se ubican, en orden de aparición: los de los tipos que declaran un rectángulo
+ * mínimo (\`boxes\`, por tipo) y que quedan dentro del corte.
+ */
+export function placeables(transcript: Transcript, plan: EditPlan, boxes: Record<string, { w: number; h: number }>): Placeable[] {
   const { start, end } = plan.trim;
-  const hook: Placeable = { element: 'titulo', kind: 'hook', text: plan.hook, from: start, to: round(Math.min(end, start + HOOK_SECONDS)) };
-  const moments = timedMoments(fixedWords(transcript, plan), plan)
-    .filter((moment) => moment.kind !== 'zoom')
-    .map((moment): Placeable => ({
-      element: `momento-${moment.index + 1}`,
-      kind: moment.kind as 'keyword' | 'note',
-      text: moment.text,
-      from: round(start + moment.start),
-      to: round(Math.min(end, start + moment.start + moment.seconds)),
-    }));
-  return [hook, ...moments];
+  const clock = wordClock(transcript, plan);
+  return plan.graphics
+    .flatMap((graphic, index): Placeable[] => {
+      const min = boxes[graphic.kind];
+      if (!min) return [];
+      const from = round(start + Math.max(0, clock(Number(graphic.from) || 0)));
+      const to = round(Math.min(end, start + clock(Number(graphic.to) || 0, 'end')));
+      if (to <= from) return [];
+      const text = graphicTexts(graphic).join(' · ') || String(graphic.icon ?? graphic.src ?? graphic.kind);
+      return [{ element: graphicElement(index), kind: graphic.kind, text, from, to, min }];
+    })
+    .sort((a, b) => a.from - b.from);
 }
 
 /** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
@@ -1782,12 +1797,6 @@ export const CANVAS = { width: 1080, height: 1920 };
 /** La zona segura del reel y la franja de subtítulos, en px del lienzo 1080×1920. */
 export const SAFE_ZONE = { left: 90, right: 990, top: 290, bottom: 1460 };
 export const CAPTION_BAND = { top: 1150, bottom: 1410 };
-/** El tamaño mínimo del rectángulo de cada tipo de texto. */
-export const MIN_BOX: Record<Placeable['kind'], { w: number; h: number }> = {
-  hook: { w: 700, h: 200 },
-  keyword: { w: 300, h: 110 },
-  note: { w: 300, h: 110 },
-};
 
 export type PlacedBox = Box & { element: string };
 
@@ -1834,7 +1843,7 @@ export function placedBoxes(input: unknown): Map<string, Box> {
  */
 export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, frames: FacesAt[] = []): string[] {
   const problems: string[] = [];
-  for (const { element, kind } of elements) {
+  for (const { element, min } of elements) {
     const box = boxes.get(element);
     if (!box) {
       problems.push(`Falta el rectángulo de \`${element}\`.`);
@@ -1849,7 +1858,6 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
     if (y < CAPTION_BAND.bottom && y + h > CAPTION_BAND.top) {
       problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`);
     }
-    const min = MIN_BOX[kind];
     if (w < min.w || h < min.h) {
       problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
     }
@@ -1865,26 +1873,22 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
   return problems;
 }
 
-/** El plan con los rectángulos de cada texto ubicado; sin `boxes`, sin rectángulos (posiciones fijas). */
+/** El plan con el rectángulo de cada gráfico ubicado; sin `boxes`, sin rectángulos (cada gráfico en su x/y). */
 export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): EditPlan {
-  const { hook_box: _hook, ...rest } = plan;
-  const hook = boxes.get('titulo');
   return {
-    ...rest,
-    ...(hook ? { hook_box: hook } : {}),
-    moments: plan.moments.map(({ box: _box, ...moment }, index) => {
-      const box = boxes.get(`momento-${index + 1}`);
-      return box && moment.kind !== 'zoom' ? { ...moment, box } : moment;
+    ...plan,
+    graphics: plan.graphics.map(({ box: _box, ...graphic }, index) => {
+      const box = boxes.get(graphicElement(index));
+      return (box ? { ...graphic, box } : graphic) as Graphic;
     }),
   };
 }
 
-/** Los rectángulos que ya lleva el plan, por elemento (`titulo`, `momento-N`): lo inverso de `withBoxes`. */
+/** Los rectángulos que ya lleva el plan, por elemento (`grafico-N`): lo inverso de `withBoxes`. */
 export function planBoxes(plan: EditPlan): Map<string, Box> {
   const boxes = new Map<string, Box>();
-  if (plan.hook_box) boxes.set('titulo', plan.hook_box);
-  plan.moments.forEach((moment, index) => {
-    if (moment.box) boxes.set(`momento-${index + 1}`, moment.box);
+  plan.graphics.forEach((graphic, index) => {
+    if (graphic.box) boxes.set(graphicElement(index), graphic.box);
   });
   return boxes;
 }
@@ -1975,10 +1979,22 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   return annotations;
 }
 
-/** Qué cuenta un número de anotación: el beat del guion de un reel animado, o la lámina de las demás piezas. */
-export type AnnotationUnit = 'Beat' | 'Lámina';
+/**
+ * Qué cuenta un número de anotación: el beat del guion de un reel animado, el gráfico del plan de un reel
+ * grabado o la lámina de las demás piezas.
+ */
+export type AnnotationUnit = 'Beat' | 'Gráfico' | 'Lámina';
 
-export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): AnnotationUnit => (item.spec?.guion ? 'Beat' : 'Lámina');
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion' | 'edit'> | null }): AnnotationUnit =>
+  item.spec?.guion ? 'Beat' : item.spec?.edit ? 'Gráfico' : 'Lámina';
+
+/** Cuántas partes anotables por número tiene la pieza: beats, gráficos o láminas. */
+export function annotatableParts(item: { spec: Pick<Spec, 'guion' | 'edit' | 'slides'> | null }): number {
+  const unit = annotationUnit(item);
+  if (unit === 'Beat') return item.spec?.guion?.beats.length ?? 0;
+  if (unit === 'Gráfico') return item.spec?.edit?.graphics?.length ?? 0;
+  return item.spec?.slides.length ?? 0;
+}
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
   if (typeof target === 'number') return `${unit} ${target}`;

@@ -102,21 +102,19 @@ test('con la automatización prendida, post y carrusel pasan por preproducción 
 const edit = {
   copies: copies('Un agente decide solo.'),
   cta_word: 'LISTA',
-  template: 'video-hyperframes.html',
+  template: 'componentes.html',
   script: 'Guion corregido.',
   trim: { start: 0.5, end: 15 },
   fixes: [{ from: 11, to: 12, text: 'el agente' }],
   emphasis: [4],
-  hook: '¿Qué es un [[agente]]?',
-  cta: 'Inscríbete',
-  moments: [{ word: 8, seconds: 2, kind: 'keyword', text: 'IA' }],
+    graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
   learning: '',
 };
 
 test('un reel con video grabado necesita material: se detiene en preproducción aunque la automatización esté prendida', async () => {
   const plans: unknown[] = [];
   const { ctx, compositions, rendered } = setup(async (input) => {
-    if ('moments' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
+    if ('graphics' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
     return structuredClone(edit);
   });
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
@@ -128,7 +126,7 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
   assert.equal(preproducido.status, 'preproduccion');
   assert.equal(preproducido.iteration, 0);
   assert.equal(preproducido.spec?.script, 'Guion corregido.');
-  assert.equal(preproducido.spec?.edit?.hook, '¿Qué es un [[agente]]?');
+  assert.equal(preproducido.spec?.edit?.graphics[0].text, '¿Qué es un [[agente]]?');
   assert.equal(rendered.length + compositions.length, 0);
   assert.ok(!events(ctx, reel.id).some((event) => event.startsWith('aprobacion')));
 

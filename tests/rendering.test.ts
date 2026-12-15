@@ -3,7 +3,9 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildEdit, type Edit, normalizeGuion } from '../src/server/domain.ts';
+import { buildEdit, SISTEMA_DE_VIDEO, normalizeGuion } from '../src/server/domain.ts';
+import { componentLibrary, graphicsData, graphicsRules, type TimedGraphic } from '../src/server/graficos.ts';
+import { readValues } from '../src/server/valores.ts';
 import type { Files } from '../src/server/media.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
 import {
@@ -32,6 +34,10 @@ import { fixtureGuionRules, guiones, slide, transcript } from './support.ts';
 const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
 const ANIMATOR_SKILL_PATH = join(import.meta.dirname, '..', 'src', 'server', 'initial', 'animador-reel.md');
 
+const VIDEO = INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'];
+const values = () => readValues(SISTEMA_DE_VIDEO, 'sistema-de-video.md', readFileSync('tests/fixtures/workspace/bases/sistema-de-video.md', 'utf8'));
+const graphics = (elements: TimedGraphic[] = []) => graphicsData(componentLibrary(VIDEO), graphicsRules(values(), 'Grow'), elements, () => null);
+
 function ports(verdicts: Verification[] = []) {
   const rendered: RenderJob[] = [];
   const composed: CompositionJob[] = [];
@@ -47,7 +53,7 @@ function ports(verdicts: Verification[] = []) {
       return verdicts.shift() ?? { frames: job.frames };
     },
     photos: async () => 'data:image/jpeg;base64,QUJD',
-    workspace: { tokens: () => ':root{--tinta:#000}' },
+    workspace: { values, videoAsset: () => null, tokens: () => ':root{--tinta:#000}' },
   };
 }
 
@@ -135,17 +141,17 @@ test('el motor sale de la plantilla, no del formato de la pieza', async () => {
 });
 
 test('la salida estándar conserva los fps del material entre 23 y 60, incluidas fracciones', async () => {
-  const video = template(html('hyperframes', 'reel', '<meta name="footage" content="si">'));
+  const video = template(VIDEO);
   const built = buildEdit(
     { duration: 20, words: transcript },
-    { trim: { start: 0, end: 15 }, fixes: [], emphasis: [], hook: '', cta: '', moments: [] },
+    { trim: { start: 0, end: 15 }, fixes: [], emphasis: [], graphics: [] },
   );
   for (const [source, fps] of [
     ['23/1', '23/1'], ['30000/1001', '30000/1001'], ['25/1', '25/1'], ['60/1', '60/1'],
     ['22/1', '30'], ['120/1', '30'], ['0/0', '30'],
   ]) {
     const engines = { ...ports(), media: { frameRate: async () => source } };
-    await render(engines, video, { service: '', footage: { ...built, start: 0, path: 'material.mp4' } }, files);
+    await render(engines, video, { service: '', footage: { ...built, graphics: graphics(), start: 0, path: 'material.mp4' } }, files);
     assert.deepEqual(engines.composed.map((job) => job.fps), [fps]);
   }
 });
@@ -155,12 +161,12 @@ test('un video grabado se compone sobre su material con la edición', async () =
   const steps: string[] = [];
   const built = buildEdit(
     { duration: 20, words: transcript },
-    { trim: { start: 0.5, end: 15 }, fixes: [], emphasis: [], hook: 'Un [[hook]]', cta: 'Ya', moments: [] },
+    { trim: { start: 0.5, end: 15 }, fixes: [], emphasis: [], graphics: [] },
   );
   const assets = await render(
     animated,
-    template(html('hyperframes', 'reel', '<meta name="footage" content="si">'), 'video.html'),
-    { service: 'One', footage: { ...built, start: 0.5, path: '/media/p1/material.mp4' } },
+    template(VIDEO, 'video.html'),
+    { service: 'One', footage: { ...built, graphics: graphics(), start: 0.5, path: '/media/p1/material.mp4' } },
     files,
     { onStep: (name, detail) => steps.push(`${name}: ${detail}`) },
   );
@@ -172,9 +178,9 @@ test('un video grabado se compone sobre su material con la edición', async () =
   assert.deepEqual(job.data.beats, []);
   assert.equal(job.composition, undefined);
   assert.equal(job.data.duration, built.duration);
-  assert.equal(job.data.edit?.hook, 'Un [[hook]]');
+  assert.deepEqual(job.data.plan?.elements, []);
   assert.deepEqual(steps, [
-    `Renderizando video: ${Math.round(built.duration)} s · ${built.edit.captions.length} subtítulos · 0 animaciones · video.html`,
+    `Renderizando video: ${Math.round(built.duration)} s · ${built.edit.captions.length} subtítulos · 0 gráficos · video.html`,
   ]);
 });
 
@@ -197,7 +203,7 @@ test('la vista previa decide el motor igual que la producción y solo devuelve H
   assert.equal('name' in (reel ?? {}), false);
   assert.equal('html' in (reel ?? {}), false);
 
-  const footage = preview(engines, html('hyperframes', 'reel', '<meta name="footage" content="si">'), '');
+  const footage = preview(engines, VIDEO, '');
   assert.equal(footage?.footage, true);
   assert.match(footage?.slides[0] ?? '', /"captions":\[/);
   assert.match(footage?.slides[0] ?? '', /data-media-start="0"/);
@@ -216,7 +222,7 @@ test('solo una plantilla de reel animada genera un video de muestra', async () =
   assert.ok(animated.composed[0].composition);
   assert.equal(animated.composed[0].data.service, 'One');
 
-  const recorded = sampleTemplate(html('hyperframes', 'reel', '<meta name="footage" content="si">')) as Template;
+  const recorded = sampleTemplate(VIDEO) as Template;
   await renderSample(animated, recorded, 'One', files);
   assert.ok(animated.composed[1].data.edit?.captions.length);
   assert.equal(animated.composed[1].footage, undefined);
@@ -713,14 +719,9 @@ test('la escena de cierre no corta un resaltado largo: todo su texto queda dentr
   }
 });
 
-/** La copia de prueba de la plantilla del reel con video grabado. */
-const VIDEO_PATH = join(import.meta.dirname, 'fixtures', 'workspace', 'templates', 'video-hyperframes.html');
-
-/** Abre la plantilla del reel grabado sin video ni red con la edición `edit`; `at` mueve el timeline y lee la página. */
-async function openVideo(edit: Partial<Edit>) {
-  const full: Edit = { hook: '', cta: '', words: [], captions: [], moments: [], ...edit };
-  const data: CompositionData = { service: 'Grow', duration: 20, beats: [], footage: { src: '', start: 0 }, edit: full };
-  const html = localGsap(withoutNetwork(buildCompositionHtml(readFileSync(VIDEO_PATH, 'utf8'), '', data)), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
+async function openVideo(elements: TimedGraphic[]) {
+  const data: CompositionData = { service: 'Grow', duration: 20, beats: [], footage: { src: '', start: 0 }, edit: { words: [], captions: [] }, plan: graphics(elements) };
+  const html = localGsap(withoutNetwork(buildCompositionHtml(VIDEO, '', data)), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
   const browser = await chromium.launch({ executablePath: shell });
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   const errors: string[] = [];
@@ -736,93 +737,48 @@ async function openVideo(edit: Partial<Edit>) {
   return { browser, errors, at };
 }
 
-/** Lo visible a esa altura del timeline: la caja de cada elemento y la de su texto, sin la animación, y la fuente del texto. */
-function placed() {
-  const visible = [...document.querySelectorAll<HTMLElement>('#hook, .moment')].filter((element) => getComputedStyle(element).visibility === 'visible');
-  return visible.map((element) => {
-    const text = (element.querySelector('.fit') as HTMLElement | null) ?? element;
-    const animated = element.style.transform;
-    element.style.transform = 'none';
-    const box = element.getBoundingClientRect();
-    const inner = text.getBoundingClientRect();
-    element.style.transform = animated;
-    return {
-      kind: element.id || [...element.classList].filter((name) => name !== 'moment').join(' '),
-      box: [box.left, box.top, box.width, box.height].map(Math.round),
-      inner: [inner.left, inner.top, inner.right, inner.bottom].map(Math.round),
-      font: Number.parseFloat(getComputedStyle(text).fontSize),
-    };
-  });
+function visibleGraphics() {
+  return [...document.querySelectorAll<HTMLElement>('.el')]
+    .filter(el => getComputedStyle(el).visibility === 'visible')
+    .map(el => [el.classList[1], el.offsetLeft, el.offsetTop]);
 }
 
-test('el reel grabado no tiene barra de progreso y sin rectángulos deja cada elemento donde estaba', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
-  const { browser, errors, at } = await openVideo({
-    hook: 'Un agente decide [[solo]]',
-    moments: [
-      { start: 4, seconds: 2, kind: 'keyword', text: 'Herramienta' },
-      { start: 7, seconds: 2, kind: 'keyword', text: 'Contexto' },
-      { start: 10, seconds: 2, kind: 'note', text: 'ojo con esto' },
-    ],
-  });
+test('sin rectángulo el gráfico respeta sus coordenadas y tiempos, sin barra de progreso', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  const { browser, errors, at } = await openVideo([
+    { kind: 'tag', text: 'Herramienta', x: 450, y: 600, from: 1, to: 4 },
+    { kind: 'note', text: 'Ojo', size: 46, rot: 0, x: 650, y: 400, from: 4, to: 7 },
+  ]);
   try {
     assert.equal(await at(0, () => document.querySelector('#progress')?.outerHTML ?? null), null);
-    const where = async (time: number) => (await at(time, placed)).map(({ kind, box }) => ({ kind, x: box[0], y: box[1], right: box[0] + box[2] }));
-    const [hook] = await where(1.5);
-    assert.deepEqual([hook.kind, hook.x, hook.y, hook.right], ['hook', 90, 300, 990]);
-    const [first] = await where(5);
-    assert.deepEqual([first.kind, first.x, first.y], ['keyword', 90, 620]);
-    const [second] = await where(8);
-    assert.deepEqual([second.kind, second.y, second.right], ['keyword right', 620, 990]);
-    const [note] = await where(11);
-    assert.deepEqual([note.kind, note.y, note.right], ['note', 700, 990]);
+    assert.deepEqual(await at(2, visibleGraphics), [['tag', 450, 600]]);
+    assert.deepEqual(await at(5, visibleGraphics), [['note', 650, 400]]);
+    assert.deepEqual(await at(8, visibleGraphics), []);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
 });
 
-test('con rectángulo, el título, la etiqueta y la nota se dibujan dentro de él y la fuente baja hasta que cabe', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
-  const { browser, errors, at } = await openVideo({
-    hook: 'Un agente decide [[solo]] qué herramienta usar',
-    hook_box: { x: 140, y: 820, w: 800, h: 300 },
-    moments: [
-      { start: 4, seconds: 2, kind: 'keyword', text: 'Herramienta', box: { x: 600, y: 400, w: 380, h: 140 } },
-      { start: 7, seconds: 2, kind: 'note', text: 'ojo con esto', box: { x: 100, y: 500, w: 400, h: 200 } },
-    ],
-  });
+test('con rectángulo el gráfico se centra en la ubicación elegida', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  const { browser, errors, at } = await openVideo([
+    { kind: 'tag', text: 'IA', x: 540, y: 300, from: 1, to: 4, box: { x: 600, y: 400, w: 380, h: 140 } },
+  ]);
   try {
-    const inside = ({ box, inner }: ReturnType<typeof placed>[number]) =>
-      inner[0] >= box[0] && inner[1] >= box[1] && inner[2] <= box[0] + box[2] && inner[3] <= box[1] + box[3];
-    const [hook] = await at(1.5, placed);
-    assert.deepEqual(hook.box, [140, 820, 800, 300]);
-    assert.equal(inside(hook), true, `título dentro: ${hook.inner}`);
-    assert.ok(hook.font < 112 && hook.font >= 64, `título reducido: ${hook.font}`);
-    const [keyword] = await at(5, placed);
-    assert.deepEqual(keyword.box, [600, 400, 380, 140]);
-    assert.equal(inside(keyword), true, `etiqueta dentro: ${keyword.inner}`);
-    assert.ok(keyword.font < 84 && keyword.font >= 48, `etiqueta reducida: ${keyword.font}`);
-    const [note] = await at(8, placed);
-    assert.deepEqual(note.box, [100, 500, 400, 200]);
-    assert.equal(inside(note), true, `nota dentro: ${note.inner}`);
+    assert.deepEqual(await at(2, visibleGraphics), [['tag', 790, 470]]);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
   }
 });
 
-test('si el texto no cabe en el rectángulo ni con la fuente mínima, la fuente queda en el mínimo de cada tipo', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
-  const long = 'Un texto demasiado largo para un rectángulo tan pequeño como este';
-  const small = { w: 300, h: 110 };
-  const { browser, errors, at } = await openVideo({
-    hook: long,
-    hook_box: { x: 140, y: 400, w: 700, h: 200 },
-    moments: [
-      { start: 4, seconds: 2, kind: 'keyword', text: long, box: { x: 100, y: 400, ...small } },
-      { start: 7, seconds: 2, kind: 'note', text: long, box: { x: 100, y: 400, ...small } },
-    ],
-  });
+test('la biblioteca muestra el sticker al factor del perfil y el CTA en acento principal', { skip: shell ? false : 'no hay headless shell de playwright' }, async () => {
+  const { browser, errors, at } = await openVideo([
+    { kind: 'sticker', icon: 'bulb', accent: 'secundario', size: 160, rot: 0, x: 540, y: 450, from: 1, to: 4 },
+    { kind: 'cta', text: 'Escribe', x: 540, y: 900, from: 4, to: 7 },
+  ]);
   try {
-    assert.deepEqual([(await at(1.5, placed))[0].font, (await at(5, placed))[0].font, (await at(8, placed))[0].font], [64, 48, 40]);
+    assert.equal(await at(2, () => document.querySelector<HTMLImageElement>('.sticker img')?.width), 240);
+    assert.equal(await at(5, () => getComputedStyle(document.querySelector('.cta')!).getPropertyValue('--acc').trim()), '#44D4C8');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

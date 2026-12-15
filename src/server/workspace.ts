@@ -42,6 +42,10 @@ import {
   type ValueSchema,
 } from './domain.ts';
 import { readValues, valueBlockProblems } from './valores.ts';
+import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
+
+/** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
+const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -450,6 +454,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     function pathFor(kind: Kind, name: string): string {
       const spec = specs[kind];
+      const drawing = kind === 'skills' && /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/.exec(name);
+      if (drawing) return join(root, VIDEO_ASSETS, drawing[1] === 'icono' ? 'icons' : 'peeps', drawing[2]);
       if (!NAME.test(name)) throw new InputError('Nombre inválido.');
       if (spec.nested) {
         if (name.includes('.')) throw new InputError('Nombre inválido.');
@@ -500,7 +506,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     function list(kind: Kind): string[] {
       const spec = specs[kind];
       const folders = kind === 'skills' ? [spec.dir, profileSkills] : [spec.dir];
-      return [...new Set(folders.flatMap((folder) => listDir(spec, folder)))].sort();
+      const names = folders.flatMap((folder) => listDir(spec, folder));
+      if (kind === 'skills') {
+        const svg = { extensions: ['.svg'], dir: VIDEO_ASSETS };
+        names.push(...listDir(svg, VIDEO_ASSETS + '/icons').map(file => 'icono-' + file));
+        names.push(...listDir(svg, VIDEO_ASSETS + '/peeps').map(file => 'personaje-' + file));
+      }
+      return [...new Set(names)].sort();
     }
 
     function read(kind: Kind, name: string): string | null {
@@ -599,6 +611,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             info !== null &&
             (info.formats.includes(format) || (format === 'motion' && info.formats.includes('reel'))) &&
             info.footage === footage &&
+            (format !== 'reel' || !footage || info.name === 'componentes.html') &&
             (!info.photo || format === 'post') &&
             (!backdrop || info.photo === true) &&
             video === (info.engine === 'hyperframes') &&
@@ -611,7 +624,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
      * la de video grabado; el motion, un marco. El texto no lleva plantilla.
      */
     function missingTemplates(): MissingTemplate[] {
-      return FORMATS.filter(isVisual)
+      return FORMATS.filter((format) => isVisual(format) && format !== 'reel')
         .map((format) => templateNeed({ format, footage: '' }))
         .filter((need) => templatesFor(need).length === 0)
         .map(({ format, footage = false }) => ({ format, footage }));
@@ -704,6 +717,24 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
       tokens(): string {
         return read('templates', 'tokens.css') ?? '';
+      },
+
+      /** Un archivo del catálogo de video del workspace, compartido por los perfiles; null si no existe. */
+      videoAsset(path: string): Buffer | null {
+        if (!VIDEO_ASSET.test(path)) return null;
+        const file = join(root, VIDEO_ASSETS, path);
+        return existsSync(file) ? readFileSync(file) : null;
+      },
+
+      /** Los íconos y personajes del catálogo de video, por nombre: lo que haya en el workspace, sin preprocesar. */
+      videoCatalog(): Catalog {
+        const names = (dir: string) => {
+          const path = join(root, VIDEO_ASSETS, dir);
+          return existsSync(path)
+            ? readdirSync(path).filter((name) => name.endsWith('.svg')).map((name) => name.slice(0, -4)).sort()
+            : [];
+        };
+        return { icons: names('icons'), characters: names('peeps') };
       },
     };
   }
