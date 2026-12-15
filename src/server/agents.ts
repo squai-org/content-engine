@@ -2622,7 +2622,8 @@ async function produce(run: Run): Promise<void> {
     const { approved, notes } = item.spec.sketch;
     if (approved) await sketches.resume(ctx, item, run.signal);
     else if (notes.length && hasRecordedVideo(item)) {
-      const spec = { ...sketches.pendingSpec(ctx, item), sketch: item.spec.sketch };
+      // La hoja anotada se rehace con las skills aprobadas de la pieza.
+      const spec = { ...sketches.pendingSpec(ctx, item), sketch: item.spec.sketch, skills: item.spec.skills };
       await editFootage(run, { ...item, spec, annotations: notes }, true);
     }
     return;
