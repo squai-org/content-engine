@@ -1,7 +1,14 @@
 import type { Context } from './context.ts';
-import type { VisualTemplateDraft, VisualTemplateSummary, VisualTemplateVersion } from './db.ts';
-import { InputError } from './domain.ts';
-import { applyOperations, compileDocument, starterDocument, type TemplateDocument } from './template-document.ts';
+import {
+  applyOperations,
+  compileDocument,
+  InputError,
+  starterDocument,
+  type TemplateDocument,
+  type VisualTemplateDraft,
+  type VisualTemplateState,
+  type VisualTemplateSummary,
+} from './domain.ts';
 
 /**
  * Plantillas visuales de un perfil (ADR 0003): un borrador que se edita por operaciones contra su revisión y
@@ -12,13 +19,6 @@ import { applyOperations, compileDocument, starterDocument, type TemplateDocumen
 
 type Ctx = Pick<Context, 'store' | 'workspace'>;
 
-/** Lo que ve el editor: el borrador, su HTML compilado, si difiere de la versión activa y el historial. */
-export type VisualTemplateState = VisualTemplateDraft & {
-  /** Si el borrador es igual a la versión activa: no hay nada que publicar. */
-  published: boolean;
-  html: string;
-  versions: VisualTemplateVersion[];
-};
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 

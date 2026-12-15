@@ -33,11 +33,14 @@ import {
   SQUAI,
   type Spec,
   type Status,
+  type TemplateDocument,
+  type VisualTemplateDraft,
+  type VisualTemplateSummary,
+  type VisualTemplateVersion,
   type Usage,
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
-import type { TemplateDocument } from './template-document.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -46,11 +49,6 @@ export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?
 
 type Row = Record<string, unknown>;
 
-/** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
-export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };
-export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDocument };
-/** Una versión publicada; `restored_from` es la versión de la que salió al restaurar. */
-export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };
 
 const SCHEMA = `
 PRAGMA journal_mode = WAL;

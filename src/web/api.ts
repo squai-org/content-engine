@@ -50,9 +50,18 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  Layer,
+  LayerChanges,
+  TemplateDocument,
+  Value,
+  VisualTemplateState,
+  VisualTemplateSummary,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
+  applyOperations,
+  compileDocument,
+  SLIDE_FIELDS,
   canActivate,
   channelId,
   conversionsSummary,
@@ -87,11 +96,6 @@ export {
   toZonedInput,
   zonedToUtc,
 } from '../server/domain.ts';
-
-export type { LayerChanges, Layer, TemplateDocument, TextStyle, Value } from '../server/template-document.ts';
-export { applyOperations, compileDocument, SLIDE_FIELDS } from '../server/template-document.ts';
-export type { VisualTemplateSummary, VisualTemplateVersion } from '../server/db.ts';
-export type { VisualTemplateState } from '../server/visual-templates.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
 export type TemplatePreview = {

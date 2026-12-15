@@ -170,7 +170,7 @@ function LayerPanel({ layer, tokens, onChange }: { layer: Layer; tokens: string[
           value={style.color}
           tokens={tokens}
           fallback="#000000"
-          local={(value, set) => <input type="color" aria-label="Color propio" value={value.slice(0, 7)} onChange={(event) => set(event.target.value)} />}
+          local={(value, set) => <input type="color" aria-label="Color propio" value={value} onChange={(event) => set(event.target.value)} />}
           onChange={(color) => onChange({ style: { color } })}
         />
         <ValueInput

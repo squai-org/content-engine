@@ -280,7 +280,7 @@ async function browse(flags, rest) {
       else if (kind === 'select') await locate(page, arg).selectOption(arg.value, { timeout });
       else if (kind === 'upload') await locate(page, arg).setInputFiles(arg.files.map((file) => resolve(ROOT, file)), { timeout });
       else if (kind === 'press') await page.keyboard.press(arg);
-      else if (kind === 'confirm') page.once('dialog', (dialog) => (arg === false ? dialog.dismiss() : dialog.accept()));
+      else if (kind === 'confirm') page.once('dialog', (dialog) => (arg === false ? dialog.dismiss() : dialog.accept(typeof arg === 'string' ? arg : undefined)));
       else if (kind === 'see') await locate(page, arg).waitFor({ state: 'visible', timeout });
       else if (kind === 'gone') await locate(page, arg).waitFor({ state: 'hidden', timeout });
       else if (kind === 'wait') await page.waitForTimeout(arg);

@@ -81,7 +81,7 @@ A recipe is a JSON array of one-key steps, run in order by Playwright at 1440×9
 | `{"click": L}`, `{"fill": L+value}`, `{"select": L+value}` | Act on locator `L` |
 | `{"see": L}`, `{"gone": L}` | Wait until `L` is visible, or hidden (10 s, or `timeout` on the step) |
 | `{"upload": L+files}` | Set files on a file input. Paths are relative to the repo root. Sample files are in `samples/` |
-| `{"confirm": true}` | Accept the next `window.confirm`, or dismiss it with `false`. Put it right before the click that raises the confirm |
+| `{"confirm": true}` | Accept the next `window.confirm`, or dismiss it with `false`. A string answers a `window.prompt` with that text. Put it right before the click that raises the dialog |
 | `{"press": "Enter"}` | Keyboard |
 | `{"wait": 500}` | Fixed delay. Use it only when nothing observable changes |
 | `{"shot": "f/x.png"}`, `{"aria": "f/x.txt"}` | Screenshot or ARIA snapshot, written under `evidence/` |

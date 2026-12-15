@@ -5,12 +5,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import type { Item } from '../src/server/domain.ts';
+import { type Item, starterDocument, type VisualTemplateState } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import type { Preview } from '../src/server/rendering.ts';
-import { starterDocument } from '../src/server/template-document.ts';
-import type { VisualTemplateState } from '../src/server/visual-templates.ts';
 import { activate, login, proposal, setup } from './support.ts';
 
 /** La primera lámina de muestra de la vista previa: la producción recibe los mismos datos. */

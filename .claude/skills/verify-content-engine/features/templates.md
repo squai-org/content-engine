@@ -8,6 +8,7 @@ A person browses the profile's templates with sample content, opens one to see i
 - `tpl-open` covers `Diseño`, which shows the sample slides (`6 láminas de muestra…`).
 - `tpl-code` covers the `Código` tab, with `Guardar`, `Historial`, and `Eliminar`.
 - `tpl-new` covers `Nuevo`. This one is not scripted.
+- `tpl-visual` covers `Nueva plantilla visual`: the editor with layers and properties, the autosaved draft, `Publicar versión`, and `Versiones` with `Restaurar`. The status line says whether the producer uses a version and whether the draft has unpublished changes.
 
 ## How to get to it (user POV)
 
@@ -23,6 +24,7 @@ Preconditions:
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/templates.json`. It ends with `OK 10 pasos`.
 - **Open.** Click `Vista previa editorial`. Heading `editorial.html` appears with the text `láminas de muestra`.
 - **Code.** Click tab `Código` and capture ARIA. `Volver` returns to heading `Templates`.
+- **Visual template.** Run `recipes/plantilla-visual.json` (create `mi-post`, edit, publish version 1, leave an unpublished change; `OK 16 pasos`), then `recipes/plantilla-visual-reabrir.json` in a new browser (the draft is recovered, restoring version 1 creates version 2; `OK 15 pasos`). Run them once per instance: the name `mi-post` is taken afterwards. Second view: `api GET 'api/visual-templates/mi-post?profile=squai'` and `api GET 'api/files/templates/mi-post.html?profile=squai'`, the HTML the producer uses.
 
 ## Gotchas
 
