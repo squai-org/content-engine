@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, esperando-material, pro
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición, sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
+La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición; en una pieza de video, también la **selección de skills**; sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Duración objetivo**:
@@ -228,3 +228,11 @@ _Avoid_: feature, plugin, efecto (para la capacidad)
 **Opción ejecutable**:
 Una entrada del catálogo que el motor puede producir en un formato: está bien declarada, su identificador es único, tiene su ejemplo, sus parámetros valen para sus capacidades y el motor tiene todas ellas en ese formato. Una entrada que no lo es muestra el motivo por formato y no se ofrece en él.
 _Avoid_: opción disponible, compatible (a secas)
+
+**Preferencia de skills**:
+Cómo se decide una función de video (subtítulos, composición, transiciones, cámara y zoom, gráficos, efectos sonoros, música, animaciones) en las piezas de un formato: **automático** (el productor elige según la idea entre las **opciones ejecutables** de ese formato), **fijo** en una opción del catálogo o **desactivado** (la función se omite). Se pone en el perfil para su reel, su motion y su story de video por separado, y para cada red en ese formato; la persona hace una **excepción** en la pieza durante la preproducción, que no cambia otras piezas. Manda la excepción de la pieza, después la red y el formato, después el perfil y, si nadie decidió, el productor. Una función que un nivel no nombra la hereda del siguiente, así que un desactivado explícito no se pierde al heredar; si las redes de una pieza terminan pidiendo distinto, la pieza decide. Un perfil nuevo no tiene ninguna: todo queda en automático. Ver ADR 0004.
+_Avoid_: ajuste de skills, configuración de video, preset
+
+**Selección de skills**:
+Lo que queda de cada función en una pieza de video: la opción del catálogo (o ninguna), quién la decidió y el motivo, que en automático es el que da el productor. Se propone en la misma ejecución de la preproducción y se ve en la pieza con sus controles antes de aprobar; una opción fija que el motor no ejecuta en el formato dice por qué y no deja aprobar. Al aprobar queda en el plan de la pieza con la versión, los parámetros y las instrucciones de cada opción: producir, rehacer el boceto y revisar la usan sin volver a elegir, y un cambio posterior del catálogo no la altera. Solo las instrucciones de lo elegido llegan al agente.
+_Avoid_: skills activas, configuración de la pieza
