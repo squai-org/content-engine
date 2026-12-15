@@ -32,6 +32,7 @@ import {
   profileDir,
   requiresCtaWord,
   SAFE_TOOLS,
+  SISTEMA_DE_VIDEO,
   SQUAI,
   type Taxonomy,
   type TemplateNeed,
@@ -43,6 +44,7 @@ import {
   type ValueSchema,
 } from './domain.ts';
 import { readValues, valueBlockProblems } from './valores.ts';
+import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
 import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
@@ -67,7 +69,9 @@ const PROFILE = profileDir(SQUAI.id);
 const PROFILE_SKILLS = `${PROFILE}/skills`;
 const SKILLS = '.claude/skills';
 /** Lo que un perfil nuevo puede copiar de otro para no nacer bloqueado: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
-const COPIED = ['templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
+/** Los personajes de marca del perfil: los arma el motion con las partes de Open Peeps. */
+const BRAND_CHARACTERS_FILE = 'personajes.md';
+const COPIED = [BRAND_CHARACTERS_FILE, 'templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
 /** Dónde guardaba el research semanal la versión anterior, reemplazándolo cada semana (ya movido al perfil). */
 const LEGACY_RESEARCH = `${PROFILE}/research-semanal.md`;
 /** La taxonomía de un perfil: pilares, servicios, embudo, llamadas a la acción, ganchos y situaciones. */
@@ -483,6 +487,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const problems = valueBlockProblems(schema, content);
         if (problems.length) throw new InputError(problems.join(' '));
       }
+      if (kind === 'bases' && name === BRAND_CHARACTERS_FILE) {
+        const problems = brandDrawingProblems(content);
+        if (problems.length) throw new InputError(problems.join(' '));
+      }
       writeVersioned(root, fileFor(kind, name), content, origin, versioning);
     }
 
@@ -591,6 +599,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const { profileSkill, ...own } = files(id);
     const { list, read } = own;
 
+    function people() {
+      const text = read('bases', BRAND_CHARACTERS_FILE);
+      if (!text) return [];
+      const values = readValues(SISTEMA_DE_VIDEO, profileDir(id) + '/sistema-de-video.md', read('bases', 'sistema-de-video.md'));
+      return brandDrawings(text, values.list('motion.partes_excluidas'));
+    }
+
     function templateInfo(name: string): TemplateInfo | null {
       const html = read('templates', name);
       if (!html || name.endsWith('.css')) return null;
@@ -611,12 +626,12 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           (info): info is TemplateInfo =>
             info !== null &&
             (info.formats.includes(format) || (format === 'motion' && info.formats.includes('reel'))) &&
-            info.footage === footage &&
+            (format === 'motion' ? info.name === 'componentes.html' : info.footage === footage) &&
             (format !== 'reel' || !footage || info.name === 'componentes.html') &&
             (!info.photo || format === 'post') &&
             (!backdrop || info.photo === true) &&
             video === (info.engine === 'hyperframes') &&
-            (!video || info.marco === (format === 'motion')),
+            (!video || !info.marco),
         );
     }
 
@@ -724,6 +739,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       /** Un archivo del catálogo de video del workspace, compartido por los perfiles; null si no existe. */
       videoAsset(path: string): Buffer | null {
         if (!VIDEO_ASSET.test(path)) return null;
+        if (path.startsWith('peeps/')) {
+          const person = people().find(row => path === 'peeps/' + row.id + '.svg');
+          if (person) return Buffer.from(brandSvg(person, file => readFileSync(join(root, 'assets', file), 'utf8')));
+        }
         const file = join(root, VIDEO_ASSETS, path);
         return existsSync(file) ? readFileSync(file) : null;
       },
@@ -736,7 +755,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             ? readdirSync(path).filter((name) => name.endsWith('.svg')).map((name) => name.slice(0, -4)).sort()
             : [];
         };
-        return { icons: names('icons'), characters: names('peeps') };
+        return { icons: names('icons'), characters: [...names('peeps'), ...people().map(person => person.id)] };
       },
     };
   }

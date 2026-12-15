@@ -220,20 +220,32 @@ export const composesOnPhoto = (item: MaterialOf): boolean => storyMaterial(item
  */
 export const publishesPhotoAsIs = (item: MaterialOf): boolean => composesOnPhoto(item) && hasBackdrop(item);
 
-/** Un reel con su video grabado ya subido: se edita sobre ese video. */
-export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
-  item.format === 'reel' && !!item.footage && !isBackdropFile(item.footage);
+/**
+ * La pieza se edita sobre un video que graba la persona: el reel y la story de video siguen el mismo flujo
+ * (guion para grabar, música, espera del video, plan de edición, subtítulos, ubicación y mezcla).
+ */
+export const recordsVideo = (item: MaterialOf): boolean => item.format === 'reel' || storyMaterial(item) === 'video';
+
+/**
+ * El formato como el que se produce la pieza visual: la story de video se produce como un reel (guion sin láminas,
+ * plantilla de video grabado, mismo lienzo 9:16) y se publica como story.
+ */
+export const producedAs = (item: MaterialOf): Format => (recordsVideo(item) ? 'reel' : item.format);
+
+/** Un reel o una story de video con su video grabado ya subido: se edita sobre ese video. */
+export const hasRecordedVideo = (item: MaterialOf): boolean =>
+  recordsVideo(item) && !!item.footage && !isBackdropFile(item.footage);
 
 /** El material que la persona aporta a la pieza: el video grabado del reel o la foto de la story. */
 export type MaterialNeed = 'video' | 'foto';
 
 /**
  * El material que necesita la pieza, o null si se produce sin material de la persona. Es la única fuente de esa
- * decisión: el reel siempre se graba; la story de foto lleva la foto de la persona; el motion, el post, el
- * carrusel y el texto no esperan material.
+ * decisión: el reel y la story de video se graban; la story de foto lleva la foto de la persona; el motion, el
+ * post, el carrusel y el texto no esperan material.
  */
 export const materialNeed = (item: MaterialOf): MaterialNeed | null =>
-  item.format === 'reel' ? 'video' : composesOnPhoto(item) ? 'foto' : null;
+  recordsVideo(item) ? 'video' : composesOnPhoto(item) ? 'foto' : null;
 
 /** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
 export const formatsFor = (need: MaterialNeed): Format[] =>
@@ -249,11 +261,17 @@ export const missingMaterial = (item: MaterialOf): boolean => {
 };
 
 /** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
-export const durationKey = (item: Pick<Item, 'format' | 'footage'>): string | null =>
-  item.format === 'reel' ? 'duracion.reel-grabado' : item.format === 'motion' ? 'duracion.motion' : null;
+export const durationKey = (item: MaterialOf): string | null =>
+  item.format === 'reel'
+    ? 'duracion.reel-grabado'
+    : item.format === 'motion'
+      ? 'duracion.motion'
+      : storyMaterial(item) === 'video'
+        ? 'duracion.story-video'
+        : null;
 
 /** Toda pieza de video lleva música de fondo, que elige la persona en la preproducción; las imágenes, no. */
-export const carriesMusic = (item: Pick<Item, 'format' | 'footage'>): boolean => durationKey(item) !== null;
+export const carriesMusic = (item: MaterialOf): boolean => durationKey(item) !== null;
 
 /**
  * La preproducción es obligatoria cuando la pieza necesita material o lleva música: nadie graba ni se produce
@@ -263,10 +281,13 @@ export const carriesMusic = (item: Pick<Item, 'format' | 'footage'>): boolean =>
 export const preproductionRequired = (item: MaterialOf): boolean =>
   materialNeed(item) !== null || carriesMusic(item);
 
-/** La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. */
-export const templateNeed = (item: Pick<Item, 'format' | 'footage'>): TemplateNeed => ({
-  format: item.format,
-  footage: item.format === 'reel',
+/**
+ * La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. La
+ * story de video comparte esa plantilla del reel: el mismo lienzo 9:16 con sus zonas seguras.
+ */
+export const templateNeed = (item: MaterialOf): TemplateNeed => ({
+  format: producedAs(item),
+  footage: recordsVideo(item),
   backdrop: item.format === 'post' && hasBackdrop(item),
 });
 
@@ -1411,6 +1432,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'ubicacion.botones_y': 'numero',
     'ubicacion.cta_y': 'numero',
     'ubicacion.cta_segundos': 'numero',
+    'motion.partes_excluidas': 'lista',
+    'motion.altura_personaje': 'numero',
+    'motion.piezas_sin_repetir': 'numero',
     'ubicacion.rebote': 'numero',
     'ubicacion.flote': 'numero',
     'subtitulos.franja': 'rango',
@@ -1452,6 +1476,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
       }
     }
     if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
+    for (const key of ['motion.altura_personaje', 'motion.piezas_sin_repetir']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) <= 0)) problems.push(key + ' debe ser un entero positivo.');
+    }
     if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
     if (values.has('subtitulos.franja')) {
       const band = values.range('subtitulos.franja');

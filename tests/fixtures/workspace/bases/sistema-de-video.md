@@ -1,4 +1,7 @@
 ---
+motion.partes_excluidas: bear, ciclope, monstruo, parche, lentes-de-sol, lentes-de-sol-2, ojos-cerrados, gusto, ternura
+motion.altura_personaje: 470
+motion.piezas_sin_repetir: 5
 guion.palabras_por_segundo: 1,5
 guion.segundos_de_entrada: 1
 guion.segundos_minimos_por_beat: 3,5

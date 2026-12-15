@@ -85,6 +85,8 @@ import {
   hasBackdrop,
   FinalError,
   hasRecordedVideo,
+  recordsVideo,
+  producedAs,
   highlightViolations,
   visualEmojiViolations,
   photoViolations,
@@ -136,7 +138,8 @@ import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
-import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
+import { motionPlan, rotation, type MotionPlanning } from './motion.ts';
+import { guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
@@ -298,7 +301,7 @@ const reelRevisionSchema = (rules: GuionRules) => ({
  * La pieza se escribe con un guion por beats: el motion, que se anima desde él, y el reel que todavía espera su
  * video, cuyo guion es lo que la persona graba. Las demás piezas sin video grabado van con láminas.
  */
-const animatesGuion = (item: Item) => item.format === 'motion' || (item.format === 'reel' && !hasRecordedVideo(item));
+const animatesGuion = (item: Item) => item.format === 'motion' || (recordsVideo(item) && !hasRecordedVideo(item));
 
 /** Las reglas del guion de la pieza, con la duración de su formato: las del sistema de video de su perfil dueño. */
 function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
@@ -313,7 +316,7 @@ function designRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): DesignRules
 /** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
 function designBriefOf(ctx: Pick<Context, 'workspace'>, item: Item): string {
   const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
-  return designBrief(item.format, designRulesOf(ctx, item), photo);
+  return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
 }
 
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
@@ -481,9 +484,12 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   ].join('\n\n');
 }
 
-/** La clave del manifiesto para la pieza: su formato, o `reel-grabado` si es un reel con video grabado. */
+/**
+ * La clave del manifiesto para la pieza: su formato, o `reel-grabado` si tiene video grabado. La story de video
+ * sigue el flujo del reel: antes del video, `reel` (el guion para grabar); con él, `reel-grabado`.
+ */
 function contextKey(item: Item): string {
-  return hasRecordedVideo(item) ? 'reel-grabado' : item.format;
+  return hasRecordedVideo(item) ? 'reel-grabado' : recordsVideo(item) ? 'reel' : item.format;
 }
 
 function todayBrief(ctx: PromptContext): string {
@@ -661,8 +667,7 @@ function guionCharacterBrief(ctx: PromptContext, item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
     guionTimingBrief(guionRulesOf(ctx, item)),
-    'En `characters` de cada beat van los personajes que aparecen: `sofi`, o el personaje con la cara o la pose, `sofi: sorpresa`. Solo personajes de marca y caras o poses del catálogo; el servidor rechaza los que no existen.',
-    characterCatalog(),
+    'En characters usa identificadores del catálogo o deja la lista vacía. Alterna personas humanas con ambos ojos visibles. Catálogo: ' + owner(ctx, item).videoCatalog().characters.join(', '),
   ].join('\n\n');
 }
 
@@ -857,7 +862,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     approvedGuionBrief(item),
-    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
     planningBrief(planning),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
@@ -883,7 +888,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    templatesBrief(ctx, item, { format: item.format, footage: true }, 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
     planningBrief(planning),
     graphicsOnly(item.annotations)
       ? 'Las anotaciones apuntan a gráficos del plan por número (el gráfico N es el elemento N de `graphics`, desde 1): rehaz solo esos gráficos y devuelve los demás, el corte y los subtítulos tal cual.'
@@ -1201,6 +1206,7 @@ function proposalProblems(
   design: DesignRules,
   requiresWord: boolean,
   guion: GuionRules | null,
+  characters: string[],
   photo?: { backdrop: boolean },
 ): string[] {
   const slides = slidesOf(output);
@@ -1211,7 +1217,7 @@ function proposalProblems(
     problems.push(
       ...guionViolations(beats, guion),
       ...visualEmojiViolations(beats.beats.map((beat) => `${beat.text} ${beat.cta}`).join(' '), design),
-      ...guionCharacterViolations(beats),
+      ...guionCharacterViolations(beats, characters),
     );
   }
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord));
@@ -1335,7 +1341,7 @@ function proposalReview<T extends Proposal>(
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(item.format, proposal, recentCtaWords, design, requiresWord, guion, photoRules(ctx, item, proposal));
+      return proposalProblems(producedAs(item), proposal, recentCtaWords, design, requiresWord, guion, guion ? owner(ctx, item).videoCatalog().characters : [], photoRules(ctx, item, proposal));
     },
     figures: (output) => {
       const proposal = scope(output);
@@ -1927,7 +1933,9 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
   };
-  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord } : null;
+  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, planning: {
+    ...footagePlanning(ctx, item), ...rotation(item, ctx.store.listItems(), owner(ctx, item).values(SISTEMA_DE_VIDEO)),
+  } } : null;
   const draw = template && rerender
     ? reel
       ? async (files: Files) => {
@@ -2065,7 +2073,7 @@ const ANIMATOR = 'animador';
 type CompositionAnswer = { composition: string };
 
 /** Un reel animado que el animador compone y el servidor renderiza: la pieza, su marco, los beats del guion y la palabra de CTA. */
-type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string };
+type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: MotionPlanning };
 
 /** El render de un reel animado junto con la composición con que se hizo. */
 type ComposedReel = Rendered & { composition: string };
@@ -2081,16 +2089,19 @@ class UnrenderedComposition extends FinalError {
 }
 
 /** Las reglas de una composición del animador: las del HTML y, si las cumple, que sus personajes y logos existan. */
-function animatorViolations(composition: unknown): string[] {
+function animatorViolations(reel: ReelJob, composition: unknown): string[] {
   const problems = compositionViolations(composition);
-  return problems.length ? problems : compositionCharacterViolations(composition as string);
+  return problems.length ? problems : motionPlan(composition as string, reelData(reel), reel.planning).problems;
 }
 
 const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.service, reel.beats, reel.ctaWord);
 
 /** Renderiza la composición del reel dentro de su marco, en `files`. */
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
-  const content = { service: reel.item.service, beats: reel.beats, composition, cta_word: reel.ctaWord };
+  const { planning, run, item } = reel;
+  const { elements } = motionPlan(composition, reelData(reel), planning);
+  const graphics = graphicsData(planning.library, planning.rules, elements, owner(run.ctx, item).videoAsset);
+  const content = { service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements) };
   return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
 }
 
@@ -2106,21 +2117,6 @@ type Correction = { composition: string; errors: string[] };
 
 /** Las correcciones técnicas automáticas que tiene el animador antes de que el reel quede en error. */
 const MAX_CORRECTIONS = 2;
-
-const MARCO_BRIEF = [
-  'Cómo funciona el marco:',
-  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (la marca del perfil si el marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
-  '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
-  '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
-  '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
-  '- Personajes: declara cada uno con `<peep character="sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" id="sofi"></peep>` (también `accessory`, `class`, `style`); el servidor lo reemplaza por un SVG en línea. Sus poses son todas del mismo tipo (pie, sentado o busto); la primera pose y la primera cara son las visibles al empezar. Grupos: `.peep-shape`, `.peep-body`, `.peep-pose[data-pose]`, `.peep-head`, `.peep-face[data-face]`, `.peep-accessory`.',
-  '- Muévelos con `MARCO.peep`: `tilt(el, grados, t)` inclina la cabeza en el cuello (±8° como máximo), `face(el, cara, t)` cambia la cara, `pose(el, pose, t, { fade })` cambia la pose con corte o fundido, `enter(el, t, "bounce" | "mask")` lo hace entrar. Las extremidades no se animan.',
-  '- Logos de herramientas: `<tool-logo name="claude"></tool-logo>` (solo referencia nominal, sin alterarlo).',
-  '- Helpers de movimiento sobre el timeline, como dice tu skill: `MARCO.reveal`, `MARCO.swap`, `MARCO.morph`, `MARCO.circle`, `MARCO.push`, `MARCO.count` y `MARCO.draw`.',
-  '- El tono es del marco: oscuro en los beats de tensión o de mito y claro en los demás. Pinta el fondo de cada beat con `var(--bg)` y su texto con `var(--fg)`.',
-  '- Sin scripts externos, sin URLs, sin `fetch` ni `import`.',
-  '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
-].join('\n');
 
 function correctionBrief(correction?: Correction): string {
   if (!correction) return '';
@@ -2142,14 +2138,18 @@ function adjustmentBrief(item: Item): string {
   ].join('\n\n');
 }
 
-function animatePrompt(ctx: PromptContext, item: Item, data: CompositionData, correction?: Correction): string {
+function animatePrompt(reel: ReelJob, correction?: Correction): string {
+  const { item, run: { ctx }, planning: { library, rules, catalog, effects } } = reel;
+  const data = reelData(reel);
   return [
     contextBrief(ctx, ANIMATOR, item),
     'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
-    MARCO_BRIEF,
-    characterCatalog(),
+    graphicsBrief(library, rules, catalog, true),
+    'Personajes de al menos ' + reel.planning.height + ' px. El primero en pantalla es protagonista. Evita los de las últimas ' + reel.planning.window + ' piezas: ' + reel.planning.recent.join(', '),
+    'Fondo de marca. Compón el cierre con lockup. Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
+    'Reserva rebote ×' + rules.zone.bounce + ' y flote ±' + rules.zone.float + ' px. Elige efectos sfx: ' + effects.join(', '),
     adjustmentBrief(item),
     correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
@@ -2164,10 +2164,10 @@ async function animate(reel: ReelJob, correction?: Correction): Promise<string> 
   const failure = 'La composición incumple reglas';
   const { answers, problems } = await askChecked<CompositionAnswer>(reel.run, {
     agent: ANIMATOR,
-    prompt: animatePrompt(reel.run.ctx, reel.item, reelData(reel), correction),
+    prompt: animatePrompt(reel, correction),
     schema: COMPOSITION_SCHEMA,
     failure,
-    check: (output) => animatorViolations(output?.composition),
+    check: (output) => animatorViolations(reel, output?.composition),
   });
   if (problems.length) throw new FinalError(`${failure}: ${problems.join(' ')}`);
   return answers[answers.length - 1].composition;
@@ -2242,7 +2242,7 @@ async function reelLook(reel: ReelJob, files: Files, first: ComposedReel): Promi
         failure: 'La revisión visual incumple reglas',
         check: (answer) => {
           if (answer.seen !== true || !answer.composition?.trim()) return [];
-          return animatorViolations(answer.composition);
+          return animatorViolations(reel, answer.composition);
         },
       }),
     invalid: () => 'el agente propuso una composición que incumple reglas',

@@ -33,7 +33,7 @@ export type Template = TemplateInfo & { html: string };
  */
 export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
 /** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
-export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: string };
+export type AnimatedReel = { beats: Beat[]; graphics?: GraphicsData; composition: string; cta_word: string };
 /**
  * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
@@ -66,8 +66,8 @@ function plan(engines: Engines, template: Template, content: Content, images: st
     if ('beats' in content) {
       return {
         engine: 'hyperframes',
-        data: compositionData(content.service, content.beats, content.cta_word),
-        composition: assembleCharacters(content.composition),
+        data: { ...compositionData(content.service, content.beats, content.cta_word), ...(content.graphics ? { plan: content.graphics } : {}) },
+        ...(content.graphics ? {} : { composition: assembleCharacters(content.composition) }),
       };
     }
     const { duration, edit, start, path, graphics } = content.footage;

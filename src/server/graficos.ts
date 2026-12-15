@@ -144,7 +144,7 @@ export function graphicsRules(values: Values, service: string): GraphicsRules {
 /** Los íconos y personajes del catálogo del workspace, por nombre. */
 export type Catalog = { icons: string[]; characters: string[] };
 /** Con qué se valida un plan: el catálogo, cuántas palabras tiene la transcripción y lo que dice el guion. */
-export type PlanContext = { catalog: Catalog; words: number; said: string };
+export type PlanContext = { catalog: Catalog; words: number; said: string; seconds?: number };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const normalized = (text: string) => withoutAccents(text).toLowerCase();
@@ -177,7 +177,7 @@ export function graphicsViolations(graphics: unknown[], library: ComponentLibrar
           if (!field.optional) problems.push(`${label} no trae el campo «${path}».`);
           continue;
         }
-        const problem = fieldProblem(field, entry, context.words);
+        const problem = fieldProblem(field, entry, context.words, context.seconds);
         if (problem) problems.push(`${label}: «${path}» ${problem}.`);
         if (field.type === 'lista' && Array.isArray(entry)) {
           entry.forEach((item, position) => {
@@ -207,8 +207,8 @@ export function graphicsViolations(graphics: unknown[], library: ComponentLibrar
 }
 
 /** Por qué `value` no es del tipo del campo; null si lo es. */
-function fieldProblem(field: Field, value: unknown, words: number): string | null {
-  const word = (entry: unknown) => Number.isInteger(entry) && (entry as number) >= 0 && (entry as number) < words;
+function fieldProblem(field: Field, value: unknown, words: number, seconds?: number): string | null {
+  const word = (entry: unknown) => seconds !== undefined ? typeof entry === "number" && entry >= 0 && entry <= seconds : Number.isInteger(entry) && (entry as number) >= 0 && (entry as number) < words;
   switch (field.type) {
     case 'texto':
       return typeof value === 'string' && value.trim() ? null : 'es un texto';
@@ -222,7 +222,7 @@ function fieldProblem(field: Field, value: unknown, words: number): string | nul
     case 'opcion':
       return field.options?.includes(value as string) ? null : `es uno de ${field.options?.join(', ')}`;
     case 'palabra':
-      return word(value) ? null : `es el índice de una palabra de la transcripción, de 0 a ${words - 1}`;
+      return word(value) ? null : seconds !== undefined ? `debe ser un segundo entre 0 y ${seconds}` : `es el índice de una palabra de la transcripción, de 0 a ${words - 1}`;
     case 'palabras':
       return Array.isArray(value) && value.length && value.every(word) ? null : `es una lista de índices de palabras de la transcripción, de 0 a ${words - 1}`;
     case 'lista':
@@ -241,7 +241,7 @@ function characterProblems(label: string, name: string, rules: GraphicsRules, ch
 }
 
 /** El gráfico con los campos que no trae llenos con el valor por defecto de su tipo. */
-function withDefaults(graphic: Graphic, kind: ComponentKind, common: Record<string, Field>): Graphic {
+export function withDefaults(graphic: Graphic, kind: ComponentKind, common: Record<string, Field>): Graphic {
   const filled: Record<string, unknown> = { ...graphic };
   for (const [name, field] of Object.entries({ ...common, ...kind.fields })) {
     if (filled[name] === undefined && field.fallback !== undefined) filled[name] = field.fallback;
@@ -379,7 +379,7 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
   }
   for (const character of [...characters].filter(safeName)) {
     const svg = read(`peeps/${character}.svg`)?.toString('utf8');
-    if (svg) assets[`personaje/${character}`] = svgUri(inked(svg, rules.ink));
+    if (svg) assets[`personaje/${character}`] = svgUri(inked(svg, rules.ink).replace(/#FFFFFF\b/gi, rules.paper));
   }
   const fonts = library.fonts
     .flatMap(({ family, file, weight }) => {
@@ -458,7 +458,7 @@ const decimal = (value: number) => String(Math.round(value * 100) / 100).replace
  * Lo que el productor necesita saber para escribir el plan de gráficos: los tipos y campos de la biblioteca de
  * componentes, los acentos, el sticker, el ritmo y el catálogo de íconos y personajes, con las exclusiones.
  */
-export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, catalog: Catalog): string {
+export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, catalog: Catalog, motion = false): string {
   const kinds = Object.entries(library.kinds).map(([name, kind]) => {
     const notes = [
       kind.accent ? `siempre acento ${kind.accent}` : '',
@@ -469,7 +469,7 @@ export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, c
   const creatures = Object.entries(rules.creatures).map(([word, names]) => `${names.join(', ')} (solo si el guion dice «${word}»)`);
   const people = catalog.characters.filter((name) => !rules.excluded.includes(name) && !Object.values(rules.creatures).some((names) => names.includes(name)));
   return [
-    'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
+    motion ? 'Escribe en composition una lista JSON serializada de gráficos con kind y campos de la biblioteca. from, to y todo campo palabra o palabras son segundos absolutos desde el inicio del motion. Posiciones en px, lienzo 1080×1920.' : 'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
     `Zona segura: x de ${rules.zone.safe.left} a ${rules.zone.safe.right}, y de ${rules.zone.safe.top} a ${rules.zone.safe.bottom} px. Franja de subtítulos: y de ${rules.zone.captions.top} a ${rules.zone.captions.bottom} px; ningún gráfico la toca.`,
     `Evita los botones desde x=${rules.zone.buttons.left}, y=${rules.zone.buttons.top}. Centra el CTA en (${CANVAS.width / 2}, ${rules.zone.ctaY}). Si hay palabra de CTA, muéstrala completa en el texto de cta durante al menos ${decimal(rules.ctaSeconds)} s dentro del corte.`,
     `Campos de todo gráfico: ${Object.entries(library.common).map(([name, field]) => fieldLine(name, field)).join(', ')}.`,

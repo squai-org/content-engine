@@ -1,0 +1,68 @@
+import { boxViolations, CANVAS, graphicElement, type Graphic, type Item, type Values } from './domain.ts';
+import { ctaViolations, graphicsViolations, withDefaults, type Catalog, type ComponentLibrary, type GraphicsRules } from './graficos.ts';
+import type { CompositionData } from './render.ts';
+
+export type MotionPlanning = { library: ComponentLibrary; rules: GraphicsRules; catalog: Catalog; effects: string[]; height: number; recent: string[]; window: number };
+
+function protagonist(graphics: Graphic[]) {
+  return graphics.filter(g => g?.kind === 'peep').sort((a, b) => a.from - b.from)[0]?.src;
+}
+
+/** Una sola versión por pieza. Las composiciones anteriores a la biblioteca conservan sus beats. */
+export function rotation(item: Item, items: Item[], values: Values) {
+  const window = values.number('motion.piezas_sin_repetir');
+  const recent = items.filter(other => other.profile_id === item.profile_id && other.id !== item.id &&
+    (other.spec?.composition || other.spec?.edit?.graphics))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .slice(0, window).flatMap(({ spec }) => {
+      if (!spec) return [];
+      const graphics = spec.composition?.trim().startsWith('[') ? JSON.parse(spec.composition) : spec.edit?.graphics;
+      const name = Array.isArray(graphics) ? protagonist(graphics) : spec.guion?.beats.flatMap(beat => beat.characters)[0]?.split(':')[0];
+      return typeof name === 'string' ? [name] : [];
+    });
+  return { height: values.number('motion.altura_personaje'), recent, window };
+}
+
+/** El mismo vocabulario del reel grabado, con el reloj del guion en lugar de índices de transcripción. */
+export function motionPlan(composition: string, data: CompositionData, { library, rules, catalog, effects, height, recent, window }: MotionPlanning) {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(composition);
+  } catch {
+    raw = null;
+  }
+  if (!Array.isArray(raw)) return { problems: ['composition debe ser una lista JSON de gráficos.'], elements: [] };
+  const problems = graphicsViolations(raw, library, rules, {
+    catalog, words: 0, seconds: data.duration, said: data.beats.map(beat => beat.text).join(' '),
+  });
+  if (problems.length) return { problems, elements: [] };
+  const elements: Graphic[] = raw.map((entry: Graphic, index) => {
+    const kind = library.kinds[entry.kind];
+    const g = withDefaults(entry, kind, library.common);
+    const element = graphicElement(index);
+    if (g.to <= g.from) problems.push(element + ': to debe ser posterior a from.');
+    if (g.sfx && !effects.includes(String(g.sfx))) problems.push('Efecto sfx desconocido: ' + g.sfx);
+    if (g.kind === 'peep') {
+      g.h = entry.h ?? height;
+      if (Number(g.h) < height) problems.push('El personaje debe medir al menos ' + height + ' px.');
+    }
+    const sticker = kind.sticker ? Math.ceil(Number(g[kind.sticker]) * rules.sticker.factor) : 0;
+    const person = g.kind === 'peep';
+    const w = Math.max(kind.box?.w ?? 0, sticker, person ? Number(g.h) : Number(g.w ?? 0));
+    const h = Math.max(kind.box?.h ?? 0, sticker, person ? Number(g.h) : 0);
+    const x = Number(g.x ?? CANVAS.width / 2);
+    const y = Number(g.y ?? (g.items as { y: number }[] | undefined)?.[0]?.y);
+    const box = { x: x - w / 2, y: y - (person ? h : h / 2), w, h };
+    if (!Number.isFinite(y)) problems.push(element + ': falta la posición vertical.');
+    problems.push(...boxViolations([{ ...g, text: String(g.text ?? ''), element, min: { w, h } }], new Map([[element, box]]), rules.zone));
+    return { ...g, box };
+  });
+  const hero = protagonist(elements);
+  if (typeof hero === 'string' && recent.includes(hero)) problems.push('El protagonista ' + hero + ' se repite en las últimas ' + window + ' piezas.');
+  const start = data.beats.at(-1)!.start;
+  const closing: Graphic[] = elements.filter(g => g.to > start).map(g => ({ ...g, from: Math.max(start, g.from) }));
+  if (!closing.some(g => g.kind === 'lockup' && Number(g.w) > 0)) problems.push('El cierre necesita el logo (lockup).');
+  problems.push(...ctaViolations(closing, data.cta_word ?? '', rules.ctaSeconds));
+  if (effects.length && !elements.some(g => g.sfx)) problems.push('Elige efectos sfx de la biblioteca.');
+  return { problems, elements };
+}

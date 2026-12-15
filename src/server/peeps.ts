@@ -44,8 +44,8 @@ function read(path: string): string {
  * `currentColor` (el SVG lo pone en `--mid`) y sin ids, salvo los que el dibujo usa, que llevan `prefix`
  * para no chocar con otro personaje.
  */
-function drawing(path: string, prefix: string): string {
-  const svg = read(path);
+function drawing(path: string, prefix: string, load = read): string {
+  const svg = load(path);
   const inner = svg.slice(svg.indexOf('>', svg.indexOf('<svg')) + 1, svg.lastIndexOf('</svg>'));
   const used = new Set([...inner.matchAll(/(?:url\(#|href="#)([^)"]+)/g)].map((match) => match[1]));
   return inner
@@ -67,12 +67,12 @@ function passthrough(attributes: Record<string, string>, extraClass: string): st
   return [`class="${escape(classes)}"`, ...own.map(([name, value]) => `${name}="${escape(value)}"`)].join(' ');
 }
 
-function peepSvg(peep: Peep, attributes: Record<string, string>, key: string): string {
+function peepSvg(peep: Peep, attributes: Record<string, string>, key: string, load = read): string {
   const body = BODIES[peep.type];
   const head = [body.head[0], body.head[1]];
   const neck = [head[0] + NECK[0], head[1] + NECK[1]];
   const group = (className: string, data: string, part: Part, at: number[], visible = true) =>
-    `<g class="${className}"${data} transform="${translate(at)}"${hidden(visible)}>${drawing(`open-peeps/${part.file}`, key)}</g>`;
+    `<g class="${className}"${data} transform="${translate(at)}"${hidden(visible)}>${drawing(`open-peeps/${part.file}`, key, load)}</g>`;
   const poses = peep.poses.map((pose, index) => group('peep-pose', ` data-pose="${pose.id}"`, pose, body.body, index === 0));
   const faces = peep.faces.map((face, index) => group('peep-face', ` data-face="${face.id}"`, face, FACE_AT, index === 0));
   const shapeSize = 900;
@@ -81,10 +81,10 @@ function peepSvg(peep: Peep, attributes: Record<string, string>, key: string): s
     `<svg ${passthrough(attributes, 'peep')} data-peep="${escape(attributes.character || attributes.head || '')}" data-type="${peep.type}"`,
     ` viewBox="0 0 ${body.width} ${body.height}" overflow="visible" style="color:var(--mid);overflow:visible${attributes.style ? `;${escape(attributes.style)}` : ''}"`,
     ` xmlns="http://www.w3.org/2000/svg">`,
-    shape,
+    load === read ? shape : '',
     `<g class="peep-body">${poses.join('')}</g>`,
     `<g class="peep-head" data-neck="${neck.join(' ')}"><g transform="${translate(head)}">`,
-    `<g class="peep-hair">${drawing(`open-peeps/${peep.head.file}`, key)}</g>`,
+    `<g class="peep-hair">${drawing(`open-peeps/${peep.head.file}`, key, load)}</g>`,
     faces.join(''),
     peep.beard ? group('peep-beard', '', peep.beard, BEARD_AT) : '',
     peep.accessory ? group('peep-accessory', ` data-accessory="${peep.accessory.id}"`, peep.accessory, ACCESSORY_AT) : '',
@@ -120,3 +120,44 @@ export function assembleCharacters(composition: string): string {
   return html;
 }
 
+/** Un personaje de marca del perfil, de `personajes.md`: las partes de Open Peeps con que se arma. */
+export type BrandDrawing = { id: string; head: string; pose: string; face: string; beard?: string; accessory?: string };
+
+function brandPeep({ head, pose, face, beard, accessory }: BrandDrawing): Peep | string[] {
+  return resolvePeep({ source: '', attributes: { head, poses: pose, faces: face, beard: beard ?? '', accessory: accessory ?? '' } });
+}
+
+/** Por qué `personajes.md` no se puede usar; vacío si es una lista JSON de personajes cuyas partes existen. */
+export function brandDrawingProblems(text: string): string[] {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(text);
+  } catch {
+    rows = null;
+  }
+  const valid = (row: unknown): row is BrandDrawing => {
+    const entry = row as Record<string, unknown> | null;
+    return !!entry && typeof entry.id === 'string' && /^[a-z0-9-]+$/.test(entry.id) &&
+      [entry.head, entry.pose, entry.face].every((value) => typeof value === 'string' && value);
+  };
+  if (!Array.isArray(rows) || !rows.every(valid)) return ['personajes.md debe contener una lista JSON con id, head, pose y face.'];
+  return rows.flatMap((row) => {
+    const peep = brandPeep(row);
+    return Array.isArray(peep) ? peep.map((problem) => `${row.id}: ${problem}`) : [];
+  });
+}
+
+/** Los personajes de marca de `personajes.md` sin los que usan partes excluidas. Lanza si el documento no se puede usar. */
+export function brandDrawings(text: string | null, excluded: string[]): BrandDrawing[] {
+  if (!text) return [];
+  const problems = brandDrawingProblems(text);
+  if (problems.length) throw new Error(problems.join(' '));
+  return (JSON.parse(text) as BrandDrawing[]).filter((row) => ![row.head, row.face, row.accessory, row.pose].some((part) => part && excluded.includes(part)));
+}
+
+/** Una figura del perfil armada con las partes que instaló la biblioteca en el workspace. */
+export function brandSvg(person: BrandDrawing, load: (path: string) => string): string {
+  const peep = brandPeep(person);
+  if (Array.isArray(peep)) throw new Error(`personajes.md: ${person.id}: ${peep.join(' ')}`);
+  return peepSvg(peep, { head: person.head }, 'brand', load).replace('color:var(--mid)', 'color:#000000').replaceAll('currentColor', '#000000');
+}

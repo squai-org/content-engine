@@ -36,7 +36,7 @@ test('el motion se produce completo sin material: elegida la música, guion, ani
   const producido = ctx.store.getItem(motion.id) as Item;
   assert.equal(producido.status, 'revision');
   assert.equal(producido.iteration, 1);
-  assert.equal(producido.spec?.template, 'reel-marco.html');
+  assert.equal(producido.spec?.template, 'componentes.html');
   assert.ok(producido.spec?.guion?.beats.length);
   assert.deepEqual(producido.assets, [`${motion.id}/v1.mp4`]);
   assert.equal(compositions.length, 1);

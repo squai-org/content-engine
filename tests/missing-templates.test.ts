@@ -29,9 +29,11 @@ test('la API informa los formatos sin plantilla utilizable, sin exigir diseño f
   removeCarousel(ctx);
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [{ format: 'carrusel', footage: false }]);
 
+  // El motion se compone con la biblioteca de componentes: sin ella falta su plantilla; el reel grabado no se exige.
   ctx.workspace.remove('templates', 'componentes.html');
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [
     { format: 'carrusel', footage: false },
+    { format: 'motion', footage: false },
   ]);
 });
 
