@@ -15,6 +15,7 @@ import {
   beatSeconds,
   decimal,
   durationKey,
+  formatsFor,
   guionRules,
   missingMaterial,
   preproductionRequired,
@@ -171,6 +172,47 @@ export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): 
   if (input.keep_visible) item = ctx.store.updateItem(item.id, { keep_visible: input.keep_visible });
   fireAutomations(ctx, item);
   return ctx.store.getItem(item.id) as Item;
+}
+
+/**
+ * Crea a nombre del perfil una pieza desde un video que grabó la persona, sin título: queda en preproducción con
+ * su video y con el planner por pieza en cola, que la completa desde la transcripción. Como el video ya está, al
+ * aprobarla se produce sin esperar material. Si el video no se guarda, la pieza no queda.
+ */
+export async function createFromVideo(
+  ctx: Context,
+  profileId: string,
+  channels: ChannelKey[],
+  write: (id: string) => Promise<string>,
+): Promise<Item> {
+  const agent = agentFor(ctx, 'plan');
+  const [format] = formatsFor('video');
+  const item = ctx.store.createItem({ title: '', format, profile_id: profileId }, channels);
+  try {
+    ctx.store.updateItem(item.id, { footage: await write(item.id) });
+  } catch (error) {
+    ctx.store.deleteItem(item.id);
+    mediaFolder(ctx.config).remove(item.id);
+    throw error;
+  }
+  ctx.store.addEvent(item.id, 'material', 'Video grabado subido');
+  ctx.store.enqueue('plan', agent, item.id);
+  return ctx.store.setStatus(item.id, 'preproduccion', null);
+}
+
+/**
+ * Lo que completa el planner por pieza desde el material: los campos y la fecha, el guion, la palabra de CTA, un
+ * copy por canal y los temas que propone como música.
+ */
+export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copies: ChannelCopy[]; music: string[] };
+
+/** Guarda lo que completó el planner por pieza: la pieza queda en preproducción, lista para que la persona la apruebe. */
+export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signal?: AbortSignal): Item {
+  signal?.throwIfAborted();
+  const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec, music_options: plan.music });
+  saveCopies(ctx, item.id, plan.copies);
+  ctx.store.addEvent(item.id, 'planner', 'Título, guion, copy, campos y fecha completados desde el video');
+  return saved;
 }
 
 /**

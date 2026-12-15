@@ -34,6 +34,9 @@ import {
   type EditPlan,
   FIGURES_EVENT,
   FORMATS,
+  formatsFor,
+  freeSlots,
+  SLOT_HORIZON_DAYS,
   formatFits,
   isVisual,
   type Format,
@@ -91,6 +94,7 @@ import {
   SQUAI,
   type SlideAlign,
   type Spec,
+  type Taxonomy,
   type TemplateNeed,
   templateNeed,
   type Transcript,
@@ -963,21 +967,13 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     .map((item) => `${item.scheduled_at} · ${item.format} · ${item.title}`);
   // La estrategia es opcional: sin ella, el planner se guía por la taxonomía y las bases que haya.
   const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(profile.id)}/estrategia.md` : '';
-  const list = (values: string[]) => values.join(', ') || 'ninguno';
   return [
     contextBrief(ctx, agent, null, profile.id),
     `Planifica la parrilla de ${profile.id} (${profile.name}, perfil de ${profile.type}) del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
     'Aplica tus skills y las de este mensaje.',
     previousResearch(files),
-    `Pilares: ${list(taxonomy.pillars)}.`,
-    `Servicios: ${list(taxonomy.services)}.`,
-    sheetBrief(ctx, taxonomy.services, files),
-    `Etapas del embudo: ${list(taxonomy.funnel)}.`,
-    `Llamadas a la acción: ${list(taxonomy.ctas)}.`,
-    `Ganchos: ${list(taxonomy.hooks)}.`,
-    `Situaciones: ${list(taxonomy.situations)}.`,
-    'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
-    `Formatos: ${plannableFormats(files).map((format) => FORMAT_NOTES[format] ?? format).join(', ') || 'ninguno'}.`,
+    ...taxonomyBrief(ctx, taxonomy, files),
+    `Formatos: ${formatsBrief(plannableFormats(files))}.`,
     durationBrief(files),
     `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
@@ -989,6 +985,25 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
+}
+
+const listed = (values: string[]) => values.join(', ') || 'ninguno';
+
+/** Los formatos como los lee el planner: con quién pone el material en los de video. */
+const formatsBrief = (formats: Format[]) => formats.map((format) => FORMAT_NOTES[format] ?? format).join(', ') || 'ninguno';
+
+/** Los valores de la taxonomía del perfil entre los que elige el planner, con las fichas de sus servicios. */
+function taxonomyBrief(ctx: PromptContext, taxonomy: Taxonomy, files: ProfileFiles): string[] {
+  return [
+    `Pilares: ${listed(taxonomy.pillars)}.`,
+    `Servicios: ${listed(taxonomy.services)}.`,
+    sheetBrief(ctx, taxonomy.services, files),
+    `Etapas del embudo: ${listed(taxonomy.funnel)}.`,
+    `Llamadas a la acción: ${listed(taxonomy.ctas)}.`,
+    `Ganchos: ${listed(taxonomy.hooks)}.`,
+    `Situaciones: ${listed(taxonomy.situations)}.`,
+    'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
+  ];
 }
 
 /** Lo que el planner sabe de la duración de cada formato de video: el rango del sistema de video del perfil. */
@@ -2390,9 +2405,137 @@ async function plan(run: Run): Promise<void> {
   if (failures.length) throw new Error(failures.join('\n'));
 }
 
+/** Lo que el planner por pieza completa desde el material: los campos, la fecha, el guion, la palabra de CTA y un copy por canal. */
+const piecePlanSchema = (formats: Format[]) => {
+  const fields = ['title', 'message', 'pillar', 'service', 'funnel', 'cta', 'hook', 'situation', 'scheduled_at', 'script', 'cta_word'];
+  return {
+    type: 'object',
+    properties: {
+      ...Object.fromEntries(fields.map((field) => [field, { type: 'string' }])),
+      format: { type: 'string', enum: formats },
+      copies: COPIES_SCHEMA,
+    },
+    required: [...fields, 'format', 'copies'],
+    additionalProperties: false,
+  };
+};
+
+type PiecePlan = Record<string, unknown> & { copies: ChannelCopy[]; script?: string; cta_word?: string };
+
+/** Un horario libre como lo lee el planner: día, fecha y hora local, y el instante exacto que debe copiar. */
+function slotLine(iso: string, timezone: string): string {
+  const clock = localClock(new Date(iso), timezone);
+  return `- ${WEEKDAY_NAMES[clock.weekday]} ${clock.date} ${clock.time}: ${iso}`;
+}
+
+/** Los horarios libres de la planificación del perfil para la pieza: los que no ocupa otra pieza suya. */
+function pieceSlots(ctx: Context, item: Item): { free: string[]; scheduled: Item[] } {
+  const now = ctx.now();
+  const until = new Date(now.getTime() + SLOT_HORIZON_DAYS * DAY_MS).toISOString();
+  const scheduled = ctx.store
+    .listItems({ from: now.toISOString(), to: until })
+    .filter((other) => other.id !== item.id && other.profile_id === item.profile_id && other.scheduled_at);
+  const { slots } = ctx.store.getPlanning(item.profile_id);
+  const free = freeSlots(slots, scheduled.map((other) => other.scheduled_at as string), now, ctx.config.timezone, PIECE_SLOTS);
+  return { free, scheduled };
+}
+
+/** Cuántos horarios libres se le ofrecen al planner por pieza. */
+const PIECE_SLOTS = 12;
+
+type PieceTarget = { item: Item; profile: Profile; taxonomy: Taxonomy; formats: Format[]; free: string[]; scheduled: Item[] };
+
+function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, scheduled }: PieceTarget, transcript: Transcript): string {
+  const { ctx } = run;
+  const files = owner(ctx, item);
+  const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(item.profile_id)}/estrategia.md` : '';
+  const timezone = ctx.config.timezone;
+  const withWord = taxonomy.ctas.filter((cta) => ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta }));
+  return [
+    contextBrief(ctx, run.job.agent, null, item.profile_id),
+    `Completa una pieza de ${profile.name} que nace de un video que grabó la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
+    'Del video sale todo: el título, el mensaje, los campos de la taxonomía, el guion (lo que se dice, en orden y limpio de muletillas, sin inventar nada que no diga), un copy por canal y la fecha. No hay título previo: propónlo tú.',
+    transcriptBrief(transcript),
+    ...taxonomyBrief(ctx, taxonomy, files),
+    `Formatos: ${formatsBrief(formats)}.`,
+    withWord.length
+      ? `Si la CTA es una de estas, cta_word lleva una sola palabra para pedir por mensaje directo: ${withWord.join(', ')}. Con otra CTA, cta_word vacío.`
+      : 'cta_word va vacío.',
+    channelsBrief(ctx, item),
+    free.length
+      ? `Huecos libres de la planificación del perfil:\n${free.map((iso) => slotLine(iso, timezone)).join('\n')}`
+      : `La planificación del perfil no tiene horarios libres en los próximos ${SLOT_HORIZON_DAYS} días: propone la fecha futura más coherente.`,
+    `Ya programado:\n${scheduled.map((other) => `${other.scheduled_at} · ${other.format} · ${other.title}`).join('\n') || 'nada'}`,
+    free.length
+      ? `En scheduled_at copia exactamente el instante de uno de los huecos libres: el más coherente con ${strategy || 'la estrategia del perfil'} y con lo ya programado.`
+      : 'scheduled_at va en ISO 8601 con offset de la zona horaria.',
+    'Devuelve solo el JSON pedido.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/** Lo que incumple la respuesta del planner por pieza; vacío si sirve. */
+function piecePlanProblems(run: Run, { item, taxonomy, formats, free }: PieceTarget): (output: PiecePlan) => string[] {
+  const { ctx } = run;
+  const design = designRulesOf(ctx, item);
+  return (output) => {
+    const input = normalizeNewItem(output, taxonomy);
+    if (!input.ok) return [input.field === 'scheduled_at' ? 'scheduled_at no es una fecha válida.' : input.error];
+    const problems: string[] = [];
+    const { format, scheduled_at } = input.item;
+    if (!formats.includes(format)) problems.push(`El formato debe ser uno de: ${formats.join(', ')}.`);
+    if (!scheduled_at) problems.push('Falta la fecha en scheduled_at.');
+    else if (free.length && !free.some((slot) => slot.slice(0, 16) === scheduled_at.slice(0, 16))) {
+      problems.push('scheduled_at no es un hueco libre de la planificación: copia uno de la lista.');
+    } else if (new Date(scheduled_at) <= ctx.now()) problems.push('scheduled_at ya pasó.');
+    if (!String(output.script ?? '').trim()) problems.push('Falta el guion en script.');
+    if (ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta: input.item.cta ?? '' }) && !normalizeCtaWord(String(output.cta_word ?? ''))) {
+      problems.push('La CTA pide palabra: falta cta_word.');
+    }
+    problems.push(...copiesProblems(copiesFor(channelsOf(ctx, item), output.copies), design));
+    return problems;
+  };
+}
+
+/**
+ * El planner por pieza: transcribe el video de una pieza que nació de él y completa lo que le falta (título,
+ * mensaje, campos, guion, copy por canal, palabra de CTA y fecha en un hueco libre de la planificación del
+ * perfil). La pieza queda en preproducción, con la música propuesta, para que la persona la apruebe.
+ */
+async function planPiece(run: Run): Promise<void> {
+  const { ctx } = run;
+  const item = requireItem(ctx, run.job);
+  const profile = ctx.store.getProfile(item.profile_id);
+  if (!profile) throw new Error('El perfil de la pieza ya no existe.');
+  const { transcript } = await prepareFootage(run, item);
+  const taxonomy = ctx.workspace.taxonomy(profile);
+  const target: PieceTarget = { item, profile, taxonomy, formats: formatsFor('video'), ...pieceSlots(ctx, item) };
+  const { answers, problems } = await askChecked<PiecePlan>(run, {
+    prompt: piecePlanPrompt(run, target, transcript),
+    schema: piecePlanSchema(target.formats),
+    check: piecePlanProblems(run, target),
+    failure: 'La pieza no quedó completa',
+  });
+  if (problems.length) throw new Error(`El planner no completó la pieza: ${problems.join(' ')}`);
+  const output = answers[answers.length - 1];
+  const input = normalizeNewItem(output, taxonomy);
+  if (!input.ok) throw new Error(input.error);
+  const { first_comment: _comment, keep_visible: _visible, ...fields } = input.item;
+  const planned: Item = { ...item, ...fields };
+  const spec: Spec = { template: '', slides: [], script: String(output.script ?? '').trim(), rules: [] };
+  const music = await proposeMusic(run, planned, spec, transcript.duration);
+  lifecycle.recordPiecePlan(
+    ctx,
+    item,
+    { fields, spec, music, cta_word: wordFor(ctx, planned, { cta_word: String(output.cta_word ?? '') }), copies: copiesFor(channelsOf(ctx, item), output.copies) },
+    run.signal,
+  );
+  log(run, 'step', 'Pieza completada', `${fields.format} · ${fields.title} · ${fields.scheduled_at}`);
+}
+
 export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<void> {
   const run: Run = { ctx, job, signal };
-  if (job.action === 'plan') return plan(run);
+  // Con pieza, el planner la completa desde su material; sin pieza, planifica la semana.
+  if (job.action === 'plan') return job.item_id ? planPiece(run) : plan(run);
   if (job.action === 'report') return weeklyReport(ctx);
   if (job.action === 'produce') return produce(run);
   return revise(run);

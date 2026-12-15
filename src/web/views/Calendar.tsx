@@ -1,7 +1,8 @@
-import { type DragEvent, useMemo, useState } from 'react';
+import { type DragEvent, useMemo, useRef, useState } from 'react';
 import {
   api,
   channelId,
+  createFromVideo,
   DAY_MS,
   FORMAT_LABEL,
   type GridFilter,
@@ -12,6 +13,7 @@ import {
   localClock,
   NETWORK_LABEL,
   type Network,
+  SQUAI,
   STATUS_LABEL,
   zonedToUtc,
 } from '../api.ts';
@@ -82,6 +84,21 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   const [target, setTarget] = useState<string | null>(null);
   const [profile, setProfile] = useState('');
   const [channel, setChannel] = useState('');
+  const videoInput = useRef<HTMLInputElement>(null);
+  const [fromVideo, setFromVideo] = useState<{ busy: boolean; error: string }>({ busy: false, error: '' });
+
+  /** La pieza nace del video, a nombre del perfil filtrado: el planner la completa y se abre para seguirla. */
+  async function sendVideo(file: File) {
+    setFromVideo({ busy: true, error: '' });
+    try {
+      const created = await createFromVideo(file, profile || SQUAI.id);
+      setFromVideo({ busy: false, error: '' });
+      onChanged();
+      onOpen(created.id);
+    } catch (failure) {
+      setFromVideo({ busy: false, error: (failure as Error).message });
+    }
+  }
   const todayKey = dayKey(today(timezone));
   const options = useMemo(() => filterOptions(items), [items]);
   const shown = useMemo(() => {
@@ -195,11 +212,31 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
               </option>
             ))}
         </select>
+        <input
+          ref={videoInput}
+          type="file"
+          accept=".mp4,.mov,.m4v,.webm,video/*"
+          hidden
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void sendVideo(file);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          disabled={fromVideo.busy}
+          title="Sube un video grabado: el planner completa la pieza y la ubica en la parrilla"
+          onClick={() => videoInput.current?.click()}
+        >
+          {fromVideo.busy ? 'Subiendo video…' : 'Desde video'}
+        </button>
         <button type="button" className="primary" onClick={() => onCreate(null)}>
           <Icon name="plus" size={14} />
           Nueva idea
         </button>
       </header>
+      {fromVideo.error && <p className="banner error flush">{fromVideo.error}</p>}
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.

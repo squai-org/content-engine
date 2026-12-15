@@ -18,6 +18,7 @@ import {
   diffLines,
   InputError,
   inTaxonomy,
+  formatsFor,
   isFormat,
   isStatus,
   isTime,
@@ -415,6 +416,22 @@ export function createApp(ctx: Context): Hono {
     if (!input.ok) return c.json({ error: input.error }, 400);
     const channels = profiles.channels(ctx, owner, body?.channels, input.item.format);
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
+  });
+
+  /** Una pieza nace de un video grabado, sin título: el planner por pieza la completa desde la transcripción. */
+  app.post('/api/items/from-video', async (c) => {
+    const extension = extname(c.req.query('name') ?? '').toLowerCase();
+    const body = c.req.raw.body;
+    if (!FOOTAGE_EXTENSIONS.includes(extension) || !body) {
+      return c.json({ error: `Formatos permitidos: ${FOOTAGE_EXTENSIONS.join(', ')}.` }, 400);
+    }
+    const owner = profiles.owner(ctx, c.req.query('profile'));
+    const [format] = formatsFor('video');
+    const channels = profiles.channels(ctx, owner, undefined, format);
+    const created = await lifecycle.createFromVideo(ctx, owner.id, channels, (id) =>
+      media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+    );
+    return c.json(lifecycle.view(ctx, created), 201);
   });
 
   app.get('/api/items/:id', (c) => {

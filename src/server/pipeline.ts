@@ -1,6 +1,6 @@
 import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
-import { DAY_MS, localClock, type Slot, zonedToUtc } from './domain.ts';
+import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
 
@@ -14,21 +14,7 @@ export function nextSlot(
   now: Date,
   timezone: string,
 ): string | null {
-  const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
-  for (let offset = 0; offset < 28; offset += 1) {
-    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
-    const times = slots
-      .filter((slot) => slot.weekday === clock.weekday)
-      .map((slot) => slot.time)
-      .sort();
-    for (const time of times) {
-      const candidate = zonedToUtc(clock.date, time, timezone);
-      if (candidate > now && !busy.has(candidate.toISOString().slice(0, 16))) {
-        return candidate.toISOString();
-      }
-    }
-  }
-  return null;
+  return freeSlots(slots, taken, now, timezone, 1)[0] ?? null;
 }
 
 export function startPipeline(ctx: Context, paused: () => boolean = () => false): () => void {

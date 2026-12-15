@@ -28,6 +28,14 @@ _Avoid_: pendiente de video, sin material
 El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición sobre el marco, sin grabación de la persona. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
 _Avoid_: reel animado (para piezas nuevas), animación
 
+**Idea desde material**:
+Una pieza que nace de un video que grabó la persona, sin título. Queda en preproducción con el video como material y el planner por pieza en cola; si la transcripción falla, la pieza queda en error con el motivo. Como el video ya está, al aprobarla pasa a produciendo sin esperar material.
+_Avoid_: pieza desde video (como nombre de etapa), subida rápida
+
+**Planner por pieza**:
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra, la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion, copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Propone la música como el productor. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+_Avoid_: autocompletar, planner de la pieza (para la semana)
+
 **Ciclo de vida de la pieza**:
 Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados

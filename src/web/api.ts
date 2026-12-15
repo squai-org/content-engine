@@ -204,6 +204,14 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
   return uploaded(response);
 }
 
+/** Crea a nombre del perfil una pieza desde un video grabado, sin título: el planner por pieza la completa. */
+export async function createFromVideo(file: File, profile: string): Promise<ItemView> {
+  const response = await fetch(
+    `/api/items/from-video?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
+    { method: 'POST', body: file },
+  );
+  return uploaded(response);
+}
 
 export function isBusy(status: JobStatus): boolean {
   return status === 'queued' || status === 'running';

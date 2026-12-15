@@ -196,6 +196,10 @@ export type MaterialNeed = 'video';
 export const materialNeed = (item: Pick<Item, 'format' | 'footage'>): MaterialNeed | null =>
   item.format === 'reel' ? 'video' : null;
 
+/** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
+export const formatsFor = (need: MaterialNeed): Format[] =>
+  FORMATS.filter((format) => materialNeed({ format, footage: '' }) === need);
+
 /**
  * Le falta a la pieza el material que necesita. Cuenta solo el del tipo pedido: una foto de fondo que quedó de
  * otro formato no es el video del reel.
@@ -983,6 +987,30 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
   const valid = [before, after].filter(matches);
   // Sin coincidencia la hora cae en el salto; con el desfase de antes del salto queda corrida hacia adelante.
   return new Date(valid.length ? Math.min(...valid) : before);
+}
+
+/** Cuántos días hacia adelante se buscan horarios libres en la planificación. */
+export const SLOT_HORIZON_DAYS = 28;
+
+/**
+ * Los próximos horarios de la planificación que no ocupa ninguna pieza (`taken`, instantes ISO), del más
+ * cercano al más lejano, hasta `limit`, dentro de los próximos SLOT_HORIZON_DAYS días.
+ */
+export function freeSlots(slots: Slot[], taken: string[], now: Date, timezone: string, limit = Number.POSITIVE_INFINITY): string[] {
+  const busy = new Set(taken.map((iso) => iso.slice(0, 16)));
+  const free: string[] = [];
+  for (let offset = 0; offset < SLOT_HORIZON_DAYS && free.length < limit; offset += 1) {
+    const clock = localClock(new Date(now.getTime() + offset * DAY_MS), timezone);
+    const times = slots
+      .filter((slot) => slot.weekday === clock.weekday)
+      .map((slot) => slot.time)
+      .sort();
+    for (const time of times) {
+      const candidate = zonedToUtc(clock.date, time, timezone);
+      if (candidate > now && !busy.has(candidate.toISOString().slice(0, 16)) && free.length < limit) free.push(candidate.toISOString());
+    }
+  }
+  return free;
 }
 
 /** Un instante como "YYYY-MM-DDTHH:MM" del reloj de `timezone`, el valor de un input datetime-local. */
