@@ -1696,6 +1696,29 @@ a:focus-visible {
   border-right: 1px solid var(--separator);
 }
 
+.template-work.with-side {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.template-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 22px;
+  border-left: 1px solid var(--separator);
+  overflow: auto;
+}
+
+.template-side h2 {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.template-side .list-row[aria-pressed='true'] {
+  font-weight: 600;
+}
+
 .template-preview {
   display: flex;
   flex-direction: column;
