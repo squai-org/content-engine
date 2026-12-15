@@ -119,6 +119,19 @@ export type Guion = { variant: GuionVariant; beats: Beat[] };
  */
 export type Scene = { number: number; at: number; asset: string };
 export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
+/** Un fromTo de GSAP sobre una capa de tamaño fijo. El reloj siempre es el del guion. */
+export type AnimationLayer = {
+  html: string; css: string; icon: string; w: number; h: number;
+  from: { x: number; y: number }; to: { x: number; y: number }; ease: string;
+};
+export type AnimationArtifact = {
+  beat: number;
+  duration: number;
+  timeline: (AnimationLayer & { png: string })[];
+  resources: string[];
+  limits: { layers: number; bytes: number; seconds: number; validationMs: number; renderMs: number };
+};
+export type CustomAnimation = { reason: string; artifact: AnimationArtifact; hash: string; accepted: boolean };
 export type Spec = {
   sketch?: Sketch;
   template: string;
@@ -128,6 +141,8 @@ export type Spec = {
   rules?: AppliedRule[];
   guion?: Guion;
   composition?: string;
+  /** La propuesta de motion es independiente de la selección de skills. Un fallo conserva solo el motivo. */
+  animation?: CustomAnimation | { problem: string };
   /** Lo que eligió el productor en la preproducción para cada función con opciones ejecutables. */
   skill_proposals?: Partial<Record<SkillCategory, SkillProposal>>;
   /** La selección de skills aprobada, una por función: revisión, boceto y producción parten de ella. */
