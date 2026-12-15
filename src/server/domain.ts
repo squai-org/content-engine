@@ -130,7 +130,7 @@ export type Spec = {
  * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un reel animado y la
  * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
-export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
+export type AnnotationTarget = 'musica' | 'general' | 'copy' | 'guion' | number | ChannelId;
 export type Annotation = { target: AnnotationTarget; text: string };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
@@ -210,6 +210,12 @@ export const hasBackdrop = (item: MaterialOf): boolean => takesBackdrop(item) &&
  * música, cuidando el contraste, las zonas seguras de la story y los rostros.
  */
 export const composesOnPhoto = (item: MaterialOf): boolean => storyMaterial(item) === 'foto';
+
+/**
+ * La story de foto con su foto ya subida se puede aprobar tal cual: la persona solo refina la información y se
+ * publica la foto sola, sin que el productor componga encima.
+ */
+export const publishesPhotoAsIs = (item: MaterialOf): boolean => composesOnPhoto(item) && hasBackdrop(item);
 
 /** Un reel con su video grabado ya subido: se edita sobre ese video. */
 export const hasRecordedVideo = (item: Pick<Item, 'format' | 'footage'>): boolean =>
@@ -359,6 +365,8 @@ export type Allowed = {
   conversions: boolean;
   /** La preproducción está lista para aprobarse. */
   approve: boolean;
+  /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
+  as_is: boolean;
   /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
   music: boolean;
 };
@@ -1370,6 +1378,17 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'duracion.motion': 'rango',
     'duracion.reel-grabado': 'rango',
     'duracion.story-video': 'rango',
+    'mezcla.cama-db': 'numero',
+    'mezcla.ducking-db': 'numero',
+    'mezcla.ataque-s': 'numero',
+    'mezcla.recuperacion-s': 'numero',
+    'mezcla.pausa-s': 'numero',
+    'mezcla.entrada-s': 'numero',
+    'mezcla.salida-s': 'numero',
+    'mezcla.efectos-db': 'numero',
+    'mezcla.voz-hz': 'numero',
+    'mezcla.lufs': 'numero',
+    'mezcla.pico-db': 'numero',
     'musica.propuestas': 'numero',
     'graficos.acento.principal.*': 'lista',
     'graficos.acento.secundario': 'lista',
@@ -1426,6 +1445,13 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     }
     for (const key of ['subtitulos.pausa_segundos', 'subtitulos.cambio_directo_segundos']) {
       if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
+    }
+    for (const key of ['mezcla.ataque-s', 'mezcla.recuperacion-s', 'mezcla.entrada-s', 'mezcla.salida-s', 'mezcla.voz-hz']) {
+      if (values.has(key) && values.number(key) <= 0) problems.push(`${key} es mayor que 0.`);
+    }
+    if (values.has('mezcla.pausa-s') && values.number('mezcla.pausa-s') < 0) problems.push('mezcla.pausa-s no es negativa.');
+    for (const key of ['mezcla.ducking-db', 'mezcla.pico-db']) {
+      if (values.has(key) && values.number(key) > 0) problems.push(`${key} no supera 0 dB.`);
     }
     if (values.has('musica.propuestas')) {
       const count = values.number('musica.propuestas');
@@ -2113,6 +2139,7 @@ function isAnnotationTarget(value: unknown): value is AnnotationTarget {
     value === 'general' ||
     value === 'copy' ||
     value === 'guion' ||
+    value === 'musica' ||
     (typeof value === 'string' && CHANNEL_ID.test(value)) ||
     (Number.isInteger(value) && (value as number) >= 1)
   );
@@ -2152,6 +2179,7 @@ export function annotatableParts(item: { spec: Pick<Spec, 'guion' | 'edit' | 'sl
 }
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
+  if (target === 'musica') return 'Música';
   if (typeof target === 'number') return `${unit} ${target}`;
   if (target === 'general' || target === 'copy' || target === 'guion') return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
   return `Copy de ${target}`;

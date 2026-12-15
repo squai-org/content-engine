@@ -207,10 +207,13 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
   return uploaded(response);
 }
 
-/** Crea a nombre del perfil una pieza desde un video grabado, sin título: el planner por pieza la completa. */
-export async function createFromVideo(file: File, profile: string): Promise<ItemView> {
+/**
+ * Crea a nombre del perfil una pieza desde el material de la persona (un video grabado o una foto), sin título: el
+ * planner por pieza la completa.
+ */
+export async function createFromMaterial(kind: 'video' | 'photo', file: File, profile: string): Promise<ItemView> {
   const response = await fetch(
-    `/api/items/from-video?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
+    `/api/items/from-${kind}?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
     { method: 'POST', body: file },
   );
   return uploaded(response);

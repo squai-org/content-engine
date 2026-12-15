@@ -259,11 +259,14 @@ export function ItemModal({
     };
   };
 
-  /** Aprueba la preproducción tal como quedó, guardando antes lo editado. */
-  const approve = () =>
+  /**
+   * Aprueba la preproducción tal como quedó, guardando antes lo editado. Tal cual, la story de foto pasa a revisión
+   * con la foto sola, sin producirla.
+   */
+  const approve = (asIs = false) =>
     run(async () => {
       if (dirty) await persist();
-      await api(`/items/${itemId}/approve`, 'POST');
+      await api(`/items/${itemId}/${asIs ? 'approve-as-is' : 'approve'}`, 'POST');
     });
   const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
@@ -536,7 +539,7 @@ export function ItemModal({
             <section className="sound-track glass" aria-label="Música de la pieza">
               <strong>Música de la pieza</strong>
               {!item.music_id && (
-                <span>{item.music_choices.length ? 'Elige un tema antes de aprobar.' : 'Sube un tema y elígelo antes de aprobar.'}</span>
+                <span>{item.iteration ? 'Elige un tema antes de volver a producir.' : item.music_choices.length ? 'Elige un tema antes de aprobar.' : 'Sube un tema y elígelo antes de aprobar.'}</span>
               )}
               {item.music_choices.map((track) => {
                 const chosen = item.music_id === track.id;
@@ -943,6 +946,17 @@ export function ItemModal({
             <div className="field">
               <span>Anotaciones para el agente</span>
               <div className="group annotations">
+                {item?.spec?.edit && item.music_id && item.assets.length > 0 && (
+                  <label className="row">
+                    <span>Música</span>
+                    <select value={fields.notes.musica ?? ''} onChange={event => note('musica', event.target.value)}>
+                      <option value="">Conservar música</option>
+                      {item.music_choices.filter(track => track.id !== item.music_id).map(track =>
+                        <option key={track.id} value={track.id}>{track.title}</option>)}
+                    </select>
+                    {fields.notes.musica && <audio controls preload="none" src={item.music_choices.find(track => track.id === fields.notes.musica)?.url} />}
+                  </label>
+                )}
                 {targets.map(([target, label, placeholder]) => (
                   <label key={target} className="row">
                     <span>{label}</span>
@@ -1052,9 +1066,14 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={approve}>
+              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={() => approve()}>
                 <Icon name="check" size={14} />
-                Aprobar preproducción
+                {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
+              </button>
+            )}
+            {can?.as_is && (
+              <button type="button" title="Se publica la foto tal cual, sin texto encima" onClick={() => approve(true)}>
+                Solo refinar y aprobar
               </button>
             )}
             {can?.moves.includes('ajustes') && (

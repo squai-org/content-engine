@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { login, setup } from './support.ts';
 
@@ -14,6 +14,33 @@ const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64, 1)]);
 const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(32)]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const SOUNDS = WORKSPACE_UPDATES.find((update) => update.number === 122);
+
+test('actualización 133 instala diseño sonoro y valores de mezcla en cada perfil', () => {
+  const { ctx } = setup(async () => ({}));
+  const update = WORKSPACE_UPDATES.find(({ number }) => number === 133);
+  assert.ok(update);
+  const profile = ctx.workspace.profile('squai');
+  const file = 'sistema-de-video.md';
+  const before = profile.read('bases', file)!.replace(/^mezcla\..*\r?\n/gm, '');
+  profile.write('bases', file, before, 'archivos');
+  applyWorkspaceUpdates(ctx, [update]);
+  const read = (path: string) => readFileSync(join(ctx.workspace.root, path), 'utf8');
+  assert.match(read('.claude/skills/diseno-sonoro/SKILL.md'), /sfx/);
+  assert.match(read('bases/perfiles/squai/sistema-de-video.md'), /mezcla.cama-db: -16,5/);
+  revertWorkspaceUpdate(ctx, 133);
+  assert.equal(profile.read('bases', file), before);
+});
+
+test('Archivos rechaza tiempos y ganancias incompatibles con la mezcla', () => {
+  const { ctx } = setup(async () => ({}));
+  const profile = ctx.workspace.profile('squai');
+  const file = 'sistema-de-video.md';
+  const settings = profile.read('bases', file)!;
+  for (const [key, value] of [['ataque-s', '0'], ['salida-s', '-1'], ['ducking-db', '3'], ['pico-db', '1'], ['voz-hz', '0']]) {
+    const line = new RegExp(`mezcla\\.${key}: .*`);
+    assert.throws(() => profile.write('bases', file, settings.replace(line, `mezcla.${key}: ${value}`), 'archivos'), new RegExp(key));
+  }
+});
 
 async function soundsApp() {
   const made = setup(async () => ({}));

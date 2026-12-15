@@ -3,11 +3,12 @@
  * workspace (llegan por actualización y se versionan); los temas de música, en medios con sus etiquetas
  * en la base.
  */
-import { basename, extname } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Context } from './context.ts';
-import { InputError, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary } from './domain.ts';
+import { InputError, SISTEMA_DE_VIDEO, type Item, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary } from './domain.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
+import { EFFECTS_DIR } from './workspace.ts';
 
 type SoundsContext = Pick<Context, 'config' | 'store' | 'workspace'>;
 
@@ -21,15 +22,48 @@ export function saveMoods(ctx: Pick<Context, 'workspace'>, list: unknown): strin
   return saved;
 }
 
-/** Los efectos de sonido del workspace, por nombre. */
-export function effects({ workspace }: Pick<Context, 'workspace'>): SoundEffect[] {
-  return workspace
-    .effects()
+/** Archivos de la biblioteca, nunca rutas que proponga el agente. */
+export function effectFiles({ workspace }: Pick<Context, 'workspace'>) {
+  return new Map(workspace.effects()
     .filter((file) => AUDIO_EXTENSIONS.includes(extname(file).toLowerCase()))
-    .map((file) => ({ name: basename(file, extname(file)), url: `/api/sonidos/efectos/${encodeURIComponent(file)}` }));
+    .map((file) => [basename(file, extname(file)), file]));
 }
 
-export function music(ctx: SoundsContext): Music[] {
+export function audioMix(ctx: SoundsContext, item: Item, elements: { from: number; sfx?: unknown }[]) {
+  const track = item.music_id && ctx.store.getMusic(item.music_id);
+  if (!track) throw new Error('Elige la música de la pieza antes de producir.');
+  const files = effectFiles(ctx);
+  const values = ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO);
+  return {
+    music: mediaFolder(ctx.config).path(track.file),
+    effects: elements.flatMap(({ from, sfx }) => {
+      if (!sfx) return [];
+      const file = files.get(String(sfx));
+      if (!file) throw new Error(`No existe el efecto ${sfx} en la biblioteca de sonidos.`);
+      return [{ path: join(ctx.workspace.root, EFFECTS_DIR, file), at: from }];
+    }),
+    bedDb: values.number('mezcla.cama-db'),
+    duckDb: values.number('mezcla.ducking-db'),
+    attack: values.number('mezcla.ataque-s'),
+    release: values.number('mezcla.recuperacion-s'),
+    pause: values.number('mezcla.pausa-s'),
+    fadeIn: values.number('mezcla.entrada-s'),
+    fadeOut: values.number('mezcla.salida-s'),
+    effectDb: values.number('mezcla.efectos-db'),
+    highpass: values.number('mezcla.voz-hz'),
+    lufs: values.number('mezcla.lufs'),
+    peakDb: values.number('mezcla.pico-db'),
+  };
+}
+
+export type AudioMix = ReturnType<typeof audioMix>;
+
+/** Los efectos de sonido del workspace, por nombre. */
+export function effects({ workspace }: Pick<Context, 'workspace'>): SoundEffect[] {
+  return [...effectFiles({ workspace })].map(([name, file]) => ({ name, url: `/api/sonidos/efectos/${encodeURIComponent(file)}` }));
+}
+
+export function music(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listMusic().map((track) => view(ctx, track));
 }
 

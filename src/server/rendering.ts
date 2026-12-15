@@ -38,7 +38,7 @@ export type AnimatedReel = { beats: Beat[]; composition: string; cta_word: strin
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
  * sustituye a la foto de cada lámina.
  */
-export type Content = { service: string } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
+export type Content = { service: string; mix?: import('./sounds.ts').AudioMix } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
 
 export type Engines = {
   renderer: Renderer;
@@ -137,6 +137,7 @@ export async function render(
       template: template.html,
       tokens: engines.workspace.tokens(),
       data: planned.data,
+      mix: content.mix,
       ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
       width: template.width,
       height: template.height,
