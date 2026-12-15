@@ -169,3 +169,17 @@ test('una entrada inválida no crea una pieza huérfana', async () => {
   assert.equal(ctx.store.listItems().length, before);
   assert.equal(ctx.store.listJobs().length, 0);
 });
+
+test('cuántos huecos libres recibe el planner por pieza sale de la planificación del perfil', async () => {
+  const { ctx, prompts, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
+  assert.equal(ctx.store.getPlanning('squai').piece_slots, 12);
+  const saved = await request('/api/planning', {
+    method: 'PUT',
+    body: JSON.stringify({ pieces: 3, slots: [{ weekday: 1, time: '09:00' }, { weekday: 3, time: '09:00' }], piece_slots: 1 }),
+  });
+  assert.equal(saved.status, 200);
+  await upload();
+  await ctx.queue.work();
+  assert.match(prompts[0], /miércoles 2026-11-18 09:00/);
+  assert.doesNotMatch(prompts[0], /lunes 2026-11-23 09:00/, 'solo el primer hueco libre');
+});

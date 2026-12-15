@@ -107,9 +107,10 @@ import {
   composesOnPhoto,
   photoTextViolations,
   type SafeZone,
+  type StoryTextRules,
   type VideoZone,
   videoZone,
-  STORY_TEXT_MIN,
+  storyTextRules,
   TEXT_TONES,
   type TextTone,
   type Box,
@@ -2021,7 +2022,7 @@ function photoTextBox(input: unknown): Box | undefined {
   return [x, y, w, h].every(Number.isFinite) ? { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : undefined;
 }
 
-function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, frame: MarkedFrame, safe: SafeZone): string {
+function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, frame: MarkedFrame, safe: SafeZone, min: StoryTextRules['min']): string {
   const faces = frame.faces.length ? `${frame.faces.length} cara(s) detectada(s), con su caja en verde y sus puntos: ojos, nariz y boca en rojo.` : 'Sin caras detectadas.';
   return [
     contextBrief(ctx, agent, item),
@@ -2031,7 +2032,7 @@ function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, 
     [
       'Devuelve en `box` el rectángulo `{x, y, w, h}` en px del lienzo donde va el texto, y en `tone` su tono: `claro` (texto blanco sobre panel oscuro) u `oscuro` (texto oscuro sobre panel claro), el que más contraste haga con esa zona de la foto. El rectángulo:',
       `- Dentro de las zonas seguras de la story (lo de arriba y abajo lo tapan los controles de la red): x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
-      `- De al menos ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}; más grande si el texto es largo y hay espacio.`,
+      `- De al menos ${min.w}×${min.h}; más grande si el texto es largo y hay espacio.`,
       '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara; evita la caja de la cara y, si no hay espacio libre, prefiere frente o borde.',
       item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
     ].filter(Boolean).join('\n'),
@@ -2054,9 +2055,10 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
     const tokens = profile.tokens();
     const zone = videoZone(profile.values(SISTEMA_DE_VIDEO));
     const { safe } = zone;
+    const { min, fallbackHeight } = storyTextRules(profile.values(SISTEMA_DE_DISENO));
     const folder = join(ctx.config.dataDir, 'cache', 'story-foto', randomUUID());
     const fallback: Pick<Slide, 'box' | 'tone'> = {
-      box: { x: safe.left, y: safe.top, w: safe.right - safe.left, h: Math.max(STORY_TEXT_MIN.h, 420) },
+      box: { x: safe.left, y: safe.top, w: safe.right - safe.left, h: fallbackHeight },
       tone: 'claro',
     };
     let placed = fallback;
@@ -2068,11 +2070,11 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
       const [frame] = await ctx.media.frames(base, [{ element: 'texto', at: 0 }], folder, zone, run.signal);
       try {
         const { answers, problems } = await askChecked<PhotoText>(run, {
-          prompt: photoTextPrompt(ctx, run.job.agent, item, slides[0], frame, safe),
+          prompt: photoTextPrompt(ctx, run.job.agent, item, slides[0], frame, safe, min),
           schema: PHOTO_TEXT_SCHEMA,
           dirs: [folder],
           failure: 'La ubicación del texto incumple reglas',
-          check: (answer) => (answer?.seen === true ? photoTextViolations(photoTextBox(answer.box), safe, frame.faces) : []),
+          check: (answer) => (answer?.seen === true ? photoTextViolations(photoTextBox(answer.box), safe, min, frame.faces) : []),
         });
         const output = answers[answers.length - 1];
         if (output?.seen !== true) pending(run, item, 'Ubicación pendiente', 'el agente no pudo ver la foto', '; el texto va arriba, en la zona segura');
@@ -2786,13 +2788,10 @@ function pieceSlots(ctx: Context, item: Item): { free: string[]; scheduled: Item
   const scheduled = ctx.store
     .listItems({ from: now.toISOString(), to: until })
     .filter((other) => other.id !== item.id && other.profile_id === item.profile_id && other.scheduled_at);
-  const { slots } = ctx.store.getPlanning(item.profile_id);
-  const free = freeSlots(slots, scheduled.map((other) => other.scheduled_at as string), now, ctx.config.timezone, PIECE_SLOTS);
+  const { slots, piece_slots } = ctx.store.getPlanning(item.profile_id);
+  const free = freeSlots(slots, scheduled.map((other) => other.scheduled_at as string), now, ctx.config.timezone, piece_slots);
   return { free, scheduled };
 }
-
-/** Cuántos horarios libres se le ofrecen al planner por pieza. */
-const PIECE_SLOTS = 12;
 
 /** El material del que nace la pieza, como lo recibe el planner: la transcripción del video o la foto, que mira con Read. */
 type PieceMaterial = { need: 'video'; transcript: Transcript } | { need: 'foto'; photo: string };

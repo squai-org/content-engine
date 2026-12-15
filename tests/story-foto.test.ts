@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
-import { type Face, hasBackdrop, type Item, type ItemView, materialNeed, missingMaterial, storyMaterial } from '../src/server/domain.ts';
+import { type Face, hasBackdrop, type Item, type ItemView, materialNeed, missingMaterial, SISTEMA_DE_DISENO, storyMaterial } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import type { MediaTools } from '../src/server/render.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
@@ -231,4 +231,39 @@ test('la actualización 134 agrega el paso nuevo de diseno-pieza con la zona seg
 
   revertWorkspaceUpdate(ctx, 134);
   assert.equal(readFileSync(skill, 'utf8'), before);
+});
+
+test('el tamaño mínimo del texto y su alto sin ubicación salen del sistema de diseño del perfil', async () => {
+  const answers = [{ seen: true, box: GOOD_BOX, tone: 'claro', problems: '' }];
+  const { ctx, upload, placements } = await storyWorld(() => answers[0]);
+  const files = ctx.workspace.profile('squai');
+  const design = (files.read('bases', 'sistema-de-diseno.md') ?? '')
+    .replace(/^story_foto\.texto_ancho_minimo:.*$/m, 'story_foto.texto_ancho_minimo: 900')
+    .replace(/^story_foto\.texto_alto_sin_ubicacion:.*$/m, 'story_foto.texto_alto_sin_ubicacion: 500');
+  files.write('bases', 'sistema-de-diseno.md', design, 'archivos');
+  const pre = await preproduced(ctx);
+  lifecycle.approve(ctx, pre.id);
+  await upload(pre.id);
+  await ctx.queue.work();
+
+  assert.match(placements[0].prompt, /De al menos 900×160/);
+  assert.match(placements[1].prompt, /mide 880×400: el mínimo es 900×160/);
+  // Tras los reintentos sigue inválido: el texto va arriba con el alto del documento.
+  assert.deepEqual(ctx.store.getItem(pre.id)?.spec?.slides[0].box, { x: 65, y: 250, w: 950, h: 500 });
+});
+
+test('la actualización 137 agrega al sistema de diseño el tamaño del texto de la story de foto, y se revierte', () => {
+  const { ctx } = setup(async () => null);
+  const path = join(ctx.workspace.root, 'bases/perfiles/squai/sistema-de-diseno.md');
+  const without = readFileSync(path, 'utf8').replace(/^story_foto\..*\r?\n/gm, '');
+  writeFileSync(path, without);
+
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 137));
+  const values = ctx.workspace.profile('squai').values(SISTEMA_DE_DISENO);
+  assert.equal(values.number('story_foto.texto_ancho_minimo'), 400);
+  assert.equal(values.number('story_foto.texto_alto_minimo'), 160);
+  assert.equal(values.number('story_foto.texto_alto_sin_ubicacion'), 420);
+
+  revertWorkspaceUpdate(ctx, 137);
+  assert.equal(readFileSync(path, 'utf8'), without);
 });

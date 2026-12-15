@@ -677,6 +677,8 @@ export type Planning = {
   performance_min_sample: number;
   /** Cuántos días mira hacia atrás el informe semanal. */
   report_days: number;
+  /** Cuántos horarios libres recibe el planner por pieza para ubicar una pieza que nace del material. */
+  piece_slots: number;
 };
 /** Los números de la planificación, que se editan como enteros mayores que 0. */
 export const PLANNING_NUMBERS = [
@@ -686,6 +688,7 @@ export const PLANNING_NUMBERS = [
   'performance_ranking',
   'performance_min_sample',
   'report_days',
+  'piece_slots',
 ] as const satisfies readonly (keyof Planning)[];
 
 /** Lo que devuelve GET /api/status. Las fechas de las piezas se leen y se escriben en `timezone`. */
@@ -1534,8 +1537,8 @@ const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== '
 
 /**
  * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
- * repiten la palabra de CTA. Los límites de cada red siguen en el código.
+ * la pieza visual, las láminas de cada formato, el resaltado del título con foto, cuántas piezas recientes no
+ * repiten la palabra de CTA y el tamaño del texto de la story de foto. Los límites de cada red siguen en el código.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
@@ -1546,6 +1549,9 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
     'titulo_con_foto.resaltados': 'numero',
     'titulo_con_foto.palabras_por_resaltado': 'rango',
     'cta.piezas_sin_repetir_palabra': 'numero',
+    'story_foto.texto_ancho_minimo': 'numero',
+    'story_foto.texto_alto_minimo': 'numero',
+    'story_foto.texto_alto_sin_ubicacion': 'numero',
   },
   check(values) {
     const problems: string[] = [];
@@ -1559,6 +1565,16 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
     }
     if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
       problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
+    }
+    for (const key of ['story_foto.texto_ancho_minimo', 'story_foto.texto_alto_minimo', 'story_foto.texto_alto_sin_ubicacion']) {
+      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 1)) problems.push(`${key} es un entero positivo, en px.`);
+    }
+    if (
+      values.has('story_foto.texto_alto_minimo') &&
+      values.has('story_foto.texto_alto_sin_ubicacion') &&
+      values.number('story_foto.texto_alto_sin_ubicacion') < values.number('story_foto.texto_alto_minimo')
+    ) {
+      problems.push('story_foto.texto_alto_sin_ubicacion no es menor que story_foto.texto_alto_minimo.');
     }
     return problems;
   },
@@ -2149,22 +2165,32 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zo
   return problems;
 }
 
-/** El tamaño mínimo del rectángulo del texto de una story de foto, para que se lea. */
-export const STORY_TEXT_MIN = { w: 400, h: 160 };
+/**
+ * El rectángulo del texto de una story de foto según el sistema de diseño del perfil: su tamaño mínimo, para que
+ * se lea, y el alto con que va arriba, en la zona segura, cuando no se pudo ubicar.
+ */
+export type StoryTextRules = { min: { w: number; h: number }; fallbackHeight: number };
+
+export function storyTextRules(values: Values): StoryTextRules {
+  return {
+    min: { w: values.number('story_foto.texto_ancho_minimo'), h: values.number('story_foto.texto_alto_minimo') },
+    fallbackHeight: values.number('story_foto.texto_alto_sin_ubicacion'),
+  };
+}
 
 /**
  * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
  * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
  */
-export function photoTextViolations(box: Box | undefined, safe: SafeZone, faces: Face[] = []): string[] {
+export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: StoryTextRules['min'], faces: Face[] = []): string[] {
   if (!box) return ['Falta el rectángulo del texto.'];
   const problems: string[] = [];
   const { x, y, w, h } = box;
   if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
     problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
   }
-  if (w < STORY_TEXT_MIN.w || h < STORY_TEXT_MIN.h) {
-    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}.`);
+  if (w < min.w || h < min.h) {
+    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
   }
   for (const face of faces) {
     const parts = coveredParts(box, face);

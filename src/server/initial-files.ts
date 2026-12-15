@@ -15,6 +15,7 @@ import { MIX_VALUES } from './workspace-updates/133-diseno-sonoro.ts';
 import { withMusic } from './workspace-updates/123-musica-de-la-pieza.ts';
 import { PLACEMENT_VALUES } from './workspace-updates/132-ubicacion.ts';
 import { SUBTITLE_VALUES } from './workspace-updates/131-subtitulos-karaoke.ts';
+import { STORY_TEXT_VALUES } from './workspace-updates/137-valores-story-y-planner.ts';
 
 const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
 
@@ -52,7 +53,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla el perfil: personalidad, vocabulario y tono según el momento del lector.'),
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES),
+    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
     [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
     [`${dir}/personajes.md`]: PERSONAJES,
     [`${dir}/templates/componentes.html`]: initialComponents(id),

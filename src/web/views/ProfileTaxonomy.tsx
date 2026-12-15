@@ -21,6 +21,7 @@ const NUMBERS: { key: (typeof PLANNING_NUMBERS)[number]; label: string; hint: st
   { key: 'performance_ranking', label: 'Mejores y peores', hint: 'Cuántas piezas van en cada lista del rendimiento' },
   { key: 'performance_min_sample', label: 'Muestra mínima', hint: 'Con menos piezas medidas, el rendimiento avisa que la muestra es chica' },
   { key: 'report_days', label: 'Días del informe', hint: 'Cuántos días mira hacia atrás el informe semanal' },
+  { key: 'piece_slots', label: 'Huecos por pieza', hint: 'Cuántos horarios libres recibe el planner para ubicar una pieza que nace del material' },
 ];
 
 /** La pestaña Taxonomía de un perfil: cuántas piezas planifica, en qué horarios y con qué listas. */
