@@ -176,3 +176,54 @@ test('programador: la publicación con más de 24 horas de atraso pasa a error s
   assert.match(ctx.store.listPublications(item.id)[1].error ?? '', /venció/);
   assert.equal(ctx.store.getItem(item.id)?.status, 'error');
 });
+
+async function publishingFirstChannel() {
+  const { ctx, clock, instagram, item } = await twoChannels();
+  clock.advance(60000);
+  const next = await reach(ctx, 'aprobada', { title: 'Siguiente', format: 'carrusel' });
+  clock.advance(DAY);
+
+  let started!: () => void;
+  let resume!: () => void;
+  const pending = new Promise<void>((resolve) => { started = resolve; });
+  const response = new Promise<void>((resolve) => { resume = resolve; });
+  const publish = instagram.publish;
+  instagram.publish = async (channel, request) => {
+    instagram.publish = publish;
+    started();
+    await response;
+    return publish(channel, request);
+  };
+  const run = lifecycle.publishDue(ctx);
+  await pending;
+  return { ctx, instagram, item, next, resume, run };
+}
+
+test('programador: borrar durante la publicación detiene los demás canales de esa pieza', async () => {
+  const { ctx, instagram, item, next, resume, run } = await publishingFirstChannel();
+  await lifecycle.remove(ctx, item.id);
+  resume();
+  await run;
+  assert.deepEqual(instagram.published.map((request) => request.title), [item.title, next.title]);
+});
+
+test('programador: volver a revisión durante la publicación de otra pieza impide que salga', async () => {
+  const { ctx, instagram, item, next, resume, run } = await publishingFirstChannel();
+  lifecycle.edit(ctx, next.id, { status: 'revision' });
+  resume();
+  await run;
+  assert.deepEqual(instagram.published.map((request) => request.title), [item.title, item.title]);
+  assert.equal(ctx.store.getItem(next.id)?.status, 'revision');
+});
+
+test('programador: posponer durante la publicación de otra pieza conserva la aprobación y la nueva fecha', async () => {
+  const { ctx, instagram, item, next, resume, run } = await publishingFirstChannel();
+  const later = new Date(ctx.now().getTime() + DAY).toISOString();
+  lifecycle.edit(ctx, next.id, { scheduled_at: later });
+  resume();
+  await run;
+  assert.deepEqual(instagram.published.map((request) => request.title), [item.title, item.title]);
+  const postponed = ctx.store.getItem(next.id);
+  assert.equal(postponed?.status, 'aprobada');
+  assert.equal(postponed?.scheduled_at, later);
+});
