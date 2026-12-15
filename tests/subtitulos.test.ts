@@ -132,3 +132,58 @@ test('un perfil nuevo nace con la zona segura y las reglas de líneas de los sub
   assert.equal(values.number('zona_segura.lados'), 65);
   assert.doesNotMatch(text, /story\.zona_segura/);
 });
+
+/** Transcripción de Whisper con duraciones desiguales: «Laura» corta, «y» con silencio después, «Sebastián» larga. */
+const whisper = {
+  duration: 10,
+  words: [
+    { text: 'Hola', start: 0.2, end: 0.6 },
+    { text: 'laura', start: 0.86, end: 1.22 },
+    { text: 'e', start: 1.22, end: 2.3 },
+    { text: 'sebastian', start: 2.3, end: 3.02 },
+    { text: 'bienvenidos', start: 3.4, end: 4.1 },
+  ],
+};
+const plan = (fixes: { from: number; to: number; text: string }[], start = 0, end = 10) =>
+  normalizePlan({ trim: { start, end }, fixes }, whisper);
+const timed = (fixes: { from: number; to: number; text: string }[], start?: number, end?: number) =>
+  buildEdit(whisper, plan(fixes, start, end), rules()).edit.words.map((word) => [word.text, word.start, word.end]);
+
+test('subtítulos: corregir palabras cambia solo el texto y conserva los tiempos de Whisper de cada una', () => {
+  assert.deepEqual(timed([{ from: 1, to: 3, text: 'Laura y Sebastián' }]), [
+    ['Hola', 0.2, 0.6],
+    ['Laura', 0.86, 1.22],
+    ['y', 1.22, 2.3],
+    ['Sebastián', 2.3, 3.02],
+    ['bienvenidos', 3.4, 4.1],
+  ]);
+});
+
+test('subtítulos: si la corrección cambia la cantidad de palabras, las nuevas se reparten dentro del tramo original sin dejar huecos', () => {
+  const more = timed([{ from: 1, to: 2, text: 'Laura, y también' }]);
+  assert.deepEqual(more.map(([text]) => text), ['Hola', 'Laura,', 'y', 'también', 'sebastian', 'bienvenidos']);
+  const span = more.slice(1, 4);
+  assert.equal(span[0][1], 0.86);
+  assert.equal(span[2][2], 2.3);
+  assert.equal(span[0][2], span[1][1]);
+  assert.equal(span[1][2], span[2][1]);
+  assert.ok(span.every(([, start, end]) => (end as number) > (start as number)));
+
+  const fewer = timed([{ from: 1, to: 3, text: 'Laura' }]);
+  assert.deepEqual(fewer[1], ['Laura', 0.86, 3.02]);
+});
+
+test('subtítulos: en el borde de un corte se conserva la palabra que queda dentro en su mayor parte y se descarta la que casi quedó fuera', () => {
+  // «laura» (0,86–1,22) y «e» (1,22–2,3): el corte empieza a 1,1 y deja 0,12 s de «laura» de 0,36 (menos de la mitad).
+  assert.deepEqual(timed([], 1.1, 10).slice(0, 2), [['e', 0.12, 1.2], ['sebastian', 1.2, 1.92]]);
+  // Empieza a 0,9: queda 0,32 s de «laura» de 0,36 s: se conserva y arranca en 0.
+  assert.deepEqual(timed([], 0.9, 10)[0], ['laura', 0, 0.32]);
+  // El corte termina a 3,0: «sebastian» (2,3–3,02) sigue entera y no pasa del final del corte.
+  const cut = timed([], 0, 3.0);
+  assert.deepEqual(cut[cut.length - 1], ['sebastian', 2.3, 3.0]);
+  // Termina a 3,9: de «bienvenidos» (3,4–4,1) entran 0,5 s de 0,7: se conserva y termina en el final del corte.
+  const tail = timed([], 0.4, 3.9);
+  assert.deepEqual(tail[tail.length - 1], ['bienvenidos', 3.0, 3.5]);
+  // Termina a 3,6: solo entran 0,2 s de «bienvenidos»: se descarta.
+  assert.equal(timed([], 0.4, 3.6).some(([text]) => text === 'bienvenidos'), false);
+});

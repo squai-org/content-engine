@@ -1797,17 +1797,23 @@ function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { origin: n
       all.push({ ...transcript.words[index], origin: index });
       continue;
     }
-    const from = transcript.words[fix.from].start;
-    const to = transcript.words[fix.to].end;
+    const replaced = transcript.words.slice(fix.from, fix.to + 1);
     const tokens = fix.text.split(/\s+/).filter(Boolean);
-    tokens.forEach((text, position) => {
-      all.push({
-        text,
-        start: round(from + ((to - from) * position) / tokens.length),
-        end: round(from + ((to - from) * (position + 1)) / tokens.length),
-        origin: fix.from,
-      });
-    });
+    // La corrección cambia solo el texto: con la misma cantidad de palabras cada una conserva su tiempo de Whisper.
+    if (tokens.length === replaced.length) {
+      tokens.forEach((text, position) => all.push({ text, start: replaced[position].start, end: replaced[position].end, origin: fix.from }));
+    } else {
+      // Con otra cantidad, las nuevas se reparten dentro del tramo original según su largo, sin huecos ni solapes.
+      const from = replaced[0].start;
+      const span = replaced[replaced.length - 1].end - from;
+      const total = tokens.reduce((sum, text) => sum + text.length, 0);
+      let spent = 0;
+      for (const text of tokens) {
+        const start = from + (span * spent) / total;
+        spent += text.length;
+        all.push({ text, start: round(start), end: round(from + (span * spent) / total), origin: fix.from });
+      }
+    }
     index = fix.to;
   }
   return all;
@@ -1885,13 +1891,16 @@ function captionBlocks(words: Word[], rules: CaptionRules): Edit['captions'] {
 export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules): { duration: number; edit: Edit } {
   const all = fixedWords(transcript, plan);
   const { start, end } = plan.trim;
-  const kept = all.filter((word) => word.start >= start - 0.05 && word.end <= end + 0.05);
-  const words = kept.map((word) => ({
-    text: word.text,
-    start: round(Math.max(0, word.start - start)),
-    end: round(word.end - start),
-  }));
-  return { duration: round(end - start), edit: { words, captions: captionBlocks(words, rules) } };
+  const duration = round(end - start);
+  // Una palabra en el borde del corte se queda si su mitad está dentro; su tiempo no pasa de los bordes.
+  const words = all
+    .filter((word) => (word.start + word.end) / 2 >= start && (word.start + word.end) / 2 <= end)
+    .map((word) => ({
+      text: word.text,
+      start: round(Math.max(0, word.start - start)),
+      end: round(Math.min(duration, word.end - start)),
+    }));
+  return { duration, edit: { words, captions: captionBlocks(words, rules) } };
 }
 
 /**
