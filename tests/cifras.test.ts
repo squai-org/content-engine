@@ -137,6 +137,6 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
   await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
   assert.match(prompts[1], /Cifras sin respaldo[^\n]*"8 horas"/);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
   assert.equal(ctx.store.listEvents(item.id).find((event) => event.kind === 'cifras')?.detail, '8 horas');
 });

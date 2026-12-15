@@ -1,5 +1,5 @@
-import { cpSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Executor } from '../src/server/agents.ts';
@@ -27,6 +27,7 @@ import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '..
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
+import { findHeadlessShell } from '../src/server/engines.ts';
 import type { Composer, CompositionJob, MediaTools, Photos, RenderJob } from '../src/server/render.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
@@ -199,6 +200,7 @@ export function setup(
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   const compositions: CompositionJob[] = [];
+  const sheets: CompositionJob[] = [];
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
@@ -253,7 +255,7 @@ export function setup(
     },
     // Por defecto el render sale bien: un frame clave por beat, donde el puerto los dejaría.
     compose: async (job) => {
-      compositions.push(job);
+      (job.scenes ? sheets : compositions).push(job);
       return ports.compose ? ports.compose(job) : { frames: job.frames };
     },
     photos: ports.photos ?? (async () => PHOTO),
@@ -275,7 +277,7 @@ export function setup(
     log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, output, rendered, published: instagram.published, compositions, instagram, linkedin };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, sheets, instagram, linkedin };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
@@ -408,3 +410,14 @@ export const reelProposal = {
   rules: [],
   guion: guiones.concepto,
 };
+
+/** El headless shell de playwright, donde lo busca el servidor o, en Windows, en su carpeta local. */
+export function headlessShell(): string | undefined {
+  const found = findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean));
+  const local = join(process.env.LOCALAPPDATA ?? '', 'ms-playwright');
+  if (found || !process.env.LOCALAPPDATA || !existsSync(local)) return found;
+  return readdirSync(local)
+    .filter((name) => name.startsWith('chromium_headless_shell-'))
+    .map((build) => join(local, build, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'))
+    .find((path) => existsSync(path));
+}

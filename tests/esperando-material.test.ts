@@ -110,6 +110,8 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
     }
     return editing(input) ? structuredClone(edit) : structuredClone(reelProposal);
   });
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
   const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   // Sin video, crear el reel no encola nada: la automatización de producir no se dispara.
@@ -153,6 +155,8 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
 
 test('un video fuera del rango de duración del perfil avisa pero no se corta: se edita entero', async () => {
   const { ctx, compositions } = setup(async (input) => (editing(input) ? structuredClone(edit) : structuredClone(reelProposal)));
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   // El rango del reel grabado llega con la actualización 120: 15 a 90 s.
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
   ctx.media.normalize = async () => 200.5;

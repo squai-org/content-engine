@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
 import * as channels from './channels.ts';
+import * as sketches from './sketch.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
@@ -142,7 +143,7 @@ import { weeklyReport } from './reports.ts';
 import { motionPlan, rotation, type MotionPlanning } from './motion.ts';
 import { guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
-import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
+import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
 
 export type AgentEvent = {
@@ -1569,7 +1570,9 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   const { video, transcript } = await prepareFootage(run, item);
   const plan = approved ?? (await askEdit(run, item, transcript, revising));
   // El video llegó después de aprobar la preproducción: el plan es nuevo, el copy y la palabra de CTA son los aprobados.
-  const output = !approved && !revising && item.iteration === 0 && item.approved_at
+  const output = item.spec?.sketch
+    ? { ...plan, template: item.spec.template, copies: channelsOf(ctx, item), cta_word: item.cta_word }
+    : !approved && !revising && item.iteration === 0 && item.approved_at
     ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
     : plan;
   const planning = footagePlanning(ctx, item, output.template ?? '');
@@ -1595,13 +1598,17 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
   const read = (path: string) => owner(ctx, item).videoAsset(path);
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
-  const draw = (candidate: EditPlan) => {
+  const draw = async (candidate: EditPlan) => {
     const plan = preserve(candidate);
     const boxes = renderableBoxes(plan, placement);
-    const visible = withBoxes(plan, boxes).graphics.filter((graphic, index) =>
-      graphic.box || !placement.elements.some(entry => entry.element === graphicElement(index)));
-    const elements = timedGraphics(transcript, { ...plan, graphics: visible }, library);
-    return rendered(run, item, template, {
+    const numbers: number[] = [];
+    const elements = withBoxes(plan, boxes).graphics.flatMap((graphic, index) => {
+      if (!graphic.box && placement.elements.some(entry => entry.element === graphicElement(index))) return [];
+      const timed = timedGraphics(transcript, { ...plan, graphics: [graphic] }, library);
+      if (timed.length) numbers.push(index + 1);
+      return timed;
+    });
+    const content: Content = {
       service: item.service,
       mix: sounds.audioMix(ctx, item, elements),
       footage: {
@@ -1610,24 +1617,16 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
         graphics: graphicsData(library, rules, elements, read),
         path: mediaFolder(ctx.config).path(video),
       },
-    });
+    };
+    const files = mediaFolder(ctx.config).version(item.id, item.iteration + 1);
+    const job = await videoJob({ ...ctx, workspace: owner(ctx, item) }, template, content, files, run.signal);
+    return { ...await sketches.capture(ctx, item, job, numbers), plan };
   };
-  const updated = await lifecycle.recordVersion(
-    ctx,
-    item,
-    {
-      copies: output.copies,
-      music_id: item.music_id,
-      cta_word: wordFor(ctx, item, output),
-      spec,
-      render: async (files) => {
-        const recorded = await footageLook(run, item, placement, draw, files);
-        spec.edit = preserve(recorded.plan);
-        return recorded.assets;
-      },
-    },
-    run.signal,
-  );
+  const recorded = await footageLook(run, item, placement, draw);
+  spec.edit = recorded.plan;
+  const updated = await sketches.present(ctx, item, recorded, {
+    copies: output.copies, music_id: item.music_id, cta_word: wordFor(ctx, item, output), spec,
+  });
   return { updated, output };
 }
 
@@ -1809,9 +1808,9 @@ function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elem
   };
   return [
     contextBrief(ctx, agent, item),
-    'Revisión visual del reel grabado ya renderizado. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${frameMarks(zone)}`,
-    `Textos:\n${elementList(elements, frames, box)}`,
+    'Revisión visual del boceto del reel grabado. Aplica tus skills y las de este mensaje.',
+    `Mira con \`Read\` la hoja de escenas numeradas. El borde marca la zona segura.`,
+    `Escenas:\n${frames.map(f => `- ${f.element}: \`${f.path}\``).join('\n')}\n${elementList(elements, [], box)}`,
     'Repasa sobre lo que ves el checklist del pase visual del reel grabado de tus skills.',
     [
       'Si algo falla, devuelve en `boxes` todos los rectángulos `{element, x, y, w, h}` corregidos, uno por texto; si todo está bien, deja `boxes` vacío. Solo cambias rectángulos: no cambias los textos ni los tiempos. Cada rectángulo:',
@@ -1821,56 +1820,38 @@ function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elem
   ].filter(Boolean).join('\n\n');
 }
 
-/**
- * El render del reel grabado y su pase visual: el editor mira frames marcados del render en el tiempo de
- * cada texto y solo puede cambiar rectángulos, que se validan con las caras del material y del render. Si
- * cambia alguno, se renderiza una sola vez más, en sus propios archivos. Si no vio los frames, la
- * corrección sigue inválida, el pase falla o el segundo render se cae, queda el primer render con el
- * aviso de revisión pendiente. Un error generalizable queda como aprendizaje pendiente de reel. Devuelve
- * los assets y el plan con que se hicieron.
- */
+/** El agente revisa las mismas capturas que verá la persona. Las caras vienen del material. */
 async function footageLook(
-  run: Run,
-  item: Item,
-  placement: PlacedPlan,
-  draw: (plan: EditPlan) => (files: Files) => Promise<Rendered>,
-  files: Files,
-): Promise<{ assets: string[]; plan: EditPlan }> {
+  run: Run, item: Item, placement: PlacedPlan,
+  draw: (plan: EditPlan) => Promise<sketches.Sheet & { plan: EditPlan }>,
+) {
   const { ctx } = run;
   const { plan, elements, zone } = placement;
-  const first = { assets: (await draw(plan)(files)).assets, plan };
-  if (!elements.length) return first;
+  const first = await draw(plan);
+  const frames = first.sketch.scenes.map(({ number, at, asset }, index) => ({
+    element: graphicElement(number - 1), at, path: mediaFolder(ctx.config).path(asset), faces: first.faces[index] ?? [],
+  }));
+  const faces = [...placement.frames, ...frames];
   return visualPass<FootageLook, typeof first>(run, item, first, {
-    ask: async () => {
-      const folder = join(ctx.config.dataDir, 'cache', 'revision-visual', randomUUID());
-      try {
-        // Los textos en el tiempo del video final, que empieza en el corte.
-        const instants = placementInstants(elements).map(({ element, at }) => ({ element, at: Math.round((at - plan.trim.start) * 100) / 100 }));
-        const frames = await ctx.media.frames(files.path(first.assets[0]), instants, folder, zone, run.signal);
-        const faces = [...placement.frames, ...frames];
-        return await askChecked<FootageLook>(run, {
-          prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
-          schema: FOOTAGE_LOOK_SCHEMA,
-          dirs: [folder],
-          failure: 'La revisión visual incumple reglas',
-          check: (answer) => {
-            if (answer?.seen !== true) return [];
-            if (answer.boxes?.length) return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
-            const current = renderableBoxes(plan, placement);
-            return boxViolations(elements.filter(entry => current.has(entry.element)), current, zone, faces);
-          },
-        });
-      } finally {
-        rmSync(folder, { recursive: true, force: true });
-      }
-    },
+    ask: () => askChecked<FootageLook>(run, {
+      prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
+      schema: FOOTAGE_LOOK_SCHEMA,
+      dirs: [dirname(frames[0].path)],
+      failure: 'La revisión visual incumple reglas',
+      check: (answer) => {
+        if (answer?.seen !== true) return [];
+        if (answer.boxes?.length) return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
+        const current = renderableBoxes(plan, placement);
+        return boxViolations(elements.filter(entry => current.has(entry.element)), current, zone, faces);
+      },
+    }),
     invalid: (problems) => `los rectángulos corregidos incumplen reglas (${problems.join(' ')})`,
     redraw: (output) => {
       // Solo cuentan los rectángulos de textos que existen: el resto se descarta.
       const boxes = placedBoxes(output.boxes);
       const corrected = withBoxes(plan, boxes);
       if (!boxes.size || sameBoxes(planBoxes(corrected), planBoxes(plan))) return null;
-      return async () => ({ assets: (await draw(corrected)(files.retake())).assets, plan: corrected });
+      return () => draw(corrected);
     },
     unchanged: 'Los rectángulos quedan igual.',
     redrawn: 'Rectángulos corregidos y renderizados de nuevo.',
@@ -2519,6 +2500,15 @@ async function produce(run: Run): Promise<void> {
     if (item.status === 'preproduccion') return log(run, 'step', 'Preproducción lista', 'Espera la aprobación de la persona.');
   }
   if (item.status !== 'produciendo') return;
+  if (item.spec?.sketch) {
+    const { approved, notes } = item.spec.sketch;
+    if (approved) await sketches.resume(ctx, item, run.signal);
+    else if (notes.length && hasRecordedVideo(item)) {
+      const spec = { ...sketches.pendingSpec(ctx, item), sketch: item.spec.sketch };
+      await editFootage(run, { ...item, spec, annotations: notes }, true);
+    }
+    return;
+  }
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
   const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
   // Un plan aprobado antes de la biblioteca de componentes no trae gráficos: se pide uno nuevo.
@@ -2532,6 +2522,7 @@ async function produce(run: Run): Promise<void> {
           ? approvedProposal(ctx, item, approved)
           : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
       );
+  if (updated.spec?.sketch) return log(run, 'step', 'Boceto listo', 'Espera la aprobación de la persona.');
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 

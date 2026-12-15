@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
+import * as automations from '../src/server/automations.ts';
 import type { Context } from '../src/server/context.ts';
 import type { Item, ItemView, Job, Usage } from '../src/server/domain.ts';
 import { activate, approveWithMusic, copies, login, reelProposal, setup } from './support.ts';
@@ -82,6 +83,8 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown) {
 
 test('una pieza nace de un video sin título: el planner por pieza la completa, la ubica en un hueco libre y al aprobar se produce sin esperar material', async () => {
   const { ctx, compositions, prompts, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
 
   const created = await upload();
   assert.equal(created.status, 201);

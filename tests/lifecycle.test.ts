@@ -7,6 +7,7 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as automations from '../src/server/automations.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { approveWithMusic, copies, login, proposal, reach, setup } from './support.ts';
 
@@ -234,6 +235,8 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
     learning: '',
   };
   const { ctx } = setup(async () => structuredClone(edit));
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () =>

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import type { Item, ItemView } from '../src/server/domain.ts';
+import * as automations from '../src/server/automations.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
@@ -81,6 +82,13 @@ test('la story de video sigue el flujo del reel grabado: guion, música, espera 
   await upload(ctx, story.id);
   assert.equal(ctx.store.getItem(story.id)?.status, 'produciendo');
   await ctx.queue.work();
+  // Como el reel, espera en el boceto: sin aprobar la hoja de escenas no se renderiza.
+  const boceto = ctx.store.getItem(story.id)?.spec?.sketch;
+  assert.equal(ctx.store.getItem(story.id)?.status, 'produciendo');
+  assert.ok(boceto?.scenes.length, 'la hoja de escenas');
+  assert.equal(compositions.length, 0);
+  lifecycle.reviewSketch(ctx, story.id, { id: boceto.id, approve: true });
+  await ctx.queue.work();
   const producida = ctx.store.getItem(story.id) as Item;
   assert.equal(producida.status, 'revision', producida.error ?? '');
   assert.deepEqual(asked, ['guion', 'edicion']);
@@ -139,6 +147,8 @@ test('el selector de la story decide su material: la de video recibe el video gr
 test('un video de story fuera del rango de la story de video avisa con ese rango y se edita entero', async () => {
   const { ctx, compositions } = storyWorld();
   ctx.media.normalize = async () => 100.5;
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const story = lifecycle.create(ctx, { title: 'x', format: 'story', story_material: 'video', service: 'One' });
   await upload(ctx, story.id);
   await ctx.queue.work();
@@ -151,6 +161,8 @@ test('un video de story fuera del rango de la story de video avisa con ese rango
 
 test('en revisión la story de video cambia solo su música: reutiliza la imagen de la versión, sin agentes', async () => {
   const { ctx, compositions, prompts } = storyWorld();
+  // Este test mira el render final: el boceto se aprueba solo.
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   const story = lifecycle.create(ctx, { title: 'x', format: 'story', story_material: 'video', service: 'One' });
   await upload(ctx, story.id);
   await ctx.queue.work();

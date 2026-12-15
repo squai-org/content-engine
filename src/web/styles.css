@@ -2500,3 +2500,20 @@ a:focus-visible {
 .sound-row strong {
   min-width: 80px;
 }
+
+.scene-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 16px;
+}
+
+.scene-sheet img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.scene-sheet textarea {
+  width: 100%;
+  margin-top: 6px;
+}
