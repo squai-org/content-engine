@@ -149,6 +149,7 @@ style.setProperty("--secundario", PLAN.accents.secundario || "#F9C24D");
 style.setProperty("--paper", PLAN.paper || "#F4F6FF");
 style.setProperty("--ink", PLAN.ink || "#0A0C1A");
 if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();
+if (!DATA.footage) document.getElementById("root").style.background = "var(--paper)";
 const tl = gsap.timeline({ paused: true });
 
 const h = (html) => {
@@ -372,7 +373,7 @@ const KINDS = {
 
   cta(el) {
     const parts = shell(el, "cta", `<div class="box">${escape(el.text)}</div><img class="hand" src="${icon("tap", "principal")}">`);
-    tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
+    if (DATA.footage) tl.fromTo(parts.pop, { scale: 0, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: 0.6, ease: "back.out(2.6)" }, el.from);
     const span = el.to - el.from;
     tl.fromTo(parts.act, { scale: 1 }, { scale: 1.04, duration: 0.5, ease: "sine.inOut", yoyo: true, repeat: Math.floor(span / 0.5) }, el.from + 0.6);
     const hand = parts.pop.querySelector(".hand");
@@ -450,7 +451,8 @@ EDIT.captions.forEach((caption, index) => {
 
 tl.set({}, {}, DATA.duration);
 window.__timelines = window.__timelines || {};
-window.__timelines["main"] = tl;
+// Los bucles de flote pueden superar el último corte. El reloj del motion termina con el guion.
+window.__timelines["main"] = DATA.footage ? tl : gsap.timeline({ paused: true }).to(tl, { time: DATA.duration, duration: DATA.duration, ease: "none" });
 tl.seek(0);
 </script>
 </body>

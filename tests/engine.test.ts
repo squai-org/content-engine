@@ -1,5 +1,7 @@
 import { productionRequest } from '../src/server/agents.ts';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { assembleCharacters } from '../src/server/peeps.ts';
+import { compositionCharacterViolations } from '../src/server/characters.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,7 +46,7 @@ import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-bibliot
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, motionComposition, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 const design = fixtureDesignRules();
 
@@ -657,9 +659,9 @@ test('api: vista previa de template, planificación y servidor', async () => {
   assert.ok(server.disk.total > 0);
 });
 
-test('un motion pasa del guion al animador y se compone dentro del marco con su cierre', async () => {
+test('un motion pasa del guion al animador y se compone con la biblioteca', async () => {
   const inputs: ExecutorInput[] = [];
-  const composition = '<div class="beat" data-beat="1">Un agente no es chat</div><script>MARCO.timeline.to(".beat", { opacity: 1 }, 0);</script>';
+  const composition = motionComposition();
   const { ctx, compositions, rendered } = setup(async (input) => {
     if (!isVisualPass(input)) inputs.push(input);
     return input.agent === 'animador' ? { composition } : { ...reelProposal, template: 'no-existe.html' };
@@ -669,11 +671,11 @@ test('un motion pasa del guion al animador y se compone dentro del marco con su 
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await produceNew(ctx, item.id);
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador']);
-  assert.match(inputs[0].prompt, /para este formato: reel-marco\.html\./);
+  assert.match(inputs[0].prompt, /para este formato: componentes\.html\./);
 
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.equal(produced?.spec?.template, 'reel-marco.html');
+  assert.equal(produced?.spec?.template, 'componentes.html');
   assert.equal(produced?.spec?.composition, composition);
   assert.deepEqual(produced?.assets, [`${item.id}/v1.mp4`]);
   assert.equal(rendered.length, 0);
@@ -688,7 +690,7 @@ test('un motion pasa del guion al animador y se compone dentro del marco con su 
   assert.deepEqual(job.data.beats.map((beat) => beat.start), [0, 5.3, 10.3, 15.3, 21.3, 26.3, 31.3]);
   assert.deepEqual(job.data.beats.map((beat) => beat.seconds), [5.3, 5, 5, 6, 5, 5, 7.7]);
   assert.equal(job.data.cta_word, produced?.cta_word);
-  assert.equal(job.composition, composition);
+  assert.equal(job.data.plan?.elements[0].text, 'Hola');
 
   // El animador: Opus, esfuerzo alto, sin herramientas de escritura, con el guion cronometrado y su contexto.
   const animador = inputs[1];
@@ -701,14 +703,10 @@ test('un motion pasa del guion al animador y se compone dentro del marco con su 
   assert.match(animador.prompt, /Nada se encima con el texto del beat\./);
   assert.doesNotMatch(animador.prompt, /El carrusel cierra con una pregunta\./);
 
-  // El marco pone la composición y la escena de cierre: logo, squai.io, llamada a la acción y palabra de CTA.
-  const html = buildCompositionHtml(job.template, '', job.data, job.composition);
-  assert.ok(html.includes(composition));
+  const html = buildCompositionHtml(job.template, '', job.data);
   assert.match(html, /aria-label="Squai"/);
-  assert.match(html, /squai\.io/);
-  assert.match(html, /@heysquai/);
-  assert.doesNotMatch(html, /\{\{\w+\}\}/);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['reel-marco.html']);
+  assert.doesNotMatch(html, /<video|id="closing"|\{\{\w+\}\}/);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map(template => template.name), ['componentes.html']);
 });
 
 test('api: la vista previa del reel es el marco con el reel de ejemplo, con controles y muestra en video', async () => {
@@ -1967,7 +1965,7 @@ test('el planner puede proponer un reel animado sin voz en off y la estrategia p
   assert.match(planner?.prompt ?? '', /En la escena de cierre y en el cierre del copy/);
 });
 
-test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decorado ya no existen', async () => {
+test('motion solo ofrece la biblioteca aunque quede un marco anterior', async () => {
   const { ctx } = setup(async () => reelProposal);
   assert.equal(ctx.workspace.list('templates').includes('reel-hyperframes.html'), false);
   const marco = ctx.workspace.read('templates', 'reel-marco.html') ?? '';
@@ -1976,7 +1974,7 @@ test('el reel animado solo se ofrece con el marco: la plantilla vieja y su decor
 
   // Una plantilla de reel animado sin lugar para la composición no es un marco: no se ofrece.
   ctx.workspace.write('templates', 'reel-viejo.html', marco.replace('{{composition}}', ''), 'archivos');
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['reel-marco.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
   assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), ['componentes.html']);
   assert.deepEqual(ctx.workspace.missingTemplates(), []);
 });
@@ -2009,24 +2007,7 @@ test('el workspace nuevo trae al animador con Opus, esfuerzo alto, sin escritura
 
 test('un personaje declarado en la composición llega ensamblado como SVG en línea con sus grupos', async () => {
   const peep = '<peep id="sofi" character="Sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" class="hero"></peep>';
-  const prompts: Record<string, string> = {};
-  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
-    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
-    prompts[agent] = prompt;
-    return agent === 'animador' ? { composition: `<section class="beat">${peep}</section>` } : reelProposal;
-  });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-  await produceNew(ctx, item.id);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  for (const agent of ['productor', 'animador']) {
-    assert.match(prompts[agent], /Catálogo de personajes/, agent);
-    assert.match(prompts[agent], /`sofi` \(Sofi\)/, agent);
-    assert.match(prompts[agent], /`sorpresa`: /, agent);
-    assert.match(prompts[agent], /`pie-senala-1`: /, agent);
-  }
-  assert.match(prompts.animador, /<peep character=/);
-  assert.match(prompts.animador, /MARCO\.peep/);
-  const html = compositions[0].composition ?? '';
+  const html = assembleCharacters(peep);
   assert.doesNotMatch(html, /<peep/);
   assert.match(html, /<svg class="peep hero" id="sofi" data-peep="Sofi" data-type="pie"/);
   for (const group of ['peep-shape', 'peep-body', 'peep-head', 'peep-hair']) assert.match(html, new RegExp(`class="${group}"`), group);
@@ -2039,25 +2020,10 @@ test('un personaje declarado en la composición llega ensamblado como SVG en lí
   assert.doesNotMatch(html, /data-accessory=/);
   assert.match(html, /fill="currentColor"/);
   assert.doesNotMatch(html, /#000000/);
-  // La versión guarda la composición tal como la escribió el animador, sin el SVG ensamblado.
-  assert.equal(ctx.store.getItem(item.id)?.spec?.composition, `<section class="beat">${peep}</section>`);
 });
 
-test('un personaje, pose, cara o accesorio inexistente en la composición se rechaza con el motivo y se reintenta', async () => {
-  const prompts: string[] = [];
-  const answers = [
-    '<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>',
-    '<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>',
-  ];
-  const { ctx, compositions } = setup(async ({ agent, prompt, schema }) => {
-    if (agent !== 'animador') return reelProposal;
-    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return { seen: true, composition: '', problems: '', learning: '' };
-    prompts.push(prompt);
-    return { composition: answers[prompts.length - 1] };
-  });
-  const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
-  await produceNew(ctx, item.id);
-  assert.equal(prompts.length, 2);
+test('las composiciones históricas siguen validando personajes, poses, caras y logos', () => {
+  const problems = compositionCharacterViolations('<peep character="lucas" poses="pie-volar" faces="sorpresa"></peep><peep character="nico" poses="pie-senala-1 busto-laptop" faces="enfado" accessory="sombrero"></peep><tool-logo name="copilot"></tool-logo>');
   for (const reason of [
     /No existe el personaje "lucas"\. Personajes de marca: sofi, tomas, nico\./,
     /no existe la pose "pie-volar"/,
@@ -2065,9 +2031,8 @@ test('un personaje, pose, cara o accesorio inexistente en la composición se rec
     /no existe el accesorio "sombrero"/,
     /sus poses son todas del mismo tipo/,
     /No existe el logo "copilot"/,
-  ]) assert.match(prompts[1], reason);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  const html = compositions[0].composition ?? '';
+  ]) assert.match(problems.join(' '), reason);
+  const html = assembleCharacters('<peep character="nico" poses="busto-laptop" faces="sorpresa"></peep><tool-logo name="claude"></tool-logo>');
   assert.match(html, /data-peep="nico" data-type="busto"/);
   assert.match(html, /data-accessory="lentes"/);
   assert.match(html, /<svg class="tool-logo" data-logo="claude"/);
@@ -2077,7 +2042,7 @@ test('un guion con un personaje, cara o pose inexistente se reintenta con el mot
   const prompts: string[] = [];
   const invalid = {
     ...reelProposal,
-    guion: { ...guiones.concepto, beats: guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, characters: ['Leo', 'sofi: volando'] } : beat)) },
+    guion: { ...guiones.concepto, beats: guiones.concepto.beats.map((beat, index) => (index === 1 ? { ...beat, characters: ['Leo', 'peep-bust-2: volando'] } : beat)) },
   };
   const { ctx } = setup(async ({ agent, prompt }) => {
     if (agent === 'animador') return animation;
@@ -2087,7 +2052,7 @@ test('un guion con un personaje, cara o pose inexistente se reintenta con el mot
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"\. Personajes de marca: sofi, tomas, nico\./);
+  assert.match(prompts[1], /El beat 2 \(tension\): No existe el personaje "Leo"/);
   assert.match(prompts[1], /El beat 2 \(tension\): "volando" no es una cara ni una pose del catálogo/);
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 });
@@ -2096,7 +2061,7 @@ function numberedAnimator(prompts: string[], answer: (input: ExecutorInput) => u
   return async (input: ExecutorInput) => {
     if (input.agent !== 'animador' || isVisualPass(input)) return answer(input);
     prompts.push(input.prompt);
-    return { composition: `<section>intento ${prompts.length}</section>` };
+    return { composition: motionComposition(`intento ${prompts.length}`) };
   };
 }
 
@@ -2115,11 +2080,11 @@ test('un error técnico del render vuelve al animador con el mensaje exacto y el
   assert.equal(done?.status, 'revision');
   assert.equal(prompts.length, 3);
   assert.match(prompts[1], /Error de JavaScript en la página: boom is not defined/);
-  assert.match(prompts[1], /<section>intento 1<\/section>/);
+  assert.match(prompts[1], /intento 1/);
   assert.match(prompts[2], /El timeline dura 20 s; el guion dura 27 s\./);
-  assert.match(prompts[2], /<section>intento 2<\/section>/);
+  assert.match(prompts[2], /intento 2/);
   assert.equal(compositions.length, 3);
-  assert.equal(done?.spec?.composition, '<section>intento 3</section>');
+  assert.equal(done?.spec?.composition, motionComposition('intento 3'));
   const corrections = ctx.store.listEvents(item.id).filter((event) => event.kind === 'correccion').reverse();
   assert.equal(corrections.length, 2);
   assert.match(corrections[0].detail, /Corrección automática 1 de 2: Error de JavaScript en la página: boom is not defined/);
@@ -2149,7 +2114,7 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   assert.equal(ctx.store.listJobs()[0].status, 'failed');
   assert.equal(failed.assets.length, 0);
   assert.deepEqual(failed.spec?.guion?.beats.map((beat) => beat.text), guiones.concepto.beats.map((beat) => beat.text));
-  assert.equal(failed.spec?.composition, '<section>intento 3</section>');
+  assert.equal(failed.spec?.composition, motionComposition('intento 3'));
   assert.ok(lifecycle.allowed(failed).runs.includes('produce'));
   // Sin video no se aprueba; sí se pasa a revisión para pedir el ajuste.
   assert.deepEqual(lifecycle.allowed(failed).moves, ['idea', 'revision']);
@@ -2160,7 +2125,7 @@ test('tras 2 correcciones fallidas la pieza queda en error con el motivo, sin re
   const adjusted = ctx.store.getItem(first.id) as Item;
   assert.equal(adjusted.status, 'revision');
   assert.equal(adjusted.assets.length, 1);
-  assert.match(prompts[3], /Composición actual:\n<section>intento 3<\/section>/);
+  assert.match(prompts[3], /Composición actual:\n.*intento 3/);
   assert.match(prompts[3], /Sin el contador del beat 2/);
 
   // Con una versión que ya renderizó, el ajuste que falla deja la pieza en error con su video, y la persona pide otro ajuste.
@@ -2193,8 +2158,7 @@ test('un render correcto entrega un frame clave por beat, en la carpeta de la ve
   assert.ok(job.frames.every((frame) => frame.endsWith('.jpg')));
 });
 
-const FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@700&display=swap">';
-const VALID_COMPOSITION = `${FONTS}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle r="4"/></svg><section data-beat="0">Hola</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const VALID_COMPOSITION = motionComposition();
 
 const REJECTED_COMPOSITIONS: Record<string, [string, RegExp]> = {
   'un script con src': [`<script src="app.js"></script>`, /<script src>/],
@@ -2226,7 +2190,7 @@ for (const [name, [composition, reason]] of Object.entries(REJECTED_COMPOSITIONS
     assert.match(prompts[1], reason);
     assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
     assert.equal(compositions.length, 1);
-    assert.equal(compositions[0].composition, VALID_COMPOSITION);
+    assert.equal(compositions[0].data.plan?.elements[0].text, 'Hola');
   });
 }
 
@@ -2336,7 +2300,7 @@ test('un reel anota sus beats por número y rechaza uno que no existe', async ()
 /** El pase visual del animador: el que pide los frames de los beats con `seen` en su esquema. */
 const isReelLook = (input: ExecutorInput) => input.agent === 'animador' && isVisualPass(input);
 
-const CORRECTED = `${FONTS}<section data-beat="0" style="font-size: 60px">Corregida</section><script>MARCO.timeline.from('section', { opacity: 0 }, 0);</script>`;
+const CORRECTED = motionComposition('Corregida');
 const looked = (answer: object = {}) => ({ seen: true, composition: '', problems: '', learning: '', ...answer });
 
 async function reelLook(look: (input: ExecutorInput) => object, ports: Parameters<typeof setup>[2] = {}) {
@@ -2372,8 +2336,8 @@ test('pase visual del reel: una corrección válida se renderiza una vez más y 
   const { ctx, item, passes, compositions } = await reelLook(() => looked({ composition: CORRECTED, problems: 'El título desborda en el beat 3.' }));
   assert.equal(passes.length, 1);
   assert.equal(compositions.length, 2);
-  assert.equal(compositions[0].composition, VALID_COMPOSITION);
-  assert.equal(compositions[1].composition, CORRECTED);
+  assert.equal(compositions[0].data.plan?.elements[0].text, 'Hola');
+  assert.equal(compositions[1].data.plan?.elements[0].text, 'Corregida');
   // La corrección va a su propio archivo: el primer render queda intacto hasta que la corrección sale bien.
   assert.notEqual(compositions[1].path, compositions[0].path);
   assert.ok(compositions[1].path.replace(/\\/g, '/').endsWith(item?.assets[0] ?? '?'));
@@ -2406,7 +2370,7 @@ test('pase visual del reel: una corrección inválida se reintenta una vez y, si
 test('pase visual del reel: si la corrección falla al verificarse, queda el primer render y nunca hay más de dos renders', async () => {
   const { ctx, item, passes, compositions } = await reelLook(
     () => looked({ composition: CORRECTED }),
-    { compose: async (job) => (job.composition === CORRECTED ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
+    { compose: async (job) => (job.data.plan?.elements[0].text === 'Corregida' ? { errors: ['El timeline dura 20 s; el guion dura 27 s.'] } : { frames: job.frames }) },
   );
   assert.equal(item?.status, 'revision');
   assert.equal(passes.length, 1);
@@ -2421,7 +2385,7 @@ test('pase visual del reel: si el segundo render se cae por cualquier motivo, qu
     () => looked({ composition: CORRECTED }),
     {
       compose: async (job) => {
-        if (job.composition === CORRECTED) throw new Error('ffmpeg terminó con código 1');
+        if (job.data.plan?.elements[0].text === 'Corregida') throw new Error('ffmpeg terminó con código 1');
         return { frames: job.frames };
       },
     },
@@ -2479,7 +2443,7 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
   assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
   assert.equal(readFileSync(join(root, 'bases/perfiles/squai/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
 
-  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'reel-marco.html'));
+  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'componentes.html'));
   const context = workspace.agentContext('animador', 'motion', ['Un aprendizaje aprobado del reel.']);
   assert.deepEqual(context.skills.map((skill) => skill.name), ['animador-reel']);
   assert.deepEqual(context.bases.map((base) => base.name), ['sistema-de-video.md', 'aprendizajes.md']);

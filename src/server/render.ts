@@ -203,6 +203,7 @@ export function withoutNetwork(html: string): string {
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
   // Las fuentes del plan van en su lugar de la plantilla, como reglas @font-face; no se repiten en los datos.
+  if (data.plan && !data.footage) template = template.replace(/<video\b[^>]*id="footage"[^>]*><\/video>/i, '');
   const { fonts = '', ...plan } = data.plan ?? {};
   const values: Record<string, string> = {
     tokens,

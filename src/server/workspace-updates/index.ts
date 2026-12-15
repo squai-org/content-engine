@@ -11,6 +11,7 @@ import { disenoSonoro } from './133-diseno-sonoro.ts';
 import { ubicacion } from './132-ubicacion.ts';
 import { subtitulosKaraoke } from './131-subtitulos-karaoke.ts';
 import { storyDeFoto } from './134-story-de-foto.ts';
+import { motionComponentes } from './136-motion-componentes.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes];

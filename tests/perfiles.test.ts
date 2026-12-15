@@ -85,7 +85,7 @@ test('un workspace existente se migra al perfil squai al arrancar: conserva cont
   assert.doesNotMatch(after[`${SQUAI}/skills/post-foto-squai/SKILL.md`], /\.claude\/skills\/post-foto-squai/);
 
   // Archivos muestra lo mismo que antes, con el historial de cada archivo movido.
-  assert.deepEqual(workspace.list('bases'), ['estrategia.md', 'ficha.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
+  assert.deepEqual(workspace.list('bases'), ['estrategia.md', 'ficha.md', 'icp.md', 'personajes.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
   assert.deepEqual(workspace.list('servicios'), ['grow.md', 'learn.md', 'one.md']);
   assert.ok(workspace.list('templates').includes('editorial.html'));
   assert.ok(workspace.list('skills').includes('carrusel-squai'));
@@ -125,6 +125,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     `${SQUAI}/estrategia.md`,
     `${SQUAI}/ficha.md`,
     `${SQUAI}/icp.md`,
+    `${SQUAI}/personajes.md`,
     `${SQUAI}/research.md`,
     `${SQUAI}/sistema-de-diseno.md`,
     `${SQUAI}/sistema-de-video.md`,
@@ -134,7 +135,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);
-  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'reel-marco.html'));
+  assert.deepEqual(workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
 });
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {

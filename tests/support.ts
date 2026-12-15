@@ -169,10 +169,15 @@ export const look = { seen: true, composition: '', problems: '', learning: '' };
 /** Lo que responde el editor al mirar los frames del reel grabado cuando todo está bien: no cambia rectángulos. */
 export const footageLook = { seen: true, boxes: [], problems: '', learning: '' };
 
-/** Lo que responde el animador: la composición de un reel, que va dentro del marco. */
-export const animation = {
-  composition: '<section class="beat">Un agente</section><script>MARCO.timeline.fromTo(".beat", { opacity: 0 }, { opacity: 1, duration: 0.5 }, 0);</script>',
-};
+/** Plan mínimo de prueba, ajustado al reloj y la palabra que recibe el animador. */
+export function motionComposition(text = 'Hola', duration = 39, word = '', sfx = '') {
+  return JSON.stringify([
+    { kind: 'chip', text, x: 540, y: 600, from: 0, to: 3 },
+    { kind: 'lockup', x: 540, y: 900, from: duration - 3, to: duration, ...(sfx ? { sfx } : {}) },
+    ...(word ? [{ kind: 'cta', text: word, x: 540, y: 1290, from: duration - 3, to: duration }] : []),
+  ]);
+}
+export const animation = { composition: motionComposition() };
 
 export const standardVideo = {
   width: 1080, height: 1920, codec: 'h264', profile: 'High', pixelFormat: 'yuv420p', fps: 30,
@@ -225,7 +230,14 @@ export function setup(
       // El pase visual del reel grabado: sin respuesta propia, vio los frames y no corrige nada.
       if (looking && 'boxes' in properties && 'learning' in properties && !seen) return footageLook;
       // El pase visual del animador: sin respuesta propia, vio los frames y no corrige nada.
-      const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated ? answer : animation;
+      const result = input.agent !== 'animador' ? answer : looking ? (seen ? answer : look) : animated && answer !== animation ? answer : {
+        composition: motionComposition(
+          'Hola',
+          Number(/Guion del reel: ([.\d]+)/.exec(input.prompt)?.[1]),
+          /Palabra de CTA: (?!ninguna)(\w+)/.exec(input.prompt)?.[1],
+          /Elige efectos sfx: ([\w-]+)/.exec(input.prompt)?.[1],
+        ),
+      };
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
       const word = (result as { cta_word?: string } | null)?.cta_word;
       return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
@@ -327,7 +339,7 @@ export const guiones = {
   concepto: {
     variant: 'concepto',
     beats: [
-      beat('gancho', 5, { characters: ['sofi: sorpresa'] }),
+      beat('gancho', 5, { characters: ['peep-bust-2'] }),
       beat('tension', 6),
       beat('definicion', 6),
       beat('mecanismo', 6),
@@ -340,7 +352,7 @@ export const guiones = {
     variant: 'mito-verdad',
     beats: [
       beat('gancho', 5),
-      beat('mito', 6, { characters: ['nico: preocupacion'] }),
+      beat('mito', 6, { characters: ['peep-bust-2'] }),
       beat('verdad', 6),
       beat('verdad', 6),
       beat('ejemplo', 6),
@@ -352,7 +364,7 @@ export const guiones = {
     variant: 'antes-despues',
     beats: [
       beat('gancho', 5),
-      beat('antes', 6, { characters: ['sofi: agobio'] }),
+      beat('antes', 6, { characters: ['peep-bust-2'] }),
       beat('antes', 6),
       beat('despues', 6),
       beat('despues', 6),
@@ -384,7 +396,7 @@ export function fixtureDesignRules() {
 export const reelProposal = {
   copies: proposal.copies,
   cta_word: proposal.cta_word,
-  template: 'reel-marco.html',
+  template: 'componentes.html',
   rules: [],
   guion: guiones.concepto,
 };

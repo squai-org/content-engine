@@ -25,7 +25,7 @@ El estado de un reel con la preproducción aprobada que todavía no tiene su vid
 _Avoid_: pendiente de video, sin material
 
 **Motion**:
-El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición sobre el marco, sin grabación de la persona. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
+El formato de video animado: el productor escribe un guion por beats y el animador lo convierte en composición con la biblioteca de componentes del perfil sobre el fondo de marca, con la música elegida y efectos, sin grabación de la persona. No tiene escena de cierre fija: el animador compone el cierre de cada pieza con el logo y, si hay, la palabra de CTA visible el mínimo del sistema de video. Es lo que antes era el reel animado; los reels animados existentes pasaron a motion. Recibe el contexto del reel animado en el manifiesto (clave `motion`) y su duración es `duracion.motion`.
 _Avoid_: reel animado (para piezas nuevas), animación
 
 **Idea desde material**:
@@ -114,15 +114,15 @@ Lo que escribe el productor para un reel animado, en lugar de láminas: una vari
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla del reel animado. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
+La plantilla de los reels animados anteriores al motion con componentes; el motion ya no la usa, y se conserva para leer y previsualizar esas versiones. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de reel animado que no recibe composición no es un marco y no se ofrece.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:
-El HTML, SVG y GSAP de un reel animado, escrito a medida para su guion: anima cada beat en su corte sobre el timeline del marco, y el servidor la inserta en el marco y la renderiza. Se guarda con la versión de la pieza.
+El plan de gráficos de un motion, escrito a medida para su guion: los gráficos de la biblioteca de componentes, con `from` y `to` en segundos del guion, sus efectos y el cierre. El servidor lo valida (zona segura, tamaño de personajes, protagonista no repetido, logo y CTA en el cierre) y lo renderiza con la mezcla de música y efectos. Se guarda con la versión de la pieza; las versiones anteriores guardan el HTML, SVG y GSAP que iba dentro del marco.
 _Avoid_: animación (para la composición entera), escenas, HTML del reel
 
 **Personaje**:
-Una figura de Open Peeps (CC0) que aparece en un reel animado: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. Hay dos o tres **personajes de marca** que se repiten entre reels (Sofi, Tomás y Nico), con la cabeza y el pelo fijos. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
+Una figura de Open Peeps (CC0) que aparece en un reel animado: línea oscura y relleno blanco sobre la forma redondeada con el color del servicio. En el motion son grandes (la altura mínima del sistema de video) y variados: bustos, de pie, sentados o armados por partes, solo personas con los dos ojos visibles, y el protagonista (el primero en pantalla) no se repite en las últimas piezas que dice el sistema de video. Los **personajes de marca** del perfil viven en `personajes.md` (una lista JSON con cabeza, pose, cara y, si hay, barba y accesorio), se arman con la paleta del perfil y no hay ninguno por defecto en prompts ni skills. Las composiciones anteriores siguen leyendo a Sofi, Tomás y Nico. El guion dice en cada beat qué personaje aparece y, si importa, con qué cara o pose; el animador lo declara en la composición por nombre, con sus poses, caras y accesorio, y el servidor lo arma como SVG con la cabeza, una cara por expresión y el cuerpo en grupos que se pueden animar (inclinar la cabeza, cambiar de cara o de pose, entrar con rebote o máscara; las extremidades no se mueven). Un personaje, cara, pose o accesorio que no está en el catálogo se rechaza con el motivo y el agente reintenta.
 _Avoid_: avatar, mascota, peep (en prosa), ilustración
 
 **Animador**:
@@ -150,7 +150,7 @@ Lo que rindieron las piezas publicadas en los últimos días, cruzadas con las m
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
-Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
+Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video, personajes de marca y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
 _Avoid_: biografía, perfil (para el archivo)
 
 **Ficha de servicio**:
