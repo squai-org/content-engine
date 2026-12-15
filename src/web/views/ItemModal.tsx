@@ -31,6 +31,7 @@ import {
   requiresCtaWord,
   type Publication,
   type PublicationStatus,
+  type SkillFormat,
   type Slide,
   STATUS_LABEL,
   type Status,
@@ -46,6 +47,7 @@ import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
+import { SkillModes } from './SkillModes.tsx';
 
 type Props = {
   itemId: string | null;
@@ -595,6 +597,25 @@ export function ItemModal({
             </section>
           )}
 
+          {item?.skills && (status === 'preproduccion' || item.approved_at) && (
+            <section className="sound-track glass" aria-label="Skills de video de la pieza">
+              <strong>Skills de video</strong>
+              <span className="muted">
+                {item.approved_at
+                  ? 'Aprobadas en la preproducción: producir, bocetar y revisar parten de esta selección.'
+                  : 'Lo que Claude eligió y por qué. Una excepción aquí vale solo para esta pieza.'}
+              </span>
+              <SkillModes
+                format={item.format as SkillFormat}
+                values={item.skill_overrides}
+                inherit="Hereda (perfil y red)"
+                choices={item.skills}
+                disabled={!item.allowed.skills}
+                onChange={(category, mode) => run(() => api(`/items/${item.id}/skills`, 'PUT', { category, mode }), true)}
+              />
+            </section>
+          )}
+
           {item?.duration_range && (
             <label className="field">
               <span>
@@ -1113,7 +1134,7 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id)} onClick={() => approve()}>
+              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id) || !!item?.skills?.some((choice) => choice.problem)} onClick={() => approve()}>
                 <Icon name="check" size={14} />
                 {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
               </button>

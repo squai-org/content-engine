@@ -2575,3 +2575,23 @@ a:focus-visible {
   border-radius: 14px;
   background: var(--fill-strong);
 }
+
+/* Las skills de video por función: el modo y, en la pieza, lo que queda con su motivo. */
+.skill-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.skill-mode p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.skill-preferences {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius);
+}
