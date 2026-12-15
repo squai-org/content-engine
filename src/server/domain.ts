@@ -3175,7 +3175,7 @@ function literalHtml(value: string): string {
 }
 
 /** El SVG estático como marcado: solo etiquetas y atributos de la lista, con todos los valores escapados. */
-function svgMarkup(node: SvgNode | string): string {
+export function svgMarkup(node: SvgNode | string): string {
   if (typeof node === 'string') return escapeLiteral(node);
   const attributes = Object.entries(node.attributes).map(([name, value]) => ` ${name}="${escapeLiteral(value)}"`).join('');
   return `<${node.tag}${attributes}>${(node.children ?? []).map(svgMarkup).join('')}</${node.tag}>`;
