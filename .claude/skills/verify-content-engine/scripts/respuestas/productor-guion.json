@@ -1,0 +1,68 @@
+{
+  "copies": [
+    {
+      "channel": "squai/instagram",
+      "copy": "Tesis directa.\n\nLista de espera en el perfil.",
+      "first_comment": ""
+    }
+  ],
+  "cta_word": "LISTA",
+  "template": "componentes.html",
+  "rules": [],
+  "guion": {
+    "variant": "concepto",
+    "beats": [
+      {
+        "role": "gancho",
+        "text": "p1 p2 p3 p4 p5",
+        "visual": "Intención visual de gancho.",
+        "characters": [
+          "peep-bust-2"
+        ],
+        "cta": ""
+      },
+      {
+        "role": "tension",
+        "text": "p1 p2 p3 p4 p5 p6",
+        "visual": "Intención visual de tension.",
+        "characters": [],
+        "cta": ""
+      },
+      {
+        "role": "definicion",
+        "text": "p1 p2 p3 p4 p5 [[p6]]",
+        "visual": "Intención visual de definicion.",
+        "characters": [],
+        "cta": ""
+      },
+      {
+        "role": "mecanismo",
+        "text": "p1 p2 p3 p4 p5 p6",
+        "visual": "Intención visual de mecanismo.",
+        "characters": [],
+        "cta": ""
+      },
+      {
+        "role": "ejemplo",
+        "text": "p1 p2 p3 p4 p5 p6",
+        "visual": "Intención visual de ejemplo.",
+        "characters": [],
+        "cta": ""
+      },
+      {
+        "role": "remate",
+        "text": "p1 p2 p3 p4 p5 p6",
+        "visual": "Intención visual de remate.",
+        "characters": [],
+        "cta": ""
+      },
+      {
+        "role": "cierre",
+        "text": "p1 p2 p3 p4 p5",
+        "visual": "Intención visual de cierre.",
+        "characters": [],
+        "cta": "Escribe AGENTE por mensaje"
+      }
+    ]
+  }
+}
