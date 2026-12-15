@@ -3,9 +3,10 @@ import { profileDir } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { initialComponents } from './130-biblioteca-de-graficos.ts';
+import { assetText } from './assets.ts';
 
-export const MOTION_VALUES = readFileSync(new URL('./assets/136-valores-motion.md', import.meta.url), 'utf8');
-export const PERSONAJES = readFileSync(new URL('./assets/136-personajes.md', import.meta.url), 'utf8');
+export const MOTION_VALUES = assetText('136-valores-motion.md');
+export const PERSONAJES = assetText('136-personajes.md');
 
 export const motionComponentes: WorkspaceUpdate = {
   number: 136,

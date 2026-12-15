@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { initialComponents } from './130-biblioteca-de-graficos.ts';
 
 /** La zona segura de Reels y Stories, la franja y las reglas de líneas de los subtítulos: perfiles existentes y nuevos. */
-export const SUBTITLE_VALUES = readFileSync(new URL('./assets/131-valores-subtitulos.md', import.meta.url), 'utf8');
+export const SUBTITLE_VALUES = assetText('131-valores-subtitulos.md');
 
-const SKILL = readFileSync(new URL('./assets/131-subtitulos-animados.md', import.meta.url), 'utf8');
+const SKILL = assetText('131-subtitulos-animados.md');
 
 /**
  * Los márgenes que la story de foto traía con sus propias claves pasan a la zona segura de Reels y Stories: el

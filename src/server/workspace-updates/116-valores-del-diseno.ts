@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_DISENO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 /** Los valores iniciales de copy y láminas, uno por línea: los mismos para los perfiles existentes y los nuevos. */
-export const DESIGN_VALUES = readFileSync(new URL('./assets/116-valores-sistema-de-diseno.md', import.meta.url), 'utf8');
+export const DESIGN_VALUES = assetText('116-valores-sistema-de-diseno.md');
 
 const BLOCK = 'el bloque de valores de `sistema-de-diseno.md` (llega en el mensaje)';
 

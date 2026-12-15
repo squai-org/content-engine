@@ -5,8 +5,9 @@ import { gunzipSync } from 'node:zlib';
 import { profileDir, SQUAI } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
+import { assetText } from './assets.ts';
 
-export const GRAPHICS_VALUES = readFileSync(new URL('./assets/130-valores-graficos.md', import.meta.url), 'utf8');
+export const GRAPHICS_VALUES = assetText('130-valores-graficos.md');
 export function initialComponents(id: string): string {
   const html = readFileSync(new URL('../initial/componentes.html', import.meta.url), 'utf8');
   return id === SQUAI.id ? html.replace('<!-- logo -->', readFileSync(new URL('../initial/logo-squai.html', import.meta.url), 'utf8').trim()) : html;
@@ -16,7 +17,7 @@ const assets = new URL('../../../assets/', import.meta.url);
 const rename = (text: string) => text.replaceAll('edicion-video', 'graficos-sobre-video').replaceAll('video-hyperframes.html', 'componentes.html');
 
 // Solo se retiran las líneas originales de la guía anterior. Se conservan las modificaciones de cada perfil.
-const previous = readFileSync(new URL('./assets/130-video-grabado-anterior.md', import.meta.url), 'utf8').trim().split(/\r?\n/);
+const previous = assetText('130-video-grabado-anterior.md').trim().split(/\r?\n/);
 function videoGuide(text: string): string {
   const lines = text.split(/\r?\n/);
   const start = lines.indexOf('## Video grabado');
@@ -52,7 +53,7 @@ export const bibliotecaDeGraficos: WorkspaceUpdate = {
     write(manifest, rename(read(manifest) ?? '').replace(/^- reel-grabado:[^\r\n]*/gm,
       line => line.includes('graficos-sobre-video') ? line : line + ', graficos-sobre-video'));
     remove('.claude/skills/edicion-video/SKILL.md');
-    write('.claude/skills/graficos-sobre-video/SKILL.md', readFileSync(new URL('./assets/130-graficos-sobre-video.md', import.meta.url)));
+    write('.claude/skills/graficos-sobre-video/SKILL.md', assetText('130-graficos-sobre-video.md'));
     const catalog: Record<string, string> = JSON.parse(gunzipSync(readFileSync(new URL('video/catalogo.json.gz', assets))).toString('utf8'));
     for (const [path, svg] of Object.entries(catalog)) write('assets/video/' + path, svg);
     for (const folder of ['video/fonts', 'open-peeps']) {

@@ -110,6 +110,27 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
 /** El archivo del manifiesto de contexto dentro de su carpeta. */
 export const MANIFEST = 'manifiesto.md';
 
+/**
+ * El agente cuya sección abre la línea `## agente` del manifiesto, en minúsculas; null si la línea no es un título.
+ * Es una función y no una constante: el manifiesto se lee mientras se cargan los módulos que importan este.
+ */
+function manifestHeading(line: string): string | null {
+  return /^##\s+(\S+)\s*$/.exec(line)?.[1].toLowerCase() ?? null;
+}
+
+/**
+ * Las líneas del manifiesto con `entry` al final de la sección del agente, antes de las líneas en blanco que la
+ * separan de la siguiente; null si el agente no tiene sección.
+ */
+export function withSectionEntry(lines: string[], agent: string, entry: string): string[] | null {
+  const start = lines.findIndex((line) => manifestHeading(line) === agent);
+  if (start < 0) return null;
+  const next = lines.findIndex((line, index) => index > start && manifestHeading(line) !== null);
+  let end = next < 0 ? lines.length : next;
+  while (end > start + 1 && !lines[end - 1].trim()) end -= 1;
+  return [...lines.slice(0, end), entry, ...lines.slice(end)];
+}
+
 /** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
 export type Manifest = Record<string, Record<string, string[]>>;
 
@@ -122,9 +143,9 @@ export function parseManifest(text: string): Manifest {
   const manifest: Manifest = {};
   let section: Record<string, string[]> | null = null;
   for (const line of text.split(/\r?\n/)) {
-    const heading = /^##\s+(\S+)\s*$/.exec(line);
+    const heading = manifestHeading(line);
     if (heading) {
-      section = manifest[heading[1].toLowerCase()] ??= {};
+      section = manifest[heading] ??= {};
       continue;
     }
     const entry = /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 /** El paso nuevo de la skill diseno-pieza: cómo componer el texto sobre la foto de una story. */
-export const STORY_PHOTO_STEP = readFileSync(new URL('./assets/134-paso-story-de-foto.md', import.meta.url), 'utf8');
+export const STORY_PHOTO_STEP = assetText('134-paso-story-de-foto.md');
 
 const SKILL = '.claude/skills/diseno-pieza/SKILL.md';
 const SKILL_HEAD = `---

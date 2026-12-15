@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { initialComponents } from './130-biblioteca-de-graficos.ts';
 
-export const PLACEMENT_VALUES = readFileSync(new URL('./assets/132-ubicacion.md', import.meta.url), 'utf8');
+export const PLACEMENT_VALUES = assetText('132-ubicacion.md');
 
 export const ubicacion: WorkspaceUpdate = {
   number: 132,

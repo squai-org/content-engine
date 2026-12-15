@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 /** Cuántos temas propone el productor como música de la pieza: perfiles existentes y nuevos. */
-export const MUSIC_VALUES = readFileSync(new URL('./assets/123-valores-musica.md', import.meta.url), 'utf8');
+export const MUSIC_VALUES = assetText('123-valores-musica.md');
 
 /** La regla que explica el documento, sin repetir el número. */
 export const MUSIC_TEXT = `

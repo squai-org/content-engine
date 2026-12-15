@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
-export const MIX_VALUES = readFileSync(new URL('./assets/133-mezcla.md', import.meta.url), 'utf8');
+export const MIX_VALUES = assetText('133-mezcla.md');
 
 export const disenoSonoro: WorkspaceUpdate = {
   number: 133,
@@ -19,6 +19,6 @@ export const disenoSonoro: WorkspaceUpdate = {
       line.split(/[:,]/).some(token => token.trim() === 'diseno-sonoro')
         ? line : line.trimEnd() + (line.trimEnd().endsWith(':') ? ' ' : ', ') + 'diseno-sonoro');
     if (after && after !== before) write(path, after);
-    write('.claude/skills/diseno-sonoro/SKILL.md', readFileSync(new URL('./assets/133-diseno-sonoro.md', import.meta.url), 'utf8'));
+    write('.claude/skills/diseno-sonoro/SKILL.md', assetText('133-diseno-sonoro.md'));
   },
 };

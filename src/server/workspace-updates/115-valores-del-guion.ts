@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 /** Los valores iniciales del guion del motion, uno por línea: los mismos para los perfiles existentes y los nuevos. */
-export const GUION_VALUES = readFileSync(new URL('./assets/115-valores-sistema-de-video.md', import.meta.url), 'utf8');
+export const GUION_VALUES = assetText('115-valores-sistema-de-video.md');
 
 /**
  * Los textos que repetían los números del guion y ahora los explican sin repetirlos: el bloque de valores manda.

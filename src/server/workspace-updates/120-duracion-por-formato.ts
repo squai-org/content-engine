@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { assetText } from './assets.ts';
 import { profileDir, SISTEMA_DE_VIDEO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 /** Los rangos iniciales de duración del reel grabado y la story de video, uno por línea: perfiles existentes y nuevos. */
-export const DURATION_VALUES = readFileSync(new URL('./assets/120-valores-duracion.md', import.meta.url), 'utf8');
+export const DURATION_VALUES = assetText('120-valores-duracion.md');
 
 /** El texto que repetía el rango del video grabado: ahora lo nombra por su clave. Solo si sigue como lo dejó la 115. */
 const VIDEO_TEXT: [string, string] = [
