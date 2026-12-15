@@ -1,7 +1,8 @@
 <!doctype html>
 <!--
   Biblioteca de componentes del reel grabado. El servidor la llena con el plan de gráficos del productor
-  (`DATA.plan`), los subtítulos (`DATA.edit`) y el video. La declaración de `#componentes` dice qué tipos
+  (`DATA.plan`, con la zona segura y la franja de subtítulos del perfil), los subtítulos (`DATA.edit`) y el
+  video. La declaración de `#componentes` dice qué tipos
   existen y qué campos lleva cada uno: el servidor valida el plan contra ella. Agregar un tipo es agregarlo
   a la declaración y a `KINDS`; no hace falta desplegar.
 
@@ -121,10 +122,12 @@ html, body { width: 1080px; height: 1920px; overflow: hidden; background: var(--
 .lockup .box { background: var(--paper); border-radius: 999px; padding: 16px 36px; }
 .lockup svg { display: block; height: auto; }
 
-/* Subtítulos: grupos de pocas palabras con contorno; la palabra que se resalta, en el acento principal. */
-.caption { position: absolute; left: 70px; right: 70px; top: 1150px; height: 260px; display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 0 22px; font-family: var(--head); font-weight: 700; font-size: 92px; line-height: 1.12; letter-spacing: -0.02em; text-align: center; color: var(--paper); visibility: hidden; }
-.caption span { display: inline-block; padding: 0 0.06em; -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; text-shadow: 0 6px 24px rgba(10, 12, 26, 0.6); }
-.caption .strong { color: var(--principal); }
+/* Subtítulos sin caja: una sola línea de texto en papel con contorno de tinta de 14 px, con la base en el borde de
+   abajo de la franja y entre los márgenes de la zona segura; la palabra que se dice se enciende en el acento principal.
+   26 px entre palabras: el contorno grueso las pega si el espacio es menor. */
+.caption { position: absolute; display: flex; justify-content: center; align-items: flex-end; transform-origin: 50% 100%; visibility: hidden; }
+.caption .line { display: flex; flex-wrap: nowrap; justify-content: center; gap: 0 26px; font-family: var(--body); font-weight: 700; font-size: 64px; line-height: 1.1; white-space: nowrap; color: var(--paper); -webkit-text-stroke: 14px var(--ink); paint-order: stroke fill; filter: drop-shadow(0 6px 10px rgba(10, 12, 26, 0.35)); }
+.caption .word { display: inline-block; }
 </style>
 </head>
 <body>
@@ -388,25 +391,35 @@ const KINDS = {
 
 PLAN.elements.forEach((el, index) => KINDS[el.kind]?.(el, index));
 
-// Subtítulos: los grupos de palabras que arma el servidor; la palabra resaltada, en el acento principal.
+// Subtítulos: los bloques de una línea que arma el servidor con las reglas del sistema de video. Un bloque cuyo fin
+// es el inicio del siguiente cambia directo; si no, queda 0,45 s tras su última palabra y se desvanece.
 const captions = document.getElementById("captions");
-EDIT.captions.forEach((caption) => {
-  const line = h(`<div class="caption"></div>`);
-  const spans = caption.words.map((index) => {
-    const word = EDIT.words[index];
-    const span = h(`<span class="${word.strong ? "strong" : ""}">${escape(word.text)}</span>`);
+const SAFE = PLAN.safe || { left: 0, right: 1080 };
+const BASE = PLAN.captions ? PLAN.captions.bottom : 1920;
+EDIT.captions.forEach((caption, index) => {
+  const next = EDIT.captions[index + 1];
+  const direct = !!next && caption.end >= next.start;
+  const end = direct ? caption.end : Math.min(caption.end + 0.45, next ? next.start - 0.02 : Infinity, DATA.duration);
+  const start = Math.max(0, caption.start - 0.06);
+  const box = h(`<div class="caption"><div class="line"></div></div>`);
+  Object.assign(box.style, { left: `${SAFE.left}px`, right: `${1080 - SAFE.right}px`, bottom: `${1920 - BASE}px` });
+  const line = box.querySelector(".line");
+  captions.append(box);
+  tl.set(box, { visibility: "visible" }, start);
+  tl.fromTo(box, { y: 26, scale: 0.88, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: 0.36, ease: "back.out(1.7)" }, start);
+  if (!direct) tl.to(box, { autoAlpha: 0, duration: 0.12 }, end - 0.12);
+  tl.set(box, { visibility: "hidden" }, end);
+  // Karaoke: la palabra que se dice se enciende en el acento principal, sube 3 px y crece 5 %, hasta que empieza la siguiente.
+  caption.words.forEach((wordIndex, k) => {
+    const word = EDIT.words[wordIndex];
+    const span = h(`<span class="word">${escape(word.text)}</span>`);
     line.append(span);
-    return { span, word };
+    const on = Math.max(start, word.start - 0.03);
+    const following = caption.words[k + 1];
+    const off = following !== undefined ? EDIT.words[following].start : end;
+    tl.to(span, { color: css("--principal"), scale: 1.05, y: -3, duration: 0.2, ease: "back.out(2)" }, on);
+    if (off < end) tl.to(span, { color: css("--paper"), scale: 1, y: 0, duration: 0.08 }, off - 0.03);
   });
-  captions.append(line);
-  tl.set(line, { visibility: "visible" }, caption.start);
-  tl.fromTo(line, { scale: 0.86, y: 18 }, { scale: 1, y: 0, duration: 0.22, ease: "back.out(2.2)" }, caption.start);
-  spans.forEach(({ span, word }) => {
-    const at = Math.max(caption.start, word.start);
-    tl.fromTo(span, { opacity: 0.45, scale: 0.94 }, { opacity: 1, scale: 1.06, duration: 0.12, ease: "power2.out" }, at);
-    tl.to(span, { scale: 1, duration: 0.18, ease: "power2.out" }, at + 0.12);
-  });
-  tl.set(line, { visibility: "hidden" }, caption.end);
 });
 
 tl.set({}, {}, DATA.duration);

@@ -29,9 +29,17 @@ graficos.personajes.excluidos: peep-bust-60, peep-bust-16, peep-bust-12, peep-bu
 graficos.personajes.criatura.monstruo: peep-bust-1, peep-bust-20, peep-bust-56, peep-bust-95, peep-bust-104
 graficos.personajes.criatura.ciclope: peep-bust-69
 graficos.personajes.criatura.oso: peep-bust-97
-story.zona_segura.arriba: 250
-story.zona_segura.abajo: 340
-story.zona_segura.lados: 60
+zona_segura.arriba: 250
+zona_segura.abajo: 340
+zona_segura.lados: 65
+subtitulos.franja: 1420 a 1500
+subtitulos.palabras: 3
+subtitulos.caracteres: 20
+subtitulos.caracteres_maximos: 26
+subtitulos.pausa_segundos: 0,35
+subtitulos.conector_hasta_caracteres: 24
+subtitulos.cambio_directo_segundos: 0,5
+subtitulos.conectores: y, e, o, a, al, de, del, que, la, el, las, los, en, con, para, por, un, una, lo, te, se, no, nos, les, tus, es, sin, si, le
 ---
 
 # Sistema de video
@@ -53,9 +61,8 @@ Reglas para los reels. El productor escribe el guion del reel animado; el servid
 
 ## Zonas seguras
 
-- Arriba: 290 px libres para el encabezado de la app.
-- Abajo: 460 px libres para el pie, los botones y la descripción.
-- Lados: 90 px.
+- Los márgenes `zona_segura.arriba`, `zona_segura.abajo` y `zona_segura.lados` del bloque de valores: lo que tapan el encabezado de la app, el pie con los botones y la descripción, y los bordes. Valen para Reels y Stories.
+- Los subtítulos del reel grabado van en `subtitulos.franja`, con la base en su borde de abajo.
 
 Todo el texto vive dentro de esa área.
 

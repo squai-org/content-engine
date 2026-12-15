@@ -96,8 +96,8 @@ test('cada gráfico admite acento principal o secundario y el CTA solo el princi
 });
 
 test('el sticker mide el factor del sistema de video por su size y con ese ancho queda dentro de la zona segura', () => {
-  // 160 × 1,5 = 240 de ancho: centrado en x 200 llega hasta 80, fuera de la zona segura (x ≥ 90).
-  const near = [{ kind: 'sticker', icon: 'bulb', x: 200, y: 600, size: 160, from: 0, to: 1 }];
+  // 160 × 1,5 = 240 de ancho: centrado en x 180 llega hasta 60, fuera de la zona segura (x ≥ 65).
+  const near = [{ kind: 'sticker', icon: 'bulb', x: 180, y: 600, size: 160, from: 0, to: 1 }];
   assert.match(graphicsViolations(near, library, rules(), context()).join('\n'), /gráfico 1 \(sticker\) mide 240 px de ancho como sticker y sale de la zona segura/);
   // Con un factor de 1,2 del documento (192 px) cabe: el valor manda sin desplegar.
   const smaller = SYSTEM.replace('graficos.sticker.factor: 1,5', 'graficos.sticker.factor: 1,2');

@@ -9,10 +9,12 @@ import {
   type Graphic,
   graphicTexts,
   type Range,
-  SAFE_ZONE,
+  type SafeZone,
   slug,
   type Transcript,
   type Values,
+  type VideoZone,
+  videoZone,
   withoutAccents,
   wordClock,
 } from './domain.ts';
@@ -107,6 +109,8 @@ export type GraphicsRules = {
   excluded: string[];
   /** Los personajes que no son humanos, por la palabra que el guion tiene que decir para usarlos. */
   creatures: Record<string, string[]>;
+  /** La zona segura donde va todo gráfico y la franja de subtítulos que ninguno toca. */
+  zone: VideoZone;
 };
 
 /** El acento principal es el del servicio de la pieza; sin uno propio, el `defecto`. */
@@ -127,13 +131,14 @@ export function graphicsRules(values: Values, service: string): GraphicsRules {
     },
     excluded: values.list('graficos.personajes.excluidos'),
     creatures: Object.fromEntries(values.names('graficos.personajes.criatura.').map((name) => [name, values.list(`graficos.personajes.criatura.${name}`)])),
+    zone: videoZone(values),
   };
 }
 
 /** Los íconos y personajes del catálogo del workspace, por nombre. */
 export type Catalog = { icons: string[]; characters: string[] };
 /** Con qué se valida un plan: el catálogo, cuántas palabras tiene la transcripción y lo que dice el guion. */
-export type PlanContext = { catalog: Catalog; words: number; said: string; safe?: { left: number; right: number; top: number; bottom: number } };
+export type PlanContext = { catalog: Catalog; words: number; said: string };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const normalized = (text: string) => withoutAccents(text).toLowerCase();
@@ -142,7 +147,7 @@ const normalized = (text: string) => withoutAccents(text).toLowerCase();
 export function graphicsViolations(graphics: unknown[], library: ComponentLibrary, rules: GraphicsRules, context: PlanContext): string[] {
   const problems: string[] = [];
   if (!graphics.length) return ['El plan debe incluir al menos un gráfico.'];
-  const safe = context.safe ?? SAFE_ZONE;
+  const { safe } = rules.zone;
   const icons = new Set(context.catalog.icons);
   const characters = new Set(context.catalog.characters);
   const said = ` ${normalized(context.said).replace(/[^a-z0-9ñ]+/g, ' ')} `;
@@ -273,7 +278,9 @@ export function timedGraphics(transcript: Transcript, plan: EditPlan, library: C
 
 /** Lo que recibe la plantilla de componentes: los gráficos en segundos, los acentos y colores, y los archivos en línea. */
 export type GraphicsData = {
-  safe: { left: number; right: number; top: number; bottom: number };
+  safe: SafeZone;
+  /** La franja de subtítulos: la base de los subtítulos es su borde de abajo. */
+  captions: VideoZone['captions'];
   accents: { principal: string; secundario: string };
   paper: string;
   ink: string;
@@ -367,7 +374,8 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
     })
     .join('\n');
   return {
-    safe: { ...SAFE_ZONE },
+    safe: rules.zone.safe,
+    captions: rules.zone.captions,
     accents: rules.accents,
     paper: rules.paper,
     ink: rules.ink,
@@ -446,10 +454,10 @@ export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, c
   const people = catalog.characters.filter((name) => !rules.excluded.includes(name) && !Object.values(rules.creatures).some((names) => names.includes(name)));
   return [
     'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
-    `Zona segura: x de ${SAFE_ZONE.left} a ${SAFE_ZONE.right}, y de ${SAFE_ZONE.top} a ${SAFE_ZONE.bottom} px.`,
+    `Zona segura: x de ${rules.zone.safe.left} a ${rules.zone.safe.right}, y de ${rules.zone.safe.top} a ${rules.zone.safe.bottom} px. Franja de subtítulos: y de ${rules.zone.captions.top} a ${rules.zone.captions.bottom} px; ningún gráfico la toca.`,
     `Campos de todo gráfico: ${Object.entries(library.common).map(([name, field]) => fieldLine(name, field)).join(', ')}.`,
     `Tipos:\n${kinds.join('\n')}`,
-    `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}). Cerca de ${Math.round(rules.secondaryShare * 100)} % de los íconos, alguna etiqueta o chip y algún bloque detrás de personajes van con \`accent: "secundario"\`; el resto, el principal. El CTA y el resaltado de los subtítulos, siempre el principal.`,
+    `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}). Cerca de ${Math.round(rules.secondaryShare * 100)} % de los íconos, alguna etiqueta o chip y algún bloque detrás de personajes van con \`accent: "secundario"\`; el resto, el principal. El CTA y la palabra que suena en los subtítulos, siempre el principal.`,
     `Ritmo: algo nuevo cada ${decimal(rules.pace.min)} a ${decimal(rules.pace.max)} s; nunca dos ideas a la vez.`,
     `Íconos del catálogo: ${catalog.icons.join(', ')}.`,
     `Personajes (personas): ${people.join(', ')}.${creatures.length ? ` Criaturas: ${creatures.join('; ')}.` : ''} Nunca: ${rules.excluded.join(', ')}.`,

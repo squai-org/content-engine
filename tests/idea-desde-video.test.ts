@@ -42,7 +42,6 @@ const edit = {
   script: 'Guion del video.',
   trim: { start: 0.5, end: 15 },
   fixes: [],
-  emphasis: [4],
   graphics: [{ kind: 'tag', text: 'IA', x: 540, y: 500, from: 8, to: 9 }],
   learning: '',
 };

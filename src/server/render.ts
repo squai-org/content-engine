@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
-import { type Beat, CAPTION_BAND, type Edit, type Face, FONT_HOSTS, type FrameInstant, SAFE_ZONE, type Slide } from './domain.ts';
+import { type Beat, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -54,8 +54,8 @@ export type MediaTools = {
   inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
-  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden. */
-  frames: (video: string, instants: FrameInstant[], folder: string, signal?: AbortSignal) => Promise<MarkedFrame[]>;
+  /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
+  frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
 /**
  * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
@@ -258,8 +258,9 @@ function faceMarks(faces: Face[]): string {
  * subtítulos, la caja y los puntos de cada cara y una cuadrícula cada 100 px rotulada encima, para
  * que el agente dé coordenadas.
  */
-export function markedFrameHtml(image: string, faces: Face[] = []): string {
-  const { left, right, top, bottom } = SAFE_ZONE;
+export function markedFrameHtml(image: string, zone: VideoZone, faces: Face[] = []): string {
+  const { left, right, top, bottom } = zone.safe;
+  const band = zone.captions;
   const grid: string[] = [];
   for (let x = 100; x < 1080; x += 100) {
     grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="1920"/>`, `<text x="${x + 4}" y="22">${x}</text>`);
@@ -278,8 +279,8 @@ svg text{fill:#fff;font:bold 22px sans-serif;paint-order:stroke;stroke:#000;stro
 <rect x="0" y="${bottom}" width="1080" height="${1920 - bottom}" ${shade}/>
 <rect x="0" y="${top}" width="${left}" height="${bottom - top}" ${shade}/>
 <rect x="${right}" y="${top}" width="${1080 - right}" height="${bottom - top}" ${shade}/>
-<rect x="${left}" y="${CAPTION_BAND.top}" width="${right - left}" height="${CAPTION_BAND.bottom - CAPTION_BAND.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
-<text x="${left + 12}" y="${CAPTION_BAND.top + 34}">SUBTÍTULOS</text>
+<rect x="${left}" y="${band.top}" width="${right - left}" height="${band.bottom - band.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
+<text x="${left + 12}" y="${band.top + 34}">SUBTÍTULOS</text>
 ${faceMarks(faces)}
 ${grid.join('\n')}
 </svg></body></html>`;
@@ -360,7 +361,7 @@ function detectFaces(page: Page, image: string): Promise<Face[]> {
  * Detecta las caras de cada frame (`source`, imagen del video a 1080×1920) con MediaPipe, lo marca y
  * lo guarda como JPG en `path`. Devuelve las caras de cada frame, en el mismo orden.
  */
-export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[]): Promise<Face[][]> {
+export function markFrames(executablePath: string | undefined, frames: { source: string; path: string }[], zone: VideoZone): Promise<Face[][]> {
   return withBrowser(executablePath, async (browser) => {
     const detecting = await browser.newPage();
     await openFaceDetector(detecting);
@@ -369,7 +370,7 @@ export function markFrames(executablePath: string | undefined, frames: { source:
     for (const frame of frames) {
       const image = `data:image/png;base64,${readFileSync(frame.source).toString('base64')}`;
       const faces = await detectFaces(detecting, image);
-      await page.setContent(markedFrameHtml(image, faces), { waitUntil: 'load' });
+      await page.setContent(markedFrameHtml(image, zone, faces), { waitUntil: 'load' });
       mkdirSync(dirname(frame.path), { recursive: true });
       await page.screenshot({ path: frame.path, type: 'jpeg', quality: 85 });
       found.push(faces);

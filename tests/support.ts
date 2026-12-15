@@ -11,6 +11,7 @@ import {
   type BeatRole,
   carriesMusic,
   type Channel,
+  captionRules,
   guionRules,
   InputError,
   type Insights,
@@ -366,6 +367,12 @@ export const guiones = {
 export function fixtureGuionRules() {
   const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
   return guionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
+}
+
+/** Las reglas de líneas de los subtítulos del sistema de video del workspace de ejemplo. */
+export function fixtureCaptionRules() {
+  const path = 'tests/fixtures/workspace/bases/sistema-de-video.md';
+  return captionRules(readValues(SISTEMA_DE_VIDEO, path, readFileSync(resolve(path), 'utf8')));
 }
 
 /** Las reglas de copy y láminas del sistema de diseño del workspace de ejemplo, para lo que no pasa por una ejecución. */

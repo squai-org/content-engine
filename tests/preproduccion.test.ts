@@ -106,7 +106,6 @@ const edit = {
   script: 'Guion corregido.',
   trim: { start: 0.5, end: 15 },
   fixes: [{ from: 11, to: 12, text: 'el agente' }],
-  emphasis: [4],
   graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
   learning: '',
 };

@@ -24,6 +24,7 @@ import {
   performanceOf,
   proposalViolations,
   type ItemView,
+  type VideoZone,
 } from '../src/server/domain.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -38,7 +39,7 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 const design = fixtureDesignRules();
 
@@ -762,24 +763,18 @@ test('plan de edición: correcciones, recorte, subtítulos y gráficos', () => {
         { from: 11, to: 12, text: 'el agente' },
         { from: 99, to: 3, text: 'x' },
       ],
-      emphasis: [4, 12, 500],
       graphics: [{ kind: 'tag', x: 540, y: 500, from: 8, to: 10, text: 'IA' }],
     },
     source,
   );
   assert.equal(plan.fixes.length, 2);
-  assert.deepEqual(plan.emphasis, [4, 12, 14]);
   assert.equal(plan.graphics[0].text, 'IA');
-  const { duration, edit } = buildEdit(source, plan);
+  const { duration, edit } = buildEdit(source, plan, fixtureCaptionRules());
   assert.equal(duration, 14.5);
   const text = edit.words.map((word) => word.text).join(' ');
   assert.equal(text, '¿Sabes qué es un agente Es un proceso con inteligencia artificial el agente decide');
   assert.equal(edit.words[0].start, 0.5);
-  assert.deepEqual(
-    edit.words.filter((word) => word.strong).map((word) => word.text),
-    ['agente', 'el', 'agente'],
-  );
-  assert.ok(edit.captions.every((caption) => caption.words.length <= 3));
+  assert.ok(edit.captions.every((caption) => caption.words.map((index) => edit.words[index].text).join(' ').length <= 26));
   assert.deepEqual(edit.captions.flatMap((caption) => caption.words), edit.words.map((_, index) => index));
 
   assert.equal(normalizePlan({ trim: { start: 5, end: 6 } }, source).trim.end, 20);
@@ -804,7 +799,6 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
       fixes: [{ from: 11, to: 12, text: 'el agente' }],
-      emphasis: [4],
       graphics: footagePlan.graphics.map((g, i) => i ? g : { ...g, text: answer.hook }),
       learning: answer.learning,
     };
@@ -2497,7 +2491,6 @@ const footagePlan = {
   script: '',
   trim: { start: 0.5, end: 15 },
   fixes: [],
-  emphasis: [],
   graphics: [
     { kind: 'chip', text: 'Un agente [[decide]] solo', from: 0, to: 2, x: 540, y: 500 },
     { kind: 'tag', text: 'IA', from: 8, to: 9, x: 540, y: 700 },
@@ -2554,11 +2547,13 @@ async function recordedReel(
     return place(input);
   }, {}, ports);
   const instants: { element: string; at: number }[][] = [];
+  const zones: VideoZone[] = [];
   const media = env.ctx.media;
   const original = media.frames;
-  media.frames = async (video, wanted, folder, signal) => {
+  media.frames = async (video, wanted, folder, zone, signal) => {
     instants.push(wanted);
-    return (await original(video, wanted, folder, signal)).map((frame) => ({ ...frame, faces: faces(frame) }));
+    zones.push(zone);
+    return (await original(video, wanted, folder, zone, signal)).map((frame) => ({ ...frame, faces: faces(frame) }));
   };
   const app = createApp(env.ctx);
   const headers = { cookie: await login(app) };
@@ -2569,15 +2564,18 @@ async function recordedReel(
   await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
   // Con video grabado la preproducción es obligatoria: la persona elige la música y aprueba el plan antes de editarlo.
   await produceNew(env.ctx, item.id);
-  return { ...env, app, headers, item, prompts, placements, looks, instants };
+  return { ...env, app, headers, item, prompts, placements, looks, instants, zones };
 }
 
 const eventsOf = (ctx: ReturnType<typeof setup>['ctx'], id: string, kind: string) =>
   ctx.store.listEvents(id).filter((event) => event.kind === kind).map((event) => event.detail);
 
 test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus rectángulos llegan a la composición y a la versión', async () => {
-  const { ctx, item, placements, instants, compositions } = await recordedReel(() => placed);
+  const { ctx, item, placements, instants, zones, compositions } = await recordedReel(() => placed);
   assert.equal(placements.length, 1);
+  // La zona segura y la franja de subtítulos del sistema de video marcan los frames y llegan a la composición.
+  const zone = { safe: { left: 65, right: 1015, top: 250, bottom: 1580 }, captions: { top: 1420, bottom: 1500 } };
+  assert.deepEqual(zones[0], zone);
   assert.deepEqual(instants[0], [
     { element: 'grafico-1', at: 1 },
     { element: 'grafico-1', at: 2.4 },
@@ -2601,6 +2599,9 @@ test('ubicación del reel grabado: el agente mira 3 frames por elemento y sus re
   const [job] = compositions;
   assert.deepEqual(job.data.plan?.elements[0].box, titleBox);
   assert.deepEqual(job.data.plan?.elements.slice(1).map((moment) => moment.box), [tagBox, undefined, noteBox]);
+  assert.deepEqual({ safe: job.data.plan?.safe, captions: job.data.plan?.captions }, zone);
+  assert.match(input.prompt, /x ≥ 65, x \+ w ≤ 1015, y ≥ 250, y \+ h ≤ 1580/);
+  assert.match(input.prompt, /franja de subtítulos \(y 1420–1500\)/);
   const produced = ctx.store.getItem(item.id);
   assert.deepEqual(produced?.spec?.edit?.graphics[0].box, titleBox);
   assert.deepEqual(produced?.spec?.edit?.graphics.slice(1).map((moment) => moment.box), [tagBox, undefined, noteBox]);
@@ -2613,15 +2614,15 @@ test('ubicación del reel grabado: un rectángulo fuera de la zona segura, en lo
     ...placed,
     boxes: [
       { element: 'grafico-1', ...titleBox, x: 40 },
-      { element: 'grafico-2', ...tagBox, y: 1100 },
+      { element: 'grafico-2', ...tagBox, y: 1400 },
       { element: 'grafico-4', ...noteBox, w: 200 },
     ],
   };
   const answers = [wrong, placed];
   const { ctx, item, placements, compositions } = await recordedReel(() => answers.shift());
   assert.equal(placements.length, 2);
-  assert.match(placements[1].prompt, /`grafico-1` sale de la zona segura/);
-  assert.match(placements[1].prompt, /`grafico-2` toca la franja de subtítulos/);
+  assert.match(placements[1].prompt, /`grafico-1` sale de la zona segura: x entre 65 y 1015, y entre 250 y 1580/);
+  assert.match(placements[1].prompt, /`grafico-2` toca la franja de subtítulos \(y 1420–1500\)/);
   assert.match(placements[1].prompt, /`grafico-4` mide 200×160: el mínimo es 260×110/);
   assert.deepEqual(compositions[0].data.plan?.elements[0].box, titleBox);
   assert.deepEqual(eventsOf(ctx, item.id, 'aviso'), []);
@@ -2867,7 +2868,7 @@ test('pase visual del reel grabado: si no vio los frames queda el primer render 
 });
 
 test('pase visual del reel grabado: una corrección inválida se reintenta con el motivo y, si sigue inválida, queda el primer render con el aviso', async () => {
-  const wrong = footageLooked({ boxes: [{ element: 'grafico-1', ...movedTitle, y: 1100 }, ...placed.boxes.slice(1)] });
+  const wrong = footageLooked({ boxes: [{ element: 'grafico-1', ...movedTitle, y: 1200 }, ...placed.boxes.slice(1)] });
   const { ctx, item, looks, compositions } = await recordedReel(() => placed, undefined, '', () => wrong);
   assert.equal(looks.length, 2);
   assert.match(looks[1].prompt, /`grafico-1` toca la franja de subtítulos/);

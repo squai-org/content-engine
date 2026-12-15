@@ -7,7 +7,8 @@ import { duracionPorFormato } from './120-duracion-por-formato.ts';
 import { motion } from './121-motion.ts';
 import { bibliotecaDeSonidos } from './122-biblioteca-de-sonidos.ts';
 import { musicaDeLaPieza } from './123-musica-de-la-pieza.ts';
+import { subtitulosKaraoke } from './131-subtitulos-karaoke.ts';
 import { storyDeFoto } from './134-story-de-foto.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, storyDeFoto];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, storyDeFoto];

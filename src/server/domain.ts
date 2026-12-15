@@ -80,16 +80,18 @@ export type Box = { x: number; y: number; w: number; h: number };
  * la transcripción. `box` lo pone el paso de ubicación; sin él, el gráfico va en su `x`/`y`.
  */
 export type Graphic = { kind: string; from: number; to: number; box?: Box } & Record<string, unknown>;
-/** El plan del reel grabado: el corte, las correcciones y el resaltado de los subtítulos, y los gráficos. */
+/** El plan del reel grabado: el corte, las correcciones de los subtítulos y los gráficos. */
 export type EditPlan = {
   trim: { start: number; end: number };
   fixes: { from: number; to: number; text: string }[];
-  emphasis: number[];
   graphics: Graphic[];
 };
-/** Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus grupos. */
+/**
+ * Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus bloques de una
+ * línea. Un bloque termina (`end`) donde empieza el siguiente si el cambio es directo; si no, en su última palabra.
+ */
 export type Edit = {
-  words: (Word & { strong: boolean })[];
+  words: Word[];
   captions: { start: number; end: number; words: number[] }[];
 };
 export type Transcript = { duration: number; words: Word[] };
@@ -1380,9 +1382,17 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'graficos.sticker.desplazamiento': 'numero',
     'graficos.personajes.excluidos': 'lista',
     'graficos.personajes.criatura.*': 'lista',
-    'story.zona_segura.arriba': 'numero',
-    'story.zona_segura.abajo': 'numero',
-    'story.zona_segura.lados': 'numero',
+    'zona_segura.arriba': 'numero',
+    'zona_segura.abajo': 'numero',
+    'zona_segura.lados': 'numero',
+    'subtitulos.franja': 'rango',
+    'subtitulos.palabras': 'numero',
+    'subtitulos.caracteres': 'numero',
+    'subtitulos.caracteres_maximos': 'numero',
+    'subtitulos.pausa_segundos': 'numero',
+    'subtitulos.conector_hasta_caracteres': 'numero',
+    'subtitulos.cambio_directo_segundos': 'numero',
+    'subtitulos.conectores': 'lista',
   },
   check(values) {
     const problems: string[] = [];
@@ -1404,8 +1414,18 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
       problems.push('guion.palabras_por_segundo es mayor que 0.');
     }
-    for (const key of ['story.zona_segura.arriba', 'story.zona_segura.abajo', 'story.zona_segura.lados']) {
+    for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados']) {
       if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
+    }
+    if (values.has('subtitulos.franja')) {
+      const band = values.range('subtitulos.franja');
+      if (!(band.min >= 0 && band.max <= CANVAS.height)) problems.push(`subtitulos.franja va de 0 a ${CANVAS.height} px.`);
+    }
+    for (const key of ['subtitulos.palabras', 'subtitulos.caracteres', 'subtitulos.caracteres_maximos', 'subtitulos.conector_hasta_caracteres']) {
+      if (values.has(key) && !(Number.isSafeInteger(values.number(key)) && values.number(key) >= 1)) problems.push(`${key} es un entero positivo.`);
+    }
+    for (const key of ['subtitulos.pausa_segundos', 'subtitulos.cambio_directo_segundos']) {
+      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
     }
     if (values.has('musica.propuestas')) {
       const count = values.number('musica.propuestas');
@@ -1703,9 +1723,6 @@ export function compositionViolations(composition: unknown): string[] {
   return problems;
 }
 
-const CAPTION_WORDS = 3;
-const CAPTION_CHARS = 16;
-const CAPTION_GAP = 0.45;
 const MIN_CUT_SECONDS = 3;
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -1725,7 +1742,6 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
     fixes: (Array.isArray(input.fixes) ? input.fixes : [])
       .map((fix) => ({ from: index(fix.from), to: index(fix.to), text: String(fix.text ?? '').trim() }))
       .filter((fix) => fix.to >= fix.from),
-    emphasis: (Array.isArray(input.emphasis) ? input.emphasis : []).map(index),
     // Los gráficos quedan como los escribió el productor: la biblioteca de componentes los valida.
     graphics: (Array.isArray(input.graphics) ? input.graphics : []).filter(isRecord) as Graphic[],
   };
@@ -1745,29 +1761,24 @@ export function planViolations(plan: EditPlan, rules: DesignRules): string[] {
 }
 
 /** Las palabras del video con las correcciones aplicadas, cada una con el índice de la palabra original. */
-function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { strong: boolean; origin: number })[] {
+function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { origin: number })[] {
   const fixed = new Map<number, EditPlan['fixes'][number]>();
   for (const fix of plan.fixes) fixed.set(fix.from, fix);
-  const strong = new Set(plan.emphasis);
-  const all: (Word & { strong: boolean; origin: number })[] = [];
+  const all: (Word & { origin: number })[] = [];
   for (let index = 0; index < transcript.words.length; index += 1) {
     const fix = fixed.get(index);
     if (!fix) {
-      all.push({ ...transcript.words[index], strong: strong.has(index), origin: index });
+      all.push({ ...transcript.words[index], origin: index });
       continue;
     }
     const from = transcript.words[fix.from].start;
     const to = transcript.words[fix.to].end;
     const tokens = fix.text.split(/\s+/).filter(Boolean);
-    const marked = Array.from({ length: fix.to - fix.from + 1 }, (_, offset) => fix.from + offset).some(
-      (origin) => strong.has(origin),
-    );
     tokens.forEach((text, position) => {
       all.push({
         text,
         start: round(from + ((to - from) * position) / tokens.length),
         end: round(from + ((to - from) * (position + 1)) / tokens.length),
-        strong: marked,
         origin: fix.from,
       });
     });
@@ -1791,7 +1802,61 @@ export function wordClock(transcript: Transcript, plan: EditPlan): (index: numbe
   };
 }
 
-export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: number; edit: Edit } {
+/**
+ * Las reglas de líneas de los subtítulos del sistema de video del perfil: cada bloque es una sola línea de hasta
+ * `words` palabras o `chars` caracteres y nunca más de `maxChars`; corta en la puntuación y en las pausas de más de
+ * `pause` s; no termina en un conector (`connectors`) mientras tenga menos de `connectorChars` caracteres; el
+ * cambio es directo si el siguiente empieza en menos de `directSwitch` s.
+ */
+export type CaptionRules = {
+  words: number;
+  chars: number;
+  maxChars: number;
+  pause: number;
+  connectorChars: number;
+  directSwitch: number;
+  connectors: string[];
+};
+
+export function captionRules(values: Values): CaptionRules {
+  return {
+    words: values.number('subtitulos.palabras'),
+    chars: values.number('subtitulos.caracteres'),
+    maxChars: values.number('subtitulos.caracteres_maximos'),
+    pause: values.number('subtitulos.pausa_segundos'),
+    connectorChars: values.number('subtitulos.conector_hasta_caracteres'),
+    directSwitch: values.number('subtitulos.cambio_directo_segundos'),
+    connectors: values.list('subtitulos.conectores').map((word) => word.toLowerCase()),
+  };
+}
+
+/** Los bloques de una línea de los subtítulos, según las reglas de líneas. */
+function captionBlocks(words: Word[], rules: CaptionRules): Edit['captions'] {
+  const connectors = new Set(rules.connectors);
+  const captions: Edit['captions'] = [];
+  let group: number[] = [];
+  const text = (indexes: number[]) => indexes.map((index) => words[index].text).join(' ');
+  words.forEach((word, index) => {
+    group.push(index);
+    const next = words[index + 1];
+    const current = text(group);
+    const longer = next ? current.length + 1 + next.text.length : Infinity;
+    const pause = next ? next.start - word.end : Infinity;
+    const full = group.length >= rules.words || longer > rules.chars;
+    const hanging = connectors.has(word.text.toLowerCase()) && current.length < rules.connectorChars;
+    if (/[.,!?;:…]$/.test(word.text) || pause > rules.pause || longer > rules.maxChars || (full && !hanging)) {
+      captions.push({ start: words[group[0]].start, end: word.end, words: group });
+      group = [];
+    }
+  });
+  captions.forEach((caption, index) => {
+    const next = captions[index + 1];
+    if (next && next.start - caption.end < rules.directSwitch) caption.end = next.start;
+  });
+  return captions;
+}
+
+export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules): { duration: number; edit: Edit } {
   const all = fixedWords(transcript, plan);
   const { start, end } = plan.trim;
   const kept = all.filter((word) => word.start >= start - 0.05 && word.end <= end + 0.05);
@@ -1799,29 +1864,8 @@ export function buildEdit(transcript: Transcript, plan: EditPlan): { duration: n
     text: word.text,
     start: round(Math.max(0, word.start - start)),
     end: round(word.end - start),
-    strong: word.strong,
   }));
-  const captions: Edit['captions'] = [];
-  let group: number[] = [];
-  const close = () => {
-    if (!group.length) return;
-    captions.push({ start: words[group[0]].start, end: round(words[group[group.length - 1]].end + 0.15), words: group });
-    group = [];
-  };
-  words.forEach((word, index) => {
-    const length = group.reduce((sum, entry) => sum + words[entry].text.length + 1, 0) + word.text.length;
-    if (group.length && length > CAPTION_CHARS) close();
-    group.push(index);
-    const next = words[index + 1];
-    if (group.length >= CAPTION_WORDS || /[.?!,;:]$/.test(word.text) || !next || next.start - word.end > CAPTION_GAP) {
-      close();
-    }
-  });
-  captions.forEach((caption, index) => {
-    const next = captions[index + 1];
-    if (next && next.start - caption.end < 0.6) caption.end = next.start;
-  });
-  return { duration: round(end - start), edit: { words, captions } };
+  return { duration: round(end - start), edit: { words, captions: captionBlocks(words, rules) } };
 }
 
 /**
@@ -1864,9 +1908,27 @@ export function placementInstants(elements: Placeable[]): FrameInstant[] {
 
 /** El lienzo del reel, en px. */
 export const CANVAS = { width: 1080, height: 1920 };
-/** La zona segura del reel y la franja de subtítulos, en px del lienzo 1080×1920. */
-export const SAFE_ZONE = { left: 90, right: 990, top: 290, bottom: 1460 };
-export const CAPTION_BAND = { top: 1150, bottom: 1410 };
+/** La zona segura de Reels y Stories, por sus bordes en px del lienzo 1080×1920. */
+export type SafeZone = { left: number; right: number; top: number; bottom: number };
+/** La zona segura y la franja de subtítulos del reel (la base de los subtítulos es su borde de abajo). */
+export type VideoZone = { safe: SafeZone; captions: { top: number; bottom: number } };
+
+/** La zona segura del sistema de video del perfil: lo que tapan arriba, abajo y a los lados los controles de la red. */
+export function safeZone(values: Values): SafeZone {
+  const sides = values.number('zona_segura.lados');
+  return {
+    left: sides,
+    right: CANVAS.width - sides,
+    top: values.number('zona_segura.arriba'),
+    bottom: CANVAS.height - values.number('zona_segura.abajo'),
+  };
+}
+
+/** La zona segura y la franja de subtítulos del sistema de video del perfil. */
+export function videoZone(values: Values): VideoZone {
+  const band = values.range('subtitulos.franja');
+  return { safe: safeZone(values), captions: { top: band.min, bottom: band.max } };
+}
 
 export type PlacedBox = Box & { element: string };
 
@@ -1911,7 +1973,8 @@ export function placedBoxes(input: unknown): Map<string, Box> {
  * del texto (`frames`), ojos, nariz o boca de una cara detectada; vacío si sirven. Un frame sin caras
  * solo deja las reglas de márgenes y tamaño.
  */
-export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, frames: FacesAt[] = []): string[] {
+export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zone: VideoZone, frames: FacesAt[] = []): string[] {
+  const { safe, captions } = zone;
   const problems: string[] = [];
   for (const { element, min } of elements) {
     const box = boxes.get(element);
@@ -1920,13 +1983,11 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
       continue;
     }
     const { x, y, w, h } = box;
-    if (x < SAFE_ZONE.left || x + w > SAFE_ZONE.right || y < SAFE_ZONE.top || y + h > SAFE_ZONE.bottom) {
-      problems.push(
-        `El rectángulo de \`${element}\` sale de la zona segura: x entre ${SAFE_ZONE.left} y ${SAFE_ZONE.right}, y entre ${SAFE_ZONE.top} y ${SAFE_ZONE.bottom}.`,
-      );
+    if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
+      problems.push(`El rectángulo de \`${element}\` sale de la zona segura: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
     }
-    if (y < CAPTION_BAND.bottom && y + h > CAPTION_BAND.top) {
-      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`);
+    if (y < captions.bottom && y + h > captions.top) {
+      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${captions.top}–${captions.bottom}).`);
     }
     if (w < min.w || h < min.h) {
       problems.push(`El rectángulo de \`${element}\` mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
@@ -1943,16 +2004,6 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, fr
   return problems;
 }
 
-/** Las zonas seguras de la story, en px del lienzo 1080×1920: lo que tapan arriba, abajo y a los lados los controles de la red. */
-export type StoryZone = { top: number; bottom: number; sides: number };
-
-/** Las zonas seguras de la story del sistema de video del perfil. */
-export const storyZone = (values: Values): StoryZone => ({
-  top: values.number('story.zona_segura.arriba'),
-  bottom: values.number('story.zona_segura.abajo'),
-  sides: values.number('story.zona_segura.lados'),
-});
-
 /** El tamaño mínimo del rectángulo del texto de una story de foto, para que se lea. */
 export const STORY_TEXT_MIN = { w: 400, h: 160 };
 
@@ -1960,14 +2011,12 @@ export const STORY_TEXT_MIN = { w: 400, h: 160 };
  * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
  * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
  */
-export function photoTextViolations(box: Box | undefined, zone: StoryZone, faces: Face[] = []): string[] {
+export function photoTextViolations(box: Box | undefined, safe: SafeZone, faces: Face[] = []): string[] {
   if (!box) return ['Falta el rectángulo del texto.'];
   const problems: string[] = [];
   const { x, y, w, h } = box;
-  const right = CANVAS.width - zone.sides;
-  const bottom = CANVAS.height - zone.bottom;
-  if (x < zone.sides || x + w > right || y < zone.top || y + h > bottom) {
-    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${zone.sides} y ${right}, y entre ${zone.top} y ${bottom}.`);
+  if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
+    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
   }
   if (w < STORY_TEXT_MIN.w || h < STORY_TEXT_MIN.h) {
     problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}.`);

@@ -28,7 +28,7 @@ import { templateMeta } from '../src/server/workspace.ts';
 import { compositionViolations } from '../src/server/domain.ts';
 import { compositionCharacterViolations, peepTags } from '../src/server/characters.ts';
 import { assembleCharacters } from '../src/server/peeps.ts';
-import { fixtureGuionRules, guiones, slide, transcript } from './support.ts';
+import { fixtureCaptionRules, fixtureGuionRules, guiones, slide, transcript } from './support.ts';
 
 /** El marco de squai y la skill del animador con que nace el workspace. */
 const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
@@ -144,7 +144,8 @@ test('la salida estándar conserva los fps del material entre 23 y 60, incluidas
   const video = template(VIDEO);
   const built = buildEdit(
     { duration: 20, words: transcript },
-    { trim: { start: 0, end: 15 }, fixes: [], emphasis: [], graphics: [] },
+    { trim: { start: 0, end: 15 }, fixes: [], graphics: [] },
+    fixtureCaptionRules(),
   );
   for (const [source, fps] of [
     ['23/1', '23/1'], ['30000/1001', '30000/1001'], ['25/1', '25/1'], ['60/1', '60/1'],
@@ -161,7 +162,8 @@ test('un video grabado se compone sobre su material con la edición', async () =
   const steps: string[] = [];
   const built = buildEdit(
     { duration: 20, words: transcript },
-    { trim: { start: 0.5, end: 15 }, fixes: [], emphasis: [], graphics: [] },
+    { trim: { start: 0.5, end: 15 }, fixes: [], graphics: [] },
+    fixtureCaptionRules(),
   );
   const assets = await render(
     animated,

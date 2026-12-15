@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
+import { type Beat, buildEdit, captionRules, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
 import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -182,7 +182,7 @@ const PLAYER = `
 })();`;
 
 const SAMPLE_WORDS =
-  'Así se ve un video grabado con subtítulos. Cada palabra aparece cuando se dice, y las claves se resaltan. Encima van gráficos, íconos y personajes.';
+  'Así se ve un video grabado con subtítulos. Cada palabra se enciende cuando se dice. Encima van gráficos, íconos y personajes.';
 
 /** La muestra del reel grabado: palabras de ejemplo, sus subtítulos y gráficos de la biblioteca de la plantilla. */
 function sampleFootage(engines: Engines, template: Template, service: string): Footage {
@@ -193,10 +193,10 @@ function sampleFootage(engines: Engines, template: Template, service: string): F
   }));
   const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
   const library = componentLibrary(template.html);
-  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], emphasis: [6, 17], graphics: library.sample };
-  const rules = graphicsRules(engines.workspace.values(SISTEMA_DE_VIDEO), service);
-  const graphics = graphicsData(library, rules, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
-  return { ...buildEdit(transcript, plan), start: 0, graphics };
+  const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], graphics: library.sample };
+  const values = engines.workspace.values(SISTEMA_DE_VIDEO);
+  const graphics = graphicsData(library, graphicsRules(values, service), timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
+  return { ...buildEdit(transcript, plan, captionRules(values)), start: 0, graphics };
 }
 
 const SAMPLE_SLIDES: Slide[] = [

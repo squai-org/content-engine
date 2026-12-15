@@ -125,7 +125,6 @@ test('la verificación cubre el plan de edición de un reel con video grabado', 
       script: 'Guion corregido.',
       trim: { start: 0.5, end: 15 },
       fixes: [],
-      emphasis: [4],
             cta_word: 'AGENTE',
   graphics: [{ kind: 'tag', text: 'Un [[agente]] te ahorra 8 horas', x: 540, y: 500, from: 0, to: 2 }],
     };

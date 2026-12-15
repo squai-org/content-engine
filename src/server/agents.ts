@@ -24,7 +24,8 @@ import {
   boxViolations,
   buildEdit,
   CANVAS,
-  CAPTION_BAND,
+  captionRules,
+  type CaptionRules,
   compositionViolations,
   conversionsSummary,
   designBrief,
@@ -85,7 +86,6 @@ import {
   slideViolations,
   rankedLine,
   type RegenerationTarget,
-  SAFE_ZONE,
   SLIDE_ALIGNS,
   profileDir,
   type Slide,
@@ -97,8 +97,9 @@ import {
   templateNeed,
   composesOnPhoto,
   photoTextViolations,
-  storyZone,
-  type StoryZone,
+  type SafeZone,
+  type VideoZone,
+  videoZone,
   STORY_TEXT_MIN,
   TEXT_TONES,
   type TextTone,
@@ -366,9 +367,8 @@ const EDIT_PROPERTIES = {
       additionalProperties: false,
     },
   },
-  emphasis: { type: 'array', items: INDEX },
 };
-const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'emphasis', 'graphics'];
+const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'graphics'];
 
 /** El plan del reel grabado: copy, corte, subtítulos y los gráficos con los tipos y campos de la biblioteca de componentes. */
 const editSchema = (library: ComponentLibrary, revising: boolean) => ({
@@ -812,15 +812,24 @@ function transcriptBrief(transcript: Transcript): string {
  * Con qué se planifica un reel grabado: la plantilla de video grabado del perfil dueño, su biblioteca de
  * componentes, las reglas de gráficos de su sistema de video y el catálogo de íconos y personajes del workspace.
  */
-type FootagePlanning = { template: Template; library: ComponentLibrary; rules: GraphicsRules; catalog: ReturnType<ProfileFiles['videoCatalog']> };
+type FootagePlanning = {
+  template: Template;
+  library: ComponentLibrary;
+  rules: GraphicsRules;
+  /** Las reglas de líneas de los subtítulos del perfil. */
+  captions: CaptionRules;
+  catalog: ReturnType<ProfileFiles['videoCatalog']>;
+};
 
 function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
   const profile = owner(ctx, item);
   const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
+  const values = profile.values(SISTEMA_DE_VIDEO);
   return {
     template,
     library: componentLibrary(template.html),
-    rules: graphicsRules(profile.values(SISTEMA_DE_VIDEO), item.service),
+    rules: graphicsRules(values, item.service),
+    captions: captionRules(values),
     catalog: profile.videoCatalog(),
   };
 }
@@ -1459,8 +1468,7 @@ const graphicsOnly = (annotations: Annotation[]): boolean =>
   annotations.length > 0 && annotations.every((annotation) => typeof annotation.target === 'number');
 
 /**
- * El plan anterior con solo los gráficos anotados tomados de la respuesta: el corte, las correcciones, el
- * resaltado, el guion, la palabra de CTA y los demás gráficos quedan como estaban. Si la respuesta omite un gráfico, se conserva el anterior.
+ * El plan anterior con solo los gráficos anotados tomados de la respuesta: el corte, las correcciones, el guion, la palabra de CTA y los demás gráficos quedan como estaban. Si la respuesta omite un gráfico, se conserva el anterior.
  */
 function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): EditProposal {
   const asked = new Set(item.annotations.map((annotation) => annotation.target));
@@ -1472,7 +1480,6 @@ function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): Ed
     ...output,
     trim: previous.trim,
     fixes: previous.fixes,
-    emphasis: previous.emphasis,
     graphics,
     script: item.spec?.script ?? output.script,
     cta_word: item.cta_word || output.cta_word,
@@ -1513,7 +1520,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
     : plan;
   const planning = footagePlanning(ctx, item, output.template ?? '');
-  const { template, library, rules } = planning;
+  const { template, library, rules, captions } = planning;
   // Las reglas, los SVG o la biblioteca pueden haber cambiado desde la preproducción.
   if (approved) {
     const problems = graphicsViolations(approved.graphics, library, rules, {
@@ -1539,7 +1546,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     return rendered(run, item, template, {
       service: item.service,
       footage: {
-        ...buildEdit(transcript, plan),
+        ...buildEdit(transcript, plan, captions),
         start: plan.trim.start,
         graphics: graphicsData(library, rules, timedGraphics(transcript, plan, library), read),
         path: mediaFolder(ctx.config).path(video),
@@ -1594,7 +1601,8 @@ const PLACEMENT_SCHEMA = {
 
 
 /** Las marcas de cada frame que miran la ubicación y el pase visual del reel grabado. */
-const FRAME_MARKS = `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${SAFE_ZONE.left}–${SAFE_ZONE.right}, y ${SAFE_ZONE.top}–${SAFE_ZONE.bottom}) y la franja de subtítulos marcada (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
+const frameMarks = ({ safe, captions }: VideoZone) =>
+  `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${safe.left}–${safe.right}, y ${safe.top}–${safe.bottom}) y la franja de subtítulos marcada (y ${captions.top}–${captions.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
 
 /** Los textos a ubicar con su tipo, su tamaño mínimo y sus frames; `extra` agrega líneas de cada texto antes de los frames. */
 function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (element: Placeable) => string[] = () => []): string {
@@ -1610,15 +1618,15 @@ function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (eleme
     .join('\n');
 }
 
-function placementPrompt(ctx: Context, agent: string, item: Item, elements: Placeable[], frames: MarkedFrame[]): string {
+function placementPrompt(ctx: Context, agent: string, item: Item, elements: Placeable[], frames: MarkedFrame[], zone: VideoZone): string {
   return [
     contextBrief(ctx, agent, item),
     'Ubica los textos de este reel grabado sobre el video. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). ${FRAME_MARKS}`,
+    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). ${frameMarks(zone)}`,
     `Textos:\n${elementList(elements, frames)}`,
     [
       'Para cada texto devuelve en `boxes` un rectángulo `{element, x, y, w, h}` en px del lienzo, libre en sus 3 frames:',
-      ...boxRules(item),
+      ...boxRules(item, zone),
     ].join('\n'),
     'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
     'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
@@ -1626,10 +1634,10 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
 }
 
 /** Las reglas de un rectángulo, las mismas al ubicar y al revisar el render; con «qué no tapar» si la pieza lo trae. */
-function boxRules(item: Item): string[] {
+function boxRules(item: Item, { safe, captions }: VideoZone): string[] {
   return [
-    `- Dentro de la zona segura: x ≥ ${SAFE_ZONE.left}, x + w ≤ ${SAFE_ZONE.right}, y ≥ ${SAFE_ZONE.top}, y + h ≤ ${SAFE_ZONE.bottom}.`,
-    `- Sin tocar la franja de subtítulos (y ${CAPTION_BAND.top}–${CAPTION_BAND.bottom}).`,
+    `- Dentro de la zona segura: x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
+    `- Sin tocar la franja de subtítulos (y ${captions.top}–${captions.bottom}).`,
     '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
     '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara, en ninguno de sus 3 frames.',
     '- Evita la caja de la cara; tócala solo si no hay espacio libre, y entonces prefiere frente o borde. Nunca quites un texto.',
@@ -1637,8 +1645,8 @@ function boxRules(item: Item): string[] {
   ].filter(Boolean);
 }
 
-/** El plan ubicado, sus textos y los frames del material que miró el paso de ubicación (con sus caras). */
-type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[] };
+/** El plan ubicado, sus textos, los frames del material que miró el paso de ubicación (con sus caras) y la zona con que se valida. */
+type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]; zone: VideoZone };
 
 /**
  * El paso de ubicación: el motor de footage saca 3 frames marcados por texto, el agente los mira y
@@ -1654,22 +1662,23 @@ async function placeTexts(run: Run, item: Item, video: string, transcript: Trans
     const width = Math.ceil(Number(graphic[sticker] ?? fields[sticker].fallback) * rules.sticker.factor);
     return { w: Math.max(box.w, width), h: Math.max(box.h, width) };
   });
-  if (!elements.length) return { plan, elements, frames: [] };
+  const { zone } = rules;
+  if (!elements.length) return { plan, elements, frames: [], zone };
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
   const pend = (reason: string): PlacedPlan => {
     pending(run, item, 'Ubicación pendiente', reason, '; los textos quedan en sus posiciones fijas');
-    return { plan: withBoxes(plan), elements, frames };
+    return { plan: withBoxes(plan), elements, frames, zone };
   };
   try {
     log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
-    frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), placementInstants(elements), folder, run.signal);
+    frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), placementInstants(elements), folder, zone, run.signal);
     const { answers, problems } = await askChecked<Placement>(run, {
-      prompt: placementPrompt(ctx, run.job.agent, item, elements, frames),
+      prompt: placementPrompt(ctx, run.job.agent, item, elements, frames, zone),
       schema: PLACEMENT_SCHEMA,
       dirs: [folder],
       failure: 'La ubicación incumple reglas',
-      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes), frames) : []),
+      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes), zone, frames) : []),
     });
     const output = answers[answers.length - 1];
     if (output?.seen !== true) return pend('el agente no pudo ver los frames');
@@ -1677,7 +1686,7 @@ async function placeTexts(run: Run, item: Item, video: string, transcript: Trans
     const detail = `${elements.length} textos ubicados según el video.${output.problems ? ` ${output.problems}` : ''}`;
     log(run, 'step', 'Ubicación', detail);
     ctx.store.addEvent(item.id, 'ubicacion', detail);
-    return { plan: withBoxes(plan, placedBoxes(output.boxes)), elements, frames };
+    return { plan: withBoxes(plan, placedBoxes(output.boxes)), elements, frames, zone };
   } catch (error) {
     if (run.signal?.aborted) throw error;
     ctx.log.error('ubicacion.error', `No se ubicaron los textos: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
@@ -1708,7 +1717,7 @@ const LOOK_ANSWER = [
   'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
 ].join('\n\n');
 
-function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements }: PlacedPlan, frames: MarkedFrame[]): string {
+function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements, zone }: PlacedPlan, frames: MarkedFrame[]): string {
   const current = planBoxes(plan);
   const box = (element: Placeable) => {
     const own = current.get(element.element);
@@ -1717,12 +1726,12 @@ function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elem
   return [
     contextBrief(ctx, agent, item),
     'Revisión visual del reel grabado ya renderizado. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${FRAME_MARKS}`,
+    `Mira con \`Read\` los 3 frames del render de cada texto (inicio, mitad y final de su tiempo en pantalla, en segundos del video final). ${frameMarks(zone)}`,
     `Textos:\n${elementList(elements, frames, box)}`,
     'Repasa sobre lo que ves el checklist del pase visual del reel grabado de tus skills.',
     [
       'Si algo falla, devuelve en `boxes` todos los rectángulos `{element, x, y, w, h}` corregidos, uno por texto; si todo está bien, deja `boxes` vacío. Solo cambias rectángulos: no cambias los textos ni los tiempos. Cada rectángulo:',
-      ...boxRules(item),
+      ...boxRules(item, zone),
     ].join('\n'),
     LOOK_ANSWER,
   ].filter(Boolean).join('\n\n');
@@ -1744,7 +1753,7 @@ async function footageLook(
   files: Files,
 ): Promise<{ assets: string[]; plan: EditPlan }> {
   const { ctx } = run;
-  const { plan, elements } = placement;
+  const { plan, elements, zone } = placement;
   const first = { assets: (await draw(plan)(files)).assets, plan };
   if (!elements.length) return first;
   return visualPass<FootageLook, typeof first>(run, item, first, {
@@ -1753,7 +1762,7 @@ async function footageLook(
       try {
         // Los textos en el tiempo del video final, que empieza en el corte.
         const instants = placementInstants(elements).map(({ element, at }) => ({ element, at: Math.round((at - plan.trim.start) * 100) / 100 }));
-        const frames = await ctx.media.frames(files.path(first.assets[0]), instants, folder, run.signal);
+        const frames = await ctx.media.frames(files.path(first.assets[0]), instants, folder, zone, run.signal);
         const faces = [...placement.frames, ...frames];
         return await askChecked<FootageLook>(run, {
           prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
@@ -1762,7 +1771,7 @@ async function footageLook(
           failure: 'La revisión visual incumple reglas',
           check: (answer) => {
             if (answer?.seen !== true || !Array.isArray(answer.boxes) || !answer.boxes.length) return [];
-            return boxViolations(elements, placedBoxes(answer.boxes), faces);
+            return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
           },
         });
       } finally {
@@ -1940,16 +1949,16 @@ function photoTextBox(input: unknown): Box | undefined {
   return [x, y, w, h].every(Number.isFinite) ? { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : undefined;
 }
 
-function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, frame: MarkedFrame, zone: StoryZone): string {
+function photoTextPrompt(ctx: Context, agent: string, item: Item, slide: Slide, frame: MarkedFrame, safe: SafeZone): string {
   const faces = frame.faces.length ? `${frame.faces.length} cara(s) detectada(s), con su caja en verde y sus puntos: ojos, nariz y boca en rojo.` : 'Sin caras detectadas.';
   return [
     contextBrief(ctx, agent, item),
     'Compón el texto de esta story de foto sobre la foto que subió la persona. Sigue el paso de la story de foto de la skill diseno-pieza: contraste, zonas seguras de la story y sin tapar rostros.',
-    `Mira con \`Read\` la foto como queda en la story: \`${frame.path}\`, un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada. ${faces} Las zonas sombreadas de esa imagen son las del reel: para la story valen solo las de abajo.`,
+    `Mira con \`Read\` la foto como queda en la story: \`${frame.path}\`, un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada. ${faces} La zona sombreada es la zona segura; la franja de subtítulos es del reel y no cuenta en la story.`,
     `Texto:\n${[slide.kicker && `- kicker: ${slide.kicker}`, `- title: ${slide.title}`, slide.body && `- body: ${slide.body}`].filter(Boolean).join('\n')}`,
     [
       'Devuelve en `box` el rectángulo `{x, y, w, h}` en px del lienzo donde va el texto, y en `tone` su tono: `claro` (texto blanco sobre panel oscuro) u `oscuro` (texto oscuro sobre panel claro), el que más contraste haga con esa zona de la foto. El rectángulo:',
-      `- Dentro de las zonas seguras de la story (lo de arriba y abajo lo tapan los controles de la red): x ≥ ${zone.sides}, x + w ≤ ${CANVAS.width - zone.sides}, y ≥ ${zone.top}, y + h ≤ ${CANVAS.height - zone.bottom}.`,
+      `- Dentro de las zonas seguras de la story (lo de arriba y abajo lo tapan los controles de la red): x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
       `- De al menos ${STORY_TEXT_MIN.w}×${STORY_TEXT_MIN.h}; más grande si el texto es largo y hay espacio.`,
       '- Sin contener ningún punto de ojos, nariz ni boca de ninguna cara; evita la caja de la cara y, si no hay espacio libre, prefiere frente o borde.',
       item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
@@ -1971,10 +1980,11 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
     const profile = owner(ctx, item);
     const photo = readBackdrop(mediaFolder(ctx.config).path(item.footage));
     const tokens = profile.tokens();
-    const zone = storyZone(profile.values(SISTEMA_DE_VIDEO));
+    const zone = videoZone(profile.values(SISTEMA_DE_VIDEO));
+    const { safe } = zone;
     const folder = join(ctx.config.dataDir, 'cache', 'story-foto', randomUUID());
     const fallback: Pick<Slide, 'box' | 'tone'> = {
-      box: { x: zone.sides, y: zone.top, w: CANVAS.width - 2 * zone.sides, h: Math.max(STORY_TEXT_MIN.h, 420) },
+      box: { x: safe.left, y: safe.top, w: safe.right - safe.left, h: Math.max(STORY_TEXT_MIN.h, 420) },
       tone: 'claro',
     };
     let placed = fallback;
@@ -1983,14 +1993,14 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
       await logged(run, 'render.error', 'No se preparó la foto de la story', () =>
         ctx.renderer([{ html: storyPhotoHtml(photo, tokens), width: CANVAS.width, height: CANVAS.height, path: base }]),
       );
-      const [frame] = await ctx.media.frames(base, [{ element: 'texto', at: 0 }], folder, run.signal);
+      const [frame] = await ctx.media.frames(base, [{ element: 'texto', at: 0 }], folder, zone, run.signal);
       try {
         const { answers, problems } = await askChecked<PhotoText>(run, {
-          prompt: photoTextPrompt(ctx, run.job.agent, item, slides[0], frame, zone),
+          prompt: photoTextPrompt(ctx, run.job.agent, item, slides[0], frame, safe),
           schema: PHOTO_TEXT_SCHEMA,
           dirs: [folder],
           failure: 'La ubicación del texto incumple reglas',
-          check: (answer) => (answer?.seen === true ? photoTextViolations(photoTextBox(answer.box), zone, frame.faces) : []),
+          check: (answer) => (answer?.seen === true ? photoTextViolations(photoTextBox(answer.box), safe, frame.faces) : []),
         });
         const output = answers[answers.length - 1];
         if (output?.seen !== true) pending(run, item, 'Ubicación pendiente', 'el agente no pudo ver la foto', '; el texto va arriba, en la zona segura');

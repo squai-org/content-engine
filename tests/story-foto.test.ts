@@ -120,7 +120,7 @@ test('la story de foto se preproduce sin plantilla ni música, espera la foto y 
   assert.deepEqual([rendered[1].width, rendered[1].height], [1080, 1920]);
   // El productor recibe las zonas seguras del sistema de video del perfil.
   assert.equal(placements.length, 1);
-  assert.match(placements[0].prompt, /x ≥ 60, x \+ w ≤ 1020, y ≥ 250, y \+ h ≤ 1580/);
+  assert.match(placements[0].prompt, /x ≥ 65, x \+ w ≤ 1015, y ≥ 250, y \+ h ≤ 1580/);
   assert.match(placements[0].prompt, /diseno-pieza/);
   assert.ok(ctx.store.listEvents(story.id).some((event) => event.kind === 'ubicacion'));
 });
@@ -180,7 +180,7 @@ test('si el productor no ve la foto, el texto va arriba en la zona segura y qued
   await ctx.queue.work();
   const produced = ctx.store.getItem(pre.id) as Item;
   assert.equal(produced.status, 'revision');
-  assert.deepEqual(produced.spec?.slides[0].box, { x: 60, y: 250, w: 960, h: 420 });
+  assert.deepEqual(produced.spec?.slides[0].box, { x: 65, y: 250, w: 950, h: 420 });
   assert.ok(ctx.store.listEvents(pre.id).some((event) => event.kind === 'aviso' && /Ubicación pendiente: el agente no pudo ver la foto/.test(event.detail)));
 });
 
@@ -215,27 +215,20 @@ test('la story de foto no exige plantilla: sin story.html se preproduce igual y 
   assert.equal(lifecycle.view(ctx, pre).missing_template, false);
 });
 
-test('la actualización 134 agrega las zonas seguras de la story y el paso nuevo de diseno-pieza, y se revierte', () => {
+test('la actualización 134 agrega el paso nuevo de diseno-pieza con la zona segura de Reels y Stories, y se revierte', () => {
   const { ctx } = setup(async () => null);
-  const video = join(ctx.workspace.root, 'bases/perfiles/squai/sistema-de-video.md');
   const skill = join(ctx.workspace.root, '.claude/skills/diseno-pieza/SKILL.md');
-  writeFileSync(video, readFileSync(video, 'utf8').replace(/^story\.zona_segura\..*\r?\n/gm, ''));
-  const before = { video: readFileSync(video, 'utf8'), skill: readFileSync(skill, 'utf8') };
-  assert.doesNotMatch(before.video, /story\.zona_segura/);
+  const before = readFileSync(skill, 'utf8');
 
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 134));
-  const after = readFileSync(video, 'utf8');
-  assert.match(after, /story\.zona_segura\.arriba: 250\n/);
-  assert.match(after, /story\.zona_segura\.abajo: 340\n/);
-  assert.match(after, /story\.zona_segura\.lados: 60\n/);
   const step = readFileSync(skill, 'utf8');
-  assert.ok(step.startsWith(before.skill.replace(/\r\n/g, '\n').trimEnd()));
+  assert.ok(step.startsWith(before.replace(/\r\n/g, '\n').trimEnd()));
   assert.match(step, /## Story de foto/);
   assert.match(step, /Contraste/);
-  assert.match(step, /story\.zona_segura\.arriba/);
+  assert.match(step, /`zona_segura\.arriba`/);
+  assert.doesNotMatch(step, /story\.zona_segura/);
   assert.match(step, /rostros/);
 
   revertWorkspaceUpdate(ctx, 134);
-  assert.equal(readFileSync(video, 'utf8'), before.video);
-  assert.equal(readFileSync(skill, 'utf8'), before.skill);
+  assert.equal(readFileSync(skill, 'utf8'), before);
 });
