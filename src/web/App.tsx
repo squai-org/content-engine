@@ -14,6 +14,7 @@ import { Review } from './views/Review.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
+import { SkillCatalog } from './views/SkillCatalog.tsx';
 import { Sounds } from './views/Sounds.tsx';
 import { Templates } from './views/Templates.tsx';
 
@@ -28,6 +29,7 @@ type View =
   | 'research'
   | 'templates'
   | 'skills'
+  | 'catalogo'
   | 'agents'
   | 'manifiesto'
   | 'redes'
@@ -59,6 +61,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
       { id: 'research', label: 'Research semanal', icon: 'doc', tone: 'blue' },
       { id: 'templates', label: 'Templates', icon: 'layout', tone: 'purple' },
       { id: 'skills', label: 'Skills', icon: 'sparkle', tone: 'yellow' },
+      { id: 'catalogo', label: 'Catálogo de skills', icon: 'layout', tone: 'green' },
       { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
       { id: 'manifiesto', label: 'Manifiesto de contexto', icon: 'doc', tone: 'indigo' },
       { id: 'redes', label: 'Reglas de las redes', icon: 'doc', tone: 'pink' },
@@ -311,6 +314,7 @@ export function App() {
           />
         )}
         {view === 'skills' && <Files kind="skills" title="Skills" extension="" profile={library} picker={picker} />}
+        {view === 'catalogo' && <SkillCatalog />}
         {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
         {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
         {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" initial={file} />}

@@ -2,6 +2,7 @@ import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, 
 
 export type {
   Allowed,
+  CatalogOption,
   AppView,
   Annotation,
   AnnotationTarget,
@@ -30,6 +31,7 @@ export type {
   MissingTemplate,
   Music,
   SoundLibrary,
+  SkillCatalogView,
   Performance,
   PerformanceDimension,
   PerformanceGroup,
