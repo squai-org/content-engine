@@ -15,9 +15,11 @@ import {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  hasVoice,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
+  takesVoice,
   isBusy,
   isVideo,
   isVideoFormat,
@@ -68,6 +70,8 @@ type Fields = {
   format: Format;
   /** El selector de la story: foto o video. */
   story_material: (typeof STORY_MATERIALS)[number];
+  /** El motion con voz en off o sin voz. */
+  voiceover: boolean;
   service: string;
   funnel: string;
   cta: string;
@@ -136,6 +140,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     pillar: item?.pillar ?? '',
     format: item?.format ?? 'post',
     story_material: item?.story_material ?? 'foto',
+    voiceover: item?.voiceover ?? false,
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
@@ -342,7 +347,7 @@ export function ItemModal({
 
   const sendFootage = (file: File) => {
     setUploading(true);
-    const kind = item && takesBackdrop(item) ? 'photo' : 'footage';
+    const kind = item && takesBackdrop(item) ? 'photo' : item && takesVoice(item) ? 'voice' : 'footage';
     run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
   };
 
@@ -527,7 +532,9 @@ export function ItemModal({
               ) : item && missingMaterial(item) ? (
                 takesBackdrop(item)
                   ? 'Revisa el texto, el mensaje, el copy y los campos. Al aprobar, la story quedará esperando tu foto.'
-                  : `Revisa el guion, el mensaje, el copy y los campos. Al aprobar, ${item.format === 'story' ? 'la story' : 'el reel'} quedará esperando tu grabación.`
+                  : takesVoice(item)
+                    ? 'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el motion quedará esperando tu voz en off leyendo el guion.'
+                    : `Revisa el guion, el mensaje, el copy y los campos. Al aprobar, ${item.format === 'story' ? 'la story' : 'el reel'} quedará esperando tu grabación.`
               ) : (
                 'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
               )}
@@ -687,6 +694,19 @@ export function ItemModal({
                 </select>
               </label>
             )}
+            {fields.format === 'motion' && (
+              <label className="row">
+                <span>Voz en off</span>
+                <select
+                  value={fields.voiceover ? 'si' : 'no'}
+                  disabled={can ? !can.format : false}
+                  onChange={(event) => set('voiceover', event.target.value === 'si')}
+                >
+                  <option value="no">Sin voz: texto en pantalla, música y efectos</option>
+                  <option value="si">Con voz: grabas tu voz leyendo el guion</option>
+                </select>
+              </label>
+            )}
             <div className="row">
               <span title={`Hora de ${timezone}`}>Fecha</span>
               <input
@@ -736,7 +756,13 @@ export function ItemModal({
               <input
                 ref={footageInput}
                 type="file"
-                accept={takesBackdrop(item) ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp' : '.mp4,.mov,.m4v,.webm,video/*'}
+                accept={
+                  takesBackdrop(item)
+                    ? '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp'
+                    : takesVoice(item)
+                      ? '.mp3,.wav,.m4a,.ogg,.aac,.flac,audio/*'
+                      : '.mp4,.mov,.m4v,.webm,video/*'
+                }
                 hidden
                 onChange={(event) => {
                   const file = event.target.files?.[0];
@@ -752,20 +778,28 @@ export function ItemModal({
                 />
               ) : (
                 <span className="nav-icon big" style={{ '--tone': 'var(--purple)' } as React.CSSProperties}>
-                  <Icon name={takesBackdrop(item) ? 'image' : 'video'} size={18} />
+                  <Icon name={takesBackdrop(item) ? 'image' : takesVoice(item) ? 'play' : 'video'} size={18} />
                 </span>
               )}
               <span className="list-main">
                 <b>
                   {takesBackdrop(item)
                     ? item.format === 'story' ? 'Foto de la story' : 'Foto de fondo'
-                    : hasRecordedVideo(item)
-                      ? 'Video grabado cargado'
-                      : 'Video grabado'}
+                    : takesVoice(item)
+                      ? hasVoice(item) ? 'Voz en off cargada' : 'Voz en off'
+                      : hasRecordedVideo(item)
+                        ? 'Video grabado cargado'
+                        : 'Video grabado'}
                 </b>
                 <span className="muted">
                   {uploading
                     ? 'Subiendo. No cierres esta ventana.'
+                    : takesVoice(item)
+                      ? hasVoice(item)
+                        ? 'Se nivela el volumen, se limpia el ruido y se transcribe: el motion sigue los tiempos de tu voz.'
+                        : status === 'esperando-material'
+                          ? 'Sube tu voz leyendo el guion (mp3, wav, m4a, ogg, aac o flac, hasta 50 MB). La producción empezará automáticamente.'
+                          : 'El motion con voz requiere tu voz en off leyendo el guion. Puedes aprobar el guion antes de subirla.'
                     : item.format === 'story' && takesBackdrop(item)
                       ? hasBackdrop(item)
                         ? 'El productor pone el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla.'
@@ -789,7 +823,9 @@ export function ItemModal({
                 onClick={() => footageInput.current?.click()}
               >
                 <Icon name="upload" size={14} />
-                {hasBackdrop(item) || hasRecordedVideo(item) ? 'Cambiar' : takesBackdrop(item) ? 'Subir foto' : 'Subir video'}
+                {hasBackdrop(item) || hasRecordedVideo(item) || hasVoice(item)
+                  ? 'Cambiar'
+                  : takesBackdrop(item) ? 'Subir foto' : takesVoice(item) ? 'Subir voz' : 'Subir video'}
               </button>
             </div>
           )}

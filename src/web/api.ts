@@ -64,9 +64,11 @@ export {
   guionText,
   hasBackdrop,
   hasRecordedVideo,
+  hasVoice,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
+  takesVoice,
   inGrid,
   interactionsOf,
   isVideo,
@@ -200,7 +202,7 @@ export async function uploadMusic(file: File, itemId?: string): Promise<void> {
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */
-export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo'): Promise<ItemView> {
+export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo' | 'voice'): Promise<ItemView> {
   const response = await fetch(
     `/api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },

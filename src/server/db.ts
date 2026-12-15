@@ -251,6 +251,7 @@ const ITEM_COLUMNS = [
   'iteration',
   'footage',
   'story_material',
+  'voiceover',
   'keep_visible',
   'approved_at',
   'target_seconds',
@@ -267,6 +268,7 @@ function toItem(row: Row): Item {
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
     music_options: JSON.parse(row.music_options as string) as string[],
+    voiceover: row.voiceover === 1,
   };
 }
 
@@ -396,6 +398,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
   // El selector de la story: foto o video. Las stories de antes quedan como story de foto.
   addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
+  // La voz en off del motion: los motion de antes quedan sin voz.
+  addColumn(db, 'items', 'voiceover', 'INTEGER NOT NULL DEFAULT 0');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -531,8 +535,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -548,6 +552,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.scheduled_at ?? null,
         input.target_seconds ?? null,
         input.story_material ?? 'foto',
+        input.voiceover ? 1 : 0,
         at,
         at,
       );
@@ -617,6 +622,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
         else if (column === 'assets' || column === 'annotations' || column === 'music_options') params.push(JSON.stringify(value));
+        else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);
       }
       sets.push('updated_at = ?');

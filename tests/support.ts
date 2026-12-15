@@ -187,7 +187,13 @@ export const standardVideo = {
 export function setup(
   executor: Executor,
   env: Record<string, string> = {},
-  ports: { photos?: Photos; compose?: Composer; frames?: MediaTools['frames'] } = {},
+  ports: {
+    photos?: Photos;
+    compose?: Composer;
+    frames?: MediaTools['frames'];
+    voice?: MediaTools['normalizeVoice'];
+    transcribe?: MediaTools['transcribe'];
+  } = {},
 ) {
   let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
@@ -255,7 +261,9 @@ export function setup(
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',
       normalize: async () => 20,
-      transcribe: async () => transcript,
+      // La voz en off normalizada dura lo que su transcripción, más un respiro al final.
+      normalizeVoice: ports.voice ?? (async () => 16),
+      transcribe: ports.transcribe ?? (async () => transcript),
       // Los frames marcados, donde el motor los dejaría, sin caras.
       frames:
         ports.frames ??

@@ -173,6 +173,8 @@ export type Item = {
   footage: string;
   /** El material de una story: la foto que sube la persona o su video grabado (el selector de la story). */
   story_material: StoryMaterial;
+  /** El motion con voz en off: la persona graba su voz leyendo el guion y el video sigue sus tiempos. */
+  voiceover: boolean;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
   created_at: string;
@@ -184,7 +186,7 @@ export const STORY_MATERIALS = ['foto', 'video'] as const;
 export type StoryMaterial = (typeof STORY_MATERIALS)[number];
 export const isStoryMaterial = (value: unknown): value is StoryMaterial => STORY_MATERIALS.includes(value as StoryMaterial);
 
-type MaterialOf = Pick<Item, 'format' | 'footage'> & Partial<Pick<Item, 'story_material'>>;
+type MaterialOf = Pick<Item, 'format' | 'footage'> & Partial<Pick<Item, 'story_material' | 'voiceover'>>;
 
 /**
  * El selector de la story, único para la de foto y la de video: qué material lleva; null si no es story. Sin
@@ -198,6 +200,9 @@ export const storyMaterial = (item: MaterialOf): StoryMaterial | null =>
  * distingue por el archivo y no por el formato: al cambiar el formato el material queda en la pieza.
  */
 const isBackdropFile = (asset: string): boolean => /\.(?:jpe?g|png|webp)$/i.test(asset);
+
+/** La voz en off es un archivo de audio: un video o una foto que quedaron de otro formato no cuentan como voz. */
+const isAudioFile = (asset: string): boolean => /\.(?:mp3|wav|m4a|ogg|aac|flac)$/i.test(asset);
 
 /** Los formatos que admiten una foto de fondo subida por la persona: el post y la story de foto. */
 export const takesBackdrop = (item: MaterialOf): boolean => item.format === 'post' || storyMaterial(item) === 'foto';
@@ -231,18 +236,27 @@ export const producedAs = (item: MaterialOf): Format => (recordsVideo(item) ? 'r
 
 /** Un reel o una story de video con su video grabado ya subido: se edita sobre ese video. */
 export const hasRecordedVideo = (item: MaterialOf): boolean =>
-  recordsVideo(item) && !!item.footage && !isBackdropFile(item.footage);
+  recordsVideo(item) && !!item.footage && !isBackdropFile(item.footage) && !isAudioFile(item.footage);
 
-/** El material que la persona aporta a la pieza: el video grabado del reel o la foto de la story. */
-export type MaterialNeed = 'video' | 'foto';
+/**
+ * El motion con voz en off: la persona graba su voz leyendo el guion por beats y el animador sigue sus tiempos. Sin
+ * voz, el motion va con texto en pantalla, música y efectos. Sigue siendo motion: no se vuelve reel.
+ */
+export const takesVoice = (item: MaterialOf): boolean => item.format === 'motion' && item.voiceover === true;
+
+/** Un motion con voz con su voz en off ya subida. */
+export const hasVoice = (item: MaterialOf): boolean => takesVoice(item) && isAudioFile(item.footage);
+
+/** El material que la persona aporta a la pieza: el video grabado del reel, la foto de la story o la voz del motion. */
+export type MaterialNeed = 'video' | 'foto' | 'voz';
 
 /**
  * El material que necesita la pieza, o null si se produce sin material de la persona. Es la única fuente de esa
- * decisión: el reel y la story de video se graban; la story de foto lleva la foto de la persona; el motion, el
- * post, el carrusel y el texto no esperan material.
+ * decisión: el reel y la story de video se graban; la story de foto lleva la foto de la persona; el motion con voz,
+ * la voz en off; el motion sin voz, el post, el carrusel y el texto no esperan material.
  */
 export const materialNeed = (item: MaterialOf): MaterialNeed | null =>
-  recordsVideo(item) ? 'video' : composesOnPhoto(item) ? 'foto' : null;
+  recordsVideo(item) ? 'video' : composesOnPhoto(item) ? 'foto' : takesVoice(item) ? 'voz' : null;
 
 /** Los formatos que se producen sobre ese material de la persona: una pieza que nace de él toma uno de estos. */
 export const formatsFor = (need: MaterialNeed): Format[] =>
@@ -254,7 +268,7 @@ export const formatsFor = (need: MaterialNeed): Format[] =>
  */
 export const missingMaterial = (item: MaterialOf): boolean => {
   const need = materialNeed(item);
-  return need === 'video' ? !hasRecordedVideo(item) : need === 'foto' ? !hasBackdrop(item) : false;
+  return need === 'video' ? !hasRecordedVideo(item) : need === 'foto' ? !hasBackdrop(item) : need === 'voz' ? !hasVoice(item) : false;
 };
 
 /** La clave del rango de duración del formato de video de la pieza en el sistema de video; null si no es de video. */
@@ -1126,6 +1140,8 @@ export type NewItem = {
   keep_visible: string;
   /** El selector de la story: foto (sin elegir) o video. */
   story_material: StoryMaterial;
+  /** El motion con voz en off (sin elegir, sin voz). */
+  voiceover: boolean;
 };
 
 export type NewItemResult =
@@ -1172,6 +1188,7 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
       first_comment: text('first_comment'),
       keep_visible: text('keep_visible').trim(),
       story_material: isStoryMaterial(raw.story_material) ? raw.story_material : 'foto',
+      voiceover: raw.voiceover === true,
     },
   };
 }
@@ -1624,10 +1641,34 @@ const tenths = (value: number) => Math.round(value * 10) / 10;
  * su propio mínimo.
  */
 export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>, rules: GuionRules): number {
-  const words = wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
+  const words = spokenWords(beat);
   const reading = Math.max(rules.minBeatSeconds, rules.entrySeconds + words / rules.wordsPerSecond);
   const seconds = reading + (beat.role === MECHANISM || beat.characters.length ? rules.extraSeconds : 0);
   return tenths(beat.role === CLOSING ? Math.max(rules.minClosingSeconds, seconds) : seconds);
+}
+
+/** Las palabras que se dicen en el beat: su texto y, en el cierre, la llamada a la acción y la palabra de CTA. */
+const spokenWords = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): number =>
+  wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
+
+/**
+ * Los beats del guion con los tiempos reales de la voz en off que los lee. Cada beat empieza en la palabra de la
+ * voz que corresponde a su lugar en el guion, contado en palabras dichas; el primero, al inicio. La voz define la
+ * duración: el último termina cuando ella, redondeado hacia arriba a la décima para no cortarla. La voz trae al
+ * menos una palabra.
+ */
+export function voicedBeats(beats: Beat[], voice: Transcript): Beat[] {
+  const total = beats.reduce((sum, beat) => sum + spokenWords(beat), 0);
+  const end = Math.ceil(voice.duration * 10) / 10;
+  const { words } = voice;
+  const at = (share: number) => words[Math.min(words.length - 1, Math.round(share * words.length))].start;
+  let said = 0;
+  const starts = beats.map((beat, index) => {
+    const start = index === 0 ? 0 : Math.min(end, tenths(at(said / Math.max(1, total))));
+    said += spokenWords(beat);
+    return start;
+  });
+  return beats.map((beat, index) => ({ ...beat, seconds: tenths((starts[index + 1] ?? end) - starts[index]) }));
 }
 
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');

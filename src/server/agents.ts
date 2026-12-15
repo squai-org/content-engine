@@ -85,6 +85,8 @@ import {
   FinalError,
   hasRecordedVideo,
   recordsVideo,
+  takesVoice,
+  voicedBeats,
   producedAs,
   highlightViolations,
   visualEmojiViolations,
@@ -408,6 +410,7 @@ const PLAN_SCHEMA = {
           scheduled_at: { type: 'string' },
           channels: { type: 'array', items: { type: 'string' } },
           target_seconds: { type: ['number', 'null'] },
+          voiceover: { type: 'boolean' },
         },
         required: [
           'title',
@@ -666,6 +669,9 @@ function guionCharacterBrief(ctx: PromptContext, item: Item): string {
   if (!animatesGuion(item)) return '';
   return [
     guionTimingBrief(guionRulesOf(ctx, item)),
+    takesVoice(item)
+      ? 'Voz en off: la persona graba su voz leyendo el texto de cada beat y, en el cierre, el cta. Escríbelo para decirse en voz alta; la voz grabada define la duración final.'
+      : '',
     'En characters usa identificadores del catálogo o deja la lista vacía. Alterna personas humanas con ambos ojos visibles. Catálogo: ' + owner(ctx, item).videoCatalog().characters.join(', '),
   ].join('\n\n');
 }
@@ -1032,6 +1038,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     ...taxonomyBrief(ctx, taxonomy, files),
     `Formatos: ${formatsBrief(plannableFormats(files))}.`,
     durationBrief(files),
+    plannableFormats(files).includes('motion') ? VOICEOVER_BRIEF : '',
     `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     plannableChannelsBrief(target),
@@ -1075,6 +1082,10 @@ function durationBrief(files: ProfileFiles): string {
   if (!ranges.length) return '';
   return `En target_seconds de cada pieza de video propone su duración objetivo en segundos: ${ranges.join('; ')}. En los demás formatos, null.`;
 }
+
+/** Lo que el planner decide del motion: si lo narra la voz en off de la persona o va solo con texto en pantalla. */
+const VOICEOVER_BRIEF =
+  'En voiceover de cada motion propone true si conviene narrarlo con la voz en off de la persona (ella graba su voz leyendo el guion) o false si va solo con texto en pantalla, música y efectos. En los demás formatos, false.';
 
 /** La duración objetivo que propuso el planner, llevada al rango del formato; null si la pieza no es de video. */
 function plannedSeconds(files: ProfileFiles, item: Pick<Item, 'format' | 'footage'>, proposed: unknown): number | null {
@@ -1482,6 +1493,26 @@ async function prepareFootage(run: Run, item: Item): Promise<{ video: string; tr
   });
   if (!transcript.words.length) throw new Error('No se detectó voz en el video. Los subtítulos necesitan audio hablado.');
   return { video, transcript };
+}
+
+/** La voz en off del motion, nivelada y transcrita palabra por palabra: sus tiempos mandan sobre los beats. */
+async function prepareVoice(run: Run, item: Item): Promise<Voice> {
+  const { ctx } = run;
+  const media = mediaFolder(ctx.config);
+  const voice = await lifecycle.normalizeVoice(ctx, item, (source, target) => {
+    log(run, 'step', 'Preparando la voz en off', 'Volumen nivelado y reducción de ruido leve.');
+    return logged(run, 'normalizar.error', 'No se preparó la voz en off', () => ctx.media.normalizeVoice(source, target, run.signal));
+  });
+  const transcript = await media.transcript(item.id, async (path) => {
+    log(run, 'step', 'Transcribiendo la voz en off', 'Whisper local, palabra por palabra.');
+    const words = await logged(run, 'transcripcion.error', 'No se transcribió la voz en off', () =>
+      ctx.media.transcribe(path, run.signal),
+    );
+    log(run, 'step', 'Transcripción lista', `${words.length} palabras`);
+    return words;
+  }, voice);
+  if (!transcript.words.length) throw new Error('No se detectó voz en la voz en off. Sube un audio con la lectura del guion.');
+  return { path: media.path(voice), transcript };
 }
 
 /** Si todas las anotaciones apuntan a gráficos del plan por número: entonces solo esos gráficos se rehacen. */
@@ -1938,11 +1969,13 @@ function rendered(run: Run, item: Item, template: Template, content: Content): (
  */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
-  const { guion } = proposal;
-  const template = !composesOnPhoto(item) && (proposal.slides.length || guion?.beats.length)
+  const template = !composesOnPhoto(item) && (proposal.slides.length || proposal.guion?.beats.length)
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
   const ctaWord = wordFor(ctx, item, proposal);
+  // Con voz en off, cada beat dura lo que la voz tarda en decirlo.
+  const voice = proposal.guion && template && rerender && takesVoice(item) ? await prepareVoice(run, item) : undefined;
+  const guion = voice && proposal.guion ? { ...proposal.guion, beats: voicedBeats(proposal.guion.beats, voice.transcript) } : proposal.guion;
   // El render puede cambiar la versión (la composición del animador, la de la foto del pase visual): se guarda como quedó.
   const spec: Spec = {
     template: template?.name ?? '',
@@ -1952,7 +1985,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
   };
-  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, planning: {
+  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: {
     ...footagePlanning(ctx, item), ...rotation(item, ctx.store.listItems(), owner(ctx, item).values(SISTEMA_DE_VIDEO)),
   } } : null;
   const draw = template && rerender
@@ -2091,8 +2124,11 @@ const ANIMATOR = 'animador';
 /** Lo que responde el animador al escribir la composición. */
 type CompositionAnswer = { composition: string };
 
-/** Un reel animado que el animador compone y el servidor renderiza: la pieza, su marco, los beats del guion y la palabra de CTA. */
-type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: MotionPlanning };
+/** La voz en off de un motion lista para mezclar: el archivo nivelado y su transcripción con tiempos por palabra. */
+type Voice = { path: string; transcript: Transcript };
+
+/** Un reel animado que el animador compone y el servidor renderiza; con voz en off, sus beats ya siguen la voz. */
+type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: MotionPlanning; voice?: Voice };
 
 /** El render de un reel animado junto con la composición con que se hizo. */
 type ComposedReel = Rendered & { composition: string };
@@ -2120,7 +2156,10 @@ async function renderReel(reel: ReelJob, composition: string, files: Files): Pro
   const { planning, run, item } = reel;
   const { elements } = motionPlan(composition, reelData(reel), planning);
   const graphics = graphicsData(planning.library, planning.rules, elements, owner(run.ctx, item).videoAsset);
-  const content = { service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements) };
+  const content = {
+    service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements),
+    ...(reel.voice ? { voice: { path: reel.voice.path, words: reel.voice.transcript.words } } : {}),
+  };
   return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
 }
 
@@ -2157,6 +2196,16 @@ function adjustmentBrief(item: Item): string {
   ].join('\n\n');
 }
 
+/** Con voz en off, el animador sincroniza las ideas clave con lo que dice la voz, palabra por palabra. */
+function voiceBrief(voice?: Voice): string {
+  if (!voice) return '';
+  return [
+    'Voz en off: la persona leyó el guion con su voz y la voz define la duración; cada beat ya empieza en el segundo real en que la voz lo dice.',
+    'El texto en pantalla son las ideas clave sincronizadas con la voz, no la transcripción literal: muéstralas cuando la voz las dice.',
+    `Palabras de la voz con el segundo en que empiezan: ${voice.transcript.words.map((word) => `${word.text} ${word.start}`).join(' · ')}`,
+  ].join('\n');
+}
+
 function animatePrompt(reel: ReelJob, correction?: Correction): string {
   const { item, run: { ctx }, planning: { library, rules, catalog, effects } } = reel;
   const data = reelData(reel);
@@ -2165,6 +2214,7 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
     'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
+    voiceBrief(reel.voice),
     graphicsBrief(library, rules, catalog, true),
     'Personajes de al menos ' + reel.planning.height + ' px. El primero en pantalla es protagonista. Evita los de las últimas ' + reel.planning.window + ' piezas: ' + reel.planning.recent.join(', '),
     'Fondo de marca. Compón el cierre con lockup. Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',

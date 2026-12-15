@@ -46,7 +46,7 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import { AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, renderSample, sampleTemplate } from './rendering.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
@@ -499,6 +499,7 @@ export function createApp(ctx: Context): Hono {
     }
     if (isFormat(body.format)) patch.format = body.format;
     if (isStoryMaterial(body.story_material)) patch.story_material = body.story_material;
+    if (typeof body.voiceover === 'boolean') patch.voiceover = body.voiceover;
     // notes es la anotación libre de antes: llega como una anotación general.
     const annotations = 'annotations' in body ? body.annotations : body.notes;
     if (annotations !== undefined) {
@@ -571,6 +572,19 @@ export function createApp(ctx: Context): Hono {
     const id = c.req.param('id');
     const updated = await lifecycle.replaceFootage(ctx, id, () =>
       media.saveFootage(id, extension, body as import('node:stream/web').ReadableStream),
+    );
+    return c.json(lifecycle.view(ctx, updated));
+  });
+
+  app.post('/api/items/:id/voice', async (c) => {
+    const extension = extname(c.req.query('name') ?? '').toLowerCase();
+    const body = c.req.raw.body;
+    if (!AUDIO_EXTENSIONS.includes(extension) || !body) {
+      return c.json({ error: `Formatos permitidos: ${AUDIO_EXTENSIONS.join(', ')}.` }, 400);
+    }
+    const id = c.req.param('id');
+    const updated = await lifecycle.replaceVoice(ctx, id, () =>
+      media.saveVoice(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
   });

@@ -60,6 +60,7 @@ import {
   takesBackdrop,
   recordsVideo,
   storyMaterial,
+  takesVoice,
 } from './domain.ts';
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
@@ -178,7 +179,7 @@ function queueRun(
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
   if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
-    throw new LifecycleError(`La pieza espera su material: sube ${materialNeed(item) === 'foto' ? 'la foto' : 'el video'} para producirla.`, 409);
+    throw new LifecycleError(`La pieza espera su material: sube ${MATERIAL_NAME[materialNeed(item) as MaterialNeed]} para producirla.`, 409);
   }
   const job = ctx.store.enqueue(action, agent, item.id, target);
   if (job) enter(ctx, item, runningStatus(action, item));
@@ -193,7 +194,9 @@ export function create(ctx: Context, input: ItemSeed, channels?: ChannelKey[]): 
 }
 
 /** Lo que queda en el historial al llegar el material de la persona. */
-const MATERIAL_EVENT: Record<MaterialNeed, string> = { video: 'Video grabado subido', foto: 'Foto subida' };
+const MATERIAL_EVENT: Record<MaterialNeed, string> = { video: 'Video grabado subido', foto: 'Foto subida', voz: 'Voz en off subida' };
+/** El material como se le pide a la persona. */
+const MATERIAL_NAME: Record<MaterialNeed, string> = { video: 'el video', foto: 'la foto', voz: 'la voz en off' };
 
 /**
  * Crea a nombre del perfil una pieza desde el material de la persona (un video grabado o una foto), sin título:
@@ -234,7 +237,7 @@ export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signa
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec, music_options: plan.music });
   saveCopies(ctx, item.id, plan.copies);
-  const from = materialNeed(item) === 'foto' ? 'la foto' : 'el video';
+  const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
   ctx.store.addEvent(item.id, 'planner', `Título, ${plan.spec.slides.length ? 'texto' : 'guion'}, copy, campos y fecha completados desde ${from}`);
   return saved;
 }
@@ -454,7 +457,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (key === 'format' && can.content && !can.format) {
       throw new LifecycleError('La pieza ya tiene una versión; el formato no cambia.', 409);
     }
-    const editable = { scheduled_at: can.date, format: can.format, story_material: can.format, conversions: can.conversions }[key as string] ?? can.content;
+    const editable = { scheduled_at: can.date, format: can.format, story_material: can.format, voiceover: can.format, conversions: can.conversions }[key as string] ?? can.content;
     if (!editable) {
       throw new LifecycleError(`La pieza está en ${item.status}; no se puede editar ${key}.`, 409);
     }
@@ -531,7 +534,7 @@ export function allowed(item: Item, working = false): Allowed {
     content,
     format: content && item.iteration === 0,
     date: !DATE_LOCKED.includes(item.status),
-    footage: (recordsVideo(item) || takesBackdrop(item)) && !DATE_LOCKED.includes(item.status),
+    footage: (recordsVideo(item) || takesBackdrop(item) || takesVoice(item)) && !DATE_LOCKED.includes(item.status),
     regenerate: canRegenerate(item),
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
@@ -1017,32 +1020,71 @@ export async function recordVersion(
  * primera vez: después la pieza ya apunta al video normalizado y el original se descarta. El video se usa
  * entero: si dura fuera del rango del perfil, la pieza avisa; solo los límites de cada red lo bloquean.
  */
-export async function normalizeFootage(
+export function normalizeFootage(
   ctx: Context,
   item: Item,
   normalize: (source: string, target: string) => Promise<number>,
 ): Promise<string> {
-  const media = mediaFolder(ctx.config);
-  const video = media.footage(item.id);
-  if (item.footage === video) return video;
-  const seconds = await media.normalizeFootage(item.id, item.footage, normalize);
-  ctx.store.updateItem(item.id, { footage: video });
-  const range = exceededRange(ctx, item, seconds);
-  if (range) {
-    ctx.store.addEvent(
-      item.id,
-      'aviso',
-      `El video dura ${decimal(Math.round(seconds * 10) / 10)} s, fuera del rango de ${decimal(range.min)} a ${decimal(range.max)} s ${storyMaterial(item) ? 'de la story de video' : `del ${item.format}`}: se usa entero.`,
-    );
-  }
-  media.discard(item.footage);
-  return video;
+  const of = storyMaterial(item) ? 'de la story de video' : `del ${item.format}`;
+  return normalizeMaterial(ctx, item, mediaFolder(ctx.config).footage(item.id), normalize, (duration, range) =>
+    `El video dura ${duration}, fuera del rango de ${range} ${of}: se usa entero.`);
 }
 
-export async function replaceFootage(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+/**
+ * Deja la voz en off de un motion nivelada y limpia, y devuelve su asset; como el video grabado, solo la primera
+ * vez. La voz define la duración del motion: si sale del rango del perfil, la pieza avisa pero no se corta.
+ */
+export function normalizeVoice(
+  ctx: Context,
+  item: Item,
+  normalize: (source: string, target: string) => Promise<number>,
+): Promise<string> {
+  return normalizeMaterial(ctx, item, mediaFolder(ctx.config).voice(item.id), normalize, (duration, range) =>
+    `La voz en off dura ${duration}, fuera del rango de ${range} del ${item.format}: se usa entera.`);
+}
+
+/** Normaliza el material grabado de la pieza en `target` y avisa con `warning` si dura fuera del rango de su formato. */
+async function normalizeMaterial(
+  ctx: Context,
+  item: Item,
+  target: string,
+  normalize: (source: string, target: string) => Promise<number>,
+  warning: (duration: string, range: string) => string,
+): Promise<string> {
+  if (item.footage === target) return target;
+  const media = mediaFolder(ctx.config);
+  const seconds = await media.normalizeFootage(item.id, item.footage, normalize, target);
+  ctx.store.updateItem(item.id, { footage: target });
+  const range = exceededRange(ctx, item, seconds);
+  if (range) {
+    ctx.store.addEvent(item.id, 'aviso', warning(`${decimal(Math.round(seconds * 10) / 10)} s`, `${decimal(range.min)} a ${decimal(range.max)} s`));
+  }
+  media.discard(item.footage);
+  return target;
+}
+
+/** Guarda el video grabado de un reel o una story de video y, si la pieza lo esperaba, la produce. */
+export function replaceFootage(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+  return replaceRecording(ctx, id, 'video', write);
+}
+
+/**
+ * Guarda la voz en off de un motion con voz. Si la pieza aprobada la esperaba (o ya tiene una versión) se produce
+ * con ella; antes de aprobar solo se guarda: el guion que leyó la persona no se vuelve a escribir.
+ */
+export function replaceVoice(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
+  return replaceRecording(ctx, id, 'voz', write);
+}
+
+const RECORDING_REFUSAL: Record<'video' | 'voz', string> = {
+  video: 'Solo un reel o una story de video admiten video grabado.',
+  voz: 'Solo un motion con voz admite voz en off.',
+};
+
+async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (!recordsVideo(item)) throw new LifecycleError('Solo un reel o una story de video admiten video grabado.', 400);
+  if (materialNeed(item) !== need) throw new LifecycleError(RECORDING_REFUSAL[need], 400);
   if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
   const active = ctx.store.latestJob(id);
   if (active) await ctx.queue.cancel(active.id);
@@ -1050,10 +1092,11 @@ export async function replaceFootage(ctx: Context, id: string, write: () => Prom
   // El plan de edición de la preproducción era del video anterior: se escribe de nuevo sobre el nuevo.
   const spec = item.iteration === 0 && item.spec?.edit ? { ...item.spec, edit: undefined } : item.spec;
   ctx.store.updateItem(id, { footage, spec });
-  ctx.store.addEvent(id, 'material', 'Video grabado subido');
+  ctx.store.addEvent(id, 'material', MATERIAL_EVENT[need]);
   // Con el material que esperaba, la pieza aprobada pasa a producirse sola.
   const current = ctx.store.getItem(id);
-  if (current && (RUNNABLE_FROM.produce.includes(current.status) || current.status === 'esperando-material')) {
+  const runnable = current && RUNNABLE_FROM.produce.includes(current.status) && (need === 'video' || !preproducing(current));
+  if (current && (runnable || current.status === 'esperando-material')) {
     tryQueueRun(ctx, 'produce', current);
   }
   return ctx.store.getItem(id) as Item;

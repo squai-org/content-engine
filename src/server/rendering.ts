@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, captionRules, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
+import { type Beat, buildEdit, type Word, captionRules, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
 import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -31,8 +31,17 @@ export type Template = TemplateInfo & { html: string };
  * de componentes y, al producir, su archivo.
  */
 export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
-/** Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. */
-export type AnimatedReel = { beats: Beat[]; graphics?: GraphicsData; composition: string; cta_word: string };
+/**
+ * Un reel animado: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
+ * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y no hay subtítulos.
+ */
+export type AnimatedReel = {
+  beats: Beat[];
+  graphics?: GraphicsData;
+  composition: string;
+  cta_word: string;
+  voice?: { path: string; words: Word[] };
+};
 /**
  * Lo que se renderiza: láminas (plantilla nativa), un reel animado dentro del marco o un video
  * grabado (plantilla de video). `backdrop`: el asset de la foto de fondo que subió la persona;
@@ -54,7 +63,7 @@ export type Rendered = { assets: string[]; frames: string[] };
 
 type Plan =
   | { engine: 'nativo'; pages: string[] }
-  | { engine: 'hyperframes'; data: CompositionData; composition?: string; footage?: string };
+  | { engine: 'hyperframes'; data: CompositionData; composition?: string; footage?: string; voice?: string };
 
 const isVideo = (template: Omit<TemplateInfo, 'name'>) => template.engine === 'hyperframes';
 
@@ -65,8 +74,13 @@ function plan(engines: Engines, template: Template, content: Content, images: st
     if ('beats' in content) {
       return {
         engine: 'hyperframes',
-        data: { ...compositionData(content.service, content.beats, content.cta_word), ...(content.graphics ? { plan: content.graphics } : {}) },
+        data: {
+          ...compositionData(content.service, content.beats, content.cta_word),
+          ...(content.graphics ? { plan: content.graphics } : {}),
+          ...(content.voice ? { edit: { words: content.voice.words, captions: [] } } : {}),
+        },
         ...(content.graphics ? {} : { composition: assembleCharacters(content.composition) }),
+        ...(content.voice ? { voice: content.voice.path } : {}),
       };
     }
     const { duration, edit, start, path, graphics } = content.footage;
@@ -144,6 +158,7 @@ export async function render(
       path: files.path(files.video),
       frames: files.frames(planned.data.beats.length).map(files.path),
       ...(planned.footage ? { footage: planned.footage } : {}),
+      ...(planned.voice ? { voice: planned.voice } : {}),
       signal,
     });
     signal?.throwIfAborted();

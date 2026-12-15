@@ -47,6 +47,8 @@ export type CompositionJob = {
   path: string;
   frames: string[];
   footage?: string;
+  /** La voz en off de un motion: se mezcla como la voz del video, bajo la que baja la música. */
+  voice?: string;
   signal?: AbortSignal;
 };
 export type { Face, FrameInstant };
@@ -56,6 +58,8 @@ export type MediaTools = {
   frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
   inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
+  /** Deja la voz en off en `target` (AAC) con el volumen nivelado y una reducción de ruido leve; devuelve su duración. */
+  normalizeVoice: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
   frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;

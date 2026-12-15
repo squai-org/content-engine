@@ -155,6 +155,14 @@ async function probe(config: Config, path: string, entries: string[], signal?: A
   }
 }
 
+/** La duración en segundos de un archivo ya normalizado, según ffmpeg. */
+async function measure(config: Config, path: string, what: string, signal?: AbortSignal): Promise<number> {
+  const probe = await run(config.ffmpegPath, ['-hide_banner', '-i', path], { signal });
+  const time = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(probe.output);
+  if (!time) throw new Error(`No pude medir la duración del ${what}.`);
+  return Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+}
+
 export function mediaTools(config: Config): MediaTools {
   const frameRate = (path: string, signal?: AbortSignal) =>
     probe(config, path, ['-select_streams', 'v:0', '-show_entries', 'stream=avg_frame_rate', '-of', 'csv=p=0'], signal);
@@ -207,10 +215,32 @@ export function mediaTools(config: Config): MediaTools {
       if (result.code !== 0 || !existsSync(target)) {
         throw new Error(`No pude leer el video subido: ${result.output.trim().slice(-400)}`);
       }
-      const probe = await run(config.ffmpegPath, ['-hide_banner', '-i', target], { signal });
-      const time = /Duration: (\d+):(\d+):(\d+\.\d+)/.exec(probe.output);
-      if (!time) throw new Error('No pude medir la duración del video.');
-      return Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
+      return measure(config, target, 'video', signal);
+    },
+
+    // Voz sola, en AAC: sin graves de ruido, con reducción de ruido leve y el volumen nivelado.
+    async normalizeVoice(source, target, signal) {
+      mkdirSync(dirname(target), { recursive: true });
+      const result = await run(
+        config.ffmpegPath,
+        [
+          '-y', '-hide_banner',
+          '-i', source,
+          '-map', '0:a:0', '-vn',
+          '-af', 'highpass=f=70,afftdn=nr=10:nf=-40,loudnorm=I=-16:TP=-1.5:LRA=11',
+          '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '1',
+          '-movflags', '+faststart',
+          target,
+        ],
+        { signal },
+      ).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') throw new Error('Falta ffmpeg en el servidor. Instálalo o define FFMPEG_PATH.');
+        throw error;
+      });
+      if (result.code !== 0 || !existsSync(target)) {
+        throw new Error(`No pude leer la voz en off subida: ${result.output.trim().slice(-400)}`);
+      }
+      return measure(config, target, 'audio', signal);
     },
 
     async transcribe(path, signal) {
@@ -346,9 +376,9 @@ async function mixVideo(config: Config, picture: string, job: CompositionJob, vo
   }
 }
 
-/** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan. */
+/** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan; la voz en off, al inicio. */
 async function muxVideo(config: Config, picture: string, job: CompositionJob) {
-  const source = job.footage ?? picture;
+  const source = job.footage ?? job.voice ?? picture;
   const audio = await probe(config, source, ['-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0'], job.signal);
   const input = audio
     ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]

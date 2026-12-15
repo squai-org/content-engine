@@ -72,6 +72,7 @@ test('una pieza nueva se normaliza igual venga de donde venga', () => {
       first_comment: '',
       keep_visible: '',
       story_material: 'foto',
+      voiceover: false,
     },
   });
   const bare = normalizeNewItem({ title: 'Sin más', scheduled_at: null }, SQUAI_TAXONOMY);
