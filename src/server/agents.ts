@@ -613,7 +613,11 @@ function templatesBrief(ctx: Pick<Context, 'workspace'>, item: Item, need: Templ
   return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
 
-/** Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. */
+/**
+ * Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. Es el contrato de
+ * su respuesta (qué campos van vacíos y qué lleva la lámina) y el flujo, que quedan en el código (ADR-0001); cómo
+ * escribir y ubicar el texto está en la skill diseno-pieza.
+ */
 const STORY_PHOTO_BRIEF = [
   'Story de foto: la foto la sube la persona; no busques ni generes imágenes. No lleva plantilla ni música: deja `template` y `script` en blanco.',
   'Escribe una sola lámina con `title` y, si suma, `body` (sin `note` ni `source`): es el texto que va encima de la foto. Dónde va y con qué contraste lo decides después, mirando la foto, con el paso de la story de foto de la skill diseno-pieza.',
@@ -1100,7 +1104,10 @@ function durationBrief(files: ProfileFiles): string {
   return `En target_seconds de cada pieza de video propone su duración objetivo en segundos: ${ranges.join('; ')}. En los demás formatos, null.`;
 }
 
-/** Lo que el planner decide del motion: si lo narra la voz en off de la persona o va solo con texto en pantalla. */
+/**
+ * Lo que el planner decide del motion: si lo narra la voz en off de la persona o va solo con texto en pantalla. Es el
+ * contrato del campo `voiceover` de su respuesta, sin criterio de redacción: queda en el código (ADR-0001).
+ */
 const VOICEOVER_BRIEF =
   'En voiceover de cada motion propone true si conviene narrarlo con la voz en off de la persona (ella graba su voz leyendo el guion) o false si va solo con texto en pantalla, música y efectos. En los demás formatos, false.';
 
