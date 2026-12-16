@@ -3159,6 +3159,7 @@ test('ubicación: el rebote y el flote invaden margen, botones y franja aunque l
 
 test('palabra de CTA: exige la palabra completa durante el mínimo dentro del corte', () => {
   const { ctx } = setup(async () => null);
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
   const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One', cta: 'Diagnóstico' });
   const { check } = productionRequest(ctx, 'productor', item, { duration: 20, words: transcript });
   const cta = { kind: 'cta', text: 'Escribe LISTA', x: 540, y: 1290, from: 12, to: 14 };

@@ -7,7 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
-import { activate, login, proposal, setup } from './support.ts';
+import { activate, login, proposal, reach, setup } from './support.ts';
 
 /** La app con sesión y atajos para leer y escribir por la API. */
 async function api(ctx: ReturnType<typeof setup>['ctx']) {
@@ -43,7 +43,7 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
     pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [],
   });
   const legacy = { pillars: ['Logística'], services: ['Envíos'], funnel: ['TOFU'], ctas: ['Cotizar'], hooks: ['Mito roto'], situations: ['Bodega llena'] };
-  const taxonomy = { ...legacy, ctasWithWord: ['Cotizar'] };
+  const taxonomy = { ...legacy, ctasWithWord: [] };
   assert.deepEqual((await call('/profiles/acme/taxonomy', 'PUT', legacy)).body, taxonomy);
   const planning = { ...INITIAL_PLANNING, pieces: 2, slots: [{ weekday: 3, time: '09:30' }] };
   assert.deepEqual((await call('/profiles/acme/planning', 'PUT', planning)).body, planning);
@@ -61,19 +61,41 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
   assert.equal((await get<Planning>('/profiles/acme/planning')).pieces, 2);
 });
 
-test('cada perfil marca qué llamadas a la acción piden palabra y las anteriores nacen marcadas', async () => {
+test('solo piden palabra las llamadas a la acción que marca el perfil', async () => {
   const { ctx } = setup(async () => proposal);
   const { call, get } = await api(ctx);
   const path = '/profiles/squai/taxonomy';
   const before = await get<Taxonomy>(path);
-  assert.deepEqual(before.ctasWithWord, ['Lista de espera', 'Inscripción', 'Diagnóstico']);
+  assert.deepEqual(before.ctasWithWord, []);
   await call(path, 'PUT', { ...before, ctasWithWord: [' Diagnóstico ', 'Descartada'] });
+  assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, ['Diagnóstico']);
+  // Un cliente anterior agrega una CTA sin conocer las marcas.
+  await call(path, 'PUT', { ctas: [...before.ctas, 'Guardar'] });
   assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, ['Diagnóstico']);
   await call(path, 'PUT', { ...before, ctasWithWord: [] });
   assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, []);
-  // Un cliente anterior modifica otra lista sin conocer las marcas.
-  await call(path, 'PUT', { ctas: before.ctas, hooks: ['Mito'] });
-  assert.deepEqual((await get<Taxonomy>(path)).ctasWithWord, []);
+});
+
+test('una pieza con «Sin CTA» sin marcar se produce y se edita sin palabra de CTA', async () => {
+  const prompts: string[] = [];
+  const { ctx } = setup(async ({ prompt }) => {
+    prompts.push(prompt);
+    return { ...proposal, cta_word: '', learning: '' };
+  });
+  const { call } = await api(ctx);
+  await call('/profiles/squai/taxonomy', 'PUT', { ctas: ['Sin CTA'] });
+  const item = await reach(ctx, 'revision', { title: 'Mito', format: 'carrusel', cta: 'Sin CTA' });
+  assert.equal(item.status, 'revision');
+  assert.equal(item.cta, 'Sin CTA');
+  assert.equal(item.cta_word, '');
+  const edit = await call(`/items/${item.id}`, 'PATCH', { annotations: [{ target: 'general', text: 'Más corto.' }], status: 'ajustes' });
+  assert.equal(edit.status, 200);
+  await ctx.queue.work();
+  const revised = ctx.store.getItem(item.id);
+  assert.equal(revised?.status, 'revision');
+  assert.equal(revised.cta_word, '');
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(prompts.join('\n'), /Falta la palabra de CTA\./);
 });
 
 test('PATCH conserva o borra la palabra según la CTA del perfil dueño, incluso si llega la anterior', async () => {

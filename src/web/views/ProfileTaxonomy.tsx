@@ -206,14 +206,14 @@ export function ProfileTaxonomy({ profile, onSaved }: Props) {
                 onChange={(values) => saveTaxonomy({
                   ...taxonomy,
                   [group.key]: values,
-                  ...(group.key === 'ctas' && { ctasWithWord: taxonomy.ctasWithWord ?? taxonomy.ctas }),
+                  ...(group.key === 'ctas' && { ctasWithWord: taxonomy.ctasWithWord ?? [] }),
                 })}
               />
               {group.key === 'ctas' && taxonomy.ctas.length > 0 && (
                 <>
                   <b>Piden palabra por mensaje directo</b>
                   {taxonomy.ctas.map((cta) => {
-                    const marked = taxonomy.ctasWithWord ?? taxonomy.ctas;
+                    const marked = taxonomy.ctasWithWord ?? [];
                     return (
                       <label key={cta}>
                         <input

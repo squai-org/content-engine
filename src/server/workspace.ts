@@ -29,7 +29,6 @@ import {
   type MissingTemplate,
   needLabel,
   type ProfileIdentity,
-  PROFILES_DIR,
   profileDir,
   resourceKey,
   isResourceKey,
@@ -86,9 +85,9 @@ function taxonomyFile(profile: string): string {
 /** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
-/** Migración aditiva al leer o guardar. Una lista explícitamente vacía desmarca todas las CTA. */
+/** Al leer o guardar, conserva solo las marcas de CTA que siguen en la lista del perfil. */
 function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  const { ctas, ctasWithWord = ctas } = taxonomy;
+  const { ctas, ctasWithWord = [] } = taxonomy;
   return {
     ...taxonomy,
     ...(profile.type === 'persona' && { services: [] }),
@@ -458,24 +457,9 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   return created;
 }
 
-/** Solo agrega la lista de CTA marcadas. Conserva las demás claves y las listas ausentes de #117. */
-function migrateCtaWords(root: string, versioning: Versioning): void {
-  const profiles = join(root, PROFILES_DIR);
-  if (!existsSync(profiles)) return;
-  for (const profile of readdirSync(profiles, { withFileTypes: true })) {
-    if (!profile.isDirectory()) continue;
-    const file = taxonomyFile(profile.name);
-    const saved = readJson<Partial<Taxonomy> | null>(join(root, file), null);
-    if (!Array.isArray(saved?.ctas) || !saved.ctas.length || 'ctasWithWord' in saved) continue;
-    const migrated = { ...saved, ctasWithWord: saved.ctas };
-    writeVersioned(root, file, `${JSON.stringify(migrated, null, 2)}\n`, 'migracion', versioning);
-  }
-}
-
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
-  migrateCtaWords(root, versioning);
   ensureInitialFiles(root, versioning);
 
   /**

@@ -19,6 +19,7 @@ test('motion corrige logo ausente y CTA corto en cierre antes de mezclar efectos
     return { composition: JSON.stringify(prompts.length === 1 ? [{ ...closing[1], from: 37.6 }] : closing) };
   });
   applyWorkspaceUpdates(ctx, [bibliotecaDeSonidos]);
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
   const item = lifecycle.create(ctx, { title: 'Una idea', format: 'motion', service: 'One', cta: 'Diagnóstico' });
   await produceNew(ctx, item.id);
   assert.equal(prompts.length, 2);

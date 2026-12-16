@@ -703,7 +703,7 @@ export type Taxonomy = {
   services: string[];
   funnel: string[];
   ctas: string[];
-  /** Subconjunto que pide palabra por mensaje directo. Las taxonomías anteriores las marcaban todas. */
+  /** CTA que piden palabra por mensaje directo. Si falta la lista, ninguna la pide. */
   ctasWithWord?: string[];
   hooks: string[];
   situations: string[];
@@ -711,7 +711,7 @@ export type Taxonomy = {
 
 export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
   const value = cta.trim();
-  return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? true);
+  return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? false);
 }
 
 export type Slot = { weekday: number; time: string };

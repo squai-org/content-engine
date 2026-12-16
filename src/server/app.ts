@@ -237,11 +237,10 @@ export function createApp(ctx: Context): Hono {
     const clean = (value: unknown) =>
       Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
     const ctas = clean(body.ctas);
-    const previous = workspace.taxonomy(profile);
-    // Clientes anteriores no envían las marcas. Conserva las existentes y marca sus altas.
+    // Si un cliente anterior omite las marcas, conserva solo las que el perfil ya eligió.
     const ctasWithWord = Array.isArray(body.ctasWithWord)
       ? clean(body.ctasWithWord)
-      : ctas.filter((cta) => !previous.ctas.includes(cta) || previous.ctasWithWord?.includes(cta));
+      : workspace.taxonomy(profile).ctasWithWord ?? [];
     const taxonomy = {
       pillars: clean(body.pillars),
       services: clean(body.services),

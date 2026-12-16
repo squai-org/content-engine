@@ -87,6 +87,7 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
 
 test('regenerar una lámina respeta el borrado manual y el copy sin palabra no la recupera', async () => {
   const { ctx, patch, regenerate, read } = await inReview(producedThen(() => ({ ...rewriteAll(), cta_word: 'GUIA' })));
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
   await patch({ cta: 'Diagnóstico', cta_word: 'guía' });
   assert.equal((await read()).cta_word, 'GUIA');
   await patch({ cta_word: '' });

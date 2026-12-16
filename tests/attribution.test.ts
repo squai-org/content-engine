@@ -7,6 +7,13 @@ import { activate, fixtureDesignRules, login, proposal, reach, setup } from './s
 
 const design = fixtureDesignRules();
 
+function setupWithCtaWord(executor: Parameters<typeof setup>[0]) {
+  const fixture = setup(executor);
+  const { workspace } = fixture.ctx;
+  workspace.setTaxonomy({ ...workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
+  return fixture;
+}
+
 test('reglas de la palabra de CTA', () => {
   assert.deepEqual(ctaWordViolations('AGENTE', ['PROMPT', 'GUIA'], design, true), []);
   // Sin palabra es válido: la CTA de la pieza puede no pedirla (enlace, suave o sin CTA).
@@ -19,7 +26,7 @@ test('reglas de la palabra de CTA', () => {
 
 test('una CTA marcada exige palabra al productor y permite cambiarla al revisar', async () => {
   const prompts: string[] = [];
-  const { ctx } = setup(async ({ prompt }) => {
+  const { ctx } = setupWithCtaWord(async ({ prompt }) => {
     prompts.push(prompt);
     return { ...proposal, cta_word: ['', 'guía', 'mapa'][prompts.length - 1], learning: '' };
   });
@@ -33,7 +40,7 @@ test('una CTA marcada exige palabra al productor y permite cambiarla al revisar'
 
 test('la propuesta del productor trae la palabra de CTA y la API la devuelve', async () => {
   const prompts: string[] = [];
-  const { ctx } = setup(async ({ prompt }) => {
+  const { ctx } = setupWithCtaWord(async ({ prompt }) => {
     prompts.push(prompt);
     return { ...proposal, cta_word: 'Agénte' };
   });
@@ -59,7 +66,7 @@ test('la propuesta del productor trae la palabra de CTA y la API la devuelve', a
 test('una palabra de CTA repetida en las últimas piezas provoca un reintento con el motivo', async () => {
   const prompts: string[] = [];
   const words = ['Agente', 'Guía'];
-  const { ctx } = setup(async ({ prompt }) => {
+  const { ctx } = setupWithCtaWord(async ({ prompt }) => {
     prompts.push(prompt);
     return { ...proposal, cta_word: words[prompts.length - 1] };
   });
@@ -78,7 +85,7 @@ test('una palabra de CTA repetida en las últimas piezas provoca un reintento co
 });
 
 test('una pieza puede conservar su palabra al revisarse y no se compara consigo misma', async () => {
-  const { ctx } = setup(async () => ({ ...proposal, cta_word: 'Agente', learning: '' }));
+  const { ctx } = setupWithCtaWord(async () => ({ ...proposal, cta_word: 'Agente', learning: '' }));
   const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel', cta: 'Diagnóstico' });
   assert.equal(item.cta_word, 'AGENTE');
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto.' }], status: 'ajustes' });
@@ -87,7 +94,7 @@ test('una pieza puede conservar su palabra al revisarse y no se compara consigo 
 });
 
 test('las conversiones se cargan a mano solo en una pieza publicada', async () => {
-  const { ctx, instagram } = setup(async () => ({ ...proposal, cta_word: 'Agente' }));
+  const { ctx, instagram } = setupWithCtaWord(async () => ({ ...proposal, cta_word: 'Agente' }));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const patch = (id: string, body: object) =>
