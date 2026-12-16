@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import { type Item, starterDocument, type VisualTemplateState } from '../src/server/domain.ts';
+import { type Item, starterDocument, type TextLayer, type VisualTemplateState } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import type { Preview } from '../src/server/rendering.ts';
@@ -66,7 +66,7 @@ test('una plantilla visual guarda su borrador por perfil y el productor sigue co
   assert.equal(edited.body.revision, 2);
   // Recargar trae el borrador del perfil, no el de otro perfil con el mismo nombre.
   const reloaded = await get();
-  assert.deepEqual(reloaded.document.formats[0].variants[0].slides[0].layers[0].style.color, '#ff0000');
+  assert.deepEqual((reloaded.document.formats[0].variants[0].slides[0].layers[0] as TextLayer).style.color, '#ff0000');
   assert.equal(reloaded.published, false);
   assert.deepEqual((await get('mi-post', 'ana')).document, starterDocument());
 
@@ -173,7 +173,7 @@ test('rechaza escribir sobre una revisión desactualizada y los documentos invá
   // Nada de eso tocó el borrador.
   const draft = await get();
   assert.equal(draft.revision, 2);
-  assert.equal(draft.document.formats[0].variants[0].slides[0].layers[0].style.color, '#123456');
+  assert.equal((draft.document.formats[0].variants[0].slides[0].layers[0] as TextLayer).style.color, '#123456');
 });
 
 test('la vista previa y la producción dan el mismo diseño, y las plantillas HTML siguen abriendo y produciendo', async () => {

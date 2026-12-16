@@ -5,6 +5,7 @@
  {"click": {"role": "button", "name": "Nueva plantilla visual"}},
  {"see": {"role": "heading", "name": "mi-post", "level": 1}},
  {"see": {"text": "Borrador guardado, sin publicar: el productor todavía no la usa."}},
+ {"click": {"role": "button", "name": "Texto Título"}},
  {"fill": {"label": "X", "exact": true, "value": "200"}},
  {"select": {"label": "Color: origen", "value": ""}},
  {"fill": {"label": "Color propio", "value": "#ff3366"}},
