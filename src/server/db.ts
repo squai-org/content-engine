@@ -36,6 +36,9 @@ import {
   type Spec,
   type Status,
   type TemplateDocument,
+  type TemplateChat,
+  type TemplateTurn,
+  type TurnStatus,
   type VisualTemplateDraft,
   type VisualTemplateSummary,
   type VisualTemplateVersion,
@@ -215,6 +218,31 @@ CREATE TABLE IF NOT EXISTS visual_template_versions (
   created_at TEXT NOT NULL,
   PRIMARY KEY (profile_id, name, number)
 );
+CREATE TABLE IF NOT EXISTS visual_template_chats (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS visual_template_chats_template ON visual_template_chats (profile_id, name);
+CREATE TABLE IF NOT EXISTS visual_template_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL REFERENCES visual_template_chats(id),
+  request TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  selection TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reply TEXT NOT NULL DEFAULT '',
+  operations TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  progress TEXT NOT NULL DEFAULT '',
+  cost_usd REAL NOT NULL DEFAULT 0,
+  applied_revision INTEGER,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS visual_template_turns_chat ON visual_template_turns (chat_id);
 `;
 
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
@@ -401,6 +429,15 @@ function migrateMotion(db: DatabaseSync): void {
 /** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
 const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 
+/** Un turno del chat de una plantilla tal como lo guarda la base. */
+function turnFrom(row: Row): TemplateTurn {
+  return {
+    ...(row as unknown as TemplateTurn),
+    selection: JSON.parse(row.selection as string) as string[],
+    operations: JSON.parse(row.operations as string) as TemplateTurn['operations'],
+  };
+}
+
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
@@ -549,6 +586,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     const sums = USAGE_SUMS.map((column) => `COALESCE(SUM(${column}), 0) AS ${column}`).join(', ');
     const row = db.prepare(`SELECT ${sums} FROM jobs ${where}`).get(...params) as Row;
     return { ...ZERO_USAGE, ...(row as unknown as Usage), session_id: '' };
+  }
+
+  function templateChats(profile: string, name: string, id: string | null): TemplateChat[] {
+    return db
+      .prepare(
+        `SELECT c.id, c.created_at, c.updated_at,
+           coalesce((SELECT request FROM visual_template_turns WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
+         FROM visual_template_chats c WHERE c.profile_id = ? AND c.name = ? AND (? IS NULL OR c.id = ?)
+         ORDER BY c.updated_at DESC, c.rowid DESC`,
+      )
+      .all(profile, name, id, id).map((row) => ({ ...row })) as TemplateChat[];
   }
 
   return {
@@ -1266,6 +1314,71 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT document FROM visual_template_versions WHERE profile_id = ? AND name = ? AND number = ?')
         .get(profile, name, number) as { document: string } | undefined;
       return row ? (JSON.parse(row.document) as TemplateDocument) : null;
+    },
+
+    /** Las conversaciones de la plantilla, de la más reciente a la más vieja, con su primer pedido como título. */
+    listTemplateChats(profile: string, name: string): TemplateChat[] {
+      return templateChats(profile, name, null);
+    },
+
+    getTemplateChat(profile: string, name: string, id: string): TemplateChat | null {
+      return templateChats(profile, name, id)[0] ?? null;
+    },
+
+    createTemplateChat(profile: string, name: string): TemplateChat {
+      const id = randomUUID();
+      const at = now();
+      db.prepare('INSERT INTO visual_template_chats (id, profile_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, profile, name, at, at);
+      return { id, title: '', created_at: at, updated_at: at };
+    },
+
+    listTemplateTurns(chat: string): TemplateTurn[] {
+      return (db.prepare('SELECT * FROM visual_template_turns WHERE chat_id = ? ORDER BY id').all(chat) as Row[]).map(turnFrom);
+    },
+
+    /** El turno `id` si es de una conversación de esa plantilla del perfil. */
+    getTemplateTurn(profile: string, name: string, id: number): TemplateTurn | null {
+      const row = db
+        .prepare(
+          `SELECT t.* FROM visual_template_turns t JOIN visual_template_chats c ON c.id = t.chat_id
+           WHERE t.id = ? AND c.profile_id = ? AND c.name = ?`,
+        )
+        .get(id, profile, name) as Row | undefined;
+      return row ? turnFrom(row) : null;
+    },
+
+    /** Agrega el turno en curso a la conversación y la deja como la más reciente. */
+    addTemplateTurn(chat: string, request: string, revision: number, selection: string[]): TemplateTurn {
+      const at = now();
+      const { lastInsertRowid } = db
+        .prepare('INSERT INTO visual_template_turns (chat_id, request, revision, selection, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(chat, request, revision, JSON.stringify(selection), 'running', at);
+      db.prepare('UPDATE visual_template_chats SET updated_at = ? WHERE id = ?').run(at, chat);
+      return turnFrom(db.prepare('SELECT * FROM visual_template_turns WHERE id = ?').get(lastInsertRowid) as Row);
+    },
+
+    /**
+     * Cambia el turno si sigue en `from`: así una cancelación y la respuesta de Claude no se pisan. Devuelve si
+     * lo cambió. Un estado final deja la hora en que terminó.
+     */
+    updateTemplateTurn(
+      id: number,
+      from: TurnStatus,
+      changes: Partial<Pick<TemplateTurn, 'status' | 'reply' | 'operations' | 'error' | 'progress' | 'applied_revision'>>,
+    ): boolean {
+      const values: Row = { ...changes };
+      if ('operations' in values) values.operations = JSON.stringify(values.operations);
+      if (changes.status && changes.status !== 'running') values.finished_at = now();
+      const columns = Object.keys(values);
+      if (!columns.length) return false;
+      const { changes: count } = db
+        .prepare(`UPDATE visual_template_turns SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
+        .run(...(Object.values(values) as (string | number | null)[]), id, from);
+      return count > 0;
+    },
+
+    addTemplateTurnCost(id: number, usd: number): void {
+      db.prepare('UPDATE visual_template_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
     },
 
     close(): void {

@@ -89,6 +89,10 @@ _Avoid_: parche, comando
 Lo que se deshace o rehace de una vez en una plantilla visual: un gesto del lienzo al soltarlo (mover, redimensionar, girar), una acción sobre las capas (crear, duplicar, borrar, agrupar, ordenar, alinear, bloquear, ocultar) o una ráfaga de ediciones del panel de propiedades. Deshacer guarda el documento anterior como otra intervención.
 _Avoid_: paso, transacción
 
+**Chat de la plantilla**:
+Las conversaciones con Claude de una plantilla visual de un perfil, en la columna izquierda del editor ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)). Al abrir la plantilla se reanuda la más reciente; «Nueva conversación» empieza otra que no arrastra el historial de la anterior. Cada **turno** manda a Claude, por la conexión Claude Code del servidor, el documento en la revisión que ve la persona, la **selección**, las variables de marca del perfil y los últimos turnos de esa conversación. Claude devuelve un mensaje y **operaciones de edición**: con capas seleccionadas solo puede cambiar esas (y crear capas nuevas); sin selección, puede recomponer toda la plantilla. El servidor rechaza la propuesta inválida o que sale de la selección. El editor aplica la propuesta como una **intervención** si el borrador no cambió mientras Claude respondía; si cambió, la muestra en conflicto para aplicarla sobre el borrador actual o descartarla. Ningún turno publica la plantilla. Cancelar, un error o una respuesta inválida dejan el borrador como estaba. Abrir la plantilla o sus conversaciones no llama a Claude.
+_Avoid_: asistente, copiloto, sesión de Claude
+
 **Grupo y contenedor**:
 Capas que contienen capas. La geometría de sus hijas es relativa a su esquina y gira con ellas. Un grupo se mueve, gira y escala con todo lo que tiene: su caja siempre encierra a sus hijas y sin hijas desaparece. Un contenedor es una caja con fondo opcional que recorta a sus hijas; redimensionarlo no las escala.
 _Avoid_: frame, carpeta

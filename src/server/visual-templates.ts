@@ -25,7 +25,7 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 /** El archivo del productor con el HTML de la versión activa. */
 export const htmlName = (name: string) => `${name}.html`;
 
-function found(ctx: Ctx, profile: string, name: string): VisualTemplateDraft {
+export function found(ctx: Ctx, profile: string, name: string): VisualTemplateDraft {
   const draft = NAME.test(name) ? ctx.store.getVisualTemplate(profile, name) : null;
   if (!draft) throw new InputError('No existe esa plantilla visual.', 404);
   return draft;

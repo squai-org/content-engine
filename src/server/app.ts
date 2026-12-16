@@ -50,6 +50,7 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
+import * as templateChat from './template-chat.ts';
 import * as visualTemplates from './visual-templates.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -346,6 +347,26 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/visual-templates/:name/restore', async (c) => {
     const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
     return c.json(visualTemplates.restore(ctx, templateProfile(c), c.req.param('name'), body.revision, body.version));
+  });
+  /** El chat de la plantilla: conversaciones que se reanudan, turnos de Claude y sus propuestas. */
+  app.get('/api/visual-templates/:name/chats', (c) => c.json(templateChat.chats(ctx, templateProfile(c), c.req.param('name'))));
+  app.post('/api/visual-templates/:name/chats', (c) => c.json(templateChat.startChat(ctx, templateProfile(c), c.req.param('name')), 201));
+  app.get('/api/visual-templates/:name/chats/:chat', (c) =>
+    c.json(templateChat.conversation(ctx, templateProfile(c), c.req.param('name'), c.req.param('chat'))),
+  );
+  app.post('/api/visual-templates/:name/chats/:chat/turns', async (c) => {
+    const body = (await c.req.json()) as { request?: unknown; revision?: unknown; selection?: unknown };
+    return c.json(templateChat.ask(ctx, templateProfile(c), c.req.param('name'), c.req.param('chat'), body), 202);
+  });
+  app.post('/api/visual-templates/:name/turns/:turn/cancel', (c) =>
+    c.json(templateChat.cancel(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'))),
+  );
+  app.post('/api/visual-templates/:name/turns/:turn/discard', (c) =>
+    c.json(templateChat.discard(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'))),
+  );
+  app.post('/api/visual-templates/:name/turns/:turn/apply', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown };
+    return c.json(templateChat.apply(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'), body.revision));
   });
 
   let sampling = false;

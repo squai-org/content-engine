@@ -1190,7 +1190,7 @@ async function logged<T>(run: Run, event: string, what: string, work: () => Prom
 }
 
 /** El contrato del JSON Schema va al final del prompt, arriba del seam: el executor recibe el prompt completo. */
-function withContract(prompt: string, schema: object): string {
+export function withContract(prompt: string, schema: object): string {
   return [
     prompt,
     'Responde únicamente con un objeto JSON válido, sin texto adicional, que cumpla este JSON Schema:',
