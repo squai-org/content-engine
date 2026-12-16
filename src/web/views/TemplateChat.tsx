@@ -14,21 +14,51 @@ const VERB: Record<Operation['op'], string> = {
   group: 'Agrupa',
   ungroup: 'Desagrupa',
   replace: 'Recompone',
+  'slide-create': 'Crea la lámina',
+  'slide-delete': 'Borra la lámina',
+  'slide-move': 'Mueve la lámina',
+  'slide-update': 'Cambia la lámina',
+  fields: 'Define',
+  sample: 'Cambia la muestra de',
+  'component-create': 'Crea el componente',
+  'component-update': 'Cambia el componente',
+  'component-delete': 'Borra el componente',
+  override: 'Ajusta en su instancia',
 };
 
-/** Lo que hace una propuesta, una línea por operación, con los nombres de capa que conoce el editor. */
+/** Sobre qué actúa una operación, con los nombres de capa que conoce el editor. */
+function target(operation: Operation, name: (id: string) => string): string {
+  switch (operation.op) {
+    case 'create':
+      return operation.layer.name;
+    case 'group':
+      return operation.layers.map(name).join(', ');
+    case 'replace':
+      return 'toda la plantilla';
+    case 'slide-create':
+      return operation.slide.name ?? operation.slide.id;
+    case 'slide-delete':
+    case 'slide-move':
+    case 'slide-update':
+    case 'sample':
+      return operation.slide;
+    case 'fields':
+      return 'los campos';
+    case 'component-create':
+      return operation.component.name;
+    case 'component-update':
+    case 'component-delete':
+      return operation.component;
+    case 'override':
+      return name(operation.layer);
+    default:
+      return name(operation.layer);
+  }
+}
+
+/** Lo que hace una propuesta, una línea por operación. */
 function summary(operations: Operation[], name: (id: string) => string): string[] {
-  return operations.map((operation) => {
-    const target =
-      operation.op === 'create'
-        ? operation.layer.name
-        : operation.op === 'group'
-          ? operation.layers.map(name).join(', ')
-          : operation.op === 'replace'
-            ? 'toda la plantilla'
-            : name(operation.layer);
-    return `${VERB[operation.op]} ${target}`;
-  });
+  return operations.map((operation) => `${VERB[operation.op]} ${target(operation, name)}`);
 }
 
 /** Lo que el editor pone en un turno: sobre qué revisión y selección se pide, y avisa cuál turno salió de ahí. */
