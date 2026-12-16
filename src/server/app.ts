@@ -4,6 +4,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
+import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import { catalog, catalogExample } from './catalogo.ts';
@@ -49,9 +50,11 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
+import * as visualTemplates from './visual-templates.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
+import { validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -325,6 +328,27 @@ export function createApp(ctx: Context): Hono {
     return c.json(result);
   });
 
+  /** Las plantillas visuales del perfil de `?profile=` (squai si no viene): borrador, versión activa e historial. */
+  const templateProfile = (c: Request) => existing(c.req.query('profile') ?? SQUAI.id).id;
+  app.get('/api/visual-templates', (c) => c.json(visualTemplates.list(ctx, templateProfile(c))));
+  app.post('/api/visual-templates', async (c) => {
+    const body = (await c.req.json()) as { name?: unknown };
+    return c.json(visualTemplates.create(ctx, templateProfile(c), body.name), 201);
+  });
+  app.get('/api/visual-templates/:name', (c) => c.json(visualTemplates.state(ctx, templateProfile(c), c.req.param('name'))));
+  app.post('/api/visual-templates/:name/draft', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; operations?: unknown };
+    return c.json(visualTemplates.edit(ctx, templateProfile(c), c.req.param('name'), body.revision, body.operations));
+  });
+  app.post('/api/visual-templates/:name/publish', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown };
+    return c.json(visualTemplates.publish(ctx, templateProfile(c), c.req.param('name'), body.revision));
+  });
+  app.post('/api/visual-templates/:name/restore', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
+    return c.json(visualTemplates.restore(ctx, templateProfile(c), c.req.param('name'), body.revision, body.version));
+  });
+
   let sampling = false;
 
   app.post('/api/templates/sample', async (c) => {
@@ -336,8 +360,8 @@ export function createApp(ctx: Context): Hono {
     if (!template) {
       return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
     }
-    // Los mismos template y servicio con otros tokens son otra muestra.
-    const files = media.sample(`${engines.workspace.tokens()}\n${service}\n${content}`);
+    // Con los mismos tokens, otro perfil puede tener otros recursos o no tener acceso a los de esta muestra.
+    const files = media.sample(`${body.profile ?? SQUAI.id}\n${engines.workspace.tokens()}\n${service}\n${content}`);
     const url = media.url(files.video);
     if (media.has(files.video)) return c.json({ url });
     if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
@@ -676,6 +700,50 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
 
   app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
+
+  const library = '/api/profiles/:id/resources';
+  app.get(library, c => {
+    const profile = workspace.profile(profileOf(c).id);
+    return c.json({ resources: profile.resources.list(), common: profile.commonResources() });
+  });
+  app.get(`${library}/:key`, c => {
+    const { resource, bytes } = workspace.profile(profileOf(c).id).resources.read(c.req.param('key'));
+    return c.body(bytes, 200, {
+      'Content-Type': resource.mime,
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+      'Cache-Control': 'private, immutable, max-age=31536000',
+    });
+  });
+  app.post(library, bodyLimit({
+    maxSize: 50 * 1024 * 1024,
+    onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
+  }), async c => {
+    const profile = workspace.profile(profileOf(c).id);
+    const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
+    const common = form.get('common');
+    if (typeof common === 'string' && common) {
+      if (!profile.commonResources().includes(common)) throw new InputError('Recurso común desconocido.');
+      const bytes = profile.videoAsset(common);
+      if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
+      form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
+      form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
+    }
+    const uploads = await validateResources(form, config.chromiumPath);
+    return c.json(profile.resources.save(uploads, c.req.query('replace')), 201);
+  });
+  function references(c: Request) {
+    const profile = profileOf(c).id;
+    const id = c.req.param('resource')!;
+    const items = store.listItems().filter(item => item.profile_id === profile && JSON.stringify(item.spec).includes(id));
+    return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)];
+  }
+  app.get(`${library}/:resource/references`, c => c.json(references(c)));
+  app.delete(`${library}/:resource`, c => {
+    if (references(c).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
+    workspace.profile(profileOf(c).id).resources.retire(c.req.param('resource'));
+    return c.json({ ok: true });
+  });
 
   /**
    * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),

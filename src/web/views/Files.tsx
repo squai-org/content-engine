@@ -70,6 +70,23 @@ const META_LABEL: Record<string, string> = {
   skills: 'Skills',
 };
 
+export function FileList({ entries, current, onOpen }: {
+  entries: { id: string; name: string }[];
+  current: string | null;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <div className="file-list">
+      {entries.map(({ id, name }) => (
+        <button key={id} type="button" className={`file-item${id === current ? ' active' : ''}`} onClick={() => onOpen(id)}>
+          <Icon name="doc" size={15} />
+          <span>{name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function useFiles(kind: string, profile?: string) {
   const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, profile), [kind, profile]);
   const [names, setNames] = useState<string[]>([]);
@@ -318,23 +335,15 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
       </header>
       <WorkspaceUpdates dirty={files.dirty || !!editing} onReverted={() => loadFiles(files.current ?? undefined)} />
       <div className="split">
-        <div className="file-list">
-          {files.names.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className={`file-item${name === files.current ? ' active' : ''}`}
-              onClick={() => {
-                if (files.dirty && !window.confirm('Hay cambios sin guardar. ¿Salir?')) return;
-                setEditing(null);
-                files.open(name);
-              }}
-            >
-              <Icon name="doc" size={15} />
-              <span>{name.replace(/\.md$/, '')}</span>
-            </button>
-          ))}
-        </div>
+        <FileList
+          entries={files.names.map(id => ({ id, name: id.replace(/\.md$/, '') }))}
+          current={files.current}
+          onOpen={name => {
+            if (files.dirty && !window.confirm('Hay cambios sin guardar. ¿Salir?')) return;
+            setEditing(null);
+            files.open(name);
+          }}
+        />
         {!files.current && <p className="empty">Nada seleccionado.</p>}
         {files.current && mode === 'editar' && (
           <textarea

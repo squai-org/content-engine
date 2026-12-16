@@ -8,6 +8,8 @@ A person browses the profile's templates with sample content, opens one to see i
 - `tpl-open` covers `Diseño`, which shows the sample slides (`6 láminas de muestra…`).
 - `tpl-code` covers the `Código` tab, with `Guardar`, `Historial`, and `Eliminar`.
 - `tpl-new` covers `Nuevo`. This one is not scripted.
+- `tpl-visual` covers `Nueva plantilla visual`: the editor with layers and properties, the autosaved draft, `Publicar versión`, and `Versiones` with `Restaurar`. The status line says whether the producer uses a version and whether the draft has unpublished changes.
+- `tpl-canvas` covers the editor's canvas: chat column (placeholder), `Lienzo` and `Código` tabs, `Añadir` text, image, shape, container and SVG, the layer tree with hide and lock, `Duplicar`, `Borrar`, `Agrupar`, `Desagrupar`, `Subir`, `Bajar`, align buttons, zoom, `Deshacer` and `Rehacer` (Ctrl+Z, Ctrl+Shift+Z).
 
 ## How to get to it (user POV)
 
@@ -23,8 +25,13 @@ Preconditions:
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/templates.json`. It ends with `OK 10 pasos`.
 - **Open.** Click `Vista previa editorial`. Heading `editorial.html` appears with the text `láminas de muestra`.
 - **Code.** Click tab `Código` and capture ARIA. `Volver` returns to heading `Templates`.
+- **Visual template.** Run `recipes/plantilla-visual.json` (create `mi-post`, select its title layer, edit, publish version 1, leave an unpublished change; `OK 17 pasos`), then `recipes/plantilla-visual-reabrir.json` in a new browser (the draft is recovered, restoring version 1 creates version 2; `OK 16 pasos`). Run them once per instance: the name `mi-post` is taken afterwards. Second view: `api GET 'api/visual-templates/mi-post?profile=squai'` and `api GET 'api/files/templates/mi-post.html?profile=squai'`, the HTML the producer uses.
+
+- **Canvas.** Run `recipes/lienzo.json` (`OK 49 pasos`): it builds a group inside a group with an SVG and a container, locks `Título`, drags the locked title (nothing moves) and the outer group, undoes and redoes, zooms, opens `Código`, and reloads. `browse.log` lists the `/api` requests of each `drag`: none while moving; on release one `POST …/draft` and one `POST /api/templates/preview` (the app's own `GET /api/items` poll can show up too). Second view: `api GET 'api/visual-templates/lienzo?profile=squai'`.
 
 ## Gotchas
+
+- The canvas boxes are `[data-proxy="<id>"]`; drive them with `drag` and `css`. A locked layer lets the press through to whatever is under it, so drag it with `from` on a spot nothing else covers.
 
 - Previews are iframes rendered by the server. They take about a second, so assert on the caption text, not on iframe content.
 - Saving a template edit is not scripted yet. A save changes the instance's real rendering for later recipes.

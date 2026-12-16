@@ -62,7 +62,7 @@ export type Engines = {
    * El perfil dueño: sus tokens, su sistema de video (con las skills que fija, en la vista previa) y el catálogo de
    * íconos, personajes y fuentes del workspace.
    */
-  workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader };
+  workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader; resources: { embed(html: string): string } };
 };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
 /** Lo que deja un render: los assets de la versión y, en un motion, el frame clave de cada beat (rutas). */
@@ -99,11 +99,12 @@ function plan(engines: Engines, template: Template, content: Content, images: st
   }
   if (!('slides' in content)) throw new Error(`La plantilla ${template.name} pinta láminas: el guion y el video grabado necesitan una de video.`);
   const tokens = engines.workspace.tokens();
+  const html = engines.workspace.resources.embed(template.html);
   const total = content.slides.length;
   return {
     engine: 'nativo',
     pages: content.slides.map((slide, index) =>
-      buildSlideHtml(template.html, tokens, slide, index, total, { service: content.service, image: images[index] ?? '' }),
+      buildSlideHtml(html, tokens, slide, index, total, { service: content.service, image: images[index] ?? '' }),
     ),
   };
 }
@@ -147,7 +148,7 @@ export async function videoJob(
   }
   return {
     fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
-    template: template.html,
+    template: engines.workspace.resources.embed(template.html),
     tokens: engines.workspace.tokens(),
     data: planned.data,
     mix: content.mix,
@@ -346,7 +347,7 @@ export function preview(engines: Engines, html: string, service: string): Previe
   const planned = plan(engines, template, content, slides.map((slide) => slide.photo ?? ''));
   if (planned.engine === 'nativo') return { ...meta, slides: planned.pages };
   const page = localGsap(
-    buildCompositionHtml(html, engines.workspace.tokens(), planned.data, planned.composition),
+    buildCompositionHtml(engines.workspace.resources.embed(html), engines.workspace.tokens(), planned.data, planned.composition),
     `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
   ).replace(/<\/body>/i, () => `<script>${player()}</script></body>`);
   return { ...meta, duration: planned.data.duration, slides: [page] };

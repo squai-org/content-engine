@@ -42,6 +42,21 @@ export const needLabel = ({ format, footage, backdrop }: TemplateNeed): string =
 export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 export const PHOTO_TOO_BIG = `La foto pesa más de ${PHOTO_MAX_BYTES / 1024 / 1024} MB.`;
 
+export const RESOURCE_KINDS = ['fuente', 'logo', 'imagen', 'svg', 'icono', 'ilustracion'] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
+export type ResourcePack = { name: string; source: string; terms: string };
+/** Una versión concreta. El id permanece al sustituir el archivo. */
+export type VisualResource = {
+  id: string;
+  version: number;
+  kind: ResourceKind;
+  name: string;
+  mime: string;
+  pack?: ResourcePack;
+};
+export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
+export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
+
 export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
 export type Action = (typeof ACTIONS)[number];
 /** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
@@ -960,7 +975,8 @@ export type Learning = {
 /**
  * Quién escribió una versión de un archivo del workspace. `previa` es lo que había antes del primer
  * cambio con historial; `migracion`, lo que ajustó el servidor al mover el archivo a su perfil;
- * `copia`, lo que llegó al crear un perfil copiando la configuración de otro.
+ * `copia`, lo que llegó al crear un perfil copiando la configuración de otro; `plantilla`, el HTML que
+ * compila una plantilla visual al publicar o restaurar una versión.
  */
 export type VersionOrigin =
   | 'actualizacion'
@@ -973,7 +989,8 @@ export type VersionOrigin =
   | 'restauracion'
   | 'previa'
   | 'migracion'
-  | 'copia';
+  | 'copia'
+  | 'plantilla';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
@@ -2628,3 +2645,831 @@ export type SkillChoice = {
   /** Por qué la pieza no se aprueba así: una opción fija que el motor no ejecuta o redes que piden distinto. */
   problem: string | null;
 };
+
+// ---- Plantilla visual ----
+
+/**
+ * El documento de una plantilla visual (ADR 0003): el original que se edita, del que sale el HTML/CSS que usan
+ * la vista previa y la producción. Formato → variantes → láminas → capas; el orden de las capas es el de
+ * pintado (la última queda encima) y cada capa y lámina tiene un id estable que lienzo y chat usan para
+ * referirse a ella. Son funciones puras: leen documentos y operaciones de fuera, los aplican y compilan.
+ */
+
+/** Versión del esquema del documento. Un cambio incompatible sube el número y migra los guardados. */
+export const TEMPLATE_SCHEMA = 1;
+
+/** Una referencia a la marca del perfil: el nombre de una variable de `tokens.css` (`fondo` → `var(--fondo)`). */
+export type BrandRef = { brand: string };
+/** El valor de una propiedad: propio de la plantilla o heredado de la marca del perfil. */
+export type Value<T> = T | BrandRef;
+
+/** Los campos de la lámina que escribe el productor y que una capa de texto puede mostrar. */
+export const SLIDE_FIELDS = ['kicker', 'title', 'body', 'note', 'source'] as const;
+export type SlideField = (typeof SLIDE_FIELDS)[number];
+
+/**
+ * Posición y tamaño de una capa en px, en el espacio de su padre: la lámina, o el grupo o contenedor que la
+ * contiene (su esquina superior izquierda es el 0,0). `rotation` en grados alrededor de su centro.
+ */
+export type Geometry = { x: number; y: number; width: number; height: number; rotation: number };
+export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
+export type TextStyle = {
+  color: Value<string>;
+  font: Value<string>;
+  /** Tamaño de letra en px. */
+  size: number;
+  weight: number;
+  align: (typeof TEXT_ALIGNS)[number];
+};
+/** Lo que muestra una capa de texto: un campo dinámico de la lámina o un texto fijo. */
+export type TextContent = { field: SlideField } | { text: string };
+
+/** Etiquetas de un SVG estático: formas, degradados y texto, sin scripts, estilos, enlaces ni HTML. */
+export const SVG_TAGS = [
+  'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'defs', 'clipPath',
+  'linearGradient', 'radialGradient', 'stop', 'title', 'desc', 'text', 'tspan',
+] as const;
+export type SvgTag = (typeof SVG_TAGS)[number];
+/** Atributos de un SVG estático: geometría y pintura. Ninguno carga una URL externa ni ejecuta código. */
+export const SVG_ATTRIBUTES = [
+  'xmlns', 'xmlns:xlink', 'version', 'viewBox', 'preserveAspectRatio', 'width', 'height', 'x', 'y', 'x1', 'y1', 'x2', 'y2',
+  'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'd', 'points', 'fill', 'fill-rule', 'fill-opacity', 'stroke', 'stroke-width',
+  'stroke-linecap', 'stroke-linejoin', 'stroke-opacity', 'stroke-miterlimit', 'stroke-dasharray', 'stroke-dashoffset', 'id',
+  'transform', 'opacity', 'clip-path', 'clip-rule', 'offset', 'stop-color', 'stop-opacity', 'gradientUnits',
+  'gradientTransform', 'font-size', 'text-anchor',
+] as const;
+/** Un nodo de un SVG estático. Solo `text`, `tspan`, `title` y `desc` llevan texto entre sus hijos. */
+export type SvgNode = { tag: SvgTag; attributes: Record<string, string>; children?: (SvgNode | string)[] };
+
+/**
+ * Lo que comparte toda capa. `locked` la deja fija en el lienzo (no se selecciona ni se arrastra ahí) y
+ * `hidden` la saca del HTML; ausentes, la capa es editable y visible.
+ */
+type LayerBase = { id: string; name: string; geometry: Geometry; locked?: true; hidden?: true };
+export type TextLayer = LayerBase & { type: 'text'; content: TextContent; style: TextStyle };
+export const IMAGE_FITS = ['cover', 'contain'] as const;
+/** Una imagen de los recursos del perfil, `recurso:<id>-v<n>`; sin `resource` es un hueco a la espera de una. */
+export type ImageLayer = LayerBase & { type: 'image'; resource?: string; fit: (typeof IMAGE_FITS)[number] };
+export const SHAPES = ['rect', 'ellipse'] as const;
+/** Un rectángulo (con `radius` en sus esquinas) o una elipse, rellenos de un color. */
+export type ShapeLayer = LayerBase & { type: 'shape'; shape: (typeof SHAPES)[number]; fill: Value<string>; radius: number };
+/** Un SVG estático guardado como árbol de nodos permitidos: así no hay HTML que pueda colarse al compilar. */
+export type SvgLayer = LayerBase & { type: 'svg'; svg: SvgNode };
+/** Capas que se mueven, giran y escalan juntas. Su caja es la que encierra a sus hijas; sin hijas desaparece. */
+export type GroupLayer = LayerBase & { type: 'group'; children: Layer[] };
+/** Una caja con fondo opcional (`null`, transparente) que recorta a sus hijas; redimensionarla no las escala. */
+export type ContainerLayer = LayerBase & { type: 'container'; fill: Value<string> | null; radius: number; children: Layer[] };
+export type Layer = TextLayer | ImageLayer | ShapeLayer | SvgLayer | GroupLayer | ContainerLayer;
+export type LayerType = Layer['type'];
+export const LAYER_TYPES = ['text', 'image', 'shape', 'svg', 'group', 'container'] as const satisfies readonly LayerType[];
+/** Una capa que contiene capas. */
+export type ParentLayer = GroupLayer | ContainerLayer;
+export type SlideDesign = { id: string; background: Value<string>; layers: Layer[] };
+export type Variant = { id: string; slides: SlideDesign[] };
+export type FormatDesign = { format: 'post'; width: number; height: number; variants: Variant[] };
+export type TemplateDocument = { schema: typeof TEMPLATE_SCHEMA; formats: FormatDesign[] };
+
+/**
+ * Cambios a las propiedades de una capa: geometría y estilo se mezclan con los actuales, propiedad por propiedad.
+ * Cada tipo admite los suyos (ver `CHANGES`); `locked`/`hidden` en false y `resource` en null los quitan.
+ * Cambiar el ancho o el alto de un grupo escala a sus hijas en la misma proporción.
+ */
+export type LayerChanges = {
+  name?: string;
+  geometry?: Partial<Geometry>;
+  locked?: boolean;
+  hidden?: boolean;
+  content?: TextContent;
+  style?: Partial<TextStyle>;
+  shape?: ShapeLayer['shape'];
+  fill?: Value<string> | null;
+  radius?: number;
+  resource?: string | null;
+  fit?: ImageLayer['fit'];
+  svg?: SvgNode;
+};
+/**
+ * Una operación del puerto de edición. Lienzo y Claude las emiten contra una revisión del borrador; las de
+ * una misma intervención se aplican juntas y dejan una sola revisión nueva. `parent` es el id de una lámina o
+ * de un grupo o contenedor; `index`, la posición entre sus hijas en orden de pintado (0 queda al fondo).
+ * `move` reordena o cambia de padre sin mover la capa en la lámina. `group` junta capas hermanas en un grupo
+ * nuevo con el id que elige quien edita; `ungroup` deja las hijas del grupo en su lugar. `replace` recompone
+ * el documento.
+ */
+export type Operation =
+  | { op: 'update'; layer: string; changes: LayerChanges }
+  | { op: 'create'; parent: string; index?: number; layer: Layer }
+  | { op: 'delete'; layer: string }
+  | { op: 'move'; layer: string; parent: string; index: number }
+  | { op: 'group'; layers: string[]; id: string; name: string }
+  | { op: 'ungroup'; layer: string }
+  | { op: 'replace'; document: TemplateDocument };
+
+/** La plantilla con la que nace una plantilla visual: un post con el título del productor sobre el fondo de marca. */
+export function starterDocument(): TemplateDocument {
+  return {
+    schema: TEMPLATE_SCHEMA,
+    formats: [
+      {
+        format: 'post',
+        width: 1080,
+        height: 1350,
+        variants: [
+          {
+            id: 'base',
+            slides: [
+              {
+                id: 'lamina-1',
+                background: { brand: 'fondo' },
+                layers: [
+                  {
+                    id: 'titulo',
+                    type: 'text',
+                    name: 'Título',
+                    geometry: { x: 96, y: 480, width: 888, height: 390, rotation: 0 },
+                    content: { field: 'title' },
+                    style: { color: { brand: 'texto' }, font: { brand: 'fuente' }, size: 88, weight: 700, align: 'left' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** La única lámina que compila el esquema 1: la de la variante base del post. */
+export function mainSlide(document: TemplateDocument): SlideDesign {
+  return document.formats[0].variants[0].slides[0];
+}
+
+/** Las hijas de una capa, vacío si no contiene capas. */
+export function childrenOf(layer: Layer): Layer[] {
+  return layer.type === 'group' || layer.type === 'container' ? layer.children : [];
+}
+
+/** Dónde está una capa: su padre (lámina o capa), sus hermanas con su posición y la cadena de capas que la contienen, de afuera hacia adentro. */
+export type LayerPlace = { layer: Layer; parent: SlideDesign | ParentLayer; siblings: Layer[]; index: number; ancestors: ParentLayer[] };
+
+/** La capa `id` del documento y su lugar, o null si no existe. */
+export function findLayer(document: TemplateDocument, id: string): LayerPlace | null {
+  const search = (parent: SlideDesign | ParentLayer, siblings: Layer[], ancestors: ParentLayer[]): LayerPlace | null => {
+    for (const [index, layer] of siblings.entries()) {
+      if (layer.id === id) return { layer, parent, siblings, index, ancestors };
+      if (layer.type === 'group' || layer.type === 'container') {
+        const found = search(layer, layer.children, [...ancestors, layer]);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  for (const format of document.formats) {
+    for (const variant of format.variants) {
+      for (const slide of variant.slides) {
+        const found = search(slide, slide.layers, []);
+        if (found) return found;
+      }
+    }
+  }
+  return null;
+}
+
+function eachLayer(layers: Layer[], visit: (layer: Layer) => void): void {
+  for (const layer of layers) {
+    visit(layer);
+    eachLayer(childrenOf(layer), visit);
+  }
+}
+
+/** Los ids de láminas y capas del documento: comparten un mismo espacio. */
+function idsOf(document: TemplateDocument): Set<string> {
+  const ids = new Set<string>();
+  for (const slide of document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides))) {
+    ids.add(slide.id);
+    eachLayer(slide.layers, (layer) => ids.add(layer.id));
+  }
+  return ids;
+}
+
+function freshId(taken: Set<string>, base: string): string {
+  const stem = base.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').replace(/-\d+$/, '').slice(0, 30) || 'capa';
+  let id = stem;
+  for (let next = 2; taken.has(id); next++) id = `${stem}-${next}`;
+  taken.add(id);
+  return id;
+}
+
+/** Un id que todavía no usa ninguna lámina ni capa del documento, derivado de `base` (`texto`, `texto-2`…). */
+export function freshLayerId(document: TemplateDocument, base: string): string {
+  return freshId(idsOf(document), base);
+}
+
+/** Una copia de `layer` y sus hijas con ids nuevos en el documento: lo que crea «Duplicar». */
+export function copyLayer(document: TemplateDocument, layer: Layer): Layer {
+  const taken = idsOf(document);
+  const copy = (source: Layer): Layer => {
+    const clone = { ...structuredClone(source), id: freshId(taken, source.id) } as Layer;
+    if (clone.type === 'group' || clone.type === 'container') clone.children = childrenOf(source).map(copy);
+    return clone;
+  };
+  return copy(layer);
+}
+
+// ---- Lectura de lo que llega de fuera ----
+
+function invalidDocument(reason: string): never {
+  throw new InputError(`Documento inválido: ${reason}`);
+}
+
+function recordIn(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) invalidDocument(`${where} debe ser un objeto.`);
+  return value as Record<string, unknown>;
+}
+
+function listIn(value: unknown, where: string, count?: { min: number; max: number }): unknown[] {
+  if (!Array.isArray(value)) invalidDocument(`${where} debe ser una lista.`);
+  if (count && (value.length < count.min || value.length > count.max)) {
+    invalidDocument(count.min === count.max ? `${where} debe tener ${count.min}.` : `${where} debe tener entre ${count.min} y ${count.max}.`);
+  }
+  return value;
+}
+
+function numberIn(value: unknown, where: string, min: number, max: number, integer = false): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) {
+    invalidDocument(`${where} debe ser un número${integer ? ' entero' : ''} entre ${min} y ${max}.`);
+  }
+  return value;
+}
+
+function textIn(value: unknown, where: string, max: number, empty = false): string {
+  if (typeof value !== 'string' || value.length > max || (!empty && !value.trim())) {
+    invalidDocument(`${where} debe ser un texto${empty ? '' : ' no vacío'} de hasta ${max} caracteres.`);
+  }
+  return value;
+}
+
+function oneOf<T extends string>(value: unknown, where: string, options: readonly T[]): T {
+  if (!options.includes(value as T)) invalidDocument(`${where} debe ser ${options.join(', ')}.`);
+  return value as T;
+}
+
+const TOKEN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+/** Una familia tipográfica sin nada que pueda cerrar la regla CSS: letras, números, espacios, comas, comillas simples y guiones. */
+const FONT_FAMILY = /^[\p{L}\p{N} ,'-]{1,120}$/u;
+/** Una versión de un recurso del perfil: solo hexadecimales, guiones y dígitos, nada que cierre un atributo HTML. */
+const RESOURCE_REF = /^recurso:[\da-f][\da-f-]{0,63}-v\d{1,9}$/;
+
+function uniqueId(value: unknown, where: string, seen: Set<string>): string {
+  if (typeof value !== 'string' || !TOKEN_ID.test(value)) invalidDocument(`${where}: el id debe ser minúsculas, números y guiones.`);
+  if (seen.has(value)) invalidDocument(`${where}: el id «${value}» está repetido.`);
+  seen.add(value);
+  return value;
+}
+
+/** Un valor local que pasa `local` o una referencia a la marca del perfil. */
+function brandOr<T>(value: unknown, where: string, local: (value: unknown) => T): Value<T> {
+  if (typeof value === 'object' && value !== null && 'brand' in value) {
+    const brand = (value as BrandRef).brand;
+    if (typeof brand !== 'string' || !TOKEN_ID.test(brand)) invalidDocument(`${where}: la referencia de marca debe nombrar una variable de tokens.css.`);
+    return { brand };
+  }
+  return local(value);
+}
+
+function colorIn(value: unknown, where: string): Value<string> {
+  return brandOr(value, where, (local) => {
+    if (typeof local !== 'string' || !HEX_COLOR.test(local)) invalidDocument(`${where} debe ser un color #rrggbb o de la marca.`);
+    return local;
+  });
+}
+
+function fontIn(value: unknown, where: string): Value<string> {
+  return brandOr(value, where, (local) => {
+    if (typeof local !== 'string' || !FONT_FAMILY.test(local)) invalidDocument(`${where} debe ser una familia tipográfica o de la marca.`);
+    return local;
+  });
+}
+
+const MAX_COORDINATE = 20000;
+const FORMAT_SIZE = { min: 100, max: 4000 };
+/** Cuántas capas admite un documento y cuántos grupos o contenedores caben uno dentro de otro. */
+const LAYER_LIMITS = { count: 500, depth: 8 };
+/** Cuánto admite un SVG: nodos, anidamiento y largo de un atributo o texto (un trazo largo cabe). */
+const SVG_LIMITS = { nodes: 5000, depth: 16, value: 100_000 };
+const SVG_TEXT_TAGS: readonly SvgTag[] = ['text', 'tspan', 'title', 'desc'];
+/** Los colores de un SVG: hexadecimales, nombres, rgb/hsl o una referencia a un degradado del mismo SVG. */
+const SVG_PAINT = /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d., %+-]+\)|url\(#[\w-]+\))$/i;
+const SVG_PAINT_ATTRIBUTES = ['fill', 'stroke', 'clip-path', 'stop-color'];
+
+function geometryIn(value: unknown, where: string): Geometry {
+  const box = recordIn(value, where);
+  return {
+    x: numberIn(box.x, `${where}: x`, -MAX_COORDINATE, MAX_COORDINATE),
+    y: numberIn(box.y, `${where}: y`, -MAX_COORDINATE, MAX_COORDINATE),
+    width: numberIn(box.width, `${where}: el ancho`, 1, MAX_COORDINATE),
+    height: numberIn(box.height, `${where}: el alto`, 1, MAX_COORDINATE),
+    rotation: numberIn(box.rotation, `${where}: la rotación`, -360, 360),
+  };
+}
+
+function textContentIn(value: unknown, where: string): TextContent {
+  const source = recordIn(value, where);
+  if ('field' in source) {
+    if (!SLIDE_FIELDS.includes(source.field as SlideField)) invalidDocument(`${where}: el campo debe ser uno de ${SLIDE_FIELDS.join(', ')}.`);
+    return { field: source.field as SlideField };
+  }
+  return { text: textIn(source.text, `${where}: el texto`, 2000) };
+}
+
+function textStyleIn(value: unknown, where: string): TextStyle {
+  const source = recordIn(value, where);
+  if (!TEXT_ALIGNS.includes(source.align as TextStyle['align'])) invalidDocument(`${where}: la alineación debe ser ${TEXT_ALIGNS.join(', ')}.`);
+  const weight = numberIn(source.weight, `${where}: el peso`, 100, 900, true);
+  if (weight % 100) invalidDocument(`${where}: el peso debe ser múltiplo de 100.`);
+  return {
+    color: colorIn(source.color, `${where}: el color`),
+    font: fontIn(source.font, `${where}: la fuente`),
+    size: numberIn(source.size, `${where}: el tamaño`, 1, 1000),
+    weight,
+    align: source.align as TextStyle['align'],
+  };
+}
+
+/** El SVG si solo trae etiquetas y atributos permitidos, con colores simples; si no, el motivo. */
+function svgIn(value: unknown, where: string): SvgNode {
+  let nodes = 0;
+  const node = (entry: unknown, depth: number): SvgNode => {
+    const source = recordIn(entry, `${where}: un nodo`);
+    if (++nodes > SVG_LIMITS.nodes) invalidDocument(`${where}: admite hasta ${SVG_LIMITS.nodes} nodos.`);
+    if (depth > SVG_LIMITS.depth) invalidDocument(`${where}: admite hasta ${SVG_LIMITS.depth} niveles.`);
+    if (!SVG_TAGS.includes(source.tag as SvgTag)) invalidDocument(`${where}: la etiqueta «${String(source.tag)}» no es de un SVG estático.`);
+    const tag = source.tag as SvgTag;
+    const attributes: Record<string, string> = {};
+    for (const [name, text] of Object.entries(recordIn(source.attributes, `${where}: los atributos de ${tag}`))) {
+      if (!(SVG_ATTRIBUTES as readonly string[]).includes(name)) invalidDocument(`${where}: el atributo «${name}» no es de un SVG estático.`);
+      attributes[name] = textIn(text, `${where}: el atributo ${name}`, SVG_LIMITS.value, true);
+      if (SVG_PAINT_ATTRIBUTES.includes(name) && !SVG_PAINT.test(attributes[name].trim())) {
+        invalidDocument(`${where}: ${name} debe ser un color o un degradado del mismo SVG.`);
+      }
+    }
+    if (source.children === undefined) return { tag, attributes };
+    const children = listIn(source.children, `${where}: los hijos de ${tag}`).map((child) => {
+      if (typeof child !== 'string') return node(child, depth + 1);
+      if (!SVG_TEXT_TAGS.includes(tag)) invalidDocument(`${where}: ${tag} no lleva texto.`);
+      return textIn(child, `${where}: el texto de ${tag}`, SVG_LIMITS.value, true);
+    });
+    return children.length ? { tag, attributes, children } : { tag, attributes };
+  };
+  const root = node(value, 0);
+  if (root.tag !== 'svg') invalidDocument(`${where}: la raíz debe ser svg.`);
+  return root;
+}
+
+/** Una marca del editor: presente solo cuando vale true. */
+function flagIn(value: unknown, where: string): true | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value !== true) invalidDocument(`${where} debe ser true o false.`);
+  return true;
+}
+
+type Seen = { ids: Set<string>; layers: number };
+
+function layerIn(value: unknown, where: string, seen: Seen, depth: number): Layer {
+  const source = recordIn(value, where);
+  const id = uniqueId(source.id, where, seen.ids);
+  const at = `la capa ${id}`;
+  if (++seen.layers > LAYER_LIMITS.count) invalidDocument(`el documento admite hasta ${LAYER_LIMITS.count} capas.`);
+  const type = oneOf(source.type, `${at}: el tipo`, LAYER_TYPES);
+  const locked = flagIn(source.locked, `${at}: bloqueada`);
+  const hidden = flagIn(source.hidden, `${at}: oculta`);
+  const base = {
+    id,
+    type,
+    name: textIn(source.name, `${at}: el nombre`, 80),
+    geometry: geometryIn(source.geometry, `${at}`),
+    ...(locked && { locked }),
+    ...(hidden && { hidden }),
+  };
+  const children = (min: number) => {
+    if (depth >= LAYER_LIMITS.depth) invalidDocument(`${at}: admite hasta ${LAYER_LIMITS.depth} niveles de capas anidadas.`);
+    return listIn(source.children, `Las capas de ${at}`, { min, max: LAYER_LIMITS.count }).map((entry) => layerIn(entry, 'Una capa', seen, depth + 1));
+  };
+  const radius = () => numberIn(source.radius, `${at}: el radio`, 0, MAX_COORDINATE);
+  switch (type) {
+    case 'text':
+      return { ...base, type, content: textContentIn(source.content, `${at}: el contenido`), style: textStyleIn(source.style, `${at}: el estilo`) };
+    case 'image': {
+      if (source.resource !== undefined && (typeof source.resource !== 'string' || !RESOURCE_REF.test(source.resource))) {
+        invalidDocument(`${at}: el recurso debe ser recurso:<id>-v<n>.`);
+      }
+      const resource = source.resource as string | undefined;
+      return { ...base, type, ...(resource !== undefined && { resource }), fit: oneOf(source.fit, `${at}: el ajuste`, IMAGE_FITS) };
+    }
+    case 'shape':
+      return { ...base, type, shape: oneOf(source.shape, `${at}: la forma`, SHAPES), fill: colorIn(source.fill, `${at}: el relleno`), radius: radius() };
+    case 'svg':
+      return { ...base, type, svg: svgIn(source.svg, `${at}: el SVG`) };
+    case 'group':
+      return { ...base, type, children: children(1) };
+    case 'container':
+      return {
+        ...base,
+        type,
+        fill: source.fill === null ? null : colorIn(source.fill, `${at}: el relleno`),
+        radius: radius(),
+        children: children(0),
+      };
+  }
+}
+
+/**
+ * El documento de `value` si es válido, con solo lo que el esquema conoce; si no, `InputError` con el primer
+ * motivo. El esquema 1 tiene un formato (post) con una variante base y una lámina; las capas de grupos y
+ * contenedores se anidan hasta `LAYER_LIMITS.depth` niveles.
+ */
+export function parseDocument(value: unknown): TemplateDocument {
+  const source = recordIn(value, 'El documento');
+  if (source.schema !== TEMPLATE_SCHEMA) invalidDocument(`la versión de esquema debe ser ${TEMPLATE_SCHEMA}.`);
+  const seen: Seen = { ids: new Set<string>(), layers: 0 };
+  const formats = listIn(source.formats, 'formats', { min: 1, max: 1 }).map((entry): FormatDesign => {
+    const format = recordIn(entry, 'El formato');
+    if (format.format !== 'post') invalidDocument('el formato debe ser post.');
+    const variants = listIn(format.variants, 'Las variantes', { min: 1, max: 1 }).map((entry): Variant => {
+      const variant = recordIn(entry, 'La variante');
+      if (variant.id !== 'base') invalidDocument('la única variante es base.');
+      const slides = listIn(variant.slides, 'Las láminas del post', { min: 1, max: 1 }).map((entry): SlideDesign => {
+        const slide = recordIn(entry, 'La lámina');
+        const id = uniqueId(slide.id, 'La lámina', seen.ids);
+        return {
+          id,
+          background: colorIn(slide.background, `la lámina ${id}: el fondo`),
+          layers: listIn(slide.layers, `Las capas de la lámina ${id}`, { min: 0, max: LAYER_LIMITS.count }).map((entry) => layerIn(entry, 'Una capa', seen, 0)),
+        };
+      });
+      return { id: 'base', slides };
+    });
+    return {
+      format: 'post',
+      width: numberIn(format.width, 'el ancho del formato', FORMAT_SIZE.min, FORMAT_SIZE.max, true),
+      height: numberIn(format.height, 'el alto del formato', FORMAT_SIZE.min, FORMAT_SIZE.max, true),
+      variants,
+    };
+  });
+  return { schema: TEMPLATE_SCHEMA, formats };
+}
+
+// ---- Geometría entre padres ----
+
+type Point = { x: number; y: number };
+
+function turn(point: Point, degrees: number): Point {
+  const angle = (degrees * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return { x: point.x * cos - point.y * sin, y: point.x * sin + point.y * cos };
+}
+
+/** Un punto del espacio de la capa con caja `box`, en el espacio de su padre. */
+function outOf(box: Geometry, point: Point): Point {
+  const turned = turn({ x: point.x - box.width / 2, y: point.y - box.height / 2 }, box.rotation);
+  return { x: box.x + box.width / 2 + turned.x, y: box.y + box.height / 2 + turned.y };
+}
+
+/** Un punto del espacio del padre, en el de la capa con caja `box`. */
+function into(box: Geometry, point: Point): Point {
+  const turned = turn({ x: point.x - box.x - box.width / 2, y: point.y - box.y - box.height / 2 }, -box.rotation);
+  return { x: turned.x + box.width / 2, y: turned.y + box.height / 2 };
+}
+
+/** Un ángulo en (-180, 180]. */
+const angle = (degrees: number) => round(degrees - 360 * Math.ceil((degrees - 180) / 360));
+
+/** Las esquinas de la caja de una capa, en el espacio de su padre. */
+function corners(geometry: Geometry): Point[] {
+  const { width, height } = geometry;
+  return [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: 0, y: height }, { x: width, y: height }].map((point) => outOf(geometry, point));
+}
+
+/**
+ * La geometría de una capa que pasa de los padres `from` a los padres `to` (cajas de afuera hacia adentro,
+ * desde el mismo espacio común) sin moverse en la lámina: su centro y su giro se convierten, su tamaño no.
+ */
+function rehome(geometry: Geometry, from: Geometry[], to: Geometry[]): Geometry {
+  let center = { x: geometry.x + geometry.width / 2, y: geometry.y + geometry.height / 2 };
+  let rotation = geometry.rotation;
+  for (const box of [...from].reverse()) {
+    center = outOf(box, center);
+    rotation += box.rotation;
+  }
+  for (const box of to) {
+    center = into(box, center);
+    rotation -= box.rotation;
+  }
+  return { ...geometry, x: round(center.x - geometry.width / 2), y: round(center.y - geometry.height / 2), rotation: angle(rotation) };
+}
+
+/** Escala las hijas de una capa (y sus descendientes) al cambiar su tamaño en `sx` × `sy`. */
+function scaleChildren(layer: Layer, sx: number, sy: number): void {
+  for (const child of childrenOf(layer)) {
+    const { x, y, width, height } = child.geometry;
+    child.geometry = { ...child.geometry, x: round(x * sx), y: round(y * sy), width: round(width * sx), height: round(height * sy) };
+    scaleChildren(child, sx, sy);
+  }
+}
+
+/** Debajo de esta diferencia, en px, la caja de un grupo ya encierra a sus hijas. */
+const FIT_TOLERANCE = 0.05;
+
+/**
+ * Ajusta la caja de cada grupo a la de sus hijas sin moverlas en la lámina, de adentro hacia afuera, y quita
+ * los grupos que quedaron vacíos. Así un grupo siempre gira y se selecciona alrededor de lo que contiene.
+ */
+function fitGroups(layers: Layer[]): Layer[] {
+  return layers.flatMap((layer): Layer[] => {
+    if (layer.type === 'container') layer.children = fitGroups(layer.children);
+    if (layer.type !== 'group') return [layer];
+    layer.children = fitGroups(layer.children);
+    if (!layer.children.length) return [];
+    const points = layer.children.flatMap((child) => corners(child.geometry));
+    const [minX, minY] = [Math.min(...points.map((p) => p.x)), Math.min(...points.map((p) => p.y))];
+    const [width, height] = [Math.max(...points.map((p) => p.x)) - minX, Math.max(...points.map((p) => p.y)) - minY];
+    const box = layer.geometry;
+    if ([minX, minY, width - box.width, height - box.height].every((delta) => Math.abs(delta) < FIT_TOLERANCE)) return [layer];
+    // El origen nuevo deja cada hija donde estaba: G' = G + C − C' + R(d + C' − C).
+    const shift = turn({ x: minX + width / 2 - box.width / 2, y: minY + height / 2 - box.height / 2 }, box.rotation);
+    layer.geometry = {
+      ...box,
+      x: round(box.x + box.width / 2 - width / 2 + shift.x),
+      y: round(box.y + box.height / 2 - height / 2 + shift.y),
+      width: round(width),
+      height: round(height),
+    };
+    for (const child of layer.children) child.geometry = { ...child.geometry, x: round(child.geometry.x - minX), y: round(child.geometry.y - minY) };
+    return [layer];
+  });
+}
+
+function fitAll(document: TemplateDocument): void {
+  for (const slide of document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides))) slide.layers = fitGroups(slide.layers);
+}
+
+// ---- Puerto de edición ----
+
+/** Las propiedades que `update` cambia en cada tipo de capa, además de nombre, geometría y marcas. */
+const CHANGES: Record<LayerType, (keyof LayerChanges)[]> = {
+  text: ['content', 'style'],
+  image: ['resource', 'fit'],
+  shape: ['shape', 'fill', 'radius'],
+  svg: ['svg'],
+  group: [],
+  container: ['fill', 'radius'],
+};
+const COMMON_CHANGES: (keyof LayerChanges)[] = ['name', 'geometry', 'locked', 'hidden'];
+
+function placed(document: TemplateDocument, id: unknown): LayerPlace {
+  const place = typeof id === 'string' ? findLayer(document, id) : null;
+  return place ?? invalidDocument(`no existe la capa ${String(id)}.`);
+}
+
+/** Las capas hijas de la lámina o capa `id`, con la cadena de capas que las contienen. */
+function inside(document: TemplateDocument, id: unknown): { layers: Layer[]; ancestors: ParentLayer[] } {
+  const slide = document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides)).find((candidate) => candidate.id === id);
+  if (slide) return { layers: slide.layers, ancestors: [] };
+  const { layer, ancestors } = placed(document, id);
+  if (layer.type !== 'group' && layer.type !== 'container') invalidDocument(`la capa ${layer.id} no contiene capas.`);
+  return { layers: layer.children, ancestors: [...ancestors, layer] };
+}
+
+function positionIn(value: unknown, length: number): number {
+  return value === undefined ? length : numberIn(value, 'la posición', 0, length, true);
+}
+
+function update(target: Layer, changes: Record<string, unknown>): void {
+  const allowed = [...COMMON_CHANGES, ...CHANGES[target.type]];
+  for (const key of Object.keys(changes)) {
+    if (!allowed.includes(key as keyof LayerChanges)) invalidDocument(`la capa ${target.id} (${target.type}) no tiene ${key}.`);
+  }
+  const layer = target as Record<string, unknown>;
+  for (const key of ['name', 'content', 'shape', 'fill', 'radius', 'fit', 'svg']) if (key in changes) layer[key] = changes[key];
+  if ('resource' in changes) {
+    if (changes.resource === null) delete layer.resource;
+    else layer.resource = changes.resource;
+  }
+  for (const key of ['locked', 'hidden']) {
+    if (!(key in changes)) continue;
+    if (typeof changes[key] !== 'boolean') invalidDocument(`la capa ${target.id}: ${key} debe ser true o false.`);
+    if (changes[key]) layer[key] = true;
+    else delete layer[key];
+  }
+  if ('style' in changes && target.type === 'text') Object.assign(target.style, recordIn(changes.style, 'El estilo'));
+  if ('geometry' in changes) {
+    const before = { ...target.geometry };
+    Object.assign(target.geometry, recordIn(changes.geometry, 'La geometría'));
+    const { width, height } = target.geometry;
+    if (target.type === 'group' && (width !== before.width || height !== before.height)) scaleChildren(target, width / before.width, height / before.height);
+  }
+}
+
+/** Aplica una operación a `document`, ya válido, modificándolo. */
+function apply(document: TemplateDocument, operation: Record<string, unknown>): void {
+  switch (operation.op) {
+    case 'update':
+      update(placed(document, operation.layer).layer, recordIn(operation.changes, 'Los cambios'));
+      return;
+    case 'create': {
+      const { layers } = inside(document, operation.parent);
+      layers.splice(positionIn(operation.index, layers.length), 0, structuredClone(recordIn(operation.layer, 'La capa nueva')) as Layer);
+      return;
+    }
+    case 'delete': {
+      const { siblings, index } = placed(document, operation.layer);
+      siblings.splice(index, 1);
+      return;
+    }
+    case 'move': {
+      const place = placed(document, operation.layer);
+      const target = inside(document, operation.parent);
+      if (target.ancestors.includes(place.layer as ParentLayer)) invalidDocument(`la capa ${place.layer.id} no puede quedar dentro de sí misma.`);
+      if (target.layers !== place.siblings) {
+        const boxes = (ancestors: ParentLayer[]) => ancestors.map((ancestor) => ancestor.geometry);
+        place.layer.geometry = rehome(place.layer.geometry, boxes(place.ancestors), boxes(target.ancestors));
+      }
+      place.siblings.splice(place.index, 1);
+      target.layers.splice(numberIn(operation.index, 'la posición', 0, target.layers.length, true), 0, place.layer);
+      return;
+    }
+    case 'group': {
+      const ids = listIn(operation.layers, 'Las capas del grupo', { min: 1, max: LAYER_LIMITS.count });
+      const places = ids.map((id) => placed(document, id));
+      const { siblings } = places[0];
+      if (places.some((place) => place.siblings !== siblings)) invalidDocument('solo se agrupan capas con el mismo padre.');
+      const chosen = new Set(places.map((place) => place.layer));
+      const members = siblings.filter((layer) => chosen.has(layer));
+      const points = members.flatMap((layer) => corners(layer.geometry));
+      const [x, y] = [round(Math.min(...points.map((p) => p.x))), round(Math.min(...points.map((p) => p.y)))];
+      const geometry = { x, y, width: round(Math.max(...points.map((p) => p.x)) - x), height: round(Math.max(...points.map((p) => p.y)) - y), rotation: 0 };
+      const top = Math.max(...places.map((place) => place.index));
+      const at = siblings.slice(0, top).filter((layer) => !chosen.has(layer)).length;
+      const children = members.map((layer) => ({ ...layer, geometry: { ...layer.geometry, x: round(layer.geometry.x - x), y: round(layer.geometry.y - y) } }));
+      const remaining = siblings.filter((layer) => !chosen.has(layer));
+      siblings.splice(0, siblings.length, ...remaining);
+      siblings.splice(at, 0, { id: operation.id as string, type: 'group', name: operation.name as string, geometry, children });
+      return;
+    }
+    case 'ungroup': {
+      const { layer, siblings, index } = placed(document, operation.layer);
+      if (layer.type !== 'group') invalidDocument(`la capa ${layer.id} no es un grupo.`);
+      siblings.splice(index, 1, ...layer.children.map((child) => ({ ...child, geometry: rehome(child.geometry, [layer.geometry], []) })));
+      return;
+    }
+    default:
+      invalidDocument('la operación debe ser update, create, delete, move, group, ungroup o replace.');
+  }
+}
+
+/**
+ * Aplica las operaciones de una intervención, en orden, y devuelve el documento resultante ya validado. No
+ * modifica `document`. Una operación mal formada o un resultado inválido lanzan `InputError` con el motivo.
+ * Al final, la caja de cada grupo vuelve a encerrar a sus hijas y los grupos vacíos desaparecen.
+ */
+export function applyOperations(document: TemplateDocument, operations: unknown): TemplateDocument {
+  const steps = Array.isArray(operations) ? operations : invalidDocument('las operaciones deben ser una lista.');
+  if (!steps.length) invalidDocument('la intervención no trae operaciones.');
+  let next: unknown = structuredClone(document);
+  for (const entry of steps) {
+    const operation = recordIn(entry, 'La operación');
+    if (operation.op === 'replace') {
+      next = structuredClone(operation.document);
+      continue;
+    }
+    const current = parseDocument(next);
+    apply(current, operation);
+    fitAll(current);
+    next = current;
+  }
+  const result = parseDocument(next);
+  fitAll(result);
+  return parseDocument(result);
+}
+
+// ---- Compilación a HTML/CSS ----
+
+function cssValue(value: Value<string>): string {
+  return typeof value === 'string' ? value : `var(--${value.brand})`;
+}
+
+const LITERAL_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '{': '&#123;', '}': '&#125;' };
+
+/** Texto como HTML inerte: escapado y sin llaves que el productor lea como un campo o los tokens. */
+const escapeLiteral = (value: string) => value.replace(/[&<>"'{}]/g, (char) => LITERAL_ENTITIES[char]);
+
+/** Texto fijo de una capa como HTML: escapado y con saltos de línea. */
+function literalHtml(value: string): string {
+  return escapeLiteral(value).replace(/\n/g, '<br>');
+}
+
+/** El SVG estático como marcado: solo etiquetas y atributos de la lista, con todos los valores escapados. */
+export function svgMarkup(node: SvgNode | string): string {
+  if (typeof node === 'string') return escapeLiteral(node);
+  const attributes = Object.entries(node.attributes).map(([name, value]) => ` ${name}="${escapeLiteral(value)}"`).join('');
+  return `<${node.tag}${attributes}>${(node.children ?? []).map(svgMarkup).join('')}</${node.tag}>`;
+}
+
+/** Las capas visibles, de atrás hacia adelante, con sus descendientes visibles. */
+function visible(layers: Layer[]): Layer[] {
+  return layers.filter((layer) => !layer.hidden);
+}
+
+function layerHtml(layer: Layer): string {
+  const inner =
+    layer.type === 'text'
+      ? 'field' in layer.content
+        ? `{{${layer.content.field}}}`
+        : literalHtml(layer.content.text)
+      : layer.type === 'image'
+        ? layer.resource
+          ? `<img src="${layer.resource}" alt="">`
+          : ''
+        : layer.type === 'svg'
+          ? svgMarkup(layer.svg)
+          : visible(childrenOf(layer)).map(layerHtml).join('');
+  return `<div class="capa" data-capa="${layer.id}">${inner}</div>`;
+}
+
+function layerCss(layer: Layer): string[] {
+  const { x, y, width, height, rotation } = layer.geometry;
+  const own = (() => {
+    switch (layer.type) {
+      case 'text': {
+        const { color, font, size, weight, align } = layer.style;
+        return ` color: ${cssValue(color)}; font-family: ${cssValue(font)}; font-size: ${round(size)}px; font-weight: ${weight}; text-align: ${align};`;
+      }
+      case 'shape':
+        return ` background: ${cssValue(layer.fill)}; border-radius: ${layer.shape === 'ellipse' ? '50%' : `${round(layer.radius)}px`};`;
+      case 'container':
+        return `${layer.fill === null ? '' : ` background: ${cssValue(layer.fill)};`}${layer.radius ? ` border-radius: ${round(layer.radius)}px;` : ''} overflow: hidden;`;
+      default:
+        return '';
+    }
+  })();
+  const rule = [
+    `[data-capa="${layer.id}"] {`,
+    `left: ${round(x)}px; top: ${round(y)}px; width: ${round(width)}px; height: ${round(height)}px;`,
+    rotation ? ` transform: rotate(${round(rotation)}deg);` : '',
+    own,
+    ' }',
+  ].join('');
+  const fit = layer.type === 'image' && layer.fit === 'contain' ? [`[data-capa="${layer.id}"] > img { object-fit: contain; }`] : [];
+  return [rule, ...fit, ...visible(childrenOf(layer)).flatMap(layerCss)];
+}
+
+/** Reglas que solo hacen falta si el documento tiene capas de ese tipo. */
+const TYPE_CSS: Partial<Record<LayerType, string>> = {
+  image: '.capa > img { display: block; width: 100%; height: 100%; object-fit: cover; }',
+  svg: '.capa > svg { display: block; width: 100%; height: 100%; }',
+};
+
+/**
+ * El HTML/CSS de la plantilla: el mismo para la vista previa y la producción. Las propiedades de marca quedan
+ * como variables CSS que resuelve `{{tokens}}` del perfil al renderizar, y cada campo dinámico como su
+ * marcador `{{campo}}`, que llena el productor. Cada capa lleva su id en `data-capa` y anida a sus hijas, así
+ * su geometría es relativa a su padre como en el documento. Las capas ocultas no salen.
+ */
+export function compileDocument(document: TemplateDocument): string {
+  const { width, height, format } = document.formats[0];
+  const slide = mainSlide(document);
+  const layers = visible(slide.layers);
+  const types = new Set<LayerType>();
+  eachLayer(layers, (layer) => types.add(layer.type));
+  const extra = Object.entries(TYPE_CSS).flatMap(([type, css]) => (types.has(type as LayerType) ? [css] : []));
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="size" content="${width}x${height}">
+<meta name="formats" content="${format}">
+<meta name="generator" content="plantilla-visual/${document.schema}">
+<style>
+{{tokens}}
+* { box-sizing: border-box; margin: 0; }
+body { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: ${cssValue(slide.background)}; }
+.capa { position: absolute; line-height: 1.1; overflow-wrap: break-word; }
+mark { background: none; color: var(--acento, inherit); }
+${[...extra, ...layers.flatMap(layerCss)].join('\n')}
+</style>
+</head>
+<body>
+${layers.map(layerHtml).join('\n')}
+</body>
+</html>
+`;
+}
+
+/** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
+export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };
+export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDocument };
+/** Una versión publicada; `restored_from` es la versión de la que salió al restaurar. */
+export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };
+/** Lo que ve el editor: el borrador, su HTML compilado, si es igual a la versión activa y el historial. */
+export type VisualTemplateState = VisualTemplateDraft & { published: boolean; html: string; versions: VisualTemplateVersion[] };

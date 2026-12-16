@@ -1,6 +1,8 @@
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
+  ResourceKind,
+  VisualResource,
   Allowed,
   CatalogOption,
   AppView,
@@ -58,9 +60,35 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  Geometry,
+  Layer,
+  LayerChanges,
+  LayerPlace,
+  LayerType,
+  Operation,
+  SvgNode,
+  SvgTag,
+  TextLayer,
+  TemplateDocument,
+  Value,
+  VisualTemplateState,
+  VisualTemplateSummary,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
+  applyOperations,
+  childrenOf,
+  compileDocument,
+  copyLayer,
+  findLayer,
+  freshLayerId,
+  IMAGE_FITS,
+  mainSlide,
+  SHAPES,
+  SLIDE_FIELDS,
+  svgMarkup,
+  RESOURCE_KINDS,
+  resourceKey,
   canActivate,
   channelId,
   conversionsSummary,
@@ -176,10 +204,11 @@ export function inProfile(path: string, profile?: string): string {
 }
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const form = body instanceof FormData;
   const response = await fetch(`/api${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' },
+    body: form ? body : JSON.stringify(body),
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');

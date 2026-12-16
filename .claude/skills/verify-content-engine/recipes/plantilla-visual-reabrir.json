@@ -1,0 +1,73 @@
+[
+ {
+  "login": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Templates",
+   "within": {
+    "role": "navigation"
+   }
+  }
+ },
+ {
+  "see": {
+   "text": "Versión 1 activa"
+  }
+ },
+ {
+  "aria": "plantilla-visual/03-lista.aria.txt"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "mi-post"
+  }
+ },
+ {
+  "see": {
+   "text": "Borrador con cambios sin publicar. El productor usa la versión 1."
+  }
+ },
+ {
+  "aria": "plantilla-visual/04-borrador-recuperado.aria.txt"
+ },
+ {
+  "shot": "plantilla-visual/04-borrador-recuperado.png"
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Versiones"
+  }
+ },
+ {
+  "confirm": true
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Restaurar la versión 1"
+  }
+ },
+ {
+  "see": {
+   "text": "Versión 2 activa."
+  }
+ },
+ {
+  "see": {
+   "text": "restaura la versión 1"
+  }
+ },
+ {
+  "wait": 1500
+ },
+ {
+  "shot": "plantilla-visual/05-restaurada.png"
+ },
+ {
+  "aria": "plantilla-visual/05-restaurada.aria.txt"
+ }
+]
