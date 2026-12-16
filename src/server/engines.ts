@@ -11,6 +11,7 @@ import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
 import { mp4Index } from './mp4.ts';
 import { animationScript } from './animacion.ts';
+import { framingFilter } from './camara.ts';
 import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
 import {
   buildCompositionHtml,
@@ -280,7 +281,7 @@ export function mediaTools(config: Config): MediaTools {
       }
     },
 
-    // ffmpeg saca cada frame del video ya normalizado (1080×1920); en Chromium, MediaPipe detecta las caras y se dibujan las marcas.
+    // ffmpeg saca cada frame del video ya normalizado (1080×1920), con su encuadre; en Chromium, MediaPipe detecta las caras y se dibujan las marcas.
     async frames(video, instants, folder, zone, signal) {
       const raw = join(folder, 'crudos');
       mkdirSync(raw, { recursive: true });
@@ -291,10 +292,12 @@ export function mediaTools(config: Config): MediaTools {
         faces: [],
       }));
       try {
+        // Con acercamiento, el fotograma queda como lo muestra el render: los gráficos se ubican sobre ese encuadre.
         const extract = (frame: (typeof frames)[number], at: number) =>
           run(
             config.ffmpegPath,
-            ['-y', '-loglevel', 'error', '-ss', String(at), '-i', video, '-frames:v', '1', '-vf', 'scale=1080:1920', frame.source],
+            ['-y', '-loglevel', 'error', '-ss', String(at), '-i', video, '-frames:v', '1',
+              '-vf', frame.framing && frame.framing.scale !== 1 ? `scale=1080:1920,${framingFilter(frame.framing)}` : 'scale=1080:1920', frame.source],
             { signal },
           );
         for (const frame of frames) {

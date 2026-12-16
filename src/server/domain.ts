@@ -97,11 +97,29 @@ export type Box = { x: number; y: number; w: number; h: number };
  * la transcripción. `box` lo pone el paso de ubicación; sin él, el gráfico va en su `x`/`y`.
  */
 export type Graphic = { kind: string; from: number; to: number; box?: Box } & Record<string, unknown>;
-/** El plan del reel grabado: el corte, las correcciones de los subtítulos y los gráficos. */
+/** Cómo entra y sale un acercamiento: `suave` se acerca y se aleja de a poco; `puntual` salta al encuadre y vuelve de golpe. */
+export const CAMERA_TRANSITIONS = ['suave', 'puntual'] as const;
+export type CameraTransition = (typeof CAMERA_TRANSITIONS)[number];
+/** Un punto del lienzo 1080×1920 que queda fijo al acercar. */
+export type Point = { x: number; y: number };
+/**
+ * Un acercamiento de la cámara sobre el video grabado (no sobre los gráficos). `from` y `to` son índices de la
+ * transcripción, como en los gráficos; `focus`, el punto que queda fijo, o `rostro` para la cara que el motor
+ * detecta en ese momento; `scale`, cuánto se acerca (mayor que 1).
+ */
+export type CameraMove = { from: number; to: number; focus: Point | 'rostro'; scale: number; transition: CameraTransition };
+/** Un acercamiento en segundos del video editado, con su foco resuelto y lo que tarda en entrar y salir si es suave. */
+export type TimedCameraMove = { from: number; to: number; focus: Point; scale: number; transition: CameraTransition; ramp: number };
+/** El encuadre de un instante: la escala alrededor de un punto fijo del lienzo. Escala 1 es el original. */
+export type Framing = Point & { scale: number };
+
+/** El plan del reel grabado: el corte, las correcciones de los subtítulos, los gráficos y los acercamientos de cámara. */
 export type EditPlan = {
   trim: { start: number; end: number };
   fixes: { from: number; to: number; text: string }[];
   graphics: Graphic[];
+  /** Sin acercamientos (o en planes anteriores a la cámara) el video conserva su encuadre original. */
+  camera?: CameraMove[];
 };
 /**
  * Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus bloques de una
@@ -1528,6 +1546,8 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'subtitulos.conector_hasta_caracteres': 'numero',
     'subtitulos.cambio_directo_segundos': 'numero',
     'subtitulos.conectores': 'lista',
+    'camara.escala_maxima': 'numero',
+    'camara.rampa_segundos': 'numero',
   },
   check(values) {
     const problems: string[] = [];
@@ -1580,6 +1600,10 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
       if (values.has(key) && values.number(key) <= 0) problems.push(`${key} es mayor que 0.`);
     }
     if (values.has('mezcla.pausa-s') && values.number('mezcla.pausa-s') < 0) problems.push('mezcla.pausa-s no es negativa.');
+    if (values.has('camara.escala_maxima') && !(values.number('camara.escala_maxima') > 1 && values.number('camara.escala_maxima') <= 3)) {
+      problems.push('camara.escala_maxima va de más de 1 a 3.');
+    }
+    if (values.has('camara.rampa_segundos') && values.number('camara.rampa_segundos') < 0) problems.push('camara.rampa_segundos no es negativa.');
     for (const key of ['mezcla.ducking-db', 'mezcla.pico-db']) {
       if (values.has(key) && values.number(key) > 0) problems.push(`${key} no supera 0 dB.`);
     }
@@ -1978,6 +2002,8 @@ export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript):
       .filter((fix) => fix.to >= fix.from),
     // Los gráficos quedan como los escribió el productor: la biblioteca de componentes los valida.
     graphics: (Array.isArray(input.graphics) ? input.graphics : []).filter(isRecord) as Graphic[],
+    // Los acercamientos también: los valida la skill de cámara.
+    ...(Array.isArray(input.camera) ? { camera: input.camera.filter(isRecord) as CameraMove[] } : {}),
   };
 }
 
@@ -2142,8 +2168,11 @@ export function placeables(transcript: Transcript, plan: EditPlan, boxes: (graph
     .sort((a, b) => a.from - b.from);
 }
 
-/** Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`. */
-export type FrameInstant = { element: string; at: number };
+/**
+ * Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`; con `framing`, como queda
+ * con el acercamiento de la cámara en ese instante.
+ */
+export type FrameInstant = { element: string; at: number; framing?: Framing };
 
 /** Los 3 instantes que se miran de cada texto: inicio, mitad y final de su tiempo en pantalla. */
 export function placementInstants(elements: Placeable[]): FrameInstant[] {
@@ -3485,8 +3514,6 @@ export function parseDocument(value: unknown): TemplateDocument {
 }
 
 // ---- Geometría entre padres ----
-
-type Point = { x: number; y: number };
 
 function turn(point: Point, degrees: number): Point {
   const angle = (degrees * Math.PI) / 180;

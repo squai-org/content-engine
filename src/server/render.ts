@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
-import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type VideoZone } from './domain.ts';
+import { cameraScript } from './camara.ts';
+import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type TimedCameraMove, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -27,6 +28,8 @@ export type CompositionData = {
   footage?: { src: string; start: number };
   edit?: Edit;
   plan?: GraphicsData;
+  /** Los acercamientos de la cámara sobre el video grabado; sin ellos, el encuadre original. */
+  camera?: TimedCameraMove[];
 };
 /**
  * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
@@ -219,7 +222,10 @@ export function withoutNetwork(html: string, offline = false): string {
   return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${policy}">`);
 }
 
-/** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
+/**
+ * La plantilla de video con sus datos; en el marco, también con la composición en su lugar. Con video grabado y
+ * acercamientos, también el script de la cámara: vista previa, boceto y render encuadran igual.
+ */
 export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
   // Las fuentes del plan van en su lugar de la plantilla, como reglas @font-face; no se repiten en los datos.
   if (data.plan && !data.footage) template = template.replace(/<video\b[^>]*id="footage"[^>]*><\/video>/i, '');
@@ -233,7 +239,9 @@ export function buildCompositionHtml(template: string, tokens: string, data: Com
     footage: data.footage?.src ?? '',
     media_start: String(data.footage?.start ?? 0),
   };
-  return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
+  const page = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
+  const camera = data.footage && data.camera ? cameraScript(data.camera) : '';
+  return camera ? page.replace(/<\/body>/i, () => `<script>${camera}</script></body>`) : page;
 }
 
 /** `waitUntil`: el reel no espera a que la red quede quieta; sus fuentes tienen el mismo tope que el resto. */
