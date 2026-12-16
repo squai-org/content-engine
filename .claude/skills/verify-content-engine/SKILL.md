@@ -78,11 +78,12 @@ A recipe is a JSON array of one-key steps, run in order by Playwright at 1440×9
 |---|---|
 | `{"login": true}` | Open the app, type the run's password into `Contraseña`, choose `Entrar`, and wait for the `Calendario` button |
 | `{"goto": "/ruta"}` | Navigate inside the instance |
-| `{"click": L}`, `{"fill": L+value}`, `{"select": L+value}` | Act on locator `L` |
+| `{"click": L}`, `{"fill": L+value}`, `{"select": L+value}` | Act on locator `L`. A click can carry `modifiers`, such as `["Shift"]` |
 | `{"see": L}`, `{"gone": L}` | Wait until `L` is visible, or hidden (10 s, or `timeout` on the step) |
 | `{"upload": L+files}` | Set files on a file input. Paths are relative to the repo root. Sample files are in `samples/` |
-| `{"confirm": true}` | Accept the next `window.confirm`, or dismiss it with `false`. Put it right before the click that raises the confirm |
+| `{"confirm": true}` | Accept the next `window.confirm`, or dismiss it with `false`. A string answers a `window.prompt` with that text. Put it right before the click that raises the dialog |
 | `{"press": "Enter"}` | Keyboard |
+| `{"drag": L+by}` | Press `L` at `from` (fractions of its box, the center by default), move by `by: [dx, dy]` screen px in `steps` moves (20), and release. `browse.log` lists the `/api` requests made while moving and in the 1.5 s after release |
 | `{"wait": 500}` | Fixed delay. Use it only when nothing observable changes |
 | `{"shot": "f/x.png"}`, `{"aria": "f/x.txt"}` | Screenshot or ARIA snapshot, written under `evidence/` |
 

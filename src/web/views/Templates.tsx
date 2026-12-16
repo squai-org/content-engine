@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, FORMAT_LABEL, inProfile, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
+import {
+  api,
+  FORMAT_LABEL,
+  inProfile,
+  type Format,
+  type MissingTemplate,
+  type TemplatePreview,
+  type VisualTemplateState,
+  type VisualTemplateSummary,
+} from '../api.ts';
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
+import { usePreview, VisualTemplateEditor } from './VisualTemplate.tsx';
 
 type Props = {
   /** De quién son los templates; sin él, de squai. */
@@ -39,33 +49,6 @@ p { font-size: 38px; line-height: 1.4; }
 const formats = (preview: TemplatePreview) =>
   preview.formats.map((format) => FORMAT_LABEL[format as Format] ?? format).join(', ');
 
-/** La vista previa del template con los tokens de `profile` (sin él, de squai). */
-function usePreview(content: string, service: string, delay: number, profile?: string) {
-  const [preview, setPreview] = useState<TemplatePreview | null>(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    if (!content) {
-      setPreview(null);
-      return;
-    }
-    let live = true;
-    const timer = setTimeout(() => {
-      api<TemplatePreview>('/templates/preview', 'POST', { content, service, profile })
-        .then((result) => {
-          if (!live) return;
-          setPreview(result);
-          setError('');
-        })
-        .catch((failure) => live && setError((failure as Error).message));
-    }, delay);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [content, service, delay, profile]);
-  return { preview, error };
-}
-
 function Card({ name, profile, service, onOpen }: { name: string; profile?: string; service: string; onOpen: () => void }) {
   const [content, setContent] = useState('');
   useEffect(() => {
@@ -94,6 +77,31 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   );
 }
 
+/** Una plantilla visual en la lista: su borrador, con la versión activa si la hay. */
+function VisualCard({ summary, profile, service, onOpen }: { summary: VisualTemplateSummary; profile?: string; service: string; onOpen: () => void }) {
+  const [html, setHtml] = useState('');
+  useEffect(() => {
+    api<VisualTemplateState>(inProfile(`/visual-templates/${summary.name}`, profile)).then((state) => setHtml(state.html));
+  }, [summary.name, summary.revision, profile]);
+  const { preview, error } = usePreview(html, service, 0, profile);
+  return (
+    <button type="button" className="template-card" onClick={onOpen}>
+      <span className="template-stage">
+        {preview ? (
+          <Frame html={preview.slides[0]} width={preview.width} height={preview.height} fit={260} />
+        ) : (
+          <span className="muted">{error ? 'Sin vista previa' : 'Cargando…'}</span>
+        )}
+      </span>
+      <b>
+        {summary.name}
+        <span className="tag">Visual</span>
+      </b>
+      <span className="muted">{summary.active === null ? 'Borrador sin publicar' : `Versión ${summary.active} activa`}</span>
+    </button>
+  );
+}
+
 export function Templates({ profile, profilePicker, services, sampling, onSample }: Props) {
   const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
@@ -103,6 +111,32 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
   const [history, setHistory] = useState(false);
   const { loadList } = files;
   const [missing, setMissing] = useState<MissingTemplate[]>([]);
+  const [visual, setVisual] = useState<VisualTemplateSummary[]>([]);
+  /** La plantilla visual abierta en el editor. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [visualError, setVisualError] = useState('');
+
+  const loadVisual = useCallback(() => {
+    api<VisualTemplateSummary[]>(inProfile('/visual-templates', profile))
+      .then(setVisual)
+      .catch((failure) => setVisualError((failure as Error).message));
+  }, [profile]);
+
+  useEffect(() => {
+    if (!editing) loadVisual();
+  }, [editing, loadVisual]);
+
+  const createVisual = async () => {
+    const typed = window.prompt('Nombre de la plantilla visual, en minúsculas y con guiones');
+    if (!typed) return;
+    try {
+      const created = await api<VisualTemplateState>(inProfile('/visual-templates', profile), 'POST', { name: typed.trim().toLowerCase() });
+      setVisualError('');
+      setEditing(created.name);
+    } catch (failure) {
+      setVisualError((failure as Error).message);
+    }
+  };
 
   useEffect(() => {
     if (files.current) return;
@@ -128,7 +162,9 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
   const isHtml = files.current?.endsWith('.html') ?? false;
   const { preview, error } = usePreview(isHtml ? files.content : '', service, 350, profile);
   const usesService = /\{\{(service|data)\}\}/.test(files.content);
-  const templates = files.names.filter((name) => name.endsWith('.html'));
+  // El HTML que compila una plantilla visual se ve en su tarjeta, no como otra plantilla HTML.
+  const compiled = new Set(visual.map((entry) => `${entry.name}.html`));
+  const templates = files.names.filter((name) => name.endsWith('.html') && !compiled.has(name));
   const others = files.names.filter((name) => !name.endsWith('.html'));
   const motion = preview?.engine === 'hyperframes';
   const picker = services.length > 0 && (
@@ -139,6 +175,10 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
     />
   );
 
+  if (editing) {
+    return <VisualTemplateEditor name={editing} profile={profile} service={service} onClose={() => setEditing(null)} />;
+  }
+
   if (!files.current) {
     return (
       <section className="view">
@@ -147,7 +187,12 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
           {profilePicker}
           <div className="spacer" />
           {files.error && <span className="error-text">{files.error}</span>}
+          {visualError && <span className="error-text">{visualError}</span>}
           {picker}
+          <button type="button" onClick={() => void createVisual()}>
+            <Icon name="plus" size={14} />
+            Nueva plantilla visual
+          </button>
           <button type="button" className="primary" onClick={() => files.create('.html', STARTER)}>
             <Icon name="plus" size={14} />
             Nuevo
@@ -162,6 +207,9 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
             </p>
           )}
           <div className="template-grid">
+            {visual.map((entry) => (
+              <VisualCard key={entry.name} summary={entry} profile={profile} service={service} onOpen={() => setEditing(entry.name)} />
+            ))}
             {templates.map((name) => (
               <Card key={name} name={name} profile={profile} service={service} onOpen={() => files.open(name)} />
             ))}

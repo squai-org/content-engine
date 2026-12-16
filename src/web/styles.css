@@ -1726,6 +1726,198 @@ a:focus-visible {
   border-right: 1px solid var(--separator);
 }
 
+.template-work.with-side {
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+
+.template-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 22px;
+  border-left: 1px solid var(--separator);
+  overflow: auto;
+}
+
+.template-side h2 {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.template-side .list-row[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+/* Editor de plantilla visual: chat, lienzo con su barra y capas con propiedades. */
+.visual-editor {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 360px;
+  min-height: 0;
+}
+
+.visual-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 18px;
+  border-right: 1px solid var(--separator);
+}
+
+.visual-chat h2,
+.code-view h2 {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.visual-center {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 18px;
+}
+
+.visual-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.visual-bar .zoom {
+  min-width: 48px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--fill);
+}
+
+.canvas-stage {
+  position: relative;
+  margin: 0 auto;
+}
+
+.canvas-scale {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transform-origin: 0 0;
+}
+
+.canvas-page {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: #fff;
+  pointer-events: none;
+}
+
+.canvas-overlay {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.proxy {
+  position: absolute;
+  cursor: move;
+}
+
+.proxy:hover {
+  outline: 2px solid var(--accent-soft);
+}
+
+.proxy[data-kind='container'] {
+  overflow: hidden;
+}
+
+.proxy.locked {
+  pointer-events: none;
+}
+
+.proxy.placeholder {
+  background: repeating-linear-gradient(45deg, var(--fill), var(--fill) 12px, transparent 12px, transparent 24px);
+  outline: 2px dashed var(--separator);
+}
+
+.code-view {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.code-view pre {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.layer-actions,
+.align-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.layer-tree {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius);
+  background: var(--fill);
+  padding: 4px 0;
+}
+
+.layer-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+}
+
+.layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+}
+
+.layer-name[aria-pressed='true'] {
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+
+.layer-row .flag {
+  opacity: 0.35;
+  background: none;
+}
+
+.layer-row .flag.on {
+  opacity: 1;
+}
+
+.svg-markup {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
 .template-preview {
   display: flex;
   flex-direction: column;
