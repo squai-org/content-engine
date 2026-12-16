@@ -1,6 +1,6 @@
 import type Moveable from 'moveable';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { childrenOf, findLayer, type Geometry, type Layer, mainSlide, type Operation, type TemplateDocument } from '../api.ts';
+import { childrenOf, findLayer, type Geometry, type Layer, type Operation, type Page, type TemplateDocument } from '../api.ts';
 
 /**
  * El lienzo de una plantilla visual: el adaptador entre los gestos y el puerto de edición (ADR 0003).
@@ -14,7 +14,9 @@ import { childrenOf, findLayer, type Geometry, type Layer, mainSlide, type Opera
 
 type Props = {
   document: TemplateDocument;
-  /** El HTML de la lámina ya resuelto (tokens y contenido de muestra); null mientras llega. */
+  /** La lámina o el maestro que se edita: su tamaño y sus capas. */
+  sheet: Page;
+  /** El HTML de la página ya resuelto (tokens y contenido de muestra); null mientras llega. */
   page: string | null;
   /** Escala de la vista: no cambia las coordenadas del diseño. */
   zoom: number;
@@ -35,7 +37,7 @@ function Boxes({ layers }: { layers: Layer[] }) {
         key={layer.id}
         data-proxy={layer.id}
         data-kind={layer.type}
-        className={['proxy', layer.locked && 'locked', layer.type === 'image' && !layer.resource && 'placeholder'].filter(Boolean).join(' ')}
+        className={['proxy', layer.locked && 'locked', layer.type === 'image' && !layer.resource && !layer.field && 'placeholder'].filter(Boolean).join(' ')}
         title={layer.name}
       >
         <Boxes layers={childrenOf(layer)} />
@@ -55,8 +57,8 @@ function styleBox(element: HTMLElement | null | undefined, geometry: Geometry, t
   element.style.transform = `translate(${translate[0]}px, ${translate[1]}px) rotate(${geometry.rotation}deg)`;
 }
 
-export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGesture }: Props) {
-  const { width, height } = document.formats[0];
+export function TemplateCanvas({ document, sheet, page, zoom, selection, onSelect, onGesture }: Props) {
+  const { width, height } = sheet;
   const overlay = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -66,8 +68,8 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
   const aimed = useRef<(HTMLElement | null)[]>([]);
   /** Si el botón del ratón sigue apretado desde que se eligió una capa en el lienzo. */
   const held = useRef(false);
-  const latest = useRef({ document, onGesture, onSelect, selection });
-  latest.current = { document, onGesture, onSelect, selection };
+  const latest = useRef({ document, sheet, onGesture, onSelect, selection });
+  latest.current = { document, sheet, onGesture, onSelect, selection };
 
   const proxy = (id: string) => overlay.current?.querySelector<HTMLElement>(`[data-proxy="${id}"]`) ?? null;
   const element = (id: string) => frame.current?.contentDocument?.querySelector<HTMLElement>(`[data-capa="${id}"]`) ?? null;
@@ -84,11 +86,11 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
         walk(childrenOf(layer));
       }
     };
-    walk(mainSlide(latest.current.document).layers);
+    walk(latest.current.sheet.layers);
     moveable.current?.updateRect();
   };
 
-  useLayoutEffect(sync, [document]);
+  useLayoutEffect(sync, [document, sheet]);
 
   // Moveable se carga aparte: solo lo descarga quien abre una plantilla visual.
   useEffect(() => {
@@ -210,7 +212,9 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
     const next = [...targets, null, ...others];
     if (next.length === aimed.current.length && next.every((element, index) => element === aimed.current[index])) return;
     aimed.current = next;
-    instance.setState({ target: targets, resizable: targets.length === 1, rotatable: targets.length === 1, elementGuidelines: [root, ...others] });
+    // Una instancia tiene el tamaño de su maestro: se mueve y gira, pero se redimensiona el maestro.
+    const resizable = targets.length === 1 && targets[0].getAttribute('data-kind') !== 'instance';
+    instance.setState({ target: targets, resizable, rotatable: targets.length === 1, elementGuidelines: [root, ...others] });
   };
 
   // La selección, el zoom y las guías: a qué cajas se ajusta lo que se mueve.
@@ -219,7 +223,7 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
     if (!instance) return;
     aim(selection.map(proxy).filter((target): target is HTMLElement => !!target && !target.closest('.locked')));
     if (!held.current && !instance.isDragging()) instance.updateRect();
-  }, [ready, selection, zoom, document]);
+  }, [ready, selection, zoom, document, sheet]);
 
   /** Qué capa elige un clic: la de más afuera que no sea un grupo abierto (uno que contiene a la selección). */
   const choose = (target: EventTarget | null, deeper: boolean): string | null => {
@@ -281,7 +285,7 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
             if (id) latest.current.onSelect([id]);
           }}
         >
-          <Boxes layers={mainSlide(document).layers} />
+          <Boxes layers={sheet.layers} />
         </div>
       </div>
     </div>

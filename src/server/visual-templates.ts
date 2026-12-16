@@ -2,13 +2,30 @@ import type { Context } from './context.ts';
 import {
   applyOperations,
   compileDocument,
+  compilePage,
+  designFor,
+  type FieldDef,
+  fieldsOf,
   InputError,
+  type Item,
+  missingFields,
+  pageOf,
+  parseDocument,
+  type Slide,
+  type SlideDesign,
+  type SlidePosition,
+  slideLabel,
+  slidesOf,
+  SLIDE_FIELDS,
   starterDocument,
+  TEMPLATE_FORMATS,
   type TemplateDocument,
+  type TemplateFormat,
   type VisualTemplateDraft,
   type VisualTemplateState,
   type VisualTemplateSummary,
 } from './domain.ts';
+import { buildSlideHtml } from './render.ts';
 
 /**
  * Plantillas visuales de un perfil (ADR 0003): un borrador que se edita por operaciones contra su revisión y
@@ -56,14 +73,18 @@ export function state(ctx: Ctx, profile: string, name: string): VisualTemplateSt
   };
 }
 
-/** Crea la plantilla con el documento inicial como borrador; el nombre no puede ser el de una plantilla HTML del perfil. */
-export function create(ctx: Ctx, profile: string, name: unknown): VisualTemplateState {
+/**
+ * Crea la plantilla de `format` (post si no viene) con el documento inicial como borrador; el nombre no puede ser
+ * el de una plantilla HTML del perfil.
+ */
+export function create(ctx: Ctx, profile: string, name: unknown, format: unknown = 'post'): VisualTemplateState {
   if (typeof name !== 'string' || !NAME.test(name)) throw new InputError('Nombre inválido: minúsculas, números y guiones.');
+  if (!TEMPLATE_FORMATS.includes(format as TemplateFormat)) throw new InputError(`El formato debe ser ${TEMPLATE_FORMATS.join(' o ')}.`);
   const files = ctx.workspace.profile(profile);
   if (ctx.store.getVisualTemplate(profile, name) || files.read('templates', htmlName(name)) !== null) {
     throw new InputError('Ya hay una plantilla con ese nombre.', 409);
   }
-  ctx.store.createVisualTemplate(profile, name, starterDocument());
+  ctx.store.createVisualTemplate(profile, name, starterDocument(format as TemplateFormat));
   return state(ctx, profile, name);
 }
 
@@ -107,4 +128,111 @@ export function restore(ctx: Ctx, profile: string, name: string, revision: unkno
   if (!document) throw new InputError('No existe esa versión.', 404);
   activate(ctx, profile, name, document, version as number, draft.revision);
   return state(ctx, profile, name);
+}
+
+// ---- Vista previa con contenido ----
+
+/** Con qué se prueba el diseño: la muestra de cada lámina, textos cortos, textos extensos o ningún dato. */
+export const PREVIEW_CONTENTS = ['muestra', 'corto', 'extenso', 'vacio'] as const;
+export type PreviewContent = (typeof PREVIEW_CONTENTS)[number] | { item: string };
+/** Una página de la vista previa: la lámina del diseño que la dibuja, su HTML ya lleno y los campos obligatorios vacíos. */
+export type PreviewPage = { slide: string; label: string; html: string; missing: string[] };
+
+/** La muestra de siempre para los campos del productor; un campo propio muestra su nombre. */
+const SAMPLE: Record<string, string> = {
+  kicker: 'Guía',
+  title: 'Un título con la [[frase clave]] resaltada',
+  body: 'Línea de apoyo que explica la idea.',
+  note: '(anotación breve y humana)',
+  source: 'Fuente del dato, 2026',
+};
+const LONG_TEXT =
+  'Un texto mucho más largo de lo que conviene para medir si el diseño aguanta el caso extremo: sigue con una ' +
+  'segunda idea, agrega un ejemplo concreto con cifras, repite la [[frase clave]] y termina con una conclusión ' +
+  'que también se extiende más de la cuenta para que cualquier caja chica se desborde y se vea el aviso.';
+const LONG_CTA = 'Escribe AGENTE por mensaje directo y te mando la guía completa con todos los pasos, ejemplos y plantillas';
+
+function sampleValue(field: FieldDef, own: string | undefined, content: (typeof PREVIEW_CONTENTS)[number]): string {
+  const sample = own ?? SAMPLE[field.id] ?? (field.kind === 'cta' ? 'Escribe AGENTE por mensaje' : field.kind === 'imagen' ? '' : field.name);
+  if (content === 'vacio') return '';
+  if (content === 'muestra' || field.kind === 'imagen') return sample;
+  if (content === 'corto') return field.kind === 'cta' ? 'Ver' : 'Breve';
+  return field.kind === 'cta' ? LONG_CTA : LONG_TEXT;
+}
+
+/** La lámina de la pieza con los valores de los campos: los del productor en su lugar y los propios en `fields`. */
+function asSlide(values: Record<string, string>): Slide {
+  const fields = Object.fromEntries(Object.entries(values).filter(([id]) => !(SLIDE_FIELDS as readonly string[]).includes(id)));
+  return { kicker: values.kicker ?? '', title: values.title ?? '', body: values.body ?? '', note: values.note ?? '', source: values.source ?? '', fields };
+}
+
+/** Los valores de los campos de una lámina ya producida: los suyos del productor y los propios. */
+function valuesOf(slide: Slide): Record<string, string> {
+  const { kicker, title, body, note = '', source = '' } = slide;
+  return { ...slide.fields, kicker, title, body, note, source };
+}
+
+function position(index: number, total: number): SlidePosition {
+  if (total === 1) return 'single';
+  return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
+}
+
+/**
+ * Llena el diseño `document` (el borrador que se ve en el editor, aunque no se haya guardado) con `content`:
+ * con una pieza del perfil, cada lámina ya producida en el diseño que le toca, igual que al producir; si no,
+ * cada lámina del diseño (o solo `page`, que puede ser un maestro) con la muestra, textos cortos, extensos o
+ * vacíos, con `service` como el servicio de la muestra. Solo lee: no guarda el documento ni toca la pieza. Cada página dice qué campos obligatorios faltan.
+ */
+export function preview(
+  ctx: Ctx,
+  profile: string,
+  name: string,
+  { document: input, content, page, service = '' }: { document?: unknown; content?: unknown; page?: unknown; service?: unknown },
+): { pages: PreviewPage[] } {
+  found(ctx, profile, name);
+  const document = parseDocument(input);
+  const files = ctx.workspace.profile(profile);
+  const tokens = files.tokens();
+  const fill = (html: string, slide: Slide, index: number, total: number, service: string) =>
+    buildSlideHtml(files.resources.embed(html), tokens, slide, index, total, { service });
+  const missing = (design: SlideDesign, values: Record<string, string>) => missingFields(document, design, values).map((field) => field.name);
+  if (typeof content === 'object' && content !== null && 'item' in content) {
+    const item = ctx.store.getItem(String((content as { item: unknown }).item)) as Item | null;
+    if (!item || item.profile_id !== profile) throw new InputError('No existe esa pieza en el perfil.', 404);
+    const slides = item.spec?.slides ?? [];
+    if (!slides.length) throw new InputError('La pieza todavía no tiene láminas producidas.');
+    const html = compileDocument(document);
+    return {
+      pages: slides.map((slide, index) => {
+        const design = designFor(document, position(index, slides.length));
+        return {
+          slide: design.id,
+          label: `Lámina ${index + 1} · ${slideLabel(design)}`,
+          html: fill(html, slide, index, slides.length, item.service),
+          missing: missing(design, valuesOf(slide)),
+        };
+      }),
+    };
+  }
+  if (!PREVIEW_CONTENTS.includes(content as (typeof PREVIEW_CONTENTS)[number])) {
+    throw new InputError(`El contenido debe ser ${PREVIEW_CONTENTS.join(', ')} o una pieza.`);
+  }
+  const mode = content as (typeof PREVIEW_CONTENTS)[number];
+  const slides = slidesOf(document);
+  const ids = page === undefined ? slides.map((slide) => slide.id) : [String(page)];
+  return {
+    pages: ids.map((id) => {
+      const target = pageOf(document, id) ?? (() => { throw new InputError(`No existe la lámina ${id}.`); })();
+      const design = slides.find((slide) => slide.id === id);
+      const own = design ? document.samples?.[id] : undefined;
+      const values = Object.fromEntries(fieldsOf(document).map((field) => [field.id, sampleValue(field, own?.[field.id], mode)]));
+      const index = Math.max(0, slides.indexOf(design as SlideDesign));
+      return {
+        slide: id,
+        label: design ? `Lámina ${index + 1} · ${slideLabel(design)}` : `Componente · ${document.components?.find((each) => each.id === id)?.name ?? id}`,
+        html: fill(compilePage(document, target.id), asSlide(values), index, slides.length, String(service)),
+        missing: design ? missing(design, values) : [],
+      };
+    }),
+  };
 }

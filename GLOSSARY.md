@@ -74,15 +74,29 @@ Archivo editable en Templates que define un diseño, un marco o una biblioteca d
 _Avoid_: template (en prosa), diseño, tema
 
 **Plantilla visual**:
-Una plantilla del perfil cuyo original es un documento JSON con versión de esquema ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): formato, variantes y láminas con capas de id estable, en orden de pintado, con su geometría y su contenido (un campo de la lámina que escribe el productor o un texto fijo). Cada propiedad tiene un valor propio o una referencia a la marca del perfil (una variable de `tokens.css`). La vista previa y la producción usan el mismo HTML/CSS compilado del documento. El esquema 1 admite un post con una lámina y capas de texto, imagen (un recurso del perfil, `recurso:<id>-v<n>`), forma, SVG estático, **grupo** y **contenedor**; un documento que solo tiene texto sigue siendo válido sin migrar.
+Una plantilla del perfil cuyo original es un documento JSON con versión de esquema ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): formato, variantes y láminas con capas de id estable, en orden de pintado, con su geometría y su contenido (un campo de la lámina que escribe el productor o un texto fijo). Cada propiedad tiene un valor propio o una referencia a la marca del perfil (una variable de `tokens.css`). La vista previa y la producción usan el mismo HTML/CSS compilado del documento. El esquema 1 admite un post con una lámina o un **carrusel** de varias, y capas de texto, imagen (un recurso del perfil, `recurso:<id>-v<n>`, o un campo de imagen), forma, SVG estático, **grupo**, **contenedor** e **instancia**; un documento que solo tiene texto sigue siendo válido sin migrar.
 _Avoid_: plantilla nueva, diseño JSON
+
+**Campo dinámico**:
+Un contenido de la lámina que completa el productor en cada pieza: texto, CTA o imagen, con id estable (su marcador `{{id}}`), nombre y si es obligatorio. Sin lista propia, una plantilla visual usa los cinco que el productor ya escribe (antetítulo, título obligatorio, apoyo, nota y fuente). Los propios se declaran en el HTML compilado y salen vacíos, nunca como marcador, si la lámina no los trae. La vista previa avisa en cada lámina los obligatorios que muestra y quedaron vacíos.
+_Avoid_: variable, placeholder
+
+**Tipo de lámina**:
+El papel de una lámina del carrusel: portada, desarrollo, comparación, estadísticas, cierre o uno propio con su nombre. Al producir, la primera lámina de la pieza usa la portada, la última el cierre y las del medio el desarrollo (sin esos tipos, la primera, la última y la segunda del diseño).
+
+**Componente maestro**:
+Un grupo de capas reutilizable de una plantilla visual, con su nombre y su tamaño. Sus **instancias** lo dibujan vinculado en las láminas: editar el maestro las cambia todas y cada una conserva sus ajustes locales (contenido, estilo de texto, relleno, recurso, visible). Un maestro no puede contenerse a sí mismo, directo o a través de otro, ni borrarse mientras tenga instancias.
+_Avoid_: símbolo, plantilla anidada
+
+**Contenido de muestra**:
+Los valores de cada campo con que se ve una lámina en el editor, guardados por lámina aparte del diseño: no se compilan ni llegan a la producción. Duplicar una lámina copia su muestra; borrarla la quita. La vista previa puede usar también textos cortos, extensos, ningún dato o una pieza del perfil ya producida, que solo se lee. Un texto que no cabe en su caja se avisa con lo que se pasa, para reformularlo o agrandar la caja: nunca se recorta en silencio.
 
 **Borrador de la plantilla**:
 El documento de una plantilla visual que se está editando, guardado en el servidor en cada cambio: se recupera al recargar o reabrir. Cada escritura dice sobre qué **revisión** se hizo; si el borrador ya cambió, se rechaza sin sobrescribir y el editor ofrece recargar. Un documento inválido se rechaza con su motivo. El productor no ve el borrador.
 _Avoid_: autoguardado, copia de trabajo
 
 **Operación de edición**:
-Un cambio al borrador de una plantilla visual expresado sobre sus capas o sobre el documento entero: `update` (propiedades de una capa, incluidas bloquear y ocultar), `create`, `delete`, `move` (orden de pintado o cambio de padre sin moverla en la lámina), `group`, `ungroup` y `replace`. Las operaciones de una **intervención** llegan juntas contra una revisión y dejan una sola revisión nueva, para deshacerlas como unidad. El lienzo y Claude emiten las mismas operaciones y `applyOperations` las valida igual.
+Un cambio al borrador de una plantilla visual expresado sobre sus capas o sobre el documento entero: `update` (propiedades de una capa, incluidas bloquear y ocultar), `create`, `delete`, `move` (orden de pintado o cambio de padre sin moverla en la lámina), `group`, `ungroup` y `replace`; sobre láminas (`slide-create`, `slide-delete`, `slide-move`, `slide-update`), campos (`fields`), muestra (`sample`) y componentes (`component-create`, `component-update`, `component-delete` y `override`, el ajuste local de una instancia). Las operaciones de una **intervención** llegan juntas contra una revisión y dejan una sola revisión nueva, para deshacerlas como unidad. El lienzo y Claude emiten las mismas operaciones y `applyOperations` las valida igual.
 _Avoid_: parche, comando
 
 **Intervención**:

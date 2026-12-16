@@ -82,6 +82,8 @@ export type Slide = {
   /** Story de foto: dónde va el texto sobre la foto, en px del lienzo 1080×1920, y su tono (claro sobre panel oscuro u oscuro sobre panel claro). */
   box?: Box;
   tone?: TextTone;
+  /** Los campos propios de la plantilla visual, por id: los que declara su `<meta name="campos">`. */
+  fields?: Record<string, string>;
 };
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
 export const TEXT_TONES = ['claro', 'oscuro'] as const;
@@ -2663,9 +2665,39 @@ export type BrandRef = { brand: string };
 /** El valor de una propiedad: propio de la plantilla o heredado de la marca del perfil. */
 export type Value<T> = T | BrandRef;
 
-/** Los campos de la lámina que escribe el productor y que una capa de texto puede mostrar. */
+/** Los campos de la lámina que el productor ya escribe en cada pieza (`Slide`). */
 export const SLIDE_FIELDS = ['kicker', 'title', 'body', 'note', 'source'] as const;
 export type SlideField = (typeof SLIDE_FIELDS)[number];
+
+/** Qué guarda un campo dinámico: texto (con `[[ ]]` para resaltar), una llamada a la acción o una imagen (su URL). */
+export const FIELD_KINDS = ['texto', 'cta', 'imagen'] as const;
+export type FieldKind = (typeof FIELD_KINDS)[number];
+/**
+ * Un campo dinámico de la plantilla: lo completa el productor en cada lámina y lo muestran sus capas. El id es
+ * estable (renombrar no lo cambia) y es el marcador `{{id}}` del HTML compilado. Uno obligatorio vacío se avisa.
+ */
+export type FieldDef = { id: string; name: string; kind: FieldKind; required: boolean };
+/** Los campos de un documento que no declara los suyos: los que el productor ya escribe, con el título obligatorio. */
+export const DEFAULT_FIELDS: readonly FieldDef[] = [
+  { id: 'kicker', name: 'Antetítulo', kind: 'texto', required: false },
+  { id: 'title', name: 'Título', kind: 'texto', required: true },
+  { id: 'body', name: 'Texto de apoyo', kind: 'texto', required: false },
+  { id: 'note', name: 'Nota', kind: 'texto', required: false },
+  { id: 'source', name: 'Fuente', kind: 'texto', required: false },
+];
+
+/** Los tipos de lámina que trae el editor; un tipo propio es cualquier otro id, con su nombre. */
+export const SLIDE_KINDS = ['portada', 'desarrollo', 'comparacion', 'estadisticas', 'cierre'] as const;
+export const SLIDE_KIND_LABEL: Record<(typeof SLIDE_KINDS)[number], string> = {
+  portada: 'Portada',
+  desarrollo: 'Desarrollo',
+  comparacion: 'Comparación',
+  estadisticas: 'Estadísticas',
+  cierre: 'Cierre',
+};
+/** Los formatos que diseña una plantilla visual: el post, de una lámina, y el carrusel, de varias. */
+export const TEMPLATE_FORMATS = ['post', 'carrusel'] as const;
+export type TemplateFormat = (typeof TEMPLATE_FORMATS)[number];
 
 /**
  * Posición y tamaño de una capa en px, en el espacio de su padre: la lámina, o el grupo o contenedor que la
@@ -2681,8 +2713,8 @@ export type TextStyle = {
   weight: number;
   align: (typeof TEXT_ALIGNS)[number];
 };
-/** Lo que muestra una capa de texto: un campo dinámico de la lámina o un texto fijo. */
-export type TextContent = { field: SlideField } | { text: string };
+/** Lo que muestra una capa de texto: un campo dinámico de la lámina (el id de un `FieldDef`) o un texto fijo. */
+export type TextContent = { field: string } | { text: string };
 
 /** Etiquetas de un SVG estático: formas, degradados y texto, sin scripts, estilos, enlaces ni HTML. */
 export const SVG_TAGS = [
@@ -2708,8 +2740,11 @@ export type SvgNode = { tag: SvgTag; attributes: Record<string, string>; childre
 type LayerBase = { id: string; name: string; geometry: Geometry; locked?: true; hidden?: true };
 export type TextLayer = LayerBase & { type: 'text'; content: TextContent; style: TextStyle };
 export const IMAGE_FITS = ['cover', 'contain'] as const;
-/** Una imagen de los recursos del perfil, `recurso:<id>-v<n>`; sin `resource` es un hueco a la espera de una. */
-export type ImageLayer = LayerBase & { type: 'image'; resource?: string; fit: (typeof IMAGE_FITS)[number] };
+/**
+ * Una imagen de los recursos del perfil, `recurso:<id>-v<n>`, o la de un campo de imagen (`field`) que completa
+ * el productor; sin ninguno es un hueco a la espera de una.
+ */
+export type ImageLayer = LayerBase & { type: 'image'; resource?: string; field?: string; fit: (typeof IMAGE_FITS)[number] };
 export const SHAPES = ['rect', 'ellipse'] as const;
 /** Un rectángulo (con `radius` en sus esquinas) o una elipse, rellenos de un color. */
 export type ShapeLayer = LayerBase & { type: 'shape'; shape: (typeof SHAPES)[number]; fill: Value<string>; radius: number };
@@ -2719,15 +2754,43 @@ export type SvgLayer = LayerBase & { type: 'svg'; svg: SvgNode };
 export type GroupLayer = LayerBase & { type: 'group'; children: Layer[] };
 /** Una caja con fondo opcional (`null`, transparente) que recorta a sus hijas; redimensionarla no las escala. */
 export type ContainerLayer = LayerBase & { type: 'container'; fill: Value<string> | null; radius: number; children: Layer[] };
-export type Layer = TextLayer | ImageLayer | ShapeLayer | SvgLayer | GroupLayer | ContainerLayer;
+/**
+ * Un ajuste local de una instancia sobre una capa de su componente: lo que nombra gana; lo demás sigue al
+ * maestro. El estilo se ajusta propiedad por propiedad.
+ */
+export type Override = { content?: TextContent; style?: Partial<TextStyle>; fill?: Value<string> | null; resource?: string; hidden?: boolean };
+/**
+ * Una instancia vinculada de un componente maestro: dibuja sus capas en su caja, del tamaño del maestro, con
+ * los ajustes locales de `overrides` (por id de capa del maestro). Editar el maestro cambia todas sus instancias.
+ */
+export type InstanceLayer = LayerBase & { type: 'instance'; component: string; overrides?: Record<string, Override> };
+export type Layer = TextLayer | ImageLayer | ShapeLayer | SvgLayer | GroupLayer | ContainerLayer | InstanceLayer;
 export type LayerType = Layer['type'];
-export const LAYER_TYPES = ['text', 'image', 'shape', 'svg', 'group', 'container'] as const satisfies readonly LayerType[];
+export const LAYER_TYPES = ['text', 'image', 'shape', 'svg', 'group', 'container', 'instance'] as const satisfies readonly LayerType[];
 /** Una capa que contiene capas. */
 export type ParentLayer = GroupLayer | ContainerLayer;
-export type SlideDesign = { id: string; background: Value<string>; layers: Layer[] };
+/**
+ * Una lámina: su tipo (`portada`, `desarrollo`… o uno propio) y su nombre, si los tiene, su fondo y sus capas.
+ * Las láminas de un post no necesitan tipo.
+ */
+export type SlideDesign = { id: string; kind?: string; name?: string; background: Value<string>; layers: Layer[] };
+/** El componente maestro: un marco de `width` × `height` con sus capas, que se reutiliza en instancias vinculadas. */
+export type ComponentMaster = { id: string; name: string; width: number; height: number; layers: Layer[] };
 export type Variant = { id: string; slides: SlideDesign[] };
-export type FormatDesign = { format: 'post'; width: number; height: number; variants: Variant[] };
-export type TemplateDocument = { schema: typeof TEMPLATE_SCHEMA; formats: FormatDesign[] };
+export type FormatDesign = { format: TemplateFormat; width: number; height: number; variants: Variant[] };
+/** El contenido de muestra de cada lámina, por id de lámina y de campo: se edita aparte del diseño y no se compila. */
+export type Samples = Record<string, Record<string, string>>;
+/**
+ * `fields`: los campos dinámicos (sin la lista, los de `DEFAULT_FIELDS`). `components`: los maestros.
+ * `samples`: el contenido de muestra con que se ve el diseño en el editor.
+ */
+export type TemplateDocument = {
+  schema: typeof TEMPLATE_SCHEMA;
+  formats: FormatDesign[];
+  fields?: FieldDef[];
+  components?: ComponentMaster[];
+  samples?: Samples;
+};
 
 /**
  * Cambios a las propiedades de una capa: geometría y estilo se mezclan con los actuales, propiedad por propiedad.
@@ -2745,16 +2808,27 @@ export type LayerChanges = {
   fill?: Value<string> | null;
   radius?: number;
   resource?: string | null;
+  /** El campo de imagen que muestra una capa de imagen; null la deja con su recurso. */
+  field?: string | null;
   fit?: ImageLayer['fit'];
   svg?: SvgNode;
 };
+/** Lo que cambia `slide-update` en una lámina. */
+export type SlideChanges = { kind?: string; name?: string; background?: Value<string> };
+/** Lo que cambia `component-update` en un maestro: sus instancias toman el tamaño nuevo. */
+export type ComponentChanges = { name?: string; width?: number; height?: number };
 /**
  * Una operación del puerto de edición. Lienzo y Claude las emiten contra una revisión del borrador; las de
  * una misma intervención se aplican juntas y dejan una sola revisión nueva. `parent` es el id de una lámina o
  * de un grupo o contenedor; `index`, la posición entre sus hijas en orden de pintado (0 queda al fondo).
  * `move` reordena o cambia de padre sin mover la capa en la lámina. `group` junta capas hermanas en un grupo
  * nuevo con el id que elige quien edita; `ungroup` deja las hijas del grupo en su lugar. `replace` recompone
- * el documento.
+ * el documento. `parent` también puede ser un componente maestro: así se editan sus capas.
+ *
+ * Las láminas se crean (con sus capas y su muestra, al duplicar), borran, reordenan y cambian con `slide-*`;
+ * `fields` reemplaza la lista de campos y `sample`, la muestra de una lámina. Los maestros se crean, cambian y
+ * borran con `component-*`, y `override` deja (o con null quita) el ajuste local de una instancia sobre una
+ * capa de su maestro.
  */
 export type Operation =
   | { op: 'update'; layer: string; changes: LayerChanges }
@@ -2763,17 +2837,93 @@ export type Operation =
   | { op: 'move'; layer: string; parent: string; index: number }
   | { op: 'group'; layers: string[]; id: string; name: string }
   | { op: 'ungroup'; layer: string }
-  | { op: 'replace'; document: TemplateDocument };
+  | { op: 'replace'; document: TemplateDocument }
+  | { op: 'slide-create'; slide: SlideDesign; index?: number; sample?: Record<string, string> }
+  | { op: 'slide-delete'; slide: string }
+  | { op: 'slide-move'; slide: string; index: number }
+  | { op: 'slide-update'; slide: string; changes: SlideChanges }
+  | { op: 'fields'; fields: FieldDef[] }
+  | { op: 'sample'; slide: string; values: Record<string, string> }
+  | { op: 'component-create'; component: ComponentMaster }
+  | { op: 'component-update'; component: string; changes: ComponentChanges }
+  | { op: 'component-delete'; component: string }
+  | { op: 'override'; layer: string; target: string; changes: Override | null };
 
-/** La plantilla con la que nace una plantilla visual: un post con el título del productor sobre el fondo de marca. */
-export function starterDocument(): TemplateDocument {
+const STARTER_SIZE = { width: 1080, height: 1350 };
+
+function textLayer(id: string, name: string, field: string, geometry: Omit<Geometry, 'rotation'>, size: number, weight = 700): TextLayer {
+  return {
+    id,
+    type: 'text',
+    name,
+    geometry: { ...geometry, rotation: 0 },
+    content: { field },
+    style: { color: { brand: 'texto' }, font: { brand: 'fuente' }, size, weight, align: 'left' },
+  };
+}
+
+/** El diseño con que empieza una lámina de cada tipo; un tipo propio empieza como el desarrollo. */
+const STARTER_LAYERS: Record<(typeof SLIDE_KINDS)[number], (id: (base: string) => string) => Layer[]> = {
+  portada: (id) => [
+    textLayer(id('antetitulo'), 'Antetítulo', 'kicker', { x: 96, y: 360, width: 888, height: 80 }, 36),
+    textLayer(id('titulo'), 'Título', 'title', { x: 96, y: 480, width: 888, height: 390 }, 88),
+  ],
+  desarrollo: (id) => [
+    textLayer(id('titulo'), 'Título', 'title', { x: 96, y: 160, width: 888, height: 300 }, 64),
+    textLayer(id('apoyo'), 'Texto de apoyo', 'body', { x: 96, y: 520, width: 888, height: 600 }, 40, 400),
+  ],
+  comparacion: (id) => [
+    textLayer(id('titulo'), 'Título', 'title', { x: 96, y: 140, width: 888, height: 240 }, 60),
+    textLayer(id('apoyo'), 'Texto de apoyo', 'body', { x: 96, y: 440, width: 888, height: 700 }, 40, 400),
+  ],
+  estadisticas: (id) => [
+    textLayer(id('titulo'), 'Título', 'title', { x: 96, y: 260, width: 888, height: 420 }, 120, 800),
+    textLayer(id('fuente'), 'Fuente', 'source', { x: 96, y: 1140, width: 888, height: 80 }, 28, 400),
+  ],
+  cierre: (id) => [
+    textLayer(id('titulo'), 'Título', 'title', { x: 96, y: 420, width: 888, height: 360 }, 80),
+    textLayer(id('nota'), 'Nota', 'note', { x: 96, y: 860, width: 888, height: 160 }, 36, 400),
+  ],
+};
+
+const isBuiltinKind = (kind: string): kind is (typeof SLIDE_KINDS)[number] => (SLIDE_KINDS as readonly string[]).includes(kind);
+
+/** El nombre de un tipo de lámina para mostrar: el suyo, el del tipo que trae el editor o el id. */
+export const slideLabel = (slide: Pick<SlideDesign, 'kind' | 'name'>): string =>
+  slide.name ?? (slide.kind ? (isBuiltinKind(slide.kind) ? SLIDE_KIND_LABEL[slide.kind] : slide.kind) : 'Lámina');
+
+/** Una lámina nueva de tipo `kind` (uno de los que trae el editor o uno propio, con `name`), con ids libres en el documento. */
+export function starterSlide(document: TemplateDocument, kind: string, name?: string): SlideDesign {
+  const taken = idsOf(document);
+  const id = (base: string) => freshId(taken, base);
+  return {
+    id: id('lamina'),
+    kind,
+    ...(name !== undefined && { name }),
+    background: { brand: 'fondo' },
+    layers: STARTER_LAYERS[isBuiltinKind(kind) ? kind : 'desarrollo'](id),
+  };
+}
+
+/**
+ * La plantilla con la que nace una plantilla visual: un post con el título del productor sobre el fondo de
+ * marca o un carrusel con portada, desarrollo y cierre.
+ */
+export function starterDocument(format: TemplateFormat = 'post'): TemplateDocument {
+  if (format === 'carrusel') {
+    const document: TemplateDocument = {
+      schema: TEMPLATE_SCHEMA,
+      formats: [{ format, ...STARTER_SIZE, variants: [{ id: 'base', slides: [] }] }],
+    };
+    for (const kind of ['portada', 'desarrollo', 'cierre']) slidesOf(document).push(starterSlide(document, kind));
+    return document;
+  }
   return {
     schema: TEMPLATE_SCHEMA,
     formats: [
       {
         format: 'post',
-        width: 1080,
-        height: 1350,
+        ...STARTER_SIZE,
         variants: [
           {
             id: 'base',
@@ -2781,16 +2931,7 @@ export function starterDocument(): TemplateDocument {
               {
                 id: 'lamina-1',
                 background: { brand: 'fondo' },
-                layers: [
-                  {
-                    id: 'titulo',
-                    type: 'text',
-                    name: 'Título',
-                    geometry: { x: 96, y: 480, width: 888, height: 390, rotation: 0 },
-                    content: { field: 'title' },
-                    style: { color: { brand: 'texto' }, font: { brand: 'fuente' }, size: 88, weight: 700, align: 'left' },
-                  },
-                ],
+                layers: [textLayer('titulo', 'Título', 'title', { x: 96, y: 480, width: 888, height: 390 }, 88)],
               },
             ],
           },
@@ -2800,9 +2941,33 @@ export function starterDocument(): TemplateDocument {
   };
 }
 
-/** La única lámina que compila el esquema 1: la de la variante base del post. */
+/** Las láminas del documento, en orden: las de la variante base de su formato. */
+export function slidesOf(document: TemplateDocument): SlideDesign[] {
+  return document.formats[0].variants[0].slides;
+}
+
+/** La primera lámina: la única de un post. */
 export function mainSlide(document: TemplateDocument): SlideDesign {
-  return document.formats[0].variants[0].slides[0];
+  return slidesOf(document)[0];
+}
+
+/** Los campos dinámicos del documento: los suyos o, si no declara ninguno, los de siempre del productor. */
+export function fieldsOf(document: TemplateDocument): readonly FieldDef[] {
+  return document.fields ?? DEFAULT_FIELDS;
+}
+
+/** Lo que el editor muestra en el lienzo: una lámina o el marco de un componente maestro, con su tamaño y sus capas. */
+export type Page = { id: string; kind: 'slide' | 'component'; width: number; height: number; background: Value<string> | null; layers: Layer[] };
+
+/** La lámina o el maestro `id` como página del lienzo; null si no existe. */
+export function pageOf(document: TemplateDocument, id: string): Page | null {
+  const slide = slidesOf(document).find((candidate) => candidate.id === id);
+  if (slide) {
+    const { width, height } = document.formats[0];
+    return { id, kind: 'slide', width, height, background: slide.background, layers: slide.layers };
+  }
+  const master = document.components?.find((candidate) => candidate.id === id);
+  return master ? { id, kind: 'component', width: master.width, height: master.height, background: null, layers: master.layers } : null;
 }
 
 /** Las hijas de una capa, vacío si no contiene capas. */
@@ -2810,12 +2975,26 @@ export function childrenOf(layer: Layer): Layer[] {
   return layer.type === 'group' || layer.type === 'container' ? layer.children : [];
 }
 
-/** Dónde está una capa: su padre (lámina o capa), sus hermanas con su posición y la cadena de capas que la contienen, de afuera hacia adentro. */
-export type LayerPlace = { layer: Layer; parent: SlideDesign | ParentLayer; siblings: Layer[]; index: number; ancestors: ParentLayer[] };
+/**
+ * Dónde está una capa: su padre (lámina, maestro o capa), sus hermanas con su posición y la cadena de capas que
+ * la contienen, de afuera hacia adentro.
+ */
+export type LayerPlace = {
+  layer: Layer;
+  parent: SlideDesign | ComponentMaster | ParentLayer;
+  siblings: Layer[];
+  index: number;
+  ancestors: ParentLayer[];
+};
+
+/** Las láminas y los maestros: lo que contiene capas en el primer nivel. */
+function roots(document: TemplateDocument): (SlideDesign | ComponentMaster)[] {
+  return [...slidesOf(document), ...(document.components ?? [])];
+}
 
 /** La capa `id` del documento y su lugar, o null si no existe. */
 export function findLayer(document: TemplateDocument, id: string): LayerPlace | null {
-  const search = (parent: SlideDesign | ParentLayer, siblings: Layer[], ancestors: ParentLayer[]): LayerPlace | null => {
+  const search = (parent: LayerPlace['parent'], siblings: Layer[], ancestors: ParentLayer[]): LayerPlace | null => {
     for (const [index, layer] of siblings.entries()) {
       if (layer.id === id) return { layer, parent, siblings, index, ancestors };
       if (layer.type === 'group' || layer.type === 'container') {
@@ -2825,15 +3004,16 @@ export function findLayer(document: TemplateDocument, id: string): LayerPlace | 
     }
     return null;
   };
-  for (const format of document.formats) {
-    for (const variant of format.variants) {
-      for (const slide of variant.slides) {
-        const found = search(slide, slide.layers, []);
-        if (found) return found;
-      }
-    }
+  for (const root of roots(document)) {
+    const found = search(root, root.layers, []);
+    if (found) return found;
   }
   return null;
+}
+
+/** Las capas de `layers` y sus descendientes, de afuera hacia adentro. */
+function allLayers(layers: Layer[]): Layer[] {
+  return layers.flatMap((layer) => [layer, ...allLayers(childrenOf(layer))]);
 }
 
 function eachLayer(layers: Layer[], visit: (layer: Layer) => void): void {
@@ -2843,12 +3023,12 @@ function eachLayer(layers: Layer[], visit: (layer: Layer) => void): void {
   }
 }
 
-/** Los ids de láminas y capas del documento: comparten un mismo espacio. */
+/** Los ids de láminas, maestros y capas del documento: comparten un mismo espacio. */
 function idsOf(document: TemplateDocument): Set<string> {
   const ids = new Set<string>();
-  for (const slide of document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides))) {
-    ids.add(slide.id);
-    eachLayer(slide.layers, (layer) => ids.add(layer.id));
+  for (const root of roots(document)) {
+    ids.add(root.id);
+    eachLayer(root.layers, (layer) => ids.add(layer.id));
   }
   return ids;
 }
@@ -2861,21 +3041,38 @@ function freshId(taken: Set<string>, base: string): string {
   return id;
 }
 
-/** Un id que todavía no usa ninguna lámina ni capa del documento, derivado de `base` (`texto`, `texto-2`…). */
+/** Un id que todavía no usa ninguna lámina, maestro ni capa del documento, derivado de `base` (`texto`, `texto-2`…). */
 export function freshLayerId(document: TemplateDocument, base: string): string {
   return freshId(idsOf(document), base);
 }
 
+/** Un id de campo libre derivado de su nombre: minúsculas, números y guion bajo, como el marcador `{{id}}`. */
+export function freshFieldId(document: TemplateDocument, name: string): string {
+  const taken = new Set([...fieldsOf(document).map((field) => field.id), ...RESERVED_FIELDS]);
+  const stem =
+    name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 30) || 'campo';
+  let id = stem;
+  for (let next = 2; taken.has(id); next++) id = `${stem}_${next}`;
+  return id;
+}
+
+function copyWith(taken: Set<string>, layer: Layer): Layer {
+  const clone = { ...structuredClone(layer), id: freshId(taken, layer.id) } as Layer;
+  if (clone.type === 'group' || clone.type === 'container') clone.children = childrenOf(layer).map((child) => copyWith(taken, child));
+  return clone;
+}
+
 /** Una copia de `layer` y sus hijas con ids nuevos en el documento: lo que crea «Duplicar». */
 export function copyLayer(document: TemplateDocument, layer: Layer): Layer {
-  const taken = idsOf(document);
-  const copy = (source: Layer): Layer => {
-    const clone = { ...structuredClone(source), id: freshId(taken, source.id) } as Layer;
-    if (clone.type === 'group' || clone.type === 'container') clone.children = childrenOf(source).map(copy);
-    return clone;
-  };
-  return copy(layer);
+  return copyWith(idsOf(document), layer);
 }
+
+/** Una copia de la lámina `slide` con ids nuevos y los mismos campos: lo que crea «Duplicar lámina». */
+export function copySlide(document: TemplateDocument, slide: SlideDesign): SlideDesign {
+  const taken = idsOf(document);
+  return { ...structuredClone(slide), id: freshId(taken, slide.id), layers: slide.layers.map((layer) => copyWith(taken, layer)) };
+}
+
 
 // ---- Lectura de lo que llega de fuera ----
 
@@ -2920,6 +3117,18 @@ const TOKEN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const FONT_FAMILY = /^[\p{L}\p{N} ,'-]{1,120}$/u;
 /** Una versión de un recurso del perfil: solo hexadecimales, guiones y dígitos, nada que cierre un atributo HTML. */
 const RESOURCE_REF = /^recurso:[\da-f][\da-f-]{0,63}-v\d{1,9}$/;
+/** El id de un campo: es su marcador `{{id}}`, así que solo lleva lo que lee ese marcador. */
+const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
+/**
+ * Los marcadores que llena la producción por su cuenta (`buildSlideHtml`, `buildCompositionHtml`): un campo propio
+ * no puede llamarse así. Los de `SLIDE_FIELDS` sí, porque son esos mismos campos.
+ */
+const RESERVED_FIELDS = [
+  'tokens', 'index', 'total', 'position', 'service', 'seconds', 'lang', 'align', 'image_position', 'image',
+  'composition', 'fonts', 'data', 'duration', 'footage', 'media_start',
+];
+/** Cuántos campos, láminas, maestros y caracteres de muestra admite un documento. */
+const DOCUMENT_LIMITS = { fields: 40, slides: 20, components: 50, sample: 5000 };
 
 function uniqueId(value: unknown, where: string, seen: Set<string>): string {
   if (typeof value !== 'string' || !TOKEN_ID.test(value)) invalidDocument(`${where}: el id debe ser minúsculas, números y guiones.`);
@@ -2974,12 +3183,20 @@ function geometryIn(value: unknown, where: string): Geometry {
   };
 }
 
-function textContentIn(value: unknown, where: string): TextContent {
-  const source = recordIn(value, where);
-  if ('field' in source) {
-    if (!SLIDE_FIELDS.includes(source.field as SlideField)) invalidDocument(`${where}: el campo debe ser uno de ${SLIDE_FIELDS.join(', ')}.`);
-    return { field: source.field as SlideField };
+/** Lo que lleva la lectura de un documento: ids tomados, capas contadas, los campos y las instancias por revisar al final. */
+type Seen = { ids: Set<string>; layers: number; fields: Map<string, FieldDef>; instances: InstanceLayer[] };
+
+function fieldIn(id: string, where: string, seen: Seen, kinds: readonly FieldKind[]): string {
+  const field = seen.fields.get(id) ?? invalidDocument(`${where}: el campo «${id}» no existe.`);
+  if (!kinds.includes(field.kind)) {
+    invalidDocument(`${where}: el campo «${field.name}» es de ${field.kind === 'imagen' ? 'imagen: muéstralo en una capa de imagen' : 'texto: muéstralo en una capa de texto'}.`);
   }
+  return id;
+}
+
+function textContentIn(value: unknown, where: string, seen: Seen): TextContent {
+  const source = recordIn(value, where);
+  if ('field' in source) return { field: fieldIn(String(source.field), where, seen, ['texto', 'cta']) };
   return { text: textIn(source.text, `${where}: el texto`, 2000) };
 }
 
@@ -3034,7 +3251,10 @@ function flagIn(value: unknown, where: string): true | undefined {
   return true;
 }
 
-type Seen = { ids: Set<string>; layers: number };
+function resourceIn(value: unknown, where: string): string {
+  if (typeof value !== 'string' || !RESOURCE_REF.test(value)) invalidDocument(`${where}: el recurso debe ser recurso:<id>-v<n>.`);
+  return value;
+}
 
 function layerIn(value: unknown, where: string, seen: Seen, depth: number): Layer {
   const source = recordIn(value, where);
@@ -3059,13 +3279,12 @@ function layerIn(value: unknown, where: string, seen: Seen, depth: number): Laye
   const radius = () => numberIn(source.radius, `${at}: el radio`, 0, MAX_COORDINATE);
   switch (type) {
     case 'text':
-      return { ...base, type, content: textContentIn(source.content, `${at}: el contenido`), style: textStyleIn(source.style, `${at}: el estilo`) };
+      return { ...base, type, content: textContentIn(source.content, `${at}: el contenido`, seen), style: textStyleIn(source.style, `${at}: el estilo`) };
     case 'image': {
-      if (source.resource !== undefined && (typeof source.resource !== 'string' || !RESOURCE_REF.test(source.resource))) {
-        invalidDocument(`${at}: el recurso debe ser recurso:<id>-v<n>.`);
-      }
-      const resource = source.resource as string | undefined;
-      return { ...base, type, ...(resource !== undefined && { resource }), fit: oneOf(source.fit, `${at}: el ajuste`, IMAGE_FITS) };
+      const resource = source.resource === undefined ? undefined : resourceIn(source.resource, at);
+      const field = source.field === undefined ? undefined : fieldIn(String(source.field), at, seen, ['imagen']);
+      if (resource && field) invalidDocument(`${at}: muestra un recurso o un campo de imagen, no los dos.`);
+      return { ...base, type, ...(resource !== undefined && { resource }), ...(field !== undefined && { field }), fit: oneOf(source.fit, `${at}: el ajuste`, IMAGE_FITS) };
     }
     case 'shape':
       return { ...base, type, shape: oneOf(source.shape, `${at}: la forma`, SHAPES), fill: colorIn(source.fill, `${at}: el relleno`), radius: radius() };
@@ -3081,43 +3300,188 @@ function layerIn(value: unknown, where: string, seen: Seen, depth: number): Laye
         radius: radius(),
         children: children(0),
       };
+    case 'instance': {
+      if (typeof source.component !== 'string' || !TOKEN_ID.test(source.component)) invalidDocument(`${at}: la instancia debe nombrar un componente.`);
+      const layer: InstanceLayer = { ...base, type, component: source.component };
+      // Los ajustes se leen al final, cuando ya se conocen todos los maestros.
+      if (source.overrides !== undefined) layer.overrides = recordIn(source.overrides, `${at}: los ajustes`) as Record<string, Override>;
+      seen.instances.push(layer);
+      return layer;
+    }
   }
+}
+
+/** Lo que una instancia puede ajustar en cada tipo de capa de su maestro, además de ocultarla. */
+const OVERRIDES: Record<LayerType, (keyof Override)[]> = {
+  text: ['content', 'style'],
+  image: ['resource'],
+  shape: ['fill'],
+  container: ['fill'],
+  svg: [],
+  group: [],
+  instance: [],
+};
+
+/** Los ajustes de una instancia sobre las capas de `master` que existen; los de capas que ya no están se descartan. */
+function overridesIn(instance: InstanceLayer, master: ComponentMaster, seen: Seen): Record<string, Override> {
+  const at = `la capa ${instance.id}`;
+  const result: Record<string, Override> = {};
+  for (const [target, entry] of Object.entries(instance.overrides ?? {})) {
+    const found = allLayers(master.layers).find((layer) => layer.id === target);
+    if (!found) continue;
+    const source = recordIn(entry, `${at}: el ajuste de ${target}`);
+    const allowed = ['hidden', ...OVERRIDES[found.type]];
+    for (const key of Object.keys(source)) if (!allowed.includes(key)) invalidDocument(`${at}: no se puede ajustar ${key} en la capa ${target}.`);
+    const where = `${at}: el ajuste de ${target}`;
+    const override: Override = {};
+    if ('content' in source) override.content = textContentIn(source.content, where, seen);
+    if ('style' in source && found.type === 'text') {
+      const partial = recordIn(source.style, `${where}: el estilo`);
+      const merged = textStyleIn({ ...found.style, ...partial }, `${where}: el estilo`);
+      override.style = Object.fromEntries(Object.keys(partial).filter((key) => key in merged).map((key) => [key, merged[key as keyof TextStyle]]));
+    }
+    if ('fill' in source) {
+      override.fill = source.fill === null && found.type === 'container' ? null : colorIn(source.fill, `${where}: el relleno`);
+    }
+    if ('resource' in source) override.resource = resourceIn(source.resource, where);
+    if ('hidden' in source) {
+      if (typeof source.hidden !== 'boolean') invalidDocument(`${where}: oculta debe ser true o false.`);
+      override.hidden = source.hidden;
+    }
+    if (Object.keys(override).length) result[target] = override;
+  }
+  return result;
+}
+
+/** Los componentes que `layers` usa en instancias, a cualquier profundidad. */
+function usedComponents(layers: Layer[]): string[] {
+  const used: string[] = [];
+  eachLayer(layers, (layer) => layer.type === 'instance' && used.push(layer.component));
+  return used;
+}
+
+/** Rechaza un componente que se contiene a sí mismo, directamente o a través de otros, con el camino del ciclo. */
+function checkCycles(components: ComponentMaster[]): void {
+  const byId = new Map(components.map((component) => [component.id, component]));
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]): void => {
+    if (path.includes(id)) {
+      const cycle = [...path.slice(path.indexOf(id)), id].map((each) => byId.get(each)?.name ?? each);
+      invalidDocument(`el componente «${cycle[0]}» no puede contenerse a sí mismo: ${cycle.join(' → ')}.`);
+    }
+    if (done.has(id)) return;
+    for (const next of usedComponents(byId.get(id)?.layers ?? [])) visit(next, [...path, id]);
+    done.add(id);
+  };
+  for (const component of components) visit(component.id, []);
+}
+
+function fieldsIn(value: unknown): FieldDef[] {
+  const ids = new Set<string>();
+  return listIn(value, 'Los campos', { min: 0, max: DOCUMENT_LIMITS.fields }).map((entry): FieldDef => {
+    const source = recordIn(entry, 'Un campo');
+    const id = source.id;
+    if (typeof id !== 'string' || !FIELD_ID.test(id)) invalidDocument('Un campo: el id debe empezar con una letra y llevar minúsculas, números y guion bajo.');
+    if (ids.has(id)) invalidDocument(`el campo «${id}» está repetido.`);
+    if (RESERVED_FIELDS.includes(id)) invalidDocument(`el campo «${id}» usa un nombre reservado de la producción.`);
+    ids.add(id);
+    const kind = oneOf(source.kind, `el campo ${id}: el tipo`, FIELD_KINDS);
+    if ((SLIDE_FIELDS as readonly string[]).includes(id) && kind !== 'texto') invalidDocument(`el campo ${id} es de texto: lo escribe el productor.`);
+    if (typeof source.required !== 'boolean') invalidDocument(`el campo ${id}: obligatorio debe ser true o false.`);
+    return { id, name: textIn(source.name, `el campo ${id}: el nombre`, 60), kind, required: source.required };
+  });
+}
+
+/** La muestra de las láminas y campos que existen; la de los borrados se descarta. */
+function samplesIn(value: unknown, slides: SlideDesign[], fields: Map<string, FieldDef>): Samples {
+  const result: Samples = {};
+  for (const [slide, entry] of Object.entries(recordIn(value, 'La muestra'))) {
+    if (!slides.some((candidate) => candidate.id === slide)) continue;
+    const values: Record<string, string> = {};
+    for (const [field, text] of Object.entries(recordIn(entry, `La muestra de ${slide}`))) {
+      if (fields.has(field)) values[field] = textIn(text, `la muestra de ${slide}: ${field}`, DOCUMENT_LIMITS.sample, true);
+    }
+    if (Object.keys(values).length) result[slide] = values;
+  }
+  return result;
 }
 
 /**
  * El documento de `value` si es válido, con solo lo que el esquema conoce; si no, `InputError` con el primer
- * motivo. El esquema 1 tiene un formato (post) con una variante base y una lámina; las capas de grupos y
- * contenedores se anidan hasta `LAYER_LIMITS.depth` niveles.
+ * motivo. El esquema 1 tiene un formato (post, de una lámina, o carrusel, de varias) con una variante base;
+ * las capas de grupos y contenedores se anidan hasta `LAYER_LIMITS.depth` niveles. Un componente no puede
+ * contenerse a sí mismo. La muestra y los ajustes de instancias sobre láminas, campos o capas que ya no existen
+ * se descartan.
  */
 export function parseDocument(value: unknown): TemplateDocument {
   const source = recordIn(value, 'El documento');
   if (source.schema !== TEMPLATE_SCHEMA) invalidDocument(`la versión de esquema debe ser ${TEMPLATE_SCHEMA}.`);
-  const seen: Seen = { ids: new Set<string>(), layers: 0 };
+  const fields = source.fields === undefined ? undefined : fieldsIn(source.fields);
+  const seen: Seen = {
+    ids: new Set<string>(),
+    layers: 0,
+    fields: new Map((fields ?? DEFAULT_FIELDS).map((field) => [field.id, field])),
+    instances: [],
+  };
+  const layersIn = (value: unknown, where: string) =>
+    listIn(value, where, { min: 0, max: LAYER_LIMITS.count }).map((entry) => layerIn(entry, 'Una capa', seen, 0));
+  const components =
+    source.components === undefined
+      ? undefined
+      : listIn(source.components, 'Los componentes', { min: 0, max: DOCUMENT_LIMITS.components }).map((entry): ComponentMaster => {
+          const component = recordIn(entry, 'Un componente');
+          const id = uniqueId(component.id, 'Un componente', seen.ids);
+          return {
+            id,
+            name: textIn(component.name, `el componente ${id}: el nombre`, 80),
+            width: numberIn(component.width, `el componente ${id}: el ancho`, 1, MAX_COORDINATE),
+            height: numberIn(component.height, `el componente ${id}: el alto`, 1, MAX_COORDINATE),
+            layers: layersIn(component.layers, `Las capas del componente ${id}`),
+          };
+        });
   const formats = listIn(source.formats, 'formats', { min: 1, max: 1 }).map((entry): FormatDesign => {
     const format = recordIn(entry, 'El formato');
-    if (format.format !== 'post') invalidDocument('el formato debe ser post.');
+    const kind = oneOf(format.format, 'el formato', TEMPLATE_FORMATS);
     const variants = listIn(format.variants, 'Las variantes', { min: 1, max: 1 }).map((entry): Variant => {
       const variant = recordIn(entry, 'La variante');
       if (variant.id !== 'base') invalidDocument('la única variante es base.');
-      const slides = listIn(variant.slides, 'Las láminas del post', { min: 1, max: 1 }).map((entry): SlideDesign => {
+      const count = kind === 'post' ? { min: 1, max: 1 } : { min: 1, max: DOCUMENT_LIMITS.slides };
+      const slides = listIn(variant.slides, `Las láminas del ${kind}`, count).map((entry): SlideDesign => {
         const slide = recordIn(entry, 'La lámina');
         const id = uniqueId(slide.id, 'La lámina', seen.ids);
+        if (slide.kind !== undefined && (typeof slide.kind !== 'string' || !TOKEN_ID.test(slide.kind))) {
+          invalidDocument(`la lámina ${id}: el tipo debe ser minúsculas, números y guiones.`);
+        }
         return {
           id,
+          ...(slide.kind !== undefined && { kind: slide.kind as string }),
+          ...(slide.name !== undefined && { name: textIn(slide.name, `la lámina ${id}: el nombre`, 60) }),
           background: colorIn(slide.background, `la lámina ${id}: el fondo`),
-          layers: listIn(slide.layers, `Las capas de la lámina ${id}`, { min: 0, max: LAYER_LIMITS.count }).map((entry) => layerIn(entry, 'Una capa', seen, 0)),
+          layers: layersIn(slide.layers, `Las capas de la lámina ${id}`),
         };
       });
       return { id: 'base', slides };
     });
     return {
-      format: 'post',
+      format: kind,
       width: numberIn(format.width, 'el ancho del formato', FORMAT_SIZE.min, FORMAT_SIZE.max, true),
       height: numberIn(format.height, 'el alto del formato', FORMAT_SIZE.min, FORMAT_SIZE.max, true),
       variants,
     };
   });
-  return { schema: TEMPLATE_SCHEMA, formats };
+  const masters = new Map((components ?? []).map((component) => [component.id, component]));
+  for (const layer of seen.instances) {
+    const master = masters.get(layer.component) ?? invalidDocument(`la capa ${layer.id}: no existe el componente ${layer.component}.`);
+    const overrides = overridesIn(layer, master, seen);
+    if (Object.keys(overrides).length) layer.overrides = overrides;
+    else delete layer.overrides;
+  }
+  if (components) checkCycles(components);
+  const document: TemplateDocument = { schema: TEMPLATE_SCHEMA, formats };
+  if (fields) document.fields = fields;
+  if (components) document.components = components;
+  if (source.samples !== undefined) document.samples = samplesIn(source.samples, formats[0].variants[0].slides, seen.fields);
+  return document;
 }
 
 // ---- Geometría entre padres ----
@@ -3210,8 +3574,20 @@ function fitGroups(layers: Layer[]): Layer[] {
   });
 }
 
-function fitAll(document: TemplateDocument): void {
-  for (const slide of document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides))) slide.layers = fitGroups(slide.layers);
+/**
+ * Deja el documento coherente tras una operación: cada grupo encierra a sus hijas y cada instancia tiene el
+ * tamaño de su maestro.
+ */
+function normalize(document: TemplateDocument): void {
+  for (const root of roots(document)) root.layers = fitGroups(root.layers);
+  const masters = new Map((document.components ?? []).map((component) => [component.id, component]));
+  for (const root of roots(document)) {
+    for (const layer of allLayers(root.layers)) {
+      const master = layer.type === 'instance' ? masters.get(layer.component) : undefined;
+      if (master) layer.geometry = { ...layer.geometry, width: master.width, height: master.height };
+    }
+  }
+  for (const root of roots(document)) root.layers = fitGroups(root.layers);
 }
 
 // ---- Puerto de edición ----
@@ -3219,11 +3595,12 @@ function fitAll(document: TemplateDocument): void {
 /** Las propiedades que `update` cambia en cada tipo de capa, además de nombre, geometría y marcas. */
 const CHANGES: Record<LayerType, (keyof LayerChanges)[]> = {
   text: ['content', 'style'],
-  image: ['resource', 'fit'],
+  image: ['resource', 'field', 'fit'],
   shape: ['shape', 'fill', 'radius'],
   svg: ['svg'],
   group: [],
   container: ['fill', 'radius'],
+  instance: [],
 };
 const COMMON_CHANGES: (keyof LayerChanges)[] = ['name', 'geometry', 'locked', 'hidden'];
 
@@ -3232,10 +3609,10 @@ function placed(document: TemplateDocument, id: unknown): LayerPlace {
   return place ?? invalidDocument(`no existe la capa ${String(id)}.`);
 }
 
-/** Las capas hijas de la lámina o capa `id`, con la cadena de capas que las contienen. */
+/** Las capas hijas de la lámina, maestro o capa `id`, con la cadena de capas que las contienen. */
 function inside(document: TemplateDocument, id: unknown): { layers: Layer[]; ancestors: ParentLayer[] } {
-  const slide = document.formats.flatMap((format) => format.variants.flatMap((variant) => variant.slides)).find((candidate) => candidate.id === id);
-  if (slide) return { layers: slide.layers, ancestors: [] };
+  const root = roots(document).find((candidate) => candidate.id === id);
+  if (root) return { layers: root.layers, ancestors: [] };
   const { layer, ancestors } = placed(document, id);
   if (layer.type !== 'group' && layer.type !== 'container') invalidDocument(`la capa ${layer.id} no contiene capas.`);
   return { layers: layer.children, ancestors: [...ancestors, layer] };
@@ -3252,9 +3629,10 @@ function update(target: Layer, changes: Record<string, unknown>): void {
   }
   const layer = target as Record<string, unknown>;
   for (const key of ['name', 'content', 'shape', 'fill', 'radius', 'fit', 'svg']) if (key in changes) layer[key] = changes[key];
-  if ('resource' in changes) {
-    if (changes.resource === null) delete layer.resource;
-    else layer.resource = changes.resource;
+  for (const key of ['resource', 'field']) {
+    if (!(key in changes)) continue;
+    if (changes[key] === null) delete layer[key];
+    else layer[key] = changes[key];
   }
   for (const key of ['locked', 'hidden']) {
     if (!(key in changes)) continue;
@@ -3324,14 +3702,135 @@ function apply(document: TemplateDocument, operation: Record<string, unknown>): 
       return;
     }
     default:
-      invalidDocument('la operación debe ser update, create, delete, move, group, ungroup o replace.');
+      applyStructure(document, operation);
+  }
+}
+
+/** Las capas que muestran cada campo, en láminas, maestros y ajustes de instancias. */
+export function fieldUses(document: TemplateDocument): Map<string, string[]> {
+  const uses = new Map<string, string[]>();
+  const use = (field: string | undefined, layer: string) => field && uses.set(field, [...(uses.get(field) ?? []), layer]);
+  for (const root of roots(document)) {
+    for (const layer of allLayers(root.layers)) {
+      if (layer.type === 'text' && 'field' in layer.content) use(layer.content.field, layer.id);
+      if (layer.type === 'image') use(layer.field, layer.id);
+      for (const override of Object.values(layer.type === 'instance' ? (layer.overrides ?? {}) : {})) {
+        if (override.content && 'field' in override.content) use(override.content.field, layer.id);
+      }
+    }
+  }
+  return uses;
+}
+
+function slideAt(document: TemplateDocument, id: unknown): { slides: SlideDesign[]; index: number } {
+  const slides = slidesOf(document);
+  const index = slides.findIndex((slide) => slide.id === id);
+  if (index === -1) invalidDocument(`no existe la lámina ${String(id)}.`);
+  return { slides, index };
+}
+
+function masterOf(document: TemplateDocument, id: unknown): ComponentMaster {
+  return document.components?.find((component) => component.id === id) ?? invalidDocument(`no existe el componente ${String(id)}.`);
+}
+
+function allowedKeys(changes: Record<string, unknown>, allowed: string[], where: string): void {
+  for (const key of Object.keys(changes)) if (!allowed.includes(key)) invalidDocument(`${where} no tiene ${key}.`);
+}
+
+/** Las operaciones sobre láminas, campos, muestra y componentes. */
+function applyStructure(document: TemplateDocument, operation: Record<string, unknown>): void {
+  switch (operation.op) {
+    case 'slide-create': {
+      const slides = slidesOf(document);
+      const slide = structuredClone(recordIn(operation.slide, 'La lámina nueva')) as SlideDesign;
+      slides.splice(positionIn(operation.index, slides.length), 0, slide);
+      if (operation.sample !== undefined) document.samples = { ...document.samples, [slide.id]: recordIn(operation.sample, 'La muestra') as Record<string, string> };
+      return;
+    }
+    case 'slide-delete': {
+      const { slides, index } = slideAt(document, operation.slide);
+      if (slides.length === 1) invalidDocument('la plantilla necesita al menos una lámina.');
+      slides.splice(index, 1);
+      return;
+    }
+    case 'slide-move': {
+      const { slides, index } = slideAt(document, operation.slide);
+      const [slide] = slides.splice(index, 1);
+      slides.splice(numberIn(operation.index, 'la posición', 0, slides.length, true), 0, slide);
+      return;
+    }
+    case 'slide-update': {
+      const { slides, index } = slideAt(document, operation.slide);
+      const changes = recordIn(operation.changes, 'Los cambios');
+      allowedKeys(changes, ['kind', 'name', 'background'], `la lámina ${slides[index].id}`);
+      const slide = slides[index] as Record<string, unknown>;
+      for (const [key, value] of Object.entries(changes)) {
+        if (value === null && key !== 'background') delete slide[key];
+        else slide[key] = value;
+      }
+      return;
+    }
+    case 'fields': {
+      const next = listIn(operation.fields, 'Los campos').map((entry) => recordIn(entry, 'Un campo'));
+      const uses = fieldUses(document);
+      for (const field of fieldsOf(document)) {
+        const kept = next.find((entry) => entry.id === field.id);
+        const layers = uses.get(field.id);
+        if (layers && !kept) invalidDocument(`el campo «${field.name}» lo usan las capas ${[...new Set(layers)].join(', ')}: cámbialas antes de quitarlo.`);
+      }
+      document.fields = next as FieldDef[];
+      return;
+    }
+    case 'sample':
+      slideAt(document, operation.slide);
+      document.samples = { ...document.samples, [String(operation.slide)]: recordIn(operation.values, 'La muestra') as Record<string, string> };
+      return;
+    case 'component-create':
+      document.components = [...(document.components ?? []), structuredClone(recordIn(operation.component, 'El componente nuevo')) as ComponentMaster];
+      return;
+    case 'component-update': {
+      const master = masterOf(document, operation.component);
+      const changes = recordIn(operation.changes, 'Los cambios');
+      allowedKeys(changes, ['name', 'width', 'height'], `el componente ${master.id}`);
+      Object.assign(master, changes);
+      return;
+    }
+    case 'component-delete': {
+      const master = masterOf(document, operation.component);
+      const instances = roots(document).flatMap((root) =>
+        allLayers(root.layers).flatMap((layer) => (layer.type === 'instance' && layer.component === master.id ? [`${layer.id} (${root.id})`] : [])),
+      );
+      if (instances.length) invalidDocument(`el componente «${master.name}» tiene instancias: ${instances.join(', ')}. Bórralas antes.`);
+      document.components = document.components?.filter((component) => component !== master);
+      return;
+    }
+    case 'override': {
+      const { layer } = placed(document, operation.layer);
+      if (layer.type !== 'instance') invalidDocument(`la capa ${layer.id} no es una instancia.`);
+      const target = String(operation.target);
+      if (!allLayers(masterOf(document, layer.component).layers).some((each) => each.id === target)) {
+        invalidDocument(`la capa ${target} no está en el componente ${layer.component}.`);
+      }
+      const overrides = { ...layer.overrides };
+      if (operation.changes === null) delete overrides[target];
+      else {
+        const changes = recordIn(operation.changes, 'El ajuste') as Override;
+        const before = overrides[target] ?? {};
+        overrides[target] = { ...before, ...changes, ...((before.style || changes.style) && { style: { ...before.style, ...changes.style } }) };
+      }
+      layer.overrides = overrides;
+      return;
+    }
+    default:
+      invalidDocument('la operación no existe: update, create, delete, move, group, ungroup, replace, slide-*, fields, sample, component-* u override.');
   }
 }
 
 /**
  * Aplica las operaciones de una intervención, en orden, y devuelve el documento resultante ya validado. No
  * modifica `document`. Una operación mal formada o un resultado inválido lanzan `InputError` con el motivo.
- * Al final, la caja de cada grupo vuelve a encerrar a sus hijas y los grupos vacíos desaparecen.
+ * Al final, la caja de cada grupo vuelve a encerrar a sus hijas, los grupos vacíos desaparecen y cada
+ * instancia toma el tamaño de su maestro.
  */
 export function applyOperations(document: TemplateDocument, operations: unknown): TemplateDocument {
   const steps = Array.isArray(operations) ? operations : invalidDocument('las operaciones deben ser una lista.');
@@ -3345,11 +3844,11 @@ export function applyOperations(document: TemplateDocument, operations: unknown)
     }
     const current = parseDocument(next);
     apply(current, operation);
-    fitAll(current);
+    normalize(current);
     next = current;
   }
   const result = parseDocument(next);
-  fitAll(result);
+  normalize(result);
   return parseDocument(result);
 }
 
@@ -3381,23 +3880,65 @@ function visible(layers: Layer[]): Layer[] {
   return layers.filter((layer) => !layer.hidden);
 }
 
-function layerHtml(layer: Layer): string {
+/** Una capa del maestro con el ajuste local de la instancia: lo que el ajuste nombra gana. */
+function overridden(layer: Layer, override: Override | undefined): Layer {
+  if (!override) return layer;
+  const next = { ...layer } as Record<string, unknown>;
+  if (override.content && layer.type === 'text') next.content = override.content;
+  if (override.style && layer.type === 'text') next.style = { ...layer.style, ...override.style };
+  if ('fill' in override) next.fill = override.fill;
+  if (override.resource) {
+    next.resource = override.resource;
+    delete next.field;
+  }
+  if (override.hidden === true) next.hidden = true;
+  if (override.hidden === false) delete next.hidden;
+  return next as Layer;
+}
+
+/**
+ * Las capas que dibuja una instancia: las de su maestro con sus ajustes locales y con ids `instancia:capa`, para
+ * que dos instancias del mismo maestro no choquen en el HTML. Una instancia anidada se resuelve al dibujarla.
+ */
+export function instanceLayers(document: TemplateDocument, instance: InstanceLayer): Layer[] {
+  const master = document.components?.find((component) => component.id === instance.component);
+  const rename = (layer: Layer): Layer => {
+    const next = { ...overridden(layer, instance.overrides?.[layer.id]), id: `${instance.id}:${layer.id}` } as Layer;
+    if (next.type === 'group' || next.type === 'container') next.children = next.children.map(rename);
+    return next;
+  };
+  return (master?.layers ?? []).map(rename);
+}
+
+/** Las hijas que dibuja una capa: las suyas o, en una instancia, las de su maestro. */
+function drawnChildren(document: TemplateDocument, layer: Layer): Layer[] {
+  return layer.type === 'instance' ? instanceLayers(document, layer) : childrenOf(layer);
+}
+
+/** Las capas que se dibujan, con las de cada instancia ya resueltas, de afuera hacia adentro. */
+export function drawnLayers(document: TemplateDocument, layers: Layer[]): Layer[] {
+  return visible(layers).flatMap((layer) => [layer, ...drawnLayers(document, drawnChildren(document, layer))]);
+}
+
+function layerHtml(document: TemplateDocument, layer: Layer): string {
   const inner =
     layer.type === 'text'
       ? 'field' in layer.content
         ? `{{${layer.content.field}}}`
         : literalHtml(layer.content.text)
       : layer.type === 'image'
-        ? layer.resource
-          ? `<img src="${layer.resource}" alt="">`
-          : ''
+        ? layer.field
+          ? `<img src="{{${layer.field}}}" alt="">`
+          : layer.resource
+            ? `<img src="${layer.resource}" alt="">`
+            : ''
         : layer.type === 'svg'
           ? svgMarkup(layer.svg)
-          : visible(childrenOf(layer)).map(layerHtml).join('');
+          : visible(drawnChildren(document, layer)).map((child) => layerHtml(document, child)).join('');
   return `<div class="capa" data-capa="${layer.id}">${inner}</div>`;
 }
 
-function layerCss(layer: Layer): string[] {
+function layerCss(document: TemplateDocument, layer: Layer): string[] {
   const { x, y, width, height, rotation } = layer.geometry;
   const own = (() => {
     switch (layer.type) {
@@ -3421,7 +3962,7 @@ function layerCss(layer: Layer): string[] {
     ' }',
   ].join('');
   const fit = layer.type === 'image' && layer.fit === 'contain' ? [`[data-capa="${layer.id}"] > img { object-fit: contain; }`] : [];
-  return [rule, ...fit, ...visible(childrenOf(layer)).flatMap(layerCss)];
+  return [rule, ...fit, ...visible(drawnChildren(document, layer)).flatMap((child) => layerCss(document, child))];
 }
 
 /** Reglas que solo hacen falta si el documento tiene capas de ese tipo. */
@@ -3429,42 +3970,107 @@ const TYPE_CSS: Partial<Record<LayerType, string>> = {
   image: '.capa > img { display: block; width: 100%; height: 100%; object-fit: cover; }',
   svg: '.capa > svg { display: block; width: 100%; height: 100%; }',
 };
+/** Un campo de imagen vacío no muestra el ícono de imagen rota. */
+const EMPTY_IMAGE_CSS = '.capa > img[src=""] { visibility: hidden; }';
+
+/** Dónde va cada lámina de la pieza: `{{position}}` de `buildSlideHtml`. */
+export type SlidePosition = 'single' | 'first' | 'middle' | 'last';
 
 /**
- * El HTML/CSS de la plantilla: el mismo para la vista previa y la producción. Las propiedades de marca quedan
- * como variables CSS que resuelve `{{tokens}}` del perfil al renderizar, y cada campo dinámico como su
- * marcador `{{campo}}`, que llena el productor. Cada capa lleva su id en `data-capa` y anida a sus hijas, así
- * su geometría es relativa a su padre como en el documento. Las capas ocultas no salen.
+ * El diseño con que se produce una lámina de la pieza según su lugar: la portada abre, el cierre termina y el
+ * desarrollo va en el medio; sin esos tipos, la primera, la última y la segunda lámina del diseño.
  */
-export function compileDocument(document: TemplateDocument): string {
-  const { width, height, format } = document.formats[0];
-  const slide = mainSlide(document);
-  const layers = visible(slide.layers);
-  const types = new Set<LayerType>();
-  eachLayer(layers, (layer) => types.add(layer.type));
-  const extra = Object.entries(TYPE_CSS).flatMap(([type, css]) => (types.has(type as LayerType) ? [css] : []));
+export function designFor(document: TemplateDocument, position: SlidePosition): SlideDesign {
+  const slides = slidesOf(document);
+  const of = (kind: string) => slides.find((slide) => slide.kind === kind);
+  if (position === 'first' || position === 'single') return of('portada') ?? slides[0];
+  if (position === 'last') return of('cierre') ?? slides[slides.length - 1];
+  return of('desarrollo') ?? slides[slides.length >= 3 ? 1 : 0];
+}
+
+/** Los marcadores de lo que se dibuja: la página entera, con su fondo, y sus capas. */
+function pageParts(document: TemplateDocument, layers: Layer[]) {
+  const drawn = drawnLayers(document, layers);
+  const types = new Set(drawn.map((layer) => layer.type));
+  const css = [
+    ...Object.entries(TYPE_CSS).flatMap(([type, rule]) => (types.has(type as LayerType) ? [rule] : [])),
+    ...(drawn.some((layer) => layer.type === 'image' && layer.field) ? [EMPTY_IMAGE_CSS] : []),
+  ];
+  return { css, rules: visible(layers).flatMap((layer) => layerCss(document, layer)), html: visible(layers).map((layer) => layerHtml(document, layer)) };
+}
+
+function pageHtml(document: TemplateDocument, size: { width: number; height: number }, background: string, css: string[], body: string, bodyAttributes = ''): string {
+  const own = fieldsOf(document).filter((field) => !(SLIDE_FIELDS as readonly string[]).includes(field.id));
   return `<!doctype html>
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="size" content="${width}x${height}">
-<meta name="formats" content="${format}">
+<meta name="size" content="${size.width}x${size.height}">
+<meta name="formats" content="${document.formats[0].format}">
 <meta name="generator" content="plantilla-visual/${document.schema}">
-<style>
+${own.length ? `<meta name="campos" content="${own.map((field) => field.id).join(',')}">\n` : ''}<style>
 {{tokens}}
 * { box-sizing: border-box; margin: 0; }
-body { position: relative; width: ${width}px; height: ${height}px; overflow: hidden; background: ${cssValue(slide.background)}; }
+body { position: relative; width: ${size.width}px; height: ${size.height}px; overflow: hidden; background: ${background}; }
 .capa { position: absolute; line-height: 1.1; overflow-wrap: break-word; }
 mark { background: none; color: var(--acento, inherit); }
-${[...extra, ...layers.flatMap(layerCss)].join('\n')}
+${css.join('\n')}
 </style>
 </head>
-<body>
-${layers.map(layerHtml).join('\n')}
+<body${bodyAttributes}>
+${body}
 </body>
 </html>
 `;
 }
+
+/**
+ * La página de la lámina o el maestro `id`, sola: la que muestra el lienzo y la vista previa de esa lámina,
+ * con sus campos como marcadores por llenar. Es la misma lámina que dibuja `compileDocument`.
+ */
+export function compilePage(document: TemplateDocument, id: string): string {
+  const page = pageOf(document, id) ?? invalidDocument(`no existe la lámina ${id}.`);
+  const { css, rules, html } = pageParts(document, page.layers);
+  return pageHtml(document, page, page.background === null ? 'transparent' : cssValue(page.background), [...css, ...rules], html.join('\n'));
+}
+
+/**
+ * El HTML/CSS de la plantilla: el mismo para la vista previa y la producción. Las propiedades de marca quedan
+ * como variables CSS que resuelve `{{tokens}}` del perfil al renderizar, y cada campo dinámico como su
+ * marcador `{{campo}}`, que llena el productor; los campos propios se declaran en `<meta name="campos">`.
+ * Cada capa lleva su id en `data-capa` y anida a sus hijas, así su geometría es relativa a su padre como en el
+ * documento; una instancia anida las capas de su maestro. Las capas ocultas no salen. Un carrusel de varias
+ * láminas las lleva todas y cada lámina de la pieza muestra la de su lugar (`designFor`).
+ */
+export function compileDocument(document: TemplateDocument): string {
+  const slides = slidesOf(document);
+  if (slides.length === 1) return compilePage(document, slides[0].id);
+  const parts = slides.map((slide) => ({ slide, ...pageParts(document, slide.layers) }));
+  const positions: SlidePosition[] = ['single', 'first', 'middle', 'last'];
+  const shown = positions.map((position) => `body[data-posicion="${position}"] [data-lamina="${designFor(document, position).id}"]`);
+  const css = [
+    '.lamina { position: absolute; inset: 0; display: none; }',
+    `${shown.join(', ')} { display: block; }`,
+    ...new Set(parts.flatMap((part) => part.css)),
+    ...parts.flatMap(({ slide, rules }) => [`[data-lamina="${slide.id}"] { background: ${cssValue(slide.background)}; }`, ...rules]),
+  ];
+  const body = parts.map(({ slide, html }) => `<section class="lamina" data-lamina="${slide.id}">\n${html.join('\n')}\n</section>`).join('\n');
+  return pageHtml(document, document.formats[0], cssValue(slides[0].background), css, body, ' data-posicion="{{position}}"');
+}
+
+/**
+ * Los campos obligatorios que la lámina `slide` muestra (también en sus instancias) y que `values` deja vacíos:
+ * lo que falta para producirla.
+ */
+export function missingFields(document: TemplateDocument, slide: SlideDesign, values: Record<string, string>): FieldDef[] {
+  const shown = new Set(
+    drawnLayers(document, slide.layers).flatMap((layer) =>
+      layer.type === 'text' && 'field' in layer.content ? [layer.content.field] : layer.type === 'image' && layer.field ? [layer.field] : [],
+    ),
+  );
+  return fieldsOf(document).filter((field) => field.required && shown.has(field.id) && !values[field.id]?.trim());
+}
+
 
 /** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
 export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };

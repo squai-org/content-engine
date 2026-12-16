@@ -210,7 +210,7 @@ test(
       await page.mouse.up();
       await saved();
       await page.waitForTimeout(800);
-      assert.deepEqual(since(mark).sort(), ['POST /api/templates/preview', 'POST /api/visual-templates/mi-post/draft']);
+      assert.deepEqual(since(mark).sort(), ['POST /api/visual-templates/mi-post/draft', 'POST /api/visual-templates/mi-post/preview']);
       const moved = await geometry('titulo');
       assert.ok(moved && Math.abs(moved.x - (96 + 180)) <= 12 && Math.abs(moved.y - (480 + 120)) <= 12, JSON.stringify(moved));
       await pageShows(page, 'titulo', moved.x);

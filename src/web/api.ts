@@ -60,12 +60,19 @@ export type {
   Taxonomy,
   Usage,
   VersionOrigin,
+  ComponentMaster,
+  FieldDef,
+  FieldKind,
   Geometry,
+  InstanceLayer,
   Layer,
   LayerChanges,
   LayerPlace,
   LayerType,
   Operation,
+  Override,
+  Page,
+  SlideDesign,
   SvgNode,
   SvgTag,
   TextLayer,
@@ -83,8 +90,21 @@ export {
   childrenOf,
   compileDocument,
   copyLayer,
+  copySlide,
+  DEFAULT_FIELDS,
+  drawnLayers,
+  FIELD_KINDS,
+  fieldsOf,
+  fieldUses,
   findLayer,
+  freshFieldId,
   freshLayerId,
+  pageOf,
+  SLIDE_KIND_LABEL,
+  SLIDE_KINDS,
+  slideLabel,
+  slidesOf,
+  starterSlide,
   IMAGE_FITS,
   mainSlide,
   SHAPES,
@@ -137,6 +157,8 @@ export type TemplatePreview = {
   duration?: number;
   slides: string[];
 };
+/** Una página de la vista previa de una plantilla visual: la lámina del diseño, su HTML lleno y los obligatorios vacíos. */
+export type VisualPreviewPage = { slide: string; label: string; html: string; missing: string[] };
 export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',

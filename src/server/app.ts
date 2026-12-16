@@ -332,10 +332,14 @@ export function createApp(ctx: Context): Hono {
   const templateProfile = (c: Request) => existing(c.req.query('profile') ?? SQUAI.id).id;
   app.get('/api/visual-templates', (c) => c.json(visualTemplates.list(ctx, templateProfile(c))));
   app.post('/api/visual-templates', async (c) => {
-    const body = (await c.req.json()) as { name?: unknown };
-    return c.json(visualTemplates.create(ctx, templateProfile(c), body.name), 201);
+    const body = (await c.req.json()) as { name?: unknown; format?: unknown };
+    return c.json(visualTemplates.create(ctx, templateProfile(c), body.name, body.format), 201);
   });
   app.get('/api/visual-templates/:name', (c) => c.json(visualTemplates.state(ctx, templateProfile(c), c.req.param('name'))));
+  /** Llena el documento del editor con muestra, textos cortos, extensos, vacíos o una pieza del perfil, sin guardar nada. */
+  app.post('/api/visual-templates/:name/preview', async (c) =>
+    c.json(visualTemplates.preview(ctx, templateProfile(c), c.req.param('name'), (await c.req.json()) as Record<string, unknown>)),
+  );
   app.post('/api/visual-templates/:name/draft', async (c) => {
     const body = (await c.req.json()) as { revision?: unknown; operations?: unknown };
     return c.json(visualTemplates.edit(ctx, templateProfile(c), c.req.param('name'), body.revision, body.operations));

@@ -126,11 +126,11 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
     if (!editing) loadVisual();
   }, [editing, loadVisual]);
 
-  const createVisual = async () => {
-    const typed = window.prompt('Nombre de la plantilla visual, en minúsculas y con guiones');
+  const createVisual = async (format: 'post' | 'carrusel') => {
+    const typed = window.prompt(`Nombre de la plantilla visual de ${format}, en minúsculas y con guiones`);
     if (!typed) return;
     try {
-      const created = await api<VisualTemplateState>(inProfile('/visual-templates', profile), 'POST', { name: typed.trim().toLowerCase() });
+      const created = await api<VisualTemplateState>(inProfile('/visual-templates', profile), 'POST', { name: typed.trim().toLowerCase(), format });
       setVisualError('');
       setEditing(created.name);
     } catch (failure) {
@@ -189,9 +189,13 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
           {files.error && <span className="error-text">{files.error}</span>}
           {visualError && <span className="error-text">{visualError}</span>}
           {picker}
-          <button type="button" onClick={() => void createVisual()}>
+          <button type="button" onClick={() => void createVisual('post')}>
             <Icon name="plus" size={14} />
             Nueva plantilla visual
+          </button>
+          <button type="button" onClick={() => void createVisual('carrusel')}>
+            <Icon name="plus" size={14} />
+            Nuevo carrusel visual
           </button>
           <button type="button" className="primary" onClick={() => files.create('.html', STARTER)}>
             <Icon name="plus" size={14} />

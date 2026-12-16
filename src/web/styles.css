@@ -1947,6 +1947,74 @@ a:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.page-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-strip button[aria-pressed='true'] {
+  background: var(--fill);
+  font-weight: 600;
+}
+
+.page-strip .component-tab {
+  border-style: dashed;
+}
+
+.field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.field-row input:not([type='checkbox']) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+form.field-row input:not([type='checkbox']) {
+  flex-basis: 140px;
+}
+
+.field-row .check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.preview-view {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.preview-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.preview-page {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 260px;
+}
+
 .layer-actions,
 .align-row {
   display: flex;
