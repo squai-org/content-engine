@@ -9,6 +9,10 @@ import type { Context } from './context.ts';
 import { effectFiles } from './sounds.ts';
 import { withParameters } from './valores.ts';
 import {
+  CAPTION_STYLES,
+  type CaptionRules,
+  captionRules,
+  type CaptionStyle,
   type CatalogOption,
   type Item,
   isSkillMode,
@@ -29,6 +33,7 @@ import {
   type SkillResource,
   type SkillSource,
   skillFormat,
+  takesVoice,
   type Values,
 } from './domain.ts';
 
@@ -72,6 +77,7 @@ const withOption = (choice: SkillChoice, option: CatalogOption, reason: string):
   ...choice,
   option: option.id,
   version: option.version,
+  capabilities: [...option.capabilities],
   parameters: { ...option.parameters },
   instructions: option.instructions,
   reason,
@@ -161,8 +167,12 @@ type SelectionContext = Pick<Context, 'store' | 'catalog' | 'capabilities' | 'wo
 
 const LOCKUP = /<template\b[^>]*\bid="lockup"[^>]*>(?:(?!<\/template>)[\s\S])*?<svg\b/i;
 
-/** Si la pieza tiene el recurso: el logo en la biblioteca de componentes de su perfil, música o efectos en la biblioteca de sonidos. */
+/**
+ * Si la pieza tiene el recurso: el logo en la biblioteca de componentes de su perfil, música o efectos en la
+ * biblioteca de sonidos, una voz con tiempos por palabra (el video grabado la trae; el motion, solo con voz en off).
+ */
 function hasResource(ctx: SelectionContext, item: Item, resource: SkillResource): boolean {
+  if (resource === 'voz') return item.format !== 'motion' || takesVoice(item);
   if (resource === 'musica') return ctx.store.listMusic().length > 0;
   if (resource === 'efectos') return effectFiles(ctx).size > 0;
   try {
@@ -294,24 +304,36 @@ export function skillsBrief(choices: readonly SkillChoice[]): string {
 
 /**
  * Lo que el motor usa de la selección de una pieza: qué funciones lleva y con qué valores. Una función va si su
- * selección tiene una opción; sus parámetros mandan sobre el sistema de video del perfil. Si no hay selección (una
- * pieza que no es de video o un contexto sin catálogo, como el set de regresión) van todas menos la cámara, con los
- * valores del perfil.
+ * selección tiene una opción; sus parámetros mandan sobre el sistema de video del perfil. `captions` es el estilo con
+ * que se dibujan los subtítulos, o null si la pieza va sin ellos. Si no hay selección (una pieza que no es de video o
+ * un contexto sin catálogo, como el set de regresión) van todas menos la cámara, con los valores del perfil y
+ * subtítulos karaoke.
  */
-export type VideoSelection = { on(category: SkillCategory): boolean; values: Values };
+export type VideoSelection = { on(category: SkillCategory): boolean; values: Values; captions: CaptionStyle | null };
+
+/** El estilo que dibuja una opción de subtítulos: el de su primera capacidad que dibuja subtítulos. */
+const captionStyle = ({ capabilities = ['subtitulos-karaoke'] }: SkillChoice): CaptionStyle | null =>
+  capabilities.map((id) => CAPTION_STYLES[id as keyof typeof CAPTION_STYLES]).find(Boolean) ?? null;
 
 export function selectionOf(choices: readonly SkillChoice[] | null, profile: Values): VideoSelection {
   if (!choices) return {
     // El flujo anterior al catálogo no tenía cámara: el video queda con su encuadre.
     on: (category) => category !== 'camara',
     values: withParameters(SISTEMA_DE_VIDEO, profile, { 'graficos.minimos': '1', 'graficos.cierre.logo': 'sí' }, 'video anterior'),
+    captions: 'karaoke',
   };
   const active = choices.filter((choice): choice is SkillChoice & { option: string } => Boolean(choice.option) && !choice.problem);
+  const subtitles = active.find((choice) => choice.category === 'subtitulos');
   return {
     on: (category) => active.some((choice) => choice.category === category),
     values: active.reduce((values, choice) => withParameters(SISTEMA_DE_VIDEO, values, choice.parameters, choice.option), profile),
+    captions: subtitles ? captionStyle(subtitles) : null,
   };
 }
+
+/** Las reglas con que se segmentan y dibujan los subtítulos de la selección; null si la pieza va sin ellos. */
+export const selectionCaptions = ({ captions, values }: VideoSelection): CaptionRules | null =>
+  captions ? captionRules(values, captions) : null;
 
 type PieceContext = Pick<Context, 'workspace'> & Partial<Pick<Context, 'catalog' | 'capabilities'>> & { store?: object };
 
@@ -327,7 +349,10 @@ export function pieceChoices(ctx: PieceContext, item: Item): SkillChoice[] | nul
 
 /** La selección con que el motor trabaja la pieza, sobre el sistema de video de su perfil. */
 export function pieceSelection(ctx: PieceContext, item: Item): VideoSelection {
-  return selectionOf(pieceChoices(ctx, item), ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO));
+  const choices = pieceChoices(ctx, item);
+  const selection = selectionOf(choices, ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO));
+  // Sin selección el motion sigue como antes de los estilos de subtítulos: sin ellos.
+  return choices || item.format !== 'motion' ? selection : { ...selection, captions: null };
 }
 
 /**

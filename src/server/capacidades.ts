@@ -11,11 +11,21 @@ const keys = (...names: string[]): Record<string, ValueType> =>
   Object.fromEntries(Object.entries(SISTEMA_DE_VIDEO.keys).filter(([key]) => names.some((name) => (name.endsWith('.') ? key.startsWith(name) : key === name))));
 
 export const ENGINE_CAPABILITIES: readonly CapabilityAdapter[] = [
+  // Los subtítulos siguen los tiempos por palabra de una voz: la del video grabado o la voz en off del motion. Un
+  // motion sin voz no los tiene, así que ninguna opción de subtítulos se ejecuta en él.
   {
     id: 'subtitulos-karaoke',
-    description: 'Subtítulos por bloques que marcan la palabra dicha, sobre la transcripción del video grabado.',
-    formats: ['reel', 'story'],
+    description: 'Subtítulos por bloques que marcan la palabra dicha, sobre los tiempos por palabra de la voz.',
+    formats: ['reel', 'story', 'motion'],
     parameters: keys('subtitulos.'),
+    resources: ['voz'],
+  },
+  {
+    id: 'subtitulos-editorial',
+    description: 'Subtítulos por frases sobre una banda, sin resaltar palabras, con los tiempos por palabra de la voz.',
+    formats: ['reel', 'story', 'motion'],
+    parameters: keys('subtitulos.'),
+    resources: ['voz'],
   },
   {
     id: 'graficos-de-biblioteca',

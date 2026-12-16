@@ -114,7 +114,10 @@ function readAll(sources: readonly CatalogSource[]) {
  */
 export function catalog(sources: readonly CatalogSource[], adapters: readonly CapabilityAdapter[]): CatalogOption[] {
   const read = readAll(sources);
-  return read.map(({ source, entry, problems }) => {
+  return read.map(({ source, entry: declared, problems }) => {
+    // Lo que piden sus adaptadores también lo pide la opción, aunque la entrada no lo declare.
+    const needed = declared.capabilities.flatMap((id) => adapters.find((adapter) => adapter.id === id)?.resources ?? []);
+    const entry = { ...declared, resources: [...new Set([...declared.resources, ...needed])] };
     const copies = read.filter((other) => other.entry.id && other.entry.id === entry.id).map((other) => other.entry.path);
     const reasons = [
       ...problems,

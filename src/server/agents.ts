@@ -28,7 +28,6 @@ import {
   enumerated,
   buildEdit,
   CANVAS,
-  captionRules,
   type CaptionRules,
   wordClock,
   compositionViolations,
@@ -150,7 +149,7 @@ import {
   timedGraphics,
 } from './graficos.ts';
 import * as learnings from './learnings.ts';
-import { automaticMenu, catalogOptions, pieceChoices, pieceSelection, resolvePiece, skillsBrief, validProposals, type VideoSelection } from './seleccion.ts';
+import { automaticMenu, catalogOptions, pieceChoices, pieceSelection, resolvePiece, selectionCaptions, skillsBrief, validProposals, type VideoSelection } from './seleccion.ts';
 import { animationAllowed, animationBrief, animationSchema, prepareAnimation } from './animacion.ts';
 import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblems, framingAt, peakInstants, timedCamera } from './camara.ts';
 import { outputRate } from './video-output.ts';
@@ -910,9 +909,9 @@ function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.
   const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
   const selection = pieceSelection(ctx, item);
   const { on, values } = selection;
-  // El motion no lleva subtítulos karaoke: no hay franja que reservar.
-  const captions = on('subtitulos') && item.format !== 'motion';
-  const zone = videoZone(values, { subtitulos: captions, graficos: on('graficos') });
+  // La franja se reserva solo si la pieza lleva subtítulos, con la de la opción elegida.
+  const captions = selectionCaptions(selection);
+  const zone = videoZone(values, { subtitulos: Boolean(captions), graficos: on('graficos') });
   return {
     template,
     effects: on('sonido') ? [...sounds.effectFiles(ctx).keys()] : [],
@@ -920,7 +919,7 @@ function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.
     library: componentLibrary(template.html),
     rules: on('graficos') ? graphicsRules(values, item.service, zone) : null,
     zone,
-    captions: captions ? captionRules(values) : null,
+    captions,
     catalog: profile.videoCatalog(),
     // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
     characters: on('graficos') ? rotation(item, ctx.store?.listItems?.() ?? [], values) : { height: null, recent: [], window: 0 },
@@ -2337,7 +2336,8 @@ async function renderReel(reel: ReelJob, composition: string, files: Files): Pro
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
     animation: approvedAnimation(item),
-    ...(reel.voice ? { voice: { path: reel.voice.path, words: reel.voice.transcript.words } } : {}),
+    // Los subtítulos del motion siguen los tiempos de la voz, con las reglas de la opción aprobada.
+    ...(reel.voice ? { voice: { path: reel.voice.path, edit: buildEdit(reel.voice.transcript, normalizePlan({}, reel.voice.transcript), planning.captions).edit } } : {}),
   };
   try {
     return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
@@ -2865,7 +2865,7 @@ async function remix(run: Run, item: Item) {
   const media = mediaFolder(ctx.config);
   const footage = media.path(video);
   const selection = pieceSelection(ctx, item);
-  const { duration, edit } = buildEdit(transcript, plan, selection.on('subtitulos') ? captionRules(selection.values) : null);
+  const { duration, edit } = buildEdit(transcript, plan, selectionCaptions(selection));
   const clock = wordClock(transcript, plan);
   const effects = (plan.graphics ?? []).filter(g => clock(g.to, 'end') > 0 && clock(g.from) < duration)
     .map(g => ({ from: Math.max(0, clock(g.from)), sfx: g.sfx }));

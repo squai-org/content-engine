@@ -122,12 +122,21 @@ export type EditPlan = {
   camera?: CameraMove[];
 };
 /**
+ * Cómo se dibujan los subtítulos, según la capacidad de render de la opción elegida (ADR 0004): `karaoke` enciende
+ * la palabra que se dice; `editorial` muestra el bloque entero sobre una banda, sin resaltar palabras.
+ */
+export const CAPTION_STYLES = { 'subtitulos-karaoke': 'karaoke', 'subtitulos-editorial': 'editorial' } as const;
+export type CaptionStyle = (typeof CAPTION_STYLES)[keyof typeof CAPTION_STYLES];
+/**
  * Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus bloques de una
  * línea. Un bloque termina (`end`) donde empieza el siguiente si el cambio es directo; si no, en su última palabra.
+ * Las palabras van siempre, también sin subtítulos: la mezcla baja la música bajo ellas. `style` dice cómo dibujar
+ * los bloques y solo va con ellos.
  */
 export type Edit = {
   words: Word[];
   captions: { start: number; end: number; words: number[] }[];
+  style?: CaptionStyle;
 };
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
@@ -2072,9 +2081,11 @@ export function wordClock(transcript: Transcript, plan: EditPlan): (index: numbe
  * Las reglas de líneas de los subtítulos del sistema de video del perfil: cada bloque es una sola línea de hasta
  * `words` palabras o `chars` caracteres y nunca más de `maxChars`; corta en la puntuación y en las pausas de más de
  * `pause` s; no termina en un conector (`connectors`) mientras tenga menos de `connectorChars` caracteres; el
- * cambio es directo si el siguiente empieza en menos de `directSwitch` s.
+ * cambio es directo si el siguiente empieza en menos de `directSwitch` s. `style` es cómo los dibuja la plantilla
+ * (karaoke o editorial); no cambia los bloques, que salen de los parámetros de la opción elegida.
  */
 export type CaptionRules = {
+  style: CaptionStyle;
   words: number;
   chars: number;
   maxChars: number;
@@ -2084,8 +2095,9 @@ export type CaptionRules = {
   connectors: string[];
 };
 
-export function captionRules(values: Values): CaptionRules {
+export function captionRules(values: Values, style: CaptionStyle = 'karaoke'): CaptionRules {
   return {
+    style,
     words: values.number('subtitulos.palabras'),
     chars: values.number('subtitulos.caracteres'),
     maxChars: values.number('subtitulos.caracteres_maximos'),
@@ -2135,7 +2147,7 @@ export function buildEdit(transcript: Transcript, plan: EditPlan, rules: Caption
       start: round(Math.max(0, word.start - start)),
       end: round(Math.min(duration, word.end - start)),
     }));
-  return { duration, edit: { words, captions: rules ? captionBlocks(words, rules) : [] } };
+  return { duration, edit: rules ? { words, captions: captionBlocks(words, rules), style: rules.style } : { words, captions: [] } };
 }
 
 /**
@@ -2577,6 +2589,8 @@ export type CapabilityAdapter = {
   description: string;
   formats: readonly Format[];
   parameters: Record<string, ValueType>;
+  /** Lo que la pieza tiene que traer para que el adaptador funcione: toda opción que lo usa lo pide. */
+  resources?: readonly SkillResource[];
 };
 
 /**
@@ -2585,6 +2599,7 @@ export type CapabilityAdapter = {
  */
 export const SKILL_RESOURCES = {
   logo: 'el logo del perfil en su biblioteca de componentes',
+  voz: 'una voz con tiempos por palabra (la del video grabado o la voz en off del motion)',
   musica: 'un tema en la biblioteca de sonidos',
   efectos: 'efectos en la biblioteca de sonidos',
 } as const;
@@ -2670,6 +2685,11 @@ export type SkillChoice = {
   /** La opción del catálogo; null si la función queda fuera. */
   option: string | null;
   version: string;
+  /**
+   * Las capacidades de render de la opción al aprobar: el adaptador que la dibuja. Las selecciones anteriores a los
+   * estilos de subtítulos no lo guardan; su único adaptador de subtítulos era el karaoke.
+   */
+  capabilities?: string[];
   parameters: Record<string, string>;
   instructions: string;
   reason: string;
