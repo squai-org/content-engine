@@ -3,6 +3,9 @@ import {
   api,
   ApiError,
   applyOperations,
+  type BlockContent,
+  blockMarkup,
+  type HtmlLayer,
   childrenOf,
   compileDocument,
   type ComponentMaster,
@@ -41,6 +44,7 @@ import {
   type TemplateDocument,
   type TemplatePreview,
   type TemplateTurn,
+  type TemplateOrigin,
   type TextLayer,
   type Value,
   type VisualPreviewPage,
@@ -86,6 +90,7 @@ const TYPE_LABEL: Record<LayerType, string> = {
   svg: 'SVG',
   group: 'Grupo',
   instance: 'Instancia',
+  html: 'Bloque HTML',
 };
 /** Cuánto espera el autoguardado a que termine una ráfaga de cambios del panel: van juntos, como una intervención. */
 const AUTOSAVE_MS = 400;
@@ -97,10 +102,14 @@ const STARTER_SVG: SvgNode = {
   attributes: { viewBox: '0 0 100 100' },
   children: [{ tag: 'path', attributes: { d: 'M50 5 61 38h34L67 58l11 34-28-20-28 20 11-34L5 38h34Z', fill: '#222222' } }],
 };
+const STARTER_BLOCK: Pick<HtmlLayer, 'html' | 'css'> = {
+  html: [{ tag: 'div', attributes: { class: 'bloque' }, children: ['Bloque HTML'] }],
+  css: '.bloque { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-family: var(--fuente); font-size: 48px; color: var(--texto); }',
+};
 
 /** Una capa nueva de `type`, centrada en su padre, con un id libre del documento. */
 function newLayer(type: Exclude<LayerType, 'group' | 'instance'>, document: TemplateDocument, parent: { width: number; height: number }): Layer {
-  const [width, height] = { text: [600, 160], image: [480, 480], shape: [320, 320], container: [600, 400], svg: [240, 240] }[type];
+  const [width, height] = { text: [600, 160], image: [480, 480], shape: [320, 320], container: [600, 400], svg: [240, 240], html: [600, 300] }[type];
   const geometry = { x: Math.round((parent.width - width) / 2), y: Math.round((parent.height - height) / 2), width, height, rotation: 0 };
   const base = { id: freshLayerId(document, TYPE_LABEL[type]), name: TYPE_LABEL[type], geometry };
   switch (type) {
@@ -119,6 +128,8 @@ function newLayer(type: Exclude<LayerType, 'group' | 'instance'>, document: Temp
       return { ...base, type, fill: '#f2f2f2', radius: 24, children: [] };
     case 'svg':
       return { ...base, type, svg: STARTER_SVG };
+    case 'html':
+      return { ...base, type, ...structuredClone(STARTER_BLOCK) };
   }
 }
 
@@ -135,6 +146,24 @@ function svgFromMarkup(markup: string): SvgNode {
     return { tag: element.tagName as SvgTag, attributes, ...(children.length > 0 && { children }) };
   };
   return walk(parsed.documentElement);
+}
+
+/**
+ * Lee el marcado de un bloque como árbol de nodos, con el parser de HTML del navegador; qué etiquetas,
+ * atributos y estilos se admiten lo decide `applyOperations`. Dentro de un SVG solo cuenta el texto con letras.
+ */
+function blockFromMarkup(markup: string): BlockContent[] {
+  const body = new DOMParser().parseFromString(`<!doctype html><body>${markup}`, 'text/html').body;
+  const walk = (node: Node, svg: boolean): BlockContent[] => {
+    if (node.nodeType === Node.TEXT_NODE) return svg && !node.textContent?.trim() ? [] : [node.textContent ?? ''];
+    if (node.nodeType !== Node.ELEMENT_NODE) return [];
+    const element = node as Element;
+    const inSvg = svg || element.localName === 'svg';
+    const children = [...element.childNodes].flatMap((child) => walk(child, inSvg));
+    const attributes = Object.fromEntries([...element.attributes].map((attribute) => [attribute.name, attribute.value]));
+    return [{ tag: element.localName, attributes, ...(children.length > 0 && { children }) } as BlockContent];
+  };
+  return [...body.childNodes].flatMap((node) => walk(node, false));
 }
 
 /** Las variables de la marca del perfil: las de su `tokens.css`. */
@@ -318,6 +347,213 @@ function SvgPanel({ svg, onApply }: { svg: SvgNode; onApply: (markup: string) =>
   );
 }
 
+/**
+ * El código de un bloque HTML: su marcado y su CSS, que se aplican juntos en un solo paso. Lo que se escribe
+ * queda aquí hasta aplicarlo o descartarlo; si el bloque cambia por otro lado y no hay nada sin aplicar, se
+ * muestra lo nuevo.
+ */
+export function BlockPanel({ layer, onApply }: { layer: HtmlLayer; onApply: (changes: { html: BlockContent[]; css: string }) => boolean }) {
+  const [markup, setMarkup] = useState(() => blockMarkup(layer.html));
+  const [css, setCss] = useState(layer.css);
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (dirty) return;
+    setMarkup(blockMarkup(layer.html));
+    setCss(layer.css);
+  }, [layer.html, layer.css, dirty]);
+  // Si el bloque no es válido, lo escrito queda para corregirlo.
+  const apply = () => {
+    if (onApply({ html: blockFromMarkup(markup), css })) setDirty(false);
+  };
+  return (
+    <div className="block-code">
+      <p className="muted">Código propio aislado en su caja: sin scripts, sin campos de la lámina y sin cargar nada de afuera. Usa las variables de la marca.</p>
+      <label className="code-label">
+        HTML de {layer.name}
+        <textarea
+          aria-label={`HTML de ${layer.name}`}
+          className="svg-markup"
+          spellCheck={false}
+          rows={6}
+          value={markup}
+          onChange={(event) => {
+            setMarkup(event.target.value);
+            setDirty(true);
+          }}
+        />
+      </label>
+      <label className="code-label">
+        CSS de {layer.name}
+        <textarea
+          aria-label={`CSS de ${layer.name}`}
+          className="svg-markup"
+          spellCheck={false}
+          rows={5}
+          value={css}
+          onChange={(event) => {
+            setCss(event.target.value);
+            setDirty(true);
+          }}
+        />
+      </label>
+      <div className="layer-actions">
+        <button type="button" disabled={!dirty} onClick={apply}>
+          Aplicar bloque
+        </button>
+        <button
+          type="button"
+          disabled={!dirty}
+          onClick={() => {
+            setMarkup(blockMarkup(layer.html));
+            setCss(layer.css);
+            setDirty(false);
+          }}
+        >
+          Descartar
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La pestaña Código: la fuente estructurada (el documento), los bloques HTML propios y el HTML generado. El
+ * documento se edita como JSON y se aplica como una intervención; si no es JSON o no es un documento válido,
+ * el borrador se queda en su última revisión válida y el aviso nombra la capa y el campo. Lo que se escribe
+ * queda hasta aplicarlo; sin cambios por aplicar, muestra el documento que dejan el lienzo y el panel.
+ */
+function CodeTab({
+  document,
+  html,
+  origin,
+  onReplace,
+  onBlock,
+  onInvalid,
+}: {
+  document: TemplateDocument;
+  html: string;
+  origin: TemplateOrigin | null;
+  onReplace: (next: TemplateDocument) => boolean;
+  onBlock: (layer: HtmlLayer, changes: { html: BlockContent[]; css: string }) => boolean;
+  onInvalid: (message: string) => void;
+}) {
+  const [source, setSource] = useState(() => JSON.stringify(document, null, 2));
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (!dirty) setSource(JSON.stringify(document, null, 2));
+  }, [document, dirty]);
+  const apply = () => {
+    let parsed: TemplateDocument;
+    try {
+      parsed = JSON.parse(source) as TemplateDocument;
+    } catch (failure) {
+      onInvalid(`El documento no es JSON válido: ${(failure as Error).message}. El borrador sigue en su última revisión válida.`);
+      return;
+    }
+    if (onReplace(parsed)) setDirty(false);
+  };
+  const blocks: HtmlLayer[] = [];
+  const collect = (layers: Layer[]) => {
+    for (const layer of layers) {
+      if (layer.type === 'html') blocks.push(layer);
+      collect(childrenOf(layer));
+    }
+  };
+  for (const slide of slidesOf(document)) collect(slide.layers);
+  for (const master of document.components ?? []) collect(master.layers);
+  return (
+    <div className="code-view">
+      <h2>Documento</h2>
+      <p className="muted">El original que se edita y se versiona: formato, medidas, láminas y capas. El lienzo y Claude lo cambian con operaciones.</p>
+      <textarea
+        aria-label="Documento"
+        className="editor code-source"
+        spellCheck={false}
+        value={source}
+        onChange={(event) => {
+          setSource(event.target.value);
+          setDirty(true);
+        }}
+        onKeyDown={(event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key === 's') {
+            event.preventDefault();
+            apply();
+          }
+        }}
+      />
+      <div className="layer-actions">
+        <button type="button" className="primary" disabled={!dirty} onClick={apply}>
+          Aplicar código
+        </button>
+        <button
+          type="button"
+          disabled={!dirty}
+          onClick={() => {
+            setSource(JSON.stringify(document, null, 2));
+            setDirty(false);
+          }}
+        >
+          Descartar cambios
+        </button>
+      </div>
+      <h2>Bloques HTML</h2>
+      {blocks.length === 0 && <p className="muted">Esta plantilla no tiene bloques HTML. Añade uno desde el lienzo.</p>}
+      {blocks.map((layer) => (
+        <BlockPanel key={layer.id} layer={layer} onApply={(changes) => onBlock(layer, changes)} />
+      ))}
+      <h2>HTML generado</h2>
+      <p className="muted">Lo que compilan la vista previa y la producción, con la marca y los campos por resolver.</p>
+      <pre aria-label="HTML generado">{html}</pre>
+      {origin && (
+        <>
+          <h2>Original importado</h2>
+          <p className="muted">{origin.template} tal como estaba al importarlo. El archivo sigue en Templates, sin cambios.</p>
+          <pre aria-label="Original importado">{origin.html}</pre>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** El informe de la importación: lo que pasó como capa nativa, lo que quedó como bloque opaco y lo que hay que revisar. */
+function ImportPanel({ origin, onSelect }: { origin: TemplateOrigin; onSelect: (id: string) => void }) {
+  const { native, opaque, attention } = origin.report;
+  const row = (entry: TemplateOrigin['report']['native'][number]) => (
+    <li key={entry.layer}>
+      <button type="button" className="link" onClick={() => onSelect(entry.layer)}>
+        {entry.name}
+      </button>
+      {entry.detail && <span className="muted"> · {entry.detail}</span>}
+    </li>
+  );
+  return (
+    <section className="import-report" aria-label="Importación">
+      <h2>Importación</h2>
+      <p className="muted">
+        Copia de {origin.template}. {native.length} capas nativas, {opaque.length} bloques opacos, {attention.length} puntos por revisar.
+      </p>
+      {attention.length > 0 && (
+        <>
+          <h3>Requiere intervención</h3>
+          <ul>
+            {attention.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {opaque.length > 0 && (
+        <>
+          <h3>Bloques opacos</h3>
+          <ul>{opaque.map(row)}</ul>
+        </>
+      )}
+      <h3>Capas nativas</h3>
+      <ul>{native.map(row)}</ul>
+    </section>
+  );
+}
+
 /** Las propiedades de la capa seleccionada: las de toda capa y las de su tipo. */
 function LayerPanel({
   layer,
@@ -326,6 +562,7 @@ function LayerPanel({
   onChange,
   onAlign,
   onSvg,
+  onBlock,
 }: {
   layer: Layer;
   fields: readonly FieldDef[];
@@ -333,6 +570,7 @@ function LayerPanel({
   onChange: (changes: LayerChanges) => void;
   onAlign: (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onSvg: (markup: string) => void;
+  onBlock: (changes: { html: BlockContent[]; css: string }) => boolean;
 }) {
   const { geometry } = layer;
   const geometryRow = (label: string, key: keyof Geometry) => (
@@ -444,6 +682,12 @@ function LayerPanel({
         </>
       )}
       {layer.type === 'svg' && <SvgPanel svg={layer.svg} onApply={onSvg} />}
+      {layer.type === 'html' && (
+        <>
+          <h2>Bloque HTML</h2>
+          <BlockPanel layer={layer} onApply={onBlock} />
+        </>
+      )}
     </>
   );
 }
@@ -1303,6 +1547,13 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
     }
   };
 
+  const publish = () => {
+    const pending = saved.origin && saved.active === null ? saved.origin.report.attention.length : 0;
+    if (pending && !window.confirm(`La importación dejó ${pending} puntos por revisar (ver Importación). ¿Publicar igual?`)) return;
+    void act('/publish', {});
+  };
+  const block = (layer: HtmlLayer, changes: { html: BlockContent[]; css: string }) => intervene([{ op: 'update', layer: layer.id, changes }]);
+
   const restore = async (version: number) => {
     if (!saved.published && !window.confirm(`El borrador tiene cambios sin publicar. ¿Reemplazarlo por la versión ${version}?`)) return;
     if (await act('/restore', { version })) forget();
@@ -1351,7 +1602,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
           <Icon name="clock" size={14} />
           Versiones
         </button>
-        <button type="button" className="primary" disabled={saved.published || saving || !!conflict} onClick={() => void act('/publish', {})}>
+        <button type="button" className="primary" disabled={saved.published || saving || !!conflict} onClick={publish}>
           Publicar versión
         </button>
       </header>
@@ -1385,7 +1636,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
               <>
                 <div className="spacer" />
                 <span className="muted">Añadir</span>
-                {(['text', 'image', 'shape', 'container', 'svg'] as const).map((type) => (
+                {(['text', 'image', 'shape', 'container', 'svg', 'html'] as const).map((type) => (
                   <button key={type} type="button" onClick={() => add(type)} aria-label={`Añadir ${TYPE_LABEL[type].toLowerCase()}`}>
                     {TYPE_LABEL[type]}
                   </button>
@@ -1482,14 +1733,18 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
               />
             </div>
           ) : (
-            <div className="code-view">
-              <h2>Documento</h2>
-              <p className="muted">El original que se edita y se versiona. El lienzo y Claude lo cambian con operaciones.</p>
-              <pre aria-label="Documento">{JSON.stringify(document, null, 2)}</pre>
-              <h2>HTML generado</h2>
-              <p className="muted">Lo que compilan la vista previa y la producción, con la marca y los campos por resolver.</p>
-              <pre aria-label="HTML generado">{html}</pre>
-            </div>
+            <CodeTab
+              document={document}
+              html={html}
+              origin={saved.origin}
+              onReplace={(next) => {
+                if (!intervene([{ op: 'replace', document: next }])) return false;
+                setSelection((ids) => ids.filter((id) => findLayer(next, id)));
+                return true;
+              }}
+              onBlock={block}
+              onInvalid={setInvalid}
+            />
           )}
         </div>
         <aside className="template-side">
@@ -1519,6 +1774,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
             </>
           ) : (
             <>
+              {saved.origin && <ImportPanel origin={saved.origin} onSelect={(id) => setSelection([id])} />}
               <h2>Capas</h2>
               <div className="layer-actions">
                 <button type="button" disabled={!places.length} onClick={duplicate}>
@@ -1554,6 +1810,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
                   tokens={tokens}
                   onChange={(changes) => intervene([{ op: 'update', layer: single.layer.id, changes }], true)}
                   onAlign={align}
+                  onBlock={(changes) => block(single.layer as HtmlLayer, changes)}
                   onSvg={(markup) => {
                     try {
                       intervene([{ op: 'update', layer: single.layer.id, changes: { svg: svgFromMarkup(markup) } }]);

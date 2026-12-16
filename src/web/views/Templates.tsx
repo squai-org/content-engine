@@ -12,6 +12,7 @@ import {
 import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
+import { scanTemplate } from '../import-scan.ts';
 import { usePreview, VisualTemplateEditor } from './VisualTemplate.tsx';
 
 type Props = {
@@ -135,6 +136,31 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
       setEditing(created.name);
     } catch (failure) {
       setVisualError((failure as Error).message);
+    }
+  };
+
+  /**
+   * Importa la plantilla HTML abierta a una plantilla visual nueva: el navegador la lee como se pinta y el
+   * servidor arma la copia con su informe. El archivo no cambia.
+   */
+  const [importing, setImporting] = useState(false);
+  const importVisual = async () => {
+    const template = files.current;
+    if (!template) return;
+    const typed = window.prompt('Nombre de la copia visual, en minúsculas y con guiones', `${template.replace(/\.html$/, '')}-visual`);
+    if (!typed) return;
+    setImporting(true);
+    try {
+      const scan = await scanTemplate(files.content, service, profile);
+      const created = await api<VisualTemplateState>(inProfile('/visual-templates/import', profile), 'POST', { name: typed.trim().toLowerCase(), template, scan });
+      setVisualError('');
+      files.close();
+      setMode('vista');
+      setEditing(created.name);
+    } catch (failure) {
+      window.alert((failure as Error).message);
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -278,6 +304,16 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
             ]}
             onChange={setMode}
           />
+        )}
+        {preview && !motion && preview.formats.some((format) => format === 'post' || format === 'carrusel') && (
+          <button
+            type="button"
+            disabled={files.dirty || importing}
+            title={files.dirty ? 'Guarda los cambios antes de importar' : 'Crea una plantilla visual a partir de esta, sin cambiarla'}
+            onClick={() => void importVisual()}
+          >
+            {importing ? 'Importando…' : 'Importar como plantilla visual'}
+          </button>
         )}
         {motion && (
           <button

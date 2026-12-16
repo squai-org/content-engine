@@ -2762,6 +2762,26 @@ export const SVG_ATTRIBUTES = [
 /** Un nodo de un SVG estático. Solo `text`, `tspan`, `title` y `desc` llevan texto entre sus hijos. */
 export type SvgNode = { tag: SvgTag; attributes: Record<string, string>; children?: (SvgNode | string)[] };
 
+/** Etiquetas de un bloque HTML: texto, listas, tablas, imágenes y cajas; nada que ejecute, cargue o envíe. */
+export const BLOCK_TAGS = [
+  'div', 'span', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'strong', 'em', 'b', 'i', 'u', 's', 'small', 'mark', 'sup',
+  'sub', 'br', 'hr', 'ul', 'ol', 'li', 'blockquote', 'figure', 'figcaption', 'img', 'table', 'thead', 'tbody', 'tfoot',
+  'tr', 'td', 'th', 'caption', 'section', 'article', 'header', 'footer', 'aside',
+] as const;
+export type BlockTag = (typeof BLOCK_TAGS)[number];
+/** Atributos de un bloque HTML. `src` solo admite una imagen en línea (data:) o un recurso del perfil. */
+export const BLOCK_ATTRIBUTES = [
+  'class', 'id', 'style', 'title', 'alt', 'src', 'width', 'height', 'colspan', 'rowspan', 'role', 'aria-label', 'aria-hidden',
+  'lang', 'dir',
+] as const;
+/**
+ * Un nodo de un bloque HTML, guardado como árbol como el SVG: al compilar solo salen etiquetas y atributos de
+ * la lista, con sus valores escapados. Un `svg` dentro del bloque es un SVG estático.
+ */
+export type BlockNode = { tag: BlockTag; attributes: Record<string, string>; children?: BlockContent[] };
+/** Lo que lleva un bloque HTML o uno de sus nodos: nodos, SVG estáticos y texto. */
+export type BlockContent = BlockNode | SvgNode | string;
+
 /**
  * Lo que comparte toda capa. `locked` la deja fija en el lienzo (no se selecciona ni se arrastra ahí) y
  * `hidden` la saca del HTML; ausentes, la capa es editable y visible.
@@ -2793,9 +2813,16 @@ export type Override = { content?: TextContent; style?: Partial<TextStyle>; fill
  * los ajustes locales de `overrides` (por id de capa del maestro). Editar el maestro cambia todas sus instancias.
  */
 export type InstanceLayer = LayerBase & { type: 'instance'; component: string; overrides?: Record<string, Override> };
-export type Layer = TextLayer | ImageLayer | ShapeLayer | SvgLayer | GroupLayer | ContainerLayer | InstanceLayer;
+/**
+ * Un bloque HTML personalizado: código propio (marcado y CSS) dentro de una caja que se mueve y redimensiona
+ * como cualquier capa. Es opaco para el editor: sus nodos no son capas. Compila aislado en su propia raíz de
+ * sombra, así su CSS no sale de la caja ni el de la página entra; hereda las variables de la marca. No lleva
+ * campos de la lámina: sus llaves salen como texto.
+ */
+export type HtmlLayer = LayerBase & { type: 'html'; html: BlockContent[]; css: string };
+export type Layer = TextLayer | ImageLayer | ShapeLayer | SvgLayer | GroupLayer | ContainerLayer | InstanceLayer | HtmlLayer;
 export type LayerType = Layer['type'];
-export const LAYER_TYPES = ['text', 'image', 'shape', 'svg', 'group', 'container', 'instance'] as const satisfies readonly LayerType[];
+export const LAYER_TYPES = ['text', 'image', 'shape', 'svg', 'group', 'container', 'instance', 'html'] as const satisfies readonly LayerType[];
 /** Una capa que contiene capas. */
 export type ParentLayer = GroupLayer | ContainerLayer;
 /**
@@ -2841,6 +2868,8 @@ export type LayerChanges = {
   field?: string | null;
   fit?: ImageLayer['fit'];
   svg?: SvgNode;
+  html?: BlockContent[];
+  css?: string;
 };
 /** Lo que cambia `slide-update` en una lámina. */
 export type SlideChanges = { kind?: string; name?: string; background?: Value<string> };
@@ -3062,7 +3091,8 @@ function idsOf(document: TemplateDocument): Set<string> {
   return ids;
 }
 
-function freshId(taken: Set<string>, base: string): string {
+/** Un id que no está en `taken`, derivado de `base`, y lo reserva. */
+export function freshId(taken: Set<string>, base: string): string {
   const stem = base.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').replace(/-\d+$/, '').slice(0, 30) || 'capa';
   let id = stem;
   for (let next = 2; taken.has(id); next++) id = `${stem}-${next}`;
@@ -3143,9 +3173,9 @@ function oneOf<T extends string>(value: unknown, where: string, options: readonl
 
 const TOKEN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** Una familia tipográfica sin nada que pueda cerrar la regla CSS: letras, números, espacios, comas, comillas simples y guiones. */
-const FONT_FAMILY = /^[\p{L}\p{N} ,'-]{1,120}$/u;
+export const FONT_FAMILY = /^[\p{L}\p{N} ,'-]{1,120}$/u;
 /** Una versión de un recurso del perfil: solo hexadecimales, guiones y dígitos, nada que cierre un atributo HTML. */
-const RESOURCE_REF = /^recurso:[\da-f][\da-f-]{0,63}-v\d{1,9}$/;
+export const RESOURCE_REF = /^recurso:[\da-f][\da-f-]{0,63}-v\d{1,9}$/;
 /** El id de un campo: es su marcador `{{id}}`, así que solo lleva lo que lee ese marcador. */
 const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
 /**
@@ -3273,6 +3303,73 @@ function svgIn(value: unknown, where: string): SvgNode {
   return root;
 }
 
+/** Cuánto admite un bloque HTML: nodos, anidamiento y largo de su CSS, de un atributo o de un texto. */
+const BLOCK_LIMITS = { nodes: 5000, depth: 32, value: 100_000 };
+/** Etiquetas sin contenido. */
+const VOID_TAGS: readonly BlockTag[] = ['br', 'hr', 'img'];
+/** Una imagen en línea o un recurso del perfil: lo único que un bloque puede mostrar sin pedirlo a la red. */
+const LOCAL_IMAGE = /^(?:data:image\/(?:png|jpeg|gif|webp|avif|svg\+xml);base64,[\w+/=]+|recurso:[\da-f][\da-f-]{0,63}-v\d{1,9})$/i;
+/** Lo que en CSS carga algo de afuera o ejecuta código, además de `url(` hacia otro lado. */
+const CSS_LOADERS = /@import|@namespace|image-set|\bimage\(|cross-fade|element\(|\bsrc\(|expression\(|behavior|-moz-binding|javascript:/;
+const CSS_URL = /url\(\s*(['"]?)([^'")\s]*)/g;
+
+/**
+ * CSS de un bloque o de un atributo `style`: sin `<` (no puede cerrar su etiqueta), sin barras invertidas (no
+ * puede disfrazar una función), sin campos de la lámina y sin cargar nada de la red; `url()` solo lleva una
+ * imagen o fuente en línea o un recurso del perfil.
+ */
+function cssIn(value: unknown, where: string): string {
+  const css = textIn(value, where, BLOCK_LIMITS.value, true);
+  if (/[<\\]/.test(css)) invalidDocument(`${where} no admite «<» ni barras invertidas.`);
+  if (/\{\{|\}\}/.test(css)) invalidDocument(`${where} no lleva campos de la lámina.`);
+  const plain = css.toLowerCase().replace(/\/\*[\s\S]*?\*\//g, '');
+  const loader = CSS_LOADERS.exec(plain);
+  if (loader) invalidDocument(`${where}: «${loader[0]}» no se admite; un bloque no carga nada de la red.`);
+  for (const [, , target] of plain.matchAll(CSS_URL)) {
+    if (!/^data:(?:image|font)\//.test(target) && !LOCAL_IMAGE.test(target)) {
+      invalidDocument(`${where}: url() solo admite una imagen o fuente en línea (data:) o un recurso del perfil.`);
+    }
+  }
+  return css;
+}
+
+/** El marcado de un bloque si solo trae etiquetas y atributos permitidos y no carga nada de la red; si no, el motivo. */
+function blockIn(value: unknown, where: string): BlockContent[] {
+  let nodes = 0;
+  const node = (entry: unknown, depth: number): BlockContent => {
+    if (++nodes > BLOCK_LIMITS.nodes) invalidDocument(`${where}: admite hasta ${BLOCK_LIMITS.nodes} nodos.`);
+    if (depth > BLOCK_LIMITS.depth) invalidDocument(`${where}: admite hasta ${BLOCK_LIMITS.depth} niveles.`);
+    if (typeof entry === 'string') return textIn(entry, `${where}: un texto`, BLOCK_LIMITS.value, true);
+    const source = recordIn(entry, `${where}: un nodo`);
+    if (source.tag === 'svg') return svgIn(source, `${where}: un SVG`);
+    if (!BLOCK_TAGS.includes(source.tag as BlockTag)) invalidDocument(`${where}: la etiqueta «${String(source.tag)}» no se admite en un bloque HTML.`);
+    const tag = source.tag as BlockTag;
+    const attributes: Record<string, string> = {};
+    for (const [name, text] of Object.entries(recordIn(source.attributes, `${where}: los atributos de ${tag}`))) {
+      if (!(BLOCK_ATTRIBUTES as readonly string[]).includes(name)) invalidDocument(`${where}: el atributo «${name}» no se admite en un bloque HTML.`);
+      attributes[name] = name === 'style' ? cssIn(text, `${where}: el estilo de ${tag}`) : textIn(text, `${where}: el atributo ${name}`, BLOCK_LIMITS.value, true);
+      if (name === 'src' && !LOCAL_IMAGE.test(attributes.src)) {
+        invalidDocument(`${where}: src solo admite una imagen en línea (data:image) o un recurso del perfil.`);
+      }
+    }
+    if (source.children === undefined) return { tag, attributes };
+    const children = listIn(source.children, `${where}: los hijos de ${tag}`).map((child) => node(child, depth + 1));
+    if (children.length && VOID_TAGS.includes(tag)) invalidDocument(`${where}: ${tag} no lleva contenido.`);
+    return children.length ? { tag, attributes, children } : { tag, attributes };
+  };
+  return listIn(value, `${where}: el marcado`).map((entry) => node(entry, 0));
+}
+
+/** Si `css` sirve como CSS de un bloque: no carga nada de la red ni puede cerrar su etiqueta. */
+export function isSafeCss(css: string): boolean {
+  try {
+    cssIn(css, 'El CSS');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Una marca del editor: presente solo cuando vale true. */
 function flagIn(value: unknown, where: string): true | undefined {
   if (value === undefined || value === false) return undefined;
@@ -3319,6 +3416,8 @@ function layerIn(value: unknown, where: string, seen: Seen, depth: number): Laye
       return { ...base, type, shape: oneOf(source.shape, `${at}: la forma`, SHAPES), fill: colorIn(source.fill, `${at}: el relleno`), radius: radius() };
     case 'svg':
       return { ...base, type, svg: svgIn(source.svg, `${at}: el SVG`) };
+    case 'html':
+      return { ...base, type, html: blockIn(source.html, `${at}: el bloque`), css: cssIn(source.css, `${at}: el CSS del bloque`) };
     case 'group':
       return { ...base, type, children: children(1) };
     case 'container':
@@ -3349,6 +3448,7 @@ const OVERRIDES: Record<LayerType, (keyof Override)[]> = {
   svg: [],
   group: [],
   instance: [],
+  html: [],
 };
 
 /** Los ajustes de una instancia sobre las capas de `master` que existen; los de capas que ya no están se descartan. */
@@ -3628,6 +3728,7 @@ const CHANGES: Record<LayerType, (keyof LayerChanges)[]> = {
   group: [],
   container: ['fill', 'radius'],
   instance: [],
+  html: ['html', 'css'],
 };
 const COMMON_CHANGES: (keyof LayerChanges)[] = ['name', 'geometry', 'locked', 'hidden'];
 
@@ -3655,7 +3756,7 @@ function update(target: Layer, changes: Record<string, unknown>): void {
     if (!allowed.includes(key as keyof LayerChanges)) invalidDocument(`la capa ${target.id} (${target.type}) no tiene ${key}.`);
   }
   const layer = target as Record<string, unknown>;
-  for (const key of ['name', 'content', 'shape', 'fill', 'radius', 'fit', 'svg']) if (key in changes) layer[key] = changes[key];
+  for (const key of ['name', 'content', 'shape', 'fill', 'radius', 'fit', 'svg', 'html', 'css']) if (key in changes) layer[key] = changes[key];
   for (const key of ['resource', 'field']) {
     if (!(key in changes)) continue;
     if (changes[key] === null) delete layer[key];
@@ -3902,6 +4003,18 @@ export function svgMarkup(node: SvgNode | string): string {
   return `<${node.tag}${attributes}>${(node.children ?? []).map(svgMarkup).join('')}</${node.tag}>`;
 }
 
+/** El marcado de un bloque HTML: solo etiquetas y atributos de la lista, con todos los valores y textos escapados. */
+export function blockMarkup(nodes: BlockContent[]): string {
+  return nodes
+    .map((node) => {
+      if (typeof node === 'string' || node.tag === 'svg' || !(BLOCK_TAGS as readonly string[]).includes(node.tag)) return svgMarkup(node as SvgNode | string);
+      const block = node as BlockNode;
+      const attributes = Object.entries(block.attributes).map(([name, value]) => ` ${name}="${escapeLiteral(value)}"`).join('');
+      return VOID_TAGS.includes(block.tag) ? `<${block.tag}${attributes}>` : `<${block.tag}${attributes}>${blockMarkup(block.children ?? [])}</${block.tag}>`;
+    })
+    .join('');
+}
+
 /** Las capas visibles, de atrás hacia adelante, con sus descendientes visibles. */
 function visible(layers: Layer[]): Layer[] {
   return layers.filter((layer) => !layer.hidden);
@@ -3961,7 +4074,9 @@ function layerHtml(document: TemplateDocument, layer: Layer): string {
             : ''
         : layer.type === 'svg'
           ? svgMarkup(layer.svg)
-          : visible(drawnChildren(document, layer)).map((child) => layerHtml(document, child)).join('');
+          : layer.type === 'html'
+            ? `<template shadowrootmode="open">${layer.css ? `<style>${layer.css}</style>` : ''}${blockMarkup(layer.html)}</template>`
+            : visible(drawnChildren(document, layer)).map((child) => layerHtml(document, child)).join('');
   return `<div class="capa" data-capa="${layer.id}">${inner}</div>`;
 }
 
@@ -3977,6 +4092,9 @@ function layerCss(document: TemplateDocument, layer: Layer): string[] {
         return ` background: ${cssValue(layer.fill)}; border-radius: ${layer.shape === 'ellipse' ? '50%' : `${round(layer.radius)}px`};`;
       case 'container':
         return `${layer.fill === null ? '' : ` background: ${cssValue(layer.fill)};`}${layer.radius ? ` border-radius: ${round(layer.radius)}px;` : ''} overflow: hidden;`;
+      case 'html':
+        // El bloque es el bloque contenedor de todo lo suyo, aun lo fijo, y no pinta fuera de su caja.
+        return ' contain: layout paint;';
       default:
         return '';
     }
@@ -4002,6 +4120,13 @@ const EMPTY_IMAGE_CSS = '.capa > img[src=""] { visibility: hidden; }';
 
 /** Dónde va cada lámina de la pieza: `{{position}}` de `buildSlideHtml`. */
 export type SlidePosition = 'single' | 'first' | 'middle' | 'last';
+
+/**
+ * Lo que la página de una plantilla visual puede pedir: sin scripts, imágenes en línea (los recursos del perfil
+ * llegan embebidos) y solo las fuentes de Google. Cubre a los bloques HTML aunque algo se colara en su marcado.
+ */
+export const TEMPLATE_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src data: https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'";
 
 /**
  * El diseño con que se produce una lámina de la pieza según su lugar: la portada abre, el cierre termina y el
@@ -4032,6 +4157,7 @@ function pageHtml(document: TemplateDocument, size: { width: number; height: num
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${TEMPLATE_POLICY}">
 <meta name="size" content="${size.width}x${size.height}">
 <meta name="formats" content="${document.formats[0].format}">
 <meta name="generator" content="plantilla-visual/${document.schema}">
@@ -4098,14 +4224,63 @@ export function missingFields(document: TemplateDocument, slide: SlideDesign, va
   return fieldsOf(document).filter((field) => field.required && shown.has(field.id) && !values[field.id]?.trim());
 }
 
+// ---- Importación de una plantilla HTML ----
+
+/**
+ * Las propiedades calculadas que la importación lee de cada elemento del original: las que pasan a una capa
+ * nativa y las que un bloque opaco conserva en línea.
+ */
+export const SCAN_STYLES = [
+  'display', 'position', 'z-index', 'visibility', 'opacity', 'transform', 'color', 'font-family', 'font-size', 'font-weight',
+  'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-transform', 'text-decoration-line', 'text-shadow',
+  'white-space', 'background-color', 'background-image', 'background-size', 'background-position', 'background-repeat',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width', 'border-top-style',
+  'border-right-style', 'border-bottom-style', 'border-left-style', 'border-top-color', 'border-right-color',
+  'border-bottom-color', 'border-left-color', 'border-top-left-radius', 'border-top-right-radius',
+  'border-bottom-right-radius', 'border-bottom-left-radius', 'box-shadow', 'padding-top', 'padding-right', 'padding-bottom',
+  'padding-left', 'flex-direction', 'flex-wrap', 'align-items', 'justify-content', 'gap', 'list-style-type', 'vertical-align',
+] as const;
+export type ScanStyle = (typeof SCAN_STYLES)[number];
+
+/**
+ * Un elemento del original tal como lo pinta el navegador con contenido de muestra y sin scripts. `attributes`
+ * son los del archivo, con sus campos sin llenar. `box` es su caja en px de la página (null si no se pinta);
+ * `field`, el campo de la lámina si su contenido es exactamente `{{campo}}`.
+ */
+export type ScanElement = {
+  tag: string;
+  attributes: Record<string, string>;
+  box: { x: number; y: number; width: number; height: number } | null;
+  style: Partial<Record<ScanStyle, string>>;
+  field?: string;
+  children: (ScanElement | string)[];
+};
+/** La lectura del original que hace el navegador: su `body` y el valor calculado de cada variable de la marca. */
+export type TemplateScan = { body: ScanElement; tokens: { name: string; color?: string; font?: string }[] };
+
+/** Una capa de la copia y, si algo del original no pasó, qué. */
+export type ImportedLayer = { layer: string; name: string; type: LayerType; detail?: string };
+/**
+ * Lo que informa una importación antes de activar la copia: las capas nativas que se editan como cualquier
+ * otra, los bloques opacos que conservan el aspecto del original como código y lo que requiere intervención.
+ */
+export type ImportReport = { native: ImportedLayer[]; opaque: ImportedLayer[]; attention: string[] };
+/** De dónde salió una plantilla visual importada: el nombre y el HTML del original al importarlo, y el informe. */
+export type TemplateOrigin = { template: string; html: string; imported_at: string; report: ImportReport };
 
 /** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
 export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };
 export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDocument };
 /** Una versión publicada; `restored_from` es la versión de la que salió al restaurar. */
 export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };
-/** Lo que ve el editor: el borrador, su HTML compilado, si es igual a la versión activa y el historial. */
-export type VisualTemplateState = VisualTemplateDraft & { published: boolean; html: string; versions: VisualTemplateVersion[] };
+/** Lo que ve el editor: el borrador, su HTML compilado, si es igual a la versión activa, el historial y, si se importó, su origen. */
+export type VisualTemplateState = VisualTemplateDraft & {
+  published: boolean;
+  html: string;
+  versions: VisualTemplateVersion[];
+  origin: TemplateOrigin | null;
+};
+
 
 // ---- Conversación de la plantilla ----
 
