@@ -4,7 +4,7 @@
  {"confirm": "lienzo"},
  {"click": {"role": "button", "name": "Nueva plantilla visual"}},
  {"see": {"role": "heading", "name": "lienzo", "level": 1}},
- {"see": {"text": "El chat con Claude para esta plantilla todavía no está disponible."}},
+ {"see": {"text": "Pídele a Claude un cambio."}},
  {"click": {"role": "button", "name": "Añadir svg"}},
  {"click": {"role": "button", "name": "Añadir forma"}},
  {"click": {"role": "button", "name": "SVG SVG"}},

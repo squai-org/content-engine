@@ -3473,3 +3473,70 @@ export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDo
 export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };
 /** Lo que ve el editor: el borrador, su HTML compilado, si es igual a la versión activa y el historial. */
 export type VisualTemplateState = VisualTemplateDraft & { published: boolean; html: string; versions: VisualTemplateVersion[] };
+
+// ---- Conversación de la plantilla ----
+
+/**
+ * Cómo está un turno del chat de una plantilla visual. `running`: Claude responde. `proposed`: dejó operaciones
+ * que el editor todavía no aplicó (las aplica solo si el borrador no cambió mientras respondía). `answered`:
+ * respondió sin cambiar nada. `applied` y `discarded`: la persona o el editor decidieron la propuesta.
+ */
+export const TURN_STATUSES = ['running', 'proposed', 'answered', 'applied', 'discarded', 'failed', 'cancelled'] as const;
+export type TurnStatus = (typeof TURN_STATUSES)[number];
+
+/** Una conversación con Claude sobre una plantilla visual de un perfil. `title` es el primer pedido. */
+export type TemplateChat = { id: string; title: string; created_at: string; updated_at: string };
+
+/**
+ * Un turno: lo que pidió la persona sobre qué revisión del borrador y qué selección, y lo que propuso Claude.
+ * `operations` es una intervención contra `revision`; `applied_revision`, la revisión que dejó al aplicarse.
+ */
+export type TemplateTurn = {
+  id: number;
+  chat_id: string;
+  request: string;
+  revision: number;
+  selection: string[];
+  status: TurnStatus;
+  reply: string;
+  operations: Operation[];
+  error: string | null;
+  /** Lo último que hizo Claude mientras responde. */
+  progress: string;
+  cost_usd: number;
+  applied_revision: number | null;
+  created_at: string;
+  finished_at: string | null;
+};
+
+export type TemplateConversation = { chat: TemplateChat; turns: TemplateTurn[] };
+
+/** Lo propio de una capa, sin sus hijas: lo que cambia si la capa cambia. */
+const ownProps = (layer: Layer) => JSON.stringify({ ...layer, children: undefined });
+
+/**
+ * Lo que `after` cambia fuera de `selection` respecto de `before`, por nombre: capas existentes que no están
+ * seleccionadas ni dentro de la selección (sus grupos pueden reajustar su caja), el fondo y el formato. Crear
+ * capas nuevas no cuenta. Sin selección, todo el documento está a disposición.
+ */
+export function outsideSelection(before: TemplateDocument, after: TemplateDocument, selection: string[]): string[] {
+  if (!selection.length) return [];
+  const allowed = new Set<string>();
+  for (const id of selection) {
+    const place = findLayer(before, id);
+    if (!place) continue;
+    eachLayer([place.layer], (layer) => allowed.add(layer.id));
+    for (const ancestor of place.ancestors) allowed.add(ancestor.id);
+  }
+  const outside: string[] = [];
+  const [was, is] = [before.formats[0], after.formats[0]];
+  if (was.width !== is.width || was.height !== is.height) outside.push('el formato');
+  if (JSON.stringify(mainSlide(before).background) !== JSON.stringify(mainSlide(after).background)) outside.push('el fondo');
+  eachLayer(mainSlide(before).layers, (layer) => {
+    if (allowed.has(layer.id)) return;
+    const was = findLayer(before, layer.id) as LayerPlace;
+    const now = findLayer(after, layer.id);
+    if (!now || ownProps(now.layer) !== ownProps(layer) || now.parent.id !== was.parent.id) outside.push(layer.name);
+  });
+  return outside;
+}

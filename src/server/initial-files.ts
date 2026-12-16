@@ -97,6 +97,13 @@ export const INITIAL_FILES: Record<string, string> = {
     'Escribe el plan de gráficos del motion en segundos del guion con la biblioteca del perfil. Sigue la skill animador-reel. Incluye el cierre. Devuelve solo la respuesta pedida, sin escribir archivos.',
     { tools: 'Read, Glob, Grep, Skill', model: 'claude-opus-5-5' },
   ),
+  '.claude/agents/disenador.md': agent(
+    'disenador',
+    'Edita una plantilla visual del perfil desde el chat del editor con operaciones sobre su borrador.',
+    10,
+    'Eres el diseñador de las plantillas visuales del perfil.\n\nRecibes el documento de la plantilla, la revisión del borrador, las capas seleccionadas y la conversación. Respondes con un mensaje breve y las operaciones de edición que hacen lo pedido; quien edita decide si las aplica.\n\nCon capas seleccionadas cambias solo esas. Respetas la marca del perfil: usa sus variables en lugar de valores sueltos cuando corresponda. No escribes archivos.',
+    { tools: 'Read, Glob, Grep, Skill' },
+  ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
 Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`motion\`, \`story\`) o \`reel-grabado\`. Con \`reel\` el productor escribe el guion que la persona va a grabar. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.

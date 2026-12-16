@@ -24,12 +24,14 @@ import {
   svgMarkup,
   type TemplateDocument,
   type TemplatePreview,
+  type TemplateTurn,
   type TextLayer,
   type Value,
   type VisualTemplateState,
 } from '../api.ts';
 import { Icon, Segmented } from '../ui.tsx';
 import { TemplateCanvas } from './TemplateCanvas.tsx';
+import { TemplateChatPanel } from './TemplateChat.tsx';
 
 /** La vista previa de un HTML de plantilla con los tokens de `profile` (sin él, de squai) y contenido de muestra. */
 export function usePreview(content: string, service: string, delay: number, profile?: string) {
@@ -480,8 +482,13 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
   const current = useRef<TemplateDocument | null>(null);
   const past = useRef<TemplateDocument[]>([]);
   const future = useRef<TemplateDocument[]>([]);
-  /** Intervenciones por guardar, en orden: se envían de a una contra la revisión que dejó la anterior. */
-  const outbox = useRef<Operation[][]>([]);
+  /**
+   * Intervenciones por guardar, en orden: se envían de a una contra la revisión que dejó la anterior. Una
+   * propuesta de Claude va por su turno, para que el servidor la deje registrada como aplicada.
+   */
+  const outbox = useRef<({ operations: Operation[] } | { turn: number })[]>([]);
+  /** El documento que se veía al pedirle algo a Claude, por turno: si sigue igual al llegar la propuesta, se aplica sola. */
+  const asked = useRef(new Map<number, TemplateDocument>());
   /** La intervención abierta por una ráfaga del panel, por capa. */
   const burst = useRef<Map<string, LayerChanges> | null>(null);
   const sending = useRef(false);
@@ -530,14 +537,15 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
   /** Envía las intervenciones pendientes, una a la vez, para no escribir sobre una revisión vieja. */
   const flush = useCallback(async () => {
     if (sending.current) return;
-    const operations = outbox.current.shift();
-    if (!operations) {
+    const next = outbox.current.shift();
+    if (!next) {
       setSaving(!!burst.current);
       return;
     }
     sending.current = true;
     try {
-      accept(await api<VisualTemplateState>(path('/draft'), 'POST', { revision: revision.current, operations }), false);
+      const [suffix, body] = 'turn' in next ? [`/turns/${next.turn}/apply`, {}] : ['/draft', { operations: next.operations }];
+      accept(await api<VisualTemplateState>(path(suffix), 'POST', { revision: revision.current, ...body }), false);
       setError('');
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409) setConflict(failure.message);
@@ -553,14 +561,14 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
     clearTimeout(timer.current);
     const open = burst.current;
     burst.current = null;
-    if (open?.size) outbox.current.push([...open].map(([layer, changes]) => ({ op: 'update', layer, changes })));
+    if (open?.size) outbox.current.push({ operations: [...open].map(([layer, changes]) => ({ op: 'update', layer, changes })) });
   };
 
   /**
    * Aplica una intervención y la deja por guardar: un paso de deshacer. `typing` la suma a la ráfaga abierta del
    * panel, que se cierra tras `AUTOSAVE_MS` sin cambios. Devuelve si el documento la aceptó.
    */
-  const intervene = (operations: Operation[], typing = false): boolean => {
+  const intervene = (operations: Operation[], typing = false, turn?: number): boolean => {
     const before = current.current;
     if (!before || conflict) return false;
     let next: TemplateDocument;
@@ -589,7 +597,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
       closeBurst();
       past.current.push(before);
       future.current = [];
-      outbox.current.push(operations);
+      outbox.current.push(turn === undefined ? { operations } : { turn });
       void flush();
     }
     count();
@@ -606,12 +614,20 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
     const target = from.current.pop();
     if (!target) return;
     to.current.push(present);
-    outbox.current.push([{ op: 'replace', document: target }]);
+    outbox.current.push({ operations: [{ op: 'replace', document: target }] });
     count();
     setSaving(true);
     show(target);
     setSelection((ids) => ids.filter((id) => findLayer(target, id)));
     void flush();
+  };
+  /** La propuesta de Claude como una intervención del editor: un paso de deshacer, con la vista al instante. */
+  const applyTurn = (turn: TemplateTurn) => {
+    if (intervene(turn.operations, false, turn.id)) setSelection((ids) => ids.filter((id) => current.current && findLayer(current.current, id)));
+  };
+  /** Llegó una propuesta pedida en esta sesión: se aplica sola si el borrador no cambió mientras Claude respondía. */
+  const proposed = (turn: TemplateTurn) => {
+    if (asked.current.get(turn.id) === current.current && revision.current === turn.revision) applyTurn(turn);
   };
   const undo = () => travel(past, future);
   const redo = () => travel(future, past);
@@ -792,12 +808,20 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
         </button>
       </header>
       <div className="visual-editor">
-        <aside className="visual-chat" aria-label="Chat de la plantilla">
-          <h2>Chat</h2>
-          <p className="muted">
-            El chat con Claude para esta plantilla todavía no está disponible. El lienzo, las capas y las propiedades funcionan sin él.
-          </p>
-        </aside>
+        <TemplateChatPanel
+          path={path}
+          selection={places.map((place) => ({ id: place.layer.id, name: place.layer.name }))}
+          blocked={conflict ? 'Recarga el borrador para seguir.' : saving ? 'Guardando el borrador…' : ''}
+          revision={saved.revision}
+          name={(id) => findLayer(document, id)?.layer.name ?? id}
+          begin={() => {
+            const from = current.current as TemplateDocument;
+            return { revision: revision.current, selection, sent: (turn) => asked.current.set(turn, from) };
+          }}
+          onProposal={proposed}
+          onApply={applyTurn}
+          onClearSelection={() => setSelection([])}
+        />
         <div className="visual-center">
           <div className="visual-bar">
             <Segmented

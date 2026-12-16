@@ -18,6 +18,8 @@ const skillsChoice = (properties) => ({
   ])),
 });
 const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+// Un pedido al diseñador que dice «(lento)» tarda unos segundos: da tiempo a editar mientras responde.
+if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(args[args.indexOf('-p') + 1] ?? '')) await new Promise((done) => setTimeout(done, 6000));
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
