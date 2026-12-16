@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Context } from './context.ts';
-import { InputError, type ProfileIdentity } from './domain.ts';
+import { InputError, type ProfileIdentity, type ProfileSkillPreferences } from './domain.ts';
 import { historyPath, VERSIONS_DIR } from './workspace.ts';
 
 type UpdateContext = Pick<Context, 'workspace' | 'store' | 'log'>;
@@ -14,10 +14,21 @@ export type WorkspaceUpdate = {
     read(path: string): string | null;
     write(path: string, content: Content): void;
     remove(path: string): void;
+    /** Las preferencias de skills de video de un perfil: se respaldan como los archivos y la reversión las devuelve. */
+    preferences: {
+      read(profile: string): ProfileSkillPreferences;
+      write(profile: string, preferences: ProfileSkillPreferences): void;
+    };
   }): void;
 };
 
 type Change = (path: string, content: Content | null) => void;
+
+/**
+ * El respaldo de las preferencias de un perfil va junto al de los archivos, con una clave que ninguna ruta puede
+ * tener (las rutas no llevan dos puntos): `preferencias:<perfil>`.
+ */
+const PREFERENCES = 'preferencias:';
 
 /** Solo rutas relativas canónicas. Un enlace en la ruta del archivo o del historial podría salir del workspace. */
 function targetPath(root: string, file: string): string {
@@ -66,6 +77,8 @@ function batch(
   try {
     store.withWorkspaceTransaction(() => run(change, backups, manual));
   } catch (error) {
+    // Las preferencias vuelven solas con el ROLLBACK: solo el disco se deshace a mano.
+    for (const path of [...backups.keys()]) if (path.startsWith(PREFERENCES)) backups.delete(path);
     if (origin === 'restauracion' && error instanceof InputError && !backups.size) throw error;
     const failures: unknown[] = [];
     function restore(path: string, content: Buffer | null) {
@@ -102,6 +115,14 @@ export function applyWorkspaceUpdates(ctx: UpdateContext, updates: readonly Work
         read: path => snapshot(targetPath(workspace.root, path))?.toString('utf8') ?? null,
         write: change,
         remove: path => change(path, null),
+        preferences: {
+          read: profile => store.getSkillPreferences(profile),
+          write(profile, preferences) {
+            const key = PREFERENCES + profile;
+            if (!backups.has(key)) backups.set(key, Buffer.from(JSON.stringify(store.getSkillPreferences(profile))));
+            store.setSkillPreferences(profile, preferences);
+          },
+        },
       });
       store.registerWorkspaceUpdate(update.number, update.title, [...manual], backups);
     });
@@ -114,7 +135,10 @@ export function revertWorkspaceUpdate(ctx: UpdateContext, number: number): void 
     const update = store.listWorkspaceUpdates().find(u => u.number === number);
     if (!update) throw new InputError('No existe esa actualización.', 404);
     if (update.reverted) throw new InputError('Actualización ya revertida.', 409);
-    for (const { path, content } of store.workspaceBackups(number)) change(path, content);
+    for (const { path, content } of store.workspaceBackups(number)) {
+      if (!path.startsWith(PREFERENCES)) change(path, content);
+      else store.setSkillPreferences(path.slice(PREFERENCES.length), JSON.parse(Buffer.from(content ?? '{}').toString('utf8')) as ProfileSkillPreferences);
+    }
     store.markWorkspaceUpdateReverted(number);
   });
 }

@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Word, captionRules, type CustomAnimation, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema, videoZone } from './domain.ts';
+import { type Beat, buildEdit, type Word, captionRules, type CustomAnimation, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema, screenZone, videoZone } from './domain.ts';
 import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -53,11 +53,15 @@ export type AnimatedReel = {
 export type Content = { service: string; mix?: import('./sounds.ts').AudioMix } & ({ slides: Slide[]; backdrop?: string } | AnimatedReel | { footage: Footage });
 
 export type Engines = {
+  videoSelection?: () => import('./seleccion.ts').VideoSelection;
   renderer: Renderer;
   compose: Composer;
   photos: Photos;
   media: Pick<MediaTools, 'frameRate'>;
-  /** El perfil dueño: sus tokens, su sistema de video y el catálogo de íconos, personajes y fuentes del workspace. */
+  /**
+   * El perfil dueño: sus tokens, su sistema de video (con las skills que fija, en la vista previa) y el catálogo de
+   * íconos, personajes y fuentes del workspace.
+   */
   workspace: { tokens(): string; values(schema: ValueSchema): Values; videoAsset: AssetReader };
 };
 export type RenderOptions = { signal?: AbortSignal; onStep?: (name: string, detail: string) => void };
@@ -139,7 +143,7 @@ export async function videoJob(
   const animation = 'beats' in content ? content.animation : undefined;
   if (animation) {
     if (!animation.accepted) throw new Error('La animación no está aprobada.');
-    checkAnimation(animation, planned.data.beats, videoZone(engines.workspace.values(SISTEMA_DE_VIDEO)));
+    checkAnimation(animation, planned.data.beats, screenZone(engines.workspace.values(SISTEMA_DE_VIDEO)));
   }
   return {
     fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
@@ -234,9 +238,14 @@ function sampleFootage(engines: Engines, template: Template, service: string): F
   const transcript = { duration: 0.2 + words.length * 0.42 + 3, words };
   const library = componentLibrary(template.html);
   const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], graphics: library.sample };
-  const values = engines.workspace.values(SISTEMA_DE_VIDEO);
-  const graphics = graphicsData(library, graphicsRules(values, service), timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
-  return { ...buildEdit(transcript, plan, captionRules(values)), start: 0, graphics };
+  const selection = engines.videoSelection?.();
+  const values = selection?.values ?? engines.workspace.values(SISTEMA_DE_VIDEO);
+  const subtitulos = selection?.on('subtitulos') ?? true;
+  const graficos = selection?.on('graficos') ?? true;
+  const zone = videoZone(values, { subtitulos, graficos });
+  const rules = graficos ? graphicsRules(values, service, zone) : null;
+  const graphics = graphicsData(library, rules, zone, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
+  return { ...buildEdit(transcript, plan, subtitulos ? captionRules(values) : null), start: 0, graphics };
 }
 
 const SAMPLE_SLIDES: Slide[] = [

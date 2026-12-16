@@ -116,6 +116,7 @@ import {
   type SafeZone,
   type StoryTextRules,
   type VideoZone,
+  screenZone,
   videoZone,
   storyTextRules,
   TEXT_TONES,
@@ -146,7 +147,7 @@ import {
   timedGraphics,
 } from './graficos.ts';
 import * as learnings from './learnings.ts';
-import { automaticMenu, catalogOptions, resolvePiece, skillsBrief, validProposals } from './seleccion.ts';
+import { automaticMenu, catalogOptions, pieceChoices, pieceSelection, resolvePiece, skillsBrief, validProposals, type VideoSelection } from './seleccion.ts';
 import { animationAllowed, animationBrief, animationSchema, prepareAnimation } from './animacion.ts';
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
@@ -395,9 +396,9 @@ const EDIT_PROPERTIES = {
 const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'graphics'];
 
 /** El plan del reel grabado: copy, corte, subtítulos y los gráficos con los tipos y campos de la biblioteca de componentes. */
-const editSchema = (library: ComponentLibrary, revising: boolean) => ({
+const editSchema = ({ library, rules }: Pick<FootagePlanning, 'library' | 'rules'>, revising: boolean) => ({
   type: 'object',
-  properties: { ...EDIT_PROPERTIES, graphics: graphicsSchema(library), ...(revising ? LEARNING_PROPERTIES : {}) },
+  properties: { ...EDIT_PROPERTIES, graphics: graphicsSchema(library, rules), ...(revising ? LEARNING_PROPERTIES : {}) },
   required: [...EDIT_REQUIRED, ...(revising ? ['learning', 'learning_scope'] : [])],
   additionalProperties: false,
 });
@@ -474,7 +475,7 @@ function itemBrief(item: Item): string {
 }
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
-export type PromptContext = Pick<Context, 'workspace'> & {
+export type PromptContext = Pick<Context, 'workspace'> & Partial<Pick<Context, 'catalog' | 'capabilities'>> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados y los canales de la pieza; el set de regresión no tiene canales. */
@@ -491,13 +492,15 @@ function contextBrief(ctx: PromptContext, agent: string, item: Item | null = nul
   const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
   const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
-  // Las skills del catálogo llegan solo elegidas: las que aprobó la persona en la preproducción de la pieza.
-  const chosen = item?.approved_at ? skillsBrief(item.spec?.skills ?? []) : '';
+  // Las skills del catálogo llegan solo elegidas: las aprobadas o, antes de aprobar, las que quedarían al aprobar.
+  const choices = item && pieceChoices(ctx, item);
+  const chosen = choices ? skillsBrief(choices) : '';
   if (!bases.length && !skills.length && !chosen) return '';
   return [
     'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
-    ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
-    ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
+    // Las reglas técnicas se leen del bloque de valores. La prosa anterior puede exigir efectos desactivados.
+    ...bases.filter(base => !choices || base.name !== SISTEMA_DE_VIDEO.document).map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
+    ...skills.filter(skill => !choices || !['animador-reel', 'graficos-sobre-video', 'diseno-sonoro'].includes(skill.name)).map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
     chosen,
   ].filter(Boolean).join('\n\n');
 }
@@ -847,45 +850,66 @@ function transcriptBrief(transcript: Transcript): string {
 
 /**
  * Con qué se planifica un video con gráficos (reel grabado, story de video y motion): la plantilla de video grabado
- * del perfil dueño, su biblioteca de componentes, las reglas de gráficos y de personajes de su sistema de video y el
- * catálogo de íconos y personajes del workspace.
+ * del perfil dueño, su biblioteca de componentes y lo que lleva la pieza según su selección de skills: las reglas de
+ * gráficos y de personajes, los subtítulos y los efectos, con los valores de cada skill elegida, y el catálogo de
+ * íconos y personajes del workspace. Una función que la pieza no lleva no se pide ni reserva espacio.
  */
 type FootagePlanning = {
+  /** Los efectos de la biblioteca que el plan puede usar; ninguno si la pieza va sin efectos sonoros. */
   effects: string[];
+  sound: boolean;
   template: Template;
   library: ComponentLibrary;
-  rules: GraphicsRules;
-  /** Las reglas de líneas de los subtítulos del perfil. */
-  captions: CaptionRules;
+  /** Las reglas de los gráficos; null si la pieza va sin gráficos. */
+  rules: GraphicsRules | null;
+  /** Lo que se reserva en el lienzo: la zona segura y lo que piden las funciones que lleva la pieza. */
+  zone: VideoZone;
+  /** Las reglas de líneas de los subtítulos; null si la pieza va sin subtítulos. */
+  captions: CaptionRules | null;
   catalog: ReturnType<ProfileFiles['videoCatalog']>;
   characters: CharacterRules;
+  selection: VideoSelection;
 };
 
 function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
   const profile = owner(ctx, item);
   const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
-  const values = profile.values(SISTEMA_DE_VIDEO);
+  const selection = pieceSelection(ctx, item);
+  const { on, values } = selection;
+  // El motion no lleva subtítulos karaoke: no hay franja que reservar.
+  const captions = on('subtitulos') && item.format !== 'motion';
+  const zone = videoZone(values, { subtitulos: captions, graficos: on('graficos') });
   return {
     template,
-    effects: [...sounds.effectFiles(ctx).keys()],
+    effects: on('sonido') ? [...sounds.effectFiles(ctx).keys()] : [],
+    sound: on('sonido'),
     library: componentLibrary(template.html),
-    rules: graphicsRules(values, item.service),
-    captions: captionRules(values),
+    rules: on('graficos') ? graphicsRules(values, item.service, zone) : null,
+    zone,
+    captions: captions ? captionRules(values) : null,
     catalog: profile.videoCatalog(),
     // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
-    characters: rotation(item, ctx.store?.listItems?.() ?? [], values),
+    characters: on('graficos') ? rotation(item, ctx.store?.listItems?.() ?? [], values) : { height: null, recent: [], window: 0 },
+    selection,
   };
 }
 
-const planningBrief = ({ library, rules, catalog, effects, characters }: FootagePlanning) =>
-  [graphicsBrief(library, rules, catalog), charactersBrief(characters), effects.length
-    ? `Aplica diseno-sonoro: elige un efecto sfx por gráfico en su entrada. Opciones: ${effects.join(', ')}.`
-    : 'Sin efectos disponibles: omite sfx.'].join('\n');
+/** Lo que se le dice al productor de los efectos: los de la biblioteca, o que la pieza va sin ellos. */
+const effectsBrief = ({ sound, effects }: Pick<FootagePlanning, 'sound' | 'effects'>, motion = false) =>
+  !sound ? 'Esta pieza va sin efectos sonoros: omite sfx.'
+    : effects.length ? `${motion ? 'Elige efectos sfx' : 'Efectos sonoros de la biblioteca para sfx'}: ${effects.join(', ')}` : 'Sin efectos disponibles: omite sfx.';
+
+const planningBrief = (planning: FootagePlanning) =>
+  [graphicsBrief(planning.library, planning.rules, planning.catalog), charactersBrief(planning.characters), effectsBrief(planning)].filter(Boolean).join('\n');
+
+/** Lo que se planifica del reel grabado según lo que lleva: siempre el corte; los subtítulos y los gráficos, si van. */
+const editParts = ({ captions, rules }: FootagePlanning) =>
+  ['el corte', captions ? 'los subtítulos' : '', rules ? 'el plan de gráficos' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1');
 
 function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[], planning: FootagePlanning): string {
   return [
     contextBrief(ctx, agent, item),
-    'Planifica la edición de este reel a partir del video grabado, con un copy por canal: el corte, los subtítulos y el plan de gráficos. Aplica tus skills y las de este mensaje.',
+    `Planifica la edición de este reel a partir del video grabado, con un copy por canal: ${editParts(planning)}. Aplica tus skills y las de este mensaje.`,
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
@@ -1304,14 +1328,14 @@ function editProblems(
     ...copiesProblems(output.copies, design),
     ...planViolations(plan, design),
     ...(Array.isArray(output.graphics) ? output.graphics : []).flatMap((graphic) =>
-      graphic?.sfx && !planning.effects.includes(String(graphic.sfx)) ? [`Efecto sfx desconocido: ${graphic.sfx}.`] : []),
+      !graphic?.sfx ? [] : !planning.sound ? ['Esta pieza va sin efectos sonoros: quita sfx.'] : planning.effects.includes(String(graphic.sfx)) ? [] : [`Efecto sfx desconocido: ${graphic.sfx}.`]),
     ...graphicsViolations(Array.isArray(output.graphics) ? output.graphics : [], planning.library, planning.rules, {
       catalog: planning.catalog,
       words: transcript.words.length,
       said,
     }),
     ...characterViolations(filled, planning.characters),
-    ...(requiresWord ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
+    ...(requiresWord && planning.rules ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
     ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
 }
@@ -1453,7 +1477,7 @@ export function productionRequest(
   if (transcript) {
     const planning = footagePlanning(ctx, item);
     const check = problemsOf(editReview(ctx, item, transcript, recentCtaWords, planning));
-    const schema = editSchema(planning.library, false);
+    const schema = editSchema(planning, false);
     return {
       prompt: withContract(editPrompt(ctx, agent, item, transcript, recentCtaWords, planning), schema),
       schema,
@@ -1596,7 +1620,7 @@ async function askEdit(run: Run, item: Item, transcript: Transcript, revising: b
   };
   const answer = await askVersion<EditProposal>(run, item, {
     prompt,
-    schema: editSchema(planning.library, revising),
+    schema: editSchema(planning, revising),
     failure: 'La edición incumple reglas',
     review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), planning, scope),
   });
@@ -1615,13 +1639,13 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
     : plan;
   const planning = footagePlanning(ctx, item, output.template ?? '');
-  const { template, library, rules, captions } = planning;
+  const { template, library, rules, captions, zone } = planning;
   // Las reglas, los SVG o la biblioteca pueden haber cambiado desde la preproducción.
   if (approved) {
     const problems = graphicsViolations(approved.graphics, library, rules, {
       catalog: planning.catalog, words: transcript.words.length, said: saidIn(item, transcript),
     });
-    problems.push(...ctaViolations(timedGraphics(transcript, approved, library), item.cta_word, rules.ctaSeconds));
+    problems.push(...ctaViolations(timedGraphics(transcript, approved, library), item.cta_word, rules?.ctaSeconds ?? null));
     if (problems.length) throw new FinalError(`El plan aprobado ya no es válido: ${problems.join(' ')}`);
   }
   const previous = item.spec?.edit;
@@ -1652,18 +1676,18 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
       if (timed.length) numbers.push(index + 1);
       return timed;
     });
-    const omission = omissionWarning(plan, omitted, elements, timedGraphics(transcript, plan, library), wordFor(ctx, item, { cta_word: output.cta_word ?? '' }), rules.ctaSeconds);
+    const omission = omissionWarning(plan, omitted, elements, timedGraphics(transcript, plan, library), wordFor(ctx, item, { cta_word: output.cta_word ?? '' }), rules?.ctaSeconds ?? null);
     if (omission && !warned.has(omission)) {
       warned.add(omission);
       pending(run, item, 'Gráficos omitidos', omission);
     }
     const content: Content = {
       service: item.service,
-      mix: sounds.audioMix(ctx, item, elements),
+      mix: sounds.audioMix(ctx, item, elements, planning.selection),
       footage: {
         ...buildEdit(transcript, plan, captions),
         start: plan.trim.start,
-        graphics: graphicsData(library, rules, elements, read),
+        graphics: graphicsData(library, rules, zone, elements, read),
         path: mediaFolder(ctx.config).path(video),
       },
     };
@@ -1710,7 +1734,7 @@ const PLACEMENT_SCHEMA = {
 
 /** Las marcas de cada frame que miran la ubicación y el pase visual del reel grabado. */
 const frameMarks = ({ safe, captions }: VideoZone) =>
-  `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${safe.left}–${safe.right}, y ${safe.top}–${safe.bottom}) y la franja de subtítulos marcada (y ${captions.top}–${captions.bottom}). Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
+  `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${safe.left}–${safe.right}, y ${safe.top}–${safe.bottom})${captions ? ` y la franja de subtítulos marcada (y ${captions.top}–${captions.bottom})` : ''}. Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
 
 /** Los textos a ubicar con su tipo, su tamaño mínimo y sus frames; `extra` agrega líneas de cada texto antes de los frames. */
 function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (element: Placeable) => string[] = () => []): string {
@@ -1745,11 +1769,11 @@ function placementPrompt(ctx: Context, agent: string, item: Item, elements: Plac
 function boxRules(item: Item, { safe, captions, buttons, ctaY, bounce, float }: VideoZone): string[] {
   return [
     `- Dentro de la zona segura: x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
-    `- Sin tocar la franja de subtítulos (y ${captions.top}–${captions.bottom}).`,
+    captions ? `- Sin tocar la franja de subtítulos (y ${captions.top}–${captions.bottom}).` : '',
     '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
     '- Evita la caja de la cara completa en los tres frames. Nunca quites un texto.',
     `- Reserva el rebote (multiplica ancho y alto por ${bounce} desde el centro) y el flote (±${float} px) en todas las comprobaciones.`,
-    `- Evita la columna de botones (x ≥ ${buttons.left}, y ≥ ${buttons.top}). Centra el CTA en (${CANVAS.width / 2}, ${ctaY}).`,
+    `- Evita la columna de botones (x ≥ ${buttons.left}, y ≥ ${buttons.top}).${ctaY !== null ? ` Centra el CTA en (${CANVAS.width / 2}, ${ctaY}).` : ''}`,
     item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
   ].filter(Boolean);
 }
@@ -1761,7 +1785,8 @@ type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]
  * Por qué se omiten gráficos del render: cuáles no tienen una posición segura y si con eso el video pierde el logo
  * o la palabra de CTA durante su mínimo; vacío si no se omite ninguno.
  */
-function omissionWarning(plan: EditPlan, omitted: number[], drawn: TimedGraphic[], planned: TimedGraphic[], word: string, seconds: number): string {
+function omissionWarning(plan: EditPlan, omitted: number[], drawn: TimedGraphic[], planned: TimedGraphic[], word: string, seconds: number | null): string {
+  const cta = seconds !== null && word ? seconds : null;
   if (!omitted.length) return '';
   const names = omitted.map((index) => {
     const graphic = plan.graphics[index];
@@ -1770,8 +1795,8 @@ function omissionWarning(plan: EditPlan, omitted: number[], drawn: TimedGraphic[
   });
   const lost = [
     planned.some((graphic) => graphic.kind === 'lockup') && !drawn.some((graphic) => graphic.kind === 'lockup') ? 'el video queda sin el logo' : '',
-    word && !ctaViolations(planned, word, seconds).length && ctaViolations(drawn, word, seconds).length
-      ? `la palabra de CTA «${word}» ya no se ve ${decimal(seconds)} s`
+    cta !== null && !ctaViolations(planned, word, cta).length && ctaViolations(drawn, word, cta).length
+      ? `la palabra de CTA «${word}» ya no se ve ${decimal(cta)} s`
       : '',
   ].filter(Boolean);
   return [`${enumerated(names)} no ${omitted.length > 1 ? 'tienen' : 'tiene'} una posición fija segura`, ...lost].join('; ');
@@ -1785,9 +1810,9 @@ function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan)
     const entry = elements.find(candidate => candidate.element === element);
     if (!entry) return;
     const { w, h } = entry.min;
-    const centered = graphic.kind === 'cta';
+    const centered = graphic.kind === 'cta' && zone.ctaY !== null;
     const x = centered || graphic.x === undefined ? CANVAS.width / 2 : Number(graphic.x);
-    const y = centered ? zone.ctaY : Number(graphic.y);
+    const y = centered ? Number(zone.ctaY) : Number(graphic.y);
     const box = graphic.box ?? { x: x - w / 2, y: y - h / 2, w, h };
     if (![box.x, box.y].every(Number.isFinite)) return;
     boxes.set(element, box);
@@ -1802,15 +1827,14 @@ function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan)
  * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
  * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
  */
-async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules }: FootagePlanning): Promise<PlacedPlan> {
+async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules, zone }: FootagePlanning): Promise<PlacedPlan> {
   const { ctx } = run;
-  const elements = placeables(transcript, plan, graphic => {
+  const elements = !rules ? [] : placeables(transcript, plan, graphic => {
     const { box, sticker, fields } = library.kinds[graphic.kind];
     if (!box || !sticker) return box;
     const width = Math.ceil(Number(graphic[sticker] ?? fields[sticker].fallback) * rules.sticker.factor);
     return { w: Math.max(box.w, width), h: Math.max(box.h, width) };
   });
-  const { zone } = rules;
   if (!elements.length) return { plan, elements, frames: [], zone };
   const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
   let frames: MarkedFrame[] = [];
@@ -2116,7 +2140,7 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
     const profile = owner(ctx, item);
     const photo = readBackdrop(mediaFolder(ctx.config).path(item.footage));
     const tokens = profile.tokens();
-    const zone = videoZone(profile.values(SISTEMA_DE_VIDEO));
+    const zone = screenZone(profile.values(SISTEMA_DE_VIDEO));
     const { safe } = zone;
     const { min, fallbackHeight } = storyTextRules(profile.values(SISTEMA_DE_DISENO));
     const folder = join(ctx.config.dataDir, 'cache', 'story-foto', randomUUID());
@@ -2207,9 +2231,9 @@ function approvedAnimation(item: Item) {
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
   const { planning, run, item } = reel;
   const { elements } = motionPlan(composition, reelData(reel), planning);
-  const graphics = graphicsData(planning.library, planning.rules, elements, owner(run.ctx, item).videoAsset);
+  const graphics = graphicsData(planning.library, planning.rules, planning.zone, elements, owner(run.ctx, item).videoAsset);
   const content = {
-    service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements),
+    service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
     animation: approvedAnimation(item),
     ...(reel.voice ? { voice: { path: reel.voice.path, words: reel.voice.transcript.words } } : {}),
   };
@@ -2268,7 +2292,8 @@ function voiceBrief(voice?: Voice): string {
 }
 
 function animatePrompt(reel: ReelJob, correction?: Correction): string {
-  const { item, run: { ctx }, planning: { library, rules, catalog, effects } } = reel;
+  const { item, run: { ctx }, planning } = reel;
+  const { library, rules, catalog, zone } = planning;
   const data = reelData(reel);
   const animation = approvedAnimation(item);
   return [
@@ -2283,8 +2308,9 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
       : '',
     graphicsBrief(library, rules, catalog, true),
     charactersBrief(reel.planning.characters),
-    'Fondo de marca. Compón el cierre con lockup. Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
-    'Reserva rebote ×' + rules.zone.bounce + ' y flote ±' + rules.zone.float + ' px. Elige efectos sfx: ' + effects.join(', '),
+    'Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
+    rules ? 'Reserva rebote ×' + zone.bounce + ' y flote ±' + zone.float + ' px.' : '',
+    effectsBrief(planning, true),
     adjustmentBrief(item),
     correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
@@ -2296,6 +2322,8 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
  * falla de una vez con el motivo: reintentarla entera volvería a pagar al animador por lo mismo.
  */
 async function animate(reel: ReelJob, correction?: Correction): Promise<string> {
+  // Sin gráficos la biblioteca muestra el guion directamente.
+  if (!reel.planning.rules) return '[]';
   const failure = 'La composición incumple reglas';
   const { answers, problems } = await askChecked<CompositionAnswer>(reel.run, {
     agent: ANIMATOR,
@@ -2496,10 +2524,13 @@ const proposedMusic = (music: unknown, library: Music[], count: number): string[
  */
 async function proposeMusic(run: Run, item: Item, spec: Spec, seconds: number | null): Promise<string[]> {
   const { ctx } = run;
+  // La selección con las skills que el productor acaba de proponer: sin música, no hay temas que proponer.
   if (!carriesMusic(item)) return [];
+  const selection = pieceSelection(ctx, { ...item, spec });
+  if (!selection.on('musica')) return [];
   const library = sounds.music(ctx);
   if (!library.length) return [];
-  const count = Math.min(library.length, owner(ctx, item).values(SISTEMA_DE_VIDEO).number('musica.propuestas'));
+  const count = Math.min(library.length, selection.values.number('musica.propuestas'));
   const text = spec.guion ? spec.guion.beats.map((beat) => beat.text).join(' ') : spec.script;
   const prompt = [
     `Propón la música de fondo de la pieza «${item.title}» (${item.format}): elige ${count} temas de la biblioteca de sonidos que acompañen su ánimo y su duración, del más adecuado al menos. La persona elige uno escuchándolos.`,
@@ -2594,9 +2625,13 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
   if (hasRecordedVideo(item)) {
     const { transcript } = await prepareFootage(run, item);
-    const output = await askEdit(run, item, transcript, false);
+    // Las skills se eligen antes del plan: el plan pide solo lo que la pieza lleva, con los valores de cada skill.
+    const said = transcript.words.map((word) => word.text).join(' ');
+    const { skill_proposals } = await proposeSkills(run, item, { template: '', slides: [], script: said });
+    const chosen = { ...item, spec: { ...(item.spec ?? { template: '', slides: [], script: '' }), skill_proposals } };
+    const output = await askEdit(run, chosen, transcript, false);
     const edit = normalizePlan(output, transcript);
-    const spec = await proposeSkills(run, item, { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules) });
+    const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules), ...(skill_proposals ? { skill_proposals } : {}) };
     const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
     return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
   }
@@ -2727,11 +2762,12 @@ async function remix(run: Run, item: Item) {
   const { video, transcript } = await prepareFootage(run, item);
   const media = mediaFolder(ctx.config);
   const footage = media.path(video);
-  const { duration, edit } = buildEdit(transcript, plan, captionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO)));
+  const selection = pieceSelection(ctx, item);
+  const { duration, edit } = buildEdit(transcript, plan, selection.on('subtitulos') ? captionRules(selection.values) : null);
   const clock = wordClock(transcript, plan);
   const effects = (plan.graphics ?? []).filter(g => clock(g.to, 'end') > 0 && clock(g.from) < duration)
     .map(g => ({ from: Math.max(0, clock(g.from)), sfx: g.sfx }));
-  const mix = sounds.audioMix(ctx, item, effects);
+  const mix = sounds.audioMix(ctx, item, effects, selection);
   await lifecycle.recordVersion(ctx, item, {
     copies: [], spec: item.spec, cta_word: item.cta_word, music_id: item.music_id,
     async render(files) {

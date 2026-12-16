@@ -6,7 +6,7 @@
 import { basename, extname, join } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Context } from './context.ts';
-import { InputError, SISTEMA_DE_VIDEO, type Item, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary } from './domain.ts';
+import { InputError, SISTEMA_DE_VIDEO, type Item, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary, type Values } from './domain.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
 import type { VoiceLevels } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
@@ -36,27 +36,39 @@ export function voiceLevels(ctx: Pick<Context, 'workspace'>, item: Item): VoiceL
   return { highpass: values.number('mezcla.voz-hz'), lufs: values.number('mezcla.lufs'), peakDb: values.number('mezcla.pico-db') };
 }
 
-export function audioMix(ctx: SoundsContext, item: Item, elements: { from: number; sfx?: unknown }[]) {
-  const track = item.music_id && ctx.store.getMusic(item.music_id);
-  if (!track) throw new Error('Elige la música de la pieza antes de producir.');
+/**
+ * La mezcla de la pieza según lo que lleva: la cama de la música elegida si lleva música y los efectos de sus gráficos
+ * si lleva efectos sonoros, con los niveles de esas skills; la voz del material, siempre. Sin música no hay cama que
+ * pedir ni tema que elegir.
+ */
+export function audioMix(ctx: SoundsContext, item: Item, elements: { from: number; sfx?: unknown }[], selection: { on(category: 'musica' | 'sonido'): boolean; values: Values }) {
+  const { values } = selection;
+  const music = selection.on('musica');
+  const track = music ? item.music_id && ctx.store.getMusic(item.music_id) : null;
+  if (music && !track) throw new Error('Elige la música de la pieza antes de producir.');
   const files = effectFiles(ctx);
-  const values = ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO);
+  const bed = music
+    ? {
+        bedDb: values.number('mezcla.cama-db'),
+        duckDb: values.number('mezcla.ducking-db'),
+        attack: values.number('mezcla.ataque-s'),
+        release: values.number('mezcla.recuperacion-s'),
+        pause: values.number('mezcla.pausa-s'),
+        fadeIn: values.number('mezcla.entrada-s'),
+        fadeOut: values.number('mezcla.salida-s'),
+      }
+    : null;
+  const sound = selection.on('sonido');
   return {
-    music: mediaFolder(ctx.config).path(track.file),
-    effects: elements.flatMap(({ from, sfx }) => {
+    music: track ? mediaFolder(ctx.config).path(track.file) : null,
+    bed,
+    effects: !sound ? [] : elements.flatMap(({ from, sfx }) => {
       if (!sfx) return [];
       const file = files.get(String(sfx));
       if (!file) throw new Error(`No existe el efecto ${sfx} en la biblioteca de sonidos.`);
       return [{ path: join(ctx.workspace.root, EFFECTS_DIR, file), at: from }];
     }),
-    bedDb: values.number('mezcla.cama-db'),
-    duckDb: values.number('mezcla.ducking-db'),
-    attack: values.number('mezcla.ataque-s'),
-    release: values.number('mezcla.recuperacion-s'),
-    pause: values.number('mezcla.pausa-s'),
-    fadeIn: values.number('mezcla.entrada-s'),
-    fadeOut: values.number('mezcla.salida-s'),
-    effectDb: values.number('mezcla.efectos-db'),
+    effectDb: sound ? values.number('mezcla.efectos-db') : 0,
     ...voiceLevels(ctx, item),
   };
 }
