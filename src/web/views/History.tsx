@@ -18,6 +18,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   migracion: 'Movido a su perfil',
   copia: 'Copiado de otro perfil',
   plantilla: 'Versión publicada de la plantilla visual',
+  skills: 'Activada en la sección Skills',
 };
 
 function originLabel({ origin, source, update }: FileVersion): string {

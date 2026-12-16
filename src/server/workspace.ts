@@ -873,7 +873,26 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const file = join(root, dirname(path), name);
         return existsSync(file) && statSync(file).isFile() ? readFileSync(file) : null;
       },
-    } satisfies CatalogSource,
+      /** Activa el texto de una entrada (`catalogo/<carpeta>/SKILL.md`): su historial conserva las anteriores. */
+      write(path: string, text: string) {
+        if (!CATALOG_ENTRY.test(path)) throw new InputError(`${path} no es una entrada del catálogo.`);
+        writeVersioned(root, path, text, 'skills', versioning);
+      },
+      /** Deja junto a la entrada un archivo suelto, como su ejemplo; no se versiona. */
+      attach(path: string, name: string, content: Uint8Array) {
+        if (!CATALOG_ENTRY.test(path) || !CATALOG_FILE.test(name)) throw new InputError(`${name} no es un archivo de la entrada.`);
+        mkdirSync(join(root, dirname(path)), { recursive: true });
+        writeFileSync(join(root, dirname(path), name), content);
+      },
+      /** Las versiones de la entrada, de la más nueva a la más vieja; `content` solo con `id`. */
+      versions(path: string): FileVersion[] {
+        return CATALOG_ENTRY.test(path) ? readHistory(root, path).map(({ content: _, ...entry }) => entry).reverse() : [];
+      },
+      version(path: string, id: number): string | null {
+        const found = CATALOG_ENTRY.test(path) ? readHistory(root, path).find((entry) => entry.id === id) : undefined;
+        return found && !found.deleted && !found.encoding ? found.content : null;
+      },
+    },
 
     /** Los archivos de efectos de sonido de la biblioteca, por nombre. */
     effects(): string[] {

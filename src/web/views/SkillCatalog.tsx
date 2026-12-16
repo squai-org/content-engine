@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type CatalogOption, type SkillCatalogView } from '../api.ts';
 import { Segmented } from '../ui.tsx';
+import { SkillEditor } from './SkillEditor.tsx';
 
 const ALL = 'todas';
 
@@ -13,12 +14,18 @@ export function SkillCatalog() {
   const [catalog, setCatalog] = useState<SkillCatalogView | null>(null);
   const [category, setCategory] = useState(ALL);
   const [error, setError] = useState('');
+  /** La skill abierta en la sección Skills, con su borrador y su chat. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const [fresh, setFresh] = useState('');
 
   useEffect(() => {
+    if (editing) return;
     api<SkillCatalogView>('/catalogo')
       .then(setCatalog)
       .catch((failure) => setError((failure as Error).message));
-  }, []);
+  }, [editing]);
+
+  if (editing) return <SkillEditor skill={editing} onClose={() => setEditing(null)} />;
 
   const shown = catalog?.options.filter((option) => category === ALL || option.category === category) ?? [];
   const label = (id: string) => catalog?.categories.find((candidate) => candidate.id === id)?.label ?? id;
@@ -29,6 +36,10 @@ export function SkillCatalog() {
         <h1 className="title">Catálogo de skills</h1>
         <div className="spacer" />
         {error && <span className="error-text">{error}</span>}
+        <input aria-label="Identificador de la skill nueva" placeholder="mi-skill" value={fresh} onChange={(event) => setFresh(event.target.value.toLowerCase())} />
+        <button type="button" disabled={!/^[a-z0-9][a-z0-9-]*$/.test(fresh)} onClick={() => setEditing(fresh)}>
+          Nueva skill
+        </button>
       </header>
       {catalog && (
         <div className="scroll">
@@ -48,7 +59,7 @@ export function SkillCatalog() {
           )}
           <div className="catalog-cards">
             {shown.map((option) => (
-              <Card key={option.path} option={option} category={label(option.category)} installed={catalog.capabilities} />
+              <Card key={option.path} option={option} category={label(option.category)} installed={catalog.capabilities} onEdit={() => setEditing(option.id)} />
             ))}
           </div>
         </div>
@@ -61,10 +72,12 @@ function Card({
   option,
   category,
   installed,
+  onEdit,
 }: {
   option: CatalogOption;
   category: string;
   installed: SkillCatalogView['capabilities'];
+  onEdit: () => void;
 }) {
   const [example, setExample] = useState(false);
   const src = `/api/catalogo/${encodeURIComponent(option.id)}/ejemplo`;
@@ -77,6 +90,11 @@ function Card({
         <span className="muted">v{option.version || '—'}</span>
         <div className="spacer" />
         <span className="pill">{category}</span>
+        {option.id && (
+          <button type="button" onClick={onEdit}>
+            Editar
+          </button>
+        )}
       </header>
       <p>{option.description}</p>
       <p className="muted">

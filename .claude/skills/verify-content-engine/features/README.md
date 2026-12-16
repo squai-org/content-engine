@@ -42,6 +42,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Perfiles](./perfiles.md) covers creating a profile and its Canales and Taxonomía tabs. Either mode.
 - [Templates](./templates.md) covers the template previews and the `Diseño` and `Código` tabs. `--agentes-falsos`.
 - [Sonidos](./sonidos.md) covers uploading a music track and the moods and effects. Either mode.
+- [Sección Skills](./skills-referencias.md) covers a skill draft, its Claude chat with a reference video, a refused activation, and a failed analysis that keeps the draft. `--agentes-falsos`.
 - [Ajustes](./ajustes.md) covers storing the LinkedIn app credentials. Either mode.
 - [Servidor y registros](./servidor-registros.md) covers machine gauges and filtered logs. Either mode.
 - [Analítica y aprendizajes](./analitica-aprendizajes.md) covers the error state without Instagram and the empty learnings. Either mode.

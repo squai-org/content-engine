@@ -1019,7 +1019,8 @@ export type VersionOrigin =
   | 'previa'
   | 'migracion'
   | 'copia'
-  | 'plantilla';
+  | 'plantilla'
+  | 'skills';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
@@ -4338,6 +4339,58 @@ export type TemplateTurn = {
 };
 
 export type TemplateConversation = { chat: TemplateChat; turns: TemplateTurn[] };
+
+// ---- Sección Skills (ADR 0004) ----
+
+/**
+ * El borrador de una skill del catálogo: el SKILL.md completo que la persona edita, sola o con Claude, antes de
+ * activarlo. Vive en la base, fuera del catálogo: ningún agente lo lee. `revision` sube con cada cambio;
+ * `restored_from`, la versión activa de la que salió si se restauró.
+ */
+export type SkillDraft = { skill: string; text: string; revision: number; restored_from: number | null; updated_at: string };
+
+/**
+ * Un turno del chat de una skill: el pedido, el video de referencia que analiza (un archivo de sus referencias) y
+ * la propuesta de Claude, que es el SKILL.md completo para el borrador en `revision`. Claude nunca escribe el
+ * borrador: la persona aplica la propuesta. Una conversación es de una skill y no ve otras conversaciones.
+ */
+export type SkillTurn = {
+  id: number;
+  chat_id: string;
+  request: string;
+  reference: string | null;
+  revision: number;
+  status: TurnStatus;
+  reply: string;
+  proposal: string | null;
+  error: string | null;
+  progress: string;
+  cost_usd: number;
+  created_at: string;
+  finished_at: string | null;
+};
+export type SkillConversation = { chat: TemplateChat; turns: SkillTurn[] };
+
+/**
+ * A qué alcanza cambiar una skill, sin llamar a Claude: las preferencias de perfil que la fijan, las piezas sin
+ * aprobar que la usarían y las aprobadas, que conservan la versión con la que se aprobaron.
+ */
+export type SkillImpact = { preferences: string[]; pending: string[]; approved: string[] };
+
+/**
+ * Lo que muestra la sección Skills de una skill: la versión activa en el catálogo, el borrador leído por el mismo
+ * catálogo (formatos que se ofrecerían y motivos, entre ellos las capacidades que el motor no tiene), el historial
+ * del SKILL.md activo, los videos de referencia y el impacto de cambiarla.
+ */
+export type SkillState = {
+  skill: string;
+  active: CatalogOption | null;
+  draft: SkillDraft | null;
+  preview: CatalogOption | null;
+  versions: FileVersion[];
+  references: string[];
+  impact: SkillImpact;
+};
 
 /** Lo propio de una capa, sin sus hijas: lo que cambia si la capa cambia. */
 const ownProps = (layer: Layer) => JSON.stringify({ ...layer, children: undefined });
