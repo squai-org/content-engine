@@ -19,11 +19,12 @@ const SOURCE_LABEL: Record<SkillChoice['source'], string> = { pieza: 'Pieza', re
  * ejecuta), desactivado o una opción fija del catálogo. Con `choices`, cada función muestra además lo que queda en la
  * pieza, quién lo decidió, el motivo y por qué no se puede aprobar.
  */
-export function SkillModes({ format, values, inherit, choices, disabled, onChange }: {
+export function SkillModes({ format, values, inherit, choices, customAnimation, disabled, onChange }: {
   format: SkillFormat;
   values: SkillPreferences;
   inherit: string;
   choices?: SkillChoice[] | null;
+  customAnimation?: boolean;
   disabled?: boolean;
   onChange: (category: SkillCategory, mode: SkillMode | null) => void;
 }) {
@@ -58,7 +59,14 @@ export function SkillModes({ format, values, inherit, choices, disabled, onChang
                 ))}
               </select>
             </label>
-            {choice && (
+            {customAnimation && (category === 'animaciones' || category === 'composicion') &&
+              choice?.mode === 'automatico' && !choice.option && !choice.problem ? (
+              <p className="muted">
+                <strong>Sin opción del catálogo</strong> · {category === 'composicion'
+                  ? 'GSAP está disponible para la animación personalizada.'
+                  : 'La animación personalizada se decide por separado.'}
+              </p>
+            ) : choice && (
               <p className={choice.problem ? 'error-text' : 'muted'}>
                 <strong>{choice.option ?? 'Sin esta función'}</strong> · {SOURCE_LABEL[choice.source]} · {choice.problem ?? choice.reason}
               </p>

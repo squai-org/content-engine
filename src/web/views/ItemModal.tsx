@@ -615,6 +615,7 @@ export function ItemModal({
                 values={item.skill_overrides}
                 inherit="Hereda (perfil y red)"
                 choices={item.skills}
+                customAnimation={!!animation && 'artifact' in animation && (animation.accepted || preproducing)}
                 disabled={!item.allowed.skills}
                 onChange={(category, mode) => run(() => api(`/items/${item.id}/skills`, 'PUT', { category, mode }), true)}
               />
