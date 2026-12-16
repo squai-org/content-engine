@@ -443,12 +443,12 @@ export function chooseSkill(ctx: Context, id: string, category: unknown, mode: u
   return ctx.store.updateItem(id, { skill_overrides: overrides });
 }
 
-/** La decisión nombra la propuesta vista. Un primer render fallido se puede reintentar sin ella con las mismas skills. */
+/** La decisión nombra la propuesta vista. Un render fallido se puede reintentar sin ella con las mismas skills. */
 export function reviewAnimation(ctx: Context, id: string, hash: unknown, accept: unknown): Item {
   const item = ctx.store.getItem(id);
   if (!item?.spec?.animation) throw new LifecycleError('No hay animación propuesta.', 404);
   const { animation, ...spec } = item.spec;
-  const retry = item.status === 'error' && item.iteration === 0 && accept === false;
+  const retry = item.status === 'error' && ctx.store.latestJob(id)?.status === 'failed' && accept === false;
   if (busy(ctx, id) || (item.status !== 'preproduccion' && !retry)) throw new LifecycleError('La animación no se puede cambiar ahora.', 409);
   if (typeof accept !== 'boolean' || hash !== ('hash' in animation ? animation.hash : null)) {
     throw new LifecycleError('La propuesta cambió. Revisa la animación actual.', 409);
@@ -460,6 +460,10 @@ export function reviewAnimation(ctx: Context, id: string, hash: unknown, accept:
     return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: true } } });
   }
   ctx.store.addEvent(id, 'animacion', 'Animación descartada. Se usan solo los componentes.');
+  // Una versión anterior todavía conserva el artefacto de su MP4 hasta que se produzca el siguiente.
+  if (item.iteration && 'artifact' in animation) {
+    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: false } } });
+  }
   return ctx.store.updateItem(id, { spec });
 }
 

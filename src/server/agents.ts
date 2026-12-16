@@ -2031,7 +2031,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     rules: appliedRules(proposal.rules),
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
-    ...(guion && item.spec?.animation && { animation: item.spec.animation }),
+    ...(guion && item.spec?.animation && (!rerender || approvedAnimation(item)) && { animation: item.spec.animation }),
   };
   const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: footagePlanning(ctx, item) } : null;
   const draw = template && rerender
@@ -2198,6 +2198,11 @@ function animatorViolations(reel: ReelJob, composition: unknown): string[] {
 
 const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.service, reel.beats, reel.ctaWord);
 
+function approvedAnimation(item: Item) {
+  const animation = item.spec?.animation;
+  return animation && 'artifact' in animation && animation.accepted ? animation : undefined;
+}
+
 /** Renderiza la composición del reel dentro de su marco, en `files`. */
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
   const { planning, run, item } = reel;
@@ -2205,10 +2210,18 @@ async function renderReel(reel: ReelJob, composition: string, files: Files): Pro
   const graphics = graphicsData(planning.library, planning.rules, elements, owner(run.ctx, item).videoAsset);
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements),
-    ...(item.spec?.animation && 'artifact' in item.spec.animation && { animation: item.spec.animation }),
+    animation: approvedAnimation(item),
     ...(reel.voice ? { voice: { path: reel.voice.path, words: reel.voice.transcript.words } } : {}),
   };
-  return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
+  try {
+    return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
+  } catch (error) {
+    // El animador no puede corregir el artefacto ya aprobado. Evita repetir el mismo fallo en la cola.
+    if (content.animation && !run.signal?.aborted) {
+      throw new FinalError(`Falló el motion con animación personalizada. ${message(error)} Puedes usar solo componentes y reintentar.`);
+    }
+    throw error;
+  }
 }
 
 const COMPOSITION_SCHEMA = {
@@ -2257,14 +2270,14 @@ function voiceBrief(voice?: Voice): string {
 function animatePrompt(reel: ReelJob, correction?: Correction): string {
   const { item, run: { ctx }, planning: { library, rules, catalog, effects } } = reel;
   const data = reelData(reel);
-  const animation = item.spec?.animation;
+  const animation = approvedAnimation(item);
   return [
     contextBrief(ctx, ANIMATOR, item),
     'Escribe la composición de este motion. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     voiceBrief(reel.voice),
-    animation && 'artifact' in animation
+    animation
       ? 'Reserva espacio para esta animación ya aprobada. El servidor la añade al inicio del beat. No la dupliques: ' +
         JSON.stringify({ ...animation.artifact, timeline: animation.artifact.timeline.map(({ png, ...layer }) => layer) })
       : '',

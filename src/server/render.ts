@@ -416,24 +416,33 @@ export function markFrames(executablePath: string | undefined, frames: { source:
   });
 }
 
-type Timelines = { __timelines?: Record<string, { duration?: () => number; seek: (time: number) => void } | undefined> };
+type Timelines = { __timelines?: Record<string, { duration?: () => number; paused?: () => boolean; seek: (time: number) => void } | undefined> };
 
 /** Muestrea en ambos sentidos. La misma posición del reloj debe producir los mismos píxeles. */
 export async function sampleAnimation(page: Page, { artifact, hash }: CustomAnimation, start: number) {
   const { duration, timeline } = artifact;
+  const layers = timeline.map(({ from, to, w, h }) => ({ from, to, w, h }));
   let middle: Buffer | undefined;
-  for (const fraction of [0.5, 0.99, 0.01, 0.5]) {
-    const valid = await page.evaluate(async ({ hash, at, count }) => {
+  let first: Buffer | undefined;
+  for (const fraction of [0.01, 0.5, 0.99, 0.5]) {
+    const valid = await page.evaluate(async ({ hash, at, end, layers }) => {
       const clock = (window as unknown as Timelines).__timelines?.main;
-      if (!clock?.seek) return false;
+      if (!clock?.seek || !clock.paused?.() || !clock.duration || clock.duration() + 0.0001 < end) return false;
       const images = [...document.querySelectorAll<HTMLImageElement>('img[data-animation]')];
       await Promise.all(images.map(image => image.decode()));
       clock.seek(at);
-      return images.length === count && images.every(image =>
-        image.dataset.animation === hash && image.getBoundingClientRect().width > 0 && getComputedStyle(image).visibility === 'visible');
-    }, { hash, at: start + duration * fraction, count: timeline.length });
-    if (!valid) throw new Error('Falta el reloj o una capa visible en el fotograma de muestra.');
+      return images.length === layers.length && images.every((image, i) => {
+        const { from, to, w, h } = layers[i];
+        const rect = image.getBoundingClientRect();
+        const inside = (v: number, a: number, b: number) => v >= Math.min(a, b) - 0.01 && v <= Math.max(a, b) + 0.01;
+        return image.dataset.animation === hash && getComputedStyle(image).visibility === 'visible'
+          && rect.width === w && rect.height === h && inside(rect.x, from.x, to.x) && inside(rect.y, from.y, to.y);
+      });
+    }, { hash, at: start + duration * fraction, end: start + duration, layers });
+    if (!valid) throw new Error('Falta el reloj o una capa no aparece en la zona prevista del fotograma de muestra.');
     const frame = await page.screenshot();
+    if (fraction === 0.01) first = frame;
+    if (fraction === 0.99 && first?.equals(frame)) throw new Error('No se detecta movimiento en los fotogramas de muestra.');
     if (fraction === 0.5) {
       if (middle && !frame.equals(middle)) throw new Error('El reloj no reproduce el mismo fotograma de muestra.');
       middle = frame;

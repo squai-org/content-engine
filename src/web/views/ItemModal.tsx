@@ -644,9 +644,10 @@ export function ItemModal({
                   {animation.accepted ? <strong>Animación aceptada</strong> : preproducing && (
                     <button type="button" onClick={() => decideAnimation(true)}>Aceptar animación</button>
                   )}
+                  {item.iteration > 0 && !animation.accepted && <span>La próxima producción usará solo componentes.</span>}
                 </>
               )}
-              {(preproducing || (status === 'error' && !item.iteration && !activeJob)) && (
+              {(preproducing || (status === 'error' && lastJob?.status === 'failed' && 'accepted' in animation && animation.accepted)) && (
                 <button type="button" onClick={() => decideAnimation(false)}>Usar solo componentes</button>
               )}
             </section>

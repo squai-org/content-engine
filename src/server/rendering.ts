@@ -217,7 +217,7 @@ const player = (animation = false) => `
 export function previewAnimation(animation: CustomAnimation) {
   return {
     hash: animation.hash,
-    html: animationPage(animation).replace('</body>', () => `<script>${player(true)}</script></body>`),
+    html: animationPage(animation, player(true)),
   };
 }
 

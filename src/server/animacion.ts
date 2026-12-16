@@ -9,7 +9,7 @@ import type { Workspace } from './workspace.ts';
 
 type Profile = ReturnType<Workspace['profile']>;
 type Draft = { reason: string; beat: number; duration: number; timeline: AnimationLayer[] };
-const LIMITS = { layers: 4, bytes: 256 * 1024, seconds: 8, validationMs: 15_000, renderMs: 600_000 };
+const LIMITS = { layers: 4, bytes: 256 * 1024, seconds: 8, validationMs: 30_000, renderMs: 600_000 };
 const EASES = ['none', 'sine.inOut', 'power2.in', 'power2.out'];
 const point = { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false };
 const fields = {
@@ -46,13 +46,14 @@ export function animationBrief(profile: Profile, options: string[]): string {
 
 function checkDuration({ beat, duration }: Pick<Draft, 'beat' | 'duration'>, beats: Beat[]) {
   if (!Number.isInteger(beat) || !beats[beat - 1]) throw new Error('El beat de la animación no existe en el guion.');
-  if (!Number.isFinite(duration) || duration < 0.1 || duration > Math.min(beats[beat - 1].seconds, LIMITS.seconds)) {
+  if (!Number.isFinite(duration) || !Number.isFinite(beats[beat - 1].seconds) || duration < 0.1 || duration > Math.min(beats[beat - 1].seconds, LIMITS.seconds)) {
     throw new Error('La duración de la animación debe caber en el beat ' + beat + ' y no superar ' + LIMITS.seconds + ' s.');
   }
 }
 
 /** Con curvas monótonas y traslación sin escala, esta caja contiene todo el recorrido, incluso entre muestras. */
 function checkLayer(layer: AnimationLayer, zone: VideoZone) {
+  if (!layer || typeof layer !== 'object') throw new Error('La capa de la animación no es válida.');
   const { html, css, icon, w, h, from, to, ease } = layer;
   if (!from || !to || !EASES.includes(ease) || ![from.x, from.y, to.x, to.y].every(Number.isFinite)
     || Object.keys(layer).some(k => !Object.hasOwn(fields, k)) || [from, to].some(p => Object.keys(p).some(k => k !== 'x' && k !== 'y'))) {
@@ -142,7 +143,7 @@ export async function prepareAnimation(input: unknown, beats: Beat[], profile: P
 export function animationScript({ artifact, hash }: CustomAnimation, start: number): string {
   if (digest(artifact) !== hash) throw new Error('La huella de la animación cambió.');
   const layers = artifact.timeline.map(({ png, from, to, ease }) => ({ png, from, to, ease }));
-  return `<script>(() => {
+  return `(() => {
     const main = window.__timelines.main;
     const start = ${start}, duration = ${artifact.duration};
     for (const layer of ${JSON.stringify(layers).replace(/</g, '\\u003c')}) {
@@ -154,11 +155,17 @@ export function animationScript({ artifact, hash }: CustomAnimation, start: numb
       main.fromTo(image, {...layer.from, autoAlpha:1}, {...layer.to, duration, ease:layer.ease, immediateRender:false}, start);
       main.set(image, {autoAlpha:0}, start + duration);
     }
-  })();</script>`;
+  })();`;
 }
 
-export function animationPage(animation: CustomAnimation): string {
-  return '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'">' +
-    '<body style="margin:0;overflow:hidden"><div id="root"></div><script>' + readFileSync(gsapPath(), 'utf8') +
-    '</script><script>window.__timelines = {main: gsap.timeline({paused:true})};</script>' + animationScript(animation, 0) + '</body>';
+export function animationPage(animation: CustomAnimation, player = ''): string {
+  const scripts = [
+    readFileSync(gsapPath(), 'utf8').replace(/\r\n/g, '\n'),
+    'window.__timelines = {main: gsap.timeline({paused:true})};',
+    animationScript(animation, 0),
+    player,
+  ].filter(Boolean);
+  const allowed = scripts.map(script => `'sha256-${createHash('sha256').update(script).digest('base64')}'`).join(' ');
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${allowed}; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+    <body style="margin:0;overflow:hidden"><div id="root"></div>${scripts.map(script => `<script>${script}</script>`).join('')}</body>`;
 }

@@ -414,7 +414,7 @@ export function videoComposer(config: Config): Composer {
     if (!job.animation) return job.composition === undefined ? page : withoutNetwork(page);
     const { animation } = job;
     const start = data.beats[animation.artifact.beat - 1].start;
-    return withoutNetwork(page, true).replace(/<\/body>/i, () => animationScript(animation, start) + '</body>');
+    return withoutNetwork(page, true).replace(/<\/body>/i, () => `<script>${animationScript(animation, start)}</script></body>`);
   }
 
   async function hyperframes(job: CompositionJob): Promise<void> {

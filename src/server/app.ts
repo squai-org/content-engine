@@ -563,7 +563,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(previewAnimation(animation));
   });
   app.put('/api/items/:id/animation', async (c) => {
-    const { hash, accept } = (await c.req.json()) as { hash?: unknown; accept?: unknown };
+    const { hash, accept } = ((await c.req.json()) ?? {}) as { hash?: unknown; accept?: unknown };
     return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
   });
 
