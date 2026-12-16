@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type SkillConversation, type SkillState, type SkillTurn, type TemplateChat } from '../api.ts';
-import { Icon } from '../ui.tsx';
-
-const POLL_MS = 1000;
+import { useCallback, useEffect, useState } from 'react';
+import { api, type SkillState } from '../api.ts';
+import { ProposalChat } from './ProposalChat.tsx';
 
 /**
  * La sección Skills de una entrada del catálogo (ADR 0004): su borrador, lo que el catálogo diría de él, el
@@ -14,6 +12,7 @@ export function SkillEditor({ skill, onClose }: { skill: string; onClose: () => 
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const base = `/skills/${encodeURIComponent(skill)}`;
+  const chatPath = useCallback((suffix: string) => base + suffix, [base]);
 
   const show = useCallback((next: SkillState) => {
     setState(next);
@@ -121,177 +120,26 @@ export function SkillEditor({ skill, onClose }: { skill: string; onClose: () => 
             <input type="file" accept="video/*" aria-label="Subir video de referencia" onChange={(event) => event.target.files?.[0] && void upload(event.target.files[0])} />
           </div>
           {draft && (
-            <SkillChat base={base} revision={draft.revision} references={state.references} dirty={dirty} onApplied={show} />
+            <ProposalChat
+              path={chatPath}
+              title="Chat de la skill"
+              revision={draft.revision}
+              references={state.references}
+              referenceLabel="Video de referencia"
+              empty="Pídele a Claude que ajuste la skill o que proponga una desde un video de referencia."
+              placeholder="Propón una skill con el ritmo de este video…"
+              dirty={dirty}
+              onApplied={show}
+              proposal={(text) => (
+                <details>
+                  <summary>Ver la skill propuesta</summary>
+                  <pre className="catalog-text">{text}</pre>
+                </details>
+              )}
+            />
           )}
         </div>
       )}
     </section>
-  );
-}
-
-/** El chat de la skill: sus propias conversaciones, una a la vez, y propuestas que la persona aplica al borrador. */
-function SkillChat({
-  base,
-  revision,
-  references,
-  dirty,
-  onApplied,
-}: {
-  base: string;
-  revision: number;
-  references: string[];
-  dirty: boolean;
-  onApplied: (state: SkillState) => void;
-}) {
-  const [chats, setChats] = useState<TemplateChat[]>([]);
-  const [chat, setChat] = useState<string | null>(null);
-  const [turns, setTurns] = useState<SkillTurn[]>([]);
-  const [request, setRequest] = useState('');
-  const [reference, setReference] = useState('');
-  const [error, setError] = useState('');
-  const end = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    api<TemplateChat[]>(`${base}/chats`)
-      .then((list) => {
-        setChats(list);
-        setChat(list[0]?.id ?? null);
-      })
-      .catch((failure) => setError((failure as Error).message));
-  }, [base]);
-
-  const running = turns.some((turn) => turn.status === 'running');
-  useEffect(() => {
-    if (!chat) return setTurns([]);
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      const data = await api<SkillConversation>(`${base}/chats/${chat}`).catch(() => null);
-      if (!live || !data) return;
-      setTurns(data.turns);
-      if (data.turns.some((turn) => turn.status === 'running')) timer = setTimeout(poll, POLL_MS);
-    };
-    void poll();
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [base, chat, running]);
-
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: 'end' });
-  }, [turns.length]);
-
-  const send = async () => {
-    try {
-      let id = chat;
-      if (!id) {
-        const created = await api<TemplateChat>(`${base}/chats`, 'POST');
-        id = created.id;
-        setChats((list) => [{ ...created, title: request }, ...list]);
-        setChat(id);
-      }
-      const turn = await api<SkillTurn>(`${base}/chats/${id}/turns`, 'POST', { request, revision, reference: reference || null });
-      setTurns((list) => [...list, turn]);
-      setRequest('');
-      setError('');
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
-  };
-  const act = async (turn: SkillTurn, action: 'apply' | 'discard' | 'cancel') => {
-    try {
-      if (action === 'apply') onApplied(await api<SkillState>(`${base}/turns/${turn.id}/apply`, 'POST', { revision }));
-      else await api(`${base}/turns/${turn.id}/${action}`, 'POST');
-      if (chat) setTurns((await api<SkillConversation>(`${base}/chats/${chat}`)).turns);
-    } catch (failure) {
-      setError((failure as Error).message);
-    }
-  };
-
-  return (
-    <aside className="visual-chat" aria-label="Chat de la skill">
-      <div className="chat-bar">
-        <h2>Chat de la skill</h2>
-        <div className="spacer" />
-        <button type="button" disabled={!chat || running} onClick={() => setChat(null)}>
-          Nueva conversación
-        </button>
-      </div>
-      {chats.length > 0 && (
-        <select aria-label="Conversación" value={chat ?? ''} disabled={running} onChange={(event) => setChat(event.target.value || null)}>
-          {!chat && <option value="">Conversación nueva</option>}
-          {chats.map((each) => (
-            <option key={each.id} value={each.id}>
-              {each.title || 'Sin pedidos'}
-            </option>
-          ))}
-        </select>
-      )}
-      <div className="chat-turns" aria-live="polite">
-        {!turns.length && <p className="muted">Pídele a Claude que ajuste la skill o que proponga una desde un video de referencia.</p>}
-        {turns.map((turn) => (
-          <div key={turn.id} className="chat-turn">
-            <div className="msg user">
-              <span>{turn.request}</span>
-              {turn.reference && <span className="chat-scope">Referencia: {turn.reference}</span>}
-            </div>
-            {turn.status === 'running' ? (
-              <div className="msg assistant chat-progress" role="status">
-                <span className="muted">{turn.progress || 'Claude está respondiendo…'}</span>
-                <button type="button" onClick={() => void act(turn, 'cancel')}>
-                  Cancelar
-                </button>
-              </div>
-            ) : turn.status === 'failed' || turn.status === 'cancelled' ? (
-              <div className="msg failure">
-                <b>{turn.status === 'cancelled' ? 'Cancelado' : 'No se pudo'}</b>
-                {turn.error && <span>{turn.error}</span>}
-                <span>El borrador no cambió.</span>
-              </div>
-            ) : (
-              <div className="msg assistant">
-                <p>{turn.reply}</p>
-                {turn.status === 'proposed' && turn.proposal && (
-                  <div className="chat-review">
-                    <details>
-                      <summary>Ver la skill propuesta</summary>
-                      <pre className="catalog-text">{turn.proposal}</pre>
-                    </details>
-                    {turn.revision !== revision && <p className="banner warning">El borrador cambió desde el pedido: aplicarla reemplaza el borrador actual.</p>}
-                    <button type="button" className="primary" disabled={dirty} onClick={() => void act(turn, 'apply')}>
-                      Aplicar al borrador
-                    </button>
-                    <button type="button" onClick={() => void act(turn, 'discard')}>
-                      Descartar
-                    </button>
-                  </div>
-                )}
-                {turn.status === 'applied' && <p className="muted">Aplicada al borrador.</p>}
-                {turn.status === 'discarded' && <p className="muted">Descartada.</p>}
-              </div>
-            )}
-          </div>
-        ))}
-        <div ref={end} />
-      </div>
-      {error && <p className="banner error">{error}</p>}
-      <div className="chat-compose">
-        <select aria-label="Video de referencia" value={reference} onChange={(event) => setReference(event.target.value)}>
-          <option value="">Sin video de referencia</option>
-          {references.map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <textarea aria-label="Pedido para Claude" rows={3} value={request} placeholder="Propón una skill con el ritmo de este video…" onChange={(event) => setRequest(event.target.value)} />
-        {dirty && <span className="muted">Guarda el borrador antes de pedirle algo a Claude.</span>}
-        <button type="button" className="primary" disabled={!request.trim() || running || dirty} onClick={() => void send()}>
-          <Icon name="send" size={14} />
-          Enviar
-        </button>
-      </div>
-    </aside>
   );
 }

@@ -7,6 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
+import * as brand from './brand.ts';
 import { catalog, catalogExample } from './catalogo.ts';
 import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
@@ -377,6 +378,37 @@ export function createApp(ctx: Context): Hono {
     const body = (await c.req.json()) as { revision?: unknown };
     return c.json(templateChat.apply(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'), body.revision));
   });
+
+  app.post('/api/visual-templates/:name/duplicate', async (c) => {
+    const body = (await c.req.json()) as { profile?: unknown; name?: unknown };
+    const to = existing(typeof body.profile === 'string' ? body.profile : '').id;
+    return c.json(visualTemplates.duplicate(ctx, templateProfile(c), c.req.param('name'), to, body.name), 201);
+  });
+
+  /** La marca del perfil de `?profile=`: borrador, versiones, referencias y su chat con Claude. */
+  app.get('/api/brand', (c) => c.json(brand.state(ctx, templateProfile(c))));
+  app.put('/api/brand/draft', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; document?: unknown };
+    return c.json(brand.edit(ctx, templateProfile(c), body.revision, body.document));
+  });
+  app.post('/api/brand/publish', async (c) => c.json(brand.publish(ctx, templateProfile(c), ((await c.req.json()) as { revision?: unknown }).revision)));
+  app.post('/api/brand/restore', async (c) => {
+    const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
+    return c.json(brand.restore(ctx, templateProfile(c), body.revision, body.version));
+  });
+  app.post('/api/brand/referencias', bodyLimit({
+    maxSize: 50 * 1024 * 1024,
+    onError: (c) => c.json({ error: 'La referencia supera los 50 MB.' }, 413),
+  }), async (c) => c.json({ name: brand.addReference(ctx, templateProfile(c), c.req.query('name') ?? '', new Uint8Array(await c.req.arrayBuffer())) }, 201));
+  app.get('/api/brand/chats', (c) => c.json(brand.chats(ctx, templateProfile(c))));
+  app.post('/api/brand/chats', (c) => c.json(brand.startChat(ctx, templateProfile(c)), 201));
+  app.get('/api/brand/chats/:chat', (c) => c.json(brand.conversation(ctx, templateProfile(c), c.req.param('chat'))));
+  app.post('/api/brand/chats/:chat/turns', async (c) => c.json(brand.ask(ctx, templateProfile(c), c.req.param('chat'), await c.req.json()), 202));
+  app.post('/api/brand/turns/:turn/cancel', (c) => c.json(brand.cancel(ctx, templateProfile(c), c.req.param('turn'))));
+  app.post('/api/brand/turns/:turn/discard', (c) => c.json(brand.discard(ctx, templateProfile(c), c.req.param('turn'))));
+  app.post('/api/brand/turns/:turn/apply', async (c) =>
+    c.json(brand.apply(ctx, templateProfile(c), c.req.param('turn'), ((await c.req.json()) as { revision?: unknown }).revision)),
+  );
 
   let sampling = false;
 

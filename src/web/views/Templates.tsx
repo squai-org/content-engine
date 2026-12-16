@@ -13,6 +13,7 @@ import { Frame, Icon, Player, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
 import { scanTemplate } from '../import-scan.ts';
+import { BrandEditor } from './BrandEditor.tsx';
 import { usePreview, VisualTemplateEditor } from './VisualTemplate.tsx';
 
 type Props = {
@@ -113,6 +114,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
   const { loadList } = files;
   const [missing, setMissing] = useState<MissingTemplate[]>([]);
   const [visual, setVisual] = useState<VisualTemplateSummary[]>([]);
+  const [brand, setBrand] = useState(false);
   /** La plantilla visual abierta en el editor. */
   const [editing, setEditing] = useState<string | null>(null);
   const [visualError, setVisualError] = useState('');
@@ -201,6 +203,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
     />
   );
 
+  if (brand) return <BrandEditor profile={profile} onClose={() => setBrand(false)} />;
   if (editing) {
     return <VisualTemplateEditor name={editing} profile={profile} service={service} onClose={() => setEditing(null)} />;
   }
@@ -215,6 +218,9 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
           {files.error && <span className="error-text">{files.error}</span>}
           {visualError && <span className="error-text">{visualError}</span>}
           {picker}
+          <button type="button" onClick={() => setBrand(true)}>
+            Marca
+          </button>
           <button type="button" onClick={() => void createVisual('post')}>
             <Icon name="plus" size={14} />
             Nueva plantilla visual

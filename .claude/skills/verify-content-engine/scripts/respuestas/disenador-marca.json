@@ -1,0 +1,16 @@
+{
+  "message": "claude falso: propongo la paleta y la tipografía del manual.",
+  "brand": {
+    "schema": 1,
+    "entries": [
+      { "id": "fondo", "category": "color", "value": "#0b0b0f" },
+      { "id": "texto", "category": "color", "value": "#f5f5f7" },
+      { "id": "acento", "category": "color", "value": "#ff5a1f", "reference": "referencia-1.jpg" },
+      { "id": "fuente", "category": "tipografia", "value": "'Georgia', serif", "reference": "referencia-1.jpg" },
+      { "id": "radio", "category": "forma", "value": "24px" },
+      { "id": "sombra", "category": "sombra", "value": "0 6px 18px rgba(0,0,0,.25)" },
+      { "id": "degradado", "category": "degradado", "value": "linear-gradient(135deg, #ff5a1f, #0b0b0f)" },
+      { "id": "fotos", "category": "fotografia", "value": "Luz natural cálida, personas reales.", "reference": "referencia-1.jpg" }
+    ]
+  }
+}

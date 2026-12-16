@@ -8,8 +8,8 @@ const args = process.argv.slice(2);
 const agent = args[args.indexOf('--agent') + 1] ?? '';
 const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}');
 const asked = schema.properties ?? {};
-// Un guion por beats (motion, reel o story de video antes de grabar) tiene su propia respuesta guardada.
-const file = new URL(`./respuestas/${agent}${asked.guion ? '-guion' : ''}.json`, import.meta.url);
+// Un guion por beats (motion, reel o story de video antes de grabar) y la marca del perfil tienen su propia respuesta guardada.
+const file = new URL(`./respuestas/${agent}${asked.guion ? '-guion' : asked.brand ? '-marca' : ''}.json`, import.meta.url);
 /** La elección de skills de la preproducción: la primera opción de cada función, con un motivo. */
 const skillsChoice = (properties) => ({
   skills: Object.fromEntries(Object.entries(properties).map(([category, field]) => [

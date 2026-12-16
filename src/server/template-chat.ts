@@ -119,7 +119,7 @@ function brief(ctx: Ctx, profile: string, name: string, document: TemplateDocume
     selected.length
       ? `Selección: ${selected.join(', ')}. Cambia solo estas capas y lo que contienen; puedes crear capas nuevas. Si el pedido exige cambiar otras capas, el fondo o el formato, no lo hagas: dilo en el mensaje y pide que quiten la selección.`
       : 'Selección: ninguna. Puedes cambiar todo el documento: estructura, estilos, variables de marca y composición, o crear la plantilla completa con `replace`.',
-    `Variables de la marca del perfil: ${tokens.join(', ') || 'ninguna'}. Una propiedad hereda de la marca con {"brand":"<variable>"}.`,
+    `Variables de la marca del perfil: ${tokens.join(', ') || 'ninguna'}. Una propiedad hereda de la marca con {"brand":"<variable>"}; con {"brand":"<variable>","local":<valor>} queda vinculada pero con una excepción local, y quitar "local" restaura la herencia.`,
     `Campos dinámicos de la lámina "${mainSlide(document).id}", que escribe el productor: ${SLIDE_FIELDS.join(', ')}. Una capa de texto muestra uno con "content": {"field":"title"} o un texto fijo con {"text":"..."}.`,
     [
       'Operaciones de edición, aplicadas en orden sobre esa revisión como una sola intervención (se deshace de una vez):',

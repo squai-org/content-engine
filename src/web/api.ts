@@ -90,6 +90,10 @@ export type {
   SkillConversation,
   SkillState,
   SkillTurn,
+  BrandCategory,
+  BrandDocument,
+  BrandEntry,
+  BrandState,
   Value,
   VisualTemplateState,
   VisualTemplateSummary,
@@ -97,6 +101,8 @@ export type {
 } from '../server/domain.ts';
 export {
   applyOperations,
+  BRAND_CATEGORIES,
+  BRAND_GUIDES,
   blockMarkup,
   SCAN_STYLES,
   childrenOf,
