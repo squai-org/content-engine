@@ -21,6 +21,7 @@ import {
 import { templateMeta, type TemplateInfo } from './workspace.ts';
 import { outputRate } from './video-output.ts';
 import { animationPage, checkAnimation } from './animacion.ts';
+import { selectionCaptions } from './seleccion.ts';
 
 /**
  * Template rendering: turns a template plus content into láminas or a video. The template's own
@@ -36,7 +37,8 @@ export type Template = TemplateInfo & { html: string };
 export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; camera?: TimedCameraMove[]; path?: string };
 /**
  * Un motion: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
- * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y no hay subtítulos.
+ * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y, si la pieza lleva subtítulos, sus
+ * bloques siguen esos mismos tiempos.
  */
 export type AnimatedReel = {
   beats: Beat[];
@@ -44,7 +46,7 @@ export type AnimatedReel = {
   composition: string;
   animation?: CustomAnimation;
   cta_word: string;
-  voice?: { path: string; words: Word[] };
+  voice?: { path: string; edit: Edit };
 };
 /**
  * Lo que se renderiza: láminas (plantilla nativa), un motion (con la biblioteca de componentes o, si es anterior, dentro del marco) o un video
@@ -85,7 +87,7 @@ function plan(engines: Engines, template: Template, content: Content, images: st
         data: {
           ...compositionData(content.service, content.beats, content.cta_word),
           ...(content.graphics ? { plan: content.graphics } : {}),
-          ...(content.voice ? { edit: { words: content.voice.words, captions: [] } } : {}),
+          ...(content.voice ? { edit: content.voice.edit } : {}),
         },
         ...(content.graphics ? {} : { composition: assembleCharacters(content.composition) }),
         ...(content.voice ? { voice: content.voice.path } : {}),
@@ -243,16 +245,16 @@ function sampleFootage(engines: Engines, template: Template, service: string): F
   const plan: EditPlan = { trim: { start: 0, end: transcript.duration }, fixes: [], graphics: library.sample };
   const selection = engines.videoSelection?.();
   const values = selection?.values ?? engines.workspace.values(SISTEMA_DE_VIDEO);
-  const subtitulos = selection?.on('subtitulos') ?? true;
+  const captions = selection ? selectionCaptions(selection) : captionRules(values);
   const graficos = selection?.on('graficos') ?? true;
-  const zone = videoZone(values, { subtitulos, graficos });
+  const zone = videoZone(values, { subtitulos: Boolean(captions), graficos });
   const rules = graficos ? graphicsRules(values, service, zone) : null;
   const graphics = graphicsData(library, rules, zone, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
   // Con cámara, la muestra se acerca de a poco al centro de la frase del medio, como lo haría un reel.
   const camera = selection?.on('camara')
     ? timedCamera(transcript, { ...plan, camera: [{ from: 8, to: 15, focus: { x: CANVAS.width / 2, y: 760 }, scale: cameraRules(values).maxScale, transition: 'suave' }] }, cameraRules(values))
     : [];
-  return { ...buildEdit(transcript, plan, subtitulos ? captionRules(values) : null), start: 0, graphics, camera };
+  return { ...buildEdit(transcript, plan, captions), start: 0, graphics, camera };
 }
 
 const SAMPLE_SLIDES: Slide[] = [

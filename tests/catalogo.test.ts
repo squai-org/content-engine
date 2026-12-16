@@ -101,6 +101,7 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
   put('zoom-suave', entry('zoom-suave', 'camara', 'zoom-de-camara'), 'Acerca la cámara al rostro en cada énfasis.');
   put('corte-swipe', entry('corte-swipe', 'transiciones', 'transicion-swipe'), 'Cambia de plano con un barrido.');
   put('karaoke', entry('karaoke', 'subtitulos', 'subtitulos-karaoke', { formatos: 'reel, motion', 'parametros.subtitulos.palabras': '3' }));
+  put('animada', entry('animada', 'composicion', 'composicion-gsap', { formatos: 'reel, motion' }));
   put('sin-rebote', entry('sin-rebote', 'graficos', 'graficos-de-biblioteca', { 'parametros.ubicacion.rebote': '0' }));
   assert.deepEqual((await option('sin-rebote')).executable, []);
   assert.match((await option('sin-rebote')).reasons.join(' '), /ubicacion.rebote/);
@@ -124,8 +125,10 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
 
   const karaoke = await option('karaoke');
   assert.deepEqual(karaoke.parameters, { 'subtitulos.palabras': '3' });
-  assert.deepEqual(karaoke.executable, ['reel']);
-  assert.deepEqual(karaoke.reasons, ['En motion: subtitulos-karaoke solo está para reel, story.']);
+  assert.deepEqual(karaoke.executable, ['reel', 'motion']);
+  assert.deepEqual(karaoke.reasons, []);
+  assert.deepEqual((await option('animada')).executable, ['motion']);
+  assert.deepEqual((await option('animada')).reasons, ['En reel: composicion-gsap solo está para motion.']);
 
   assert.deepEqual((await option('karaoke-raro')).executable, []);
   assert.deepEqual((await option('karaoke-raro')).reasons, ['parametros.subtitulos.palabras es un número, como 1,5; dice «tres».']);
@@ -133,9 +136,9 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
 
   // El plan de una pieza solo usa lo que el motor ejecuta en su formato.
   const { options } = await list();
-  assert.deepEqual(choiceProblems(options, 'reel', ['karaoke']), []);
-  assert.deepEqual(choiceProblems(options, 'motion', ['karaoke']), [
-    'karaoke no se ejecuta en motion. En motion: subtitulos-karaoke solo está para reel, story.',
+  assert.deepEqual(choiceProblems(options, 'motion', ['karaoke', 'animada']), []);
+  assert.deepEqual(choiceProblems(options, 'reel', ['animada']), [
+    'animada no se ejecuta en reel. En reel: composicion-gsap solo está para motion.',
   ]);
   assert.deepEqual(choiceProblems(options, 'reel', ['corte-swipe', 'sin-entrada']), [
     'corte-swipe no se ejecuta en reel. En reel: el motor no tiene la capacidad transicion-swipe.',

@@ -29,7 +29,7 @@ El formato de video animado: el productor escribe un guion por beats y el animad
 _Avoid_: reel animado (para piezas nuevas), animación
 
 **Voz en off**:
-La voz de la persona leyendo el guion por beats de un motion con voz. En la preproducción se elige con voz o sin voz (lo propone el planner); con voz, al aprobar la pieza espera el audio, y subirlo (solo audio: mp3, wav, m4a, ogg, aac o flac) encola la producción. El servidor nivela el volumen, aplica una reducción de ruido leve y la transcribe con tiempos por palabra. La voz define la duración: cada beat empieza cuando la voz lo dice y el animador sincroniza con ella las ideas clave en pantalla, no la transcripción literal. Si dura fuera del rango del perfil la pieza avisa, pero no se corta; la música baja bajo la voz. Sin voz, el motion se produce directo con texto en pantalla, música y efectos. La pieza sigue siendo motion: no se vuelve reel.
+La voz de la persona leyendo el guion por beats de un motion con voz. En la preproducción se elige con voz o sin voz (lo propone el planner); con voz, al aprobar la pieza espera el audio, y subirlo (solo audio: mp3, wav, m4a, ogg, aac o flac) encola la producción. El servidor nivela el volumen, aplica una reducción de ruido leve y la transcribe con tiempos por palabra. La voz define la duración: cada beat empieza cuando la voz lo dice y el animador sincroniza con ella las ideas clave en pantalla, no la transcripción literal. Si la pieza lleva subtítulos, sus bloques siguen los tiempos por palabra de la voz. Si dura fuera del rango del perfil la pieza avisa, pero no se corta; la música baja bajo la voz. Sin voz, el motion se produce directo con texto en pantalla, música y efectos. La pieza sigue siendo motion: no se vuelve reel.
 _Avoid_: narración, locución, audio (a secas)
 
 **Idea desde material**:
@@ -292,7 +292,7 @@ Las skills de video que se eligen por función (subtítulos, composición, trans
 _Avoid_: biblioteca de skills, plugin, preset
 
 **Capacidad de render**:
-Lo que el motor sabe ejecutar al componer un video (subtítulos karaoke, gráficos de la biblioteca, música de fondo, efectos sonoros, composición GSAP), aportado por un **adaptador** que dice en qué formatos la ejecuta y qué parámetros lee. Una entrada del catálogo pide las suyas; una instrucción por sí sola no implementa un efecto.
+Lo que el motor sabe ejecutar al componer un video (subtítulos karaoke o editoriales, gráficos de la biblioteca, música de fondo, efectos sonoros, composición GSAP), aportado por un **adaptador** que dice en qué formatos la ejecuta, qué parámetros lee y qué recursos necesita la pieza (los subtítulos, una voz con tiempos por palabra: el video grabado o la voz en off). Una entrada del catálogo pide las suyas y hereda esos recursos; una instrucción por sí sola no implementa un efecto.
 _Avoid_: feature, plugin, efecto (para la capacidad)
 
 **Opción ejecutable**:
@@ -306,6 +306,10 @@ _Avoid_: ajuste de skills, configuración de video, preset
 **Paquete Squai**:
 Opciones de gráficos, subtítulos, música y efectos del catálogo de video. La actualización 139 las fija en los perfiles existentes donde faltaba una preferencia. El cierre con logo solo se fija en motion si el perfil ya tiene logo. Cada entrada con `seleccion: manual` requiere una elección fija y queda fuera del menú automático de perfiles nuevos. Las preferencias y los archivos anteriores se recuperan al revertir la actualización. Ver [ADR 0004](docs/adr/0004-skills-de-video-y-salidas-por-publicacion.md).
 
+**Estilo de subtítulos**:
+Cómo se dibujan los bloques de subtítulos, según la capacidad de la opción elegida: **karaoke** enciende la palabra que se dice; **editorial** muestra la frase entera en papel sobre una banda de tinta, sin resaltar palabras. La transcripción y sus tiempos por palabra no dependen del estilo: cambiarlo vuelve a cortar los bloques con los parámetros de la opción (`subtitulos.*`, también la franja) sin volver a transcribir. Sin subtítulos no hay bloques ni franja reservada, pero las palabras siguen para bajar la música bajo la voz. Ver ADR 0004.
+_Avoid_: tipo de subtítulo, plantilla de subtítulos
+
 **Selección de skills**:
-Lo que queda de cada función en una pieza de video: la opción del catálogo (o ninguna), quién la decidió y el motivo, que en automático es el que da el productor. Se propone en la misma ejecución de la preproducción y se ve en la pieza con sus controles antes de aprobar; una opción fija que el motor no ejecuta en el formato dice por qué y no deja aprobar. Al aprobar queda en el plan de la pieza con la versión, los parámetros y las instrucciones de cada opción: producir, rehacer el boceto y revisar la usan sin volver a elegir, y un cambio posterior del catálogo no la altera. Solo las instrucciones de lo elegido llegan al agente.
+Lo que queda de cada función en una pieza de video: la opción del catálogo (o ninguna), quién la decidió y el motivo, que en automático es el que da el productor. Se propone en la misma ejecución de la preproducción y se ve en la pieza con sus controles antes de aprobar; una opción fija que el motor no ejecuta en el formato dice por qué y no deja aprobar. Al aprobar queda en el plan de la pieza con la versión, las capacidades, los parámetros y las instrucciones de cada opción: producir, rehacer el boceto y revisar la usan sin volver a elegir, y un cambio posterior del catálogo no la altera. Solo las instrucciones de lo elegido llegan al agente.
 _Avoid_: skills activas, configuración de la pieza

@@ -4,8 +4,11 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
 import type { Context } from '../src/server/context.ts';
-import { carriesMusic, type Item, type ItemView, type Job, type Usage } from '../src/server/domain.ts';
-import { activate, approveWithMusic, copies, login, reelProposal, setup } from './support.ts';
+import { carriesMusic, type Item, type ItemView, type Job, type Usage, type Word } from '../src/server/domain.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { activate, approveWithMusic, copies, login, reelProposal, setup, transcript } from './support.ts';
 
 const usage = (cost_usd: number): Usage => ({
   cost_usd,
@@ -55,16 +58,21 @@ const NOW = '2026-11-15T23:30:00Z';
 const MONDAY = '2026-11-16T14:00:00.000Z';
 const WEDNESDAY = '2026-11-18T14:00:00.000Z';
 
-async function world(answers: (input: ExecutorInput, call: number) => unknown) {
+async function world(answers: (input: ExecutorInput, call: number) => unknown, transcribe?: () => Promise<Word[]>) {
   const prompts: string[] = [];
   const result = setup(async (input) => {
+    const skills = (input.schema as { properties?: { skills?: { properties: Record<string, { properties: { option: { enum: string[] } } }> } } }).properties?.skills;
+    // Quien preproduce elige la primera opción de cada función, con su motivo.
+    if (skills) return { skills: Object.fromEntries(Object.entries(skills.properties).map(([category, schema]) => [category, { option: schema.properties.option.enum[0], reason: 'La idea lo pide.' }])) };
     if (input.agent === 'planner') {
       prompts.push(input.prompt);
       input.onUsage?.(usage(0.25));
       return answers(input, prompts.length);
     }
-    return editing(input) ? structuredClone(edit) : structuredClone(reelProposal);
-  });
+    // Una pieza sin gráficos recibe un plan sin ellos.
+    const graphics = (input.schema as { properties?: { graphics?: { maxItems?: number } } }).properties?.graphics;
+    return editing(input) ? structuredClone(graphics?.maxItems === 0 ? { ...edit, graphics: [] } : edit) : structuredClone(reelProposal);
+  }, {}, transcribe ? { transcribe } : {});
   result.clock.set(NOW);
   activate(result.ctx);
   const app = createApp(result.ctx);
@@ -201,4 +209,31 @@ test('desde un video el planner elige entre reel y story de video; la story qued
   assert.equal(completa.story_material, 'video', 'la story nace del video: es story de video, no de foto');
   assert.equal(completa.status, 'preproduccion');
   assert.ok(carriesMusic(completa), 'la story de video lleva música como el reel');
+});
+
+test('con una sola transcripción la persona cambia el estilo de subtítulos que eligió Claude y la producción no vuelve a transcribir', async () => {
+  let transcriptions = 0;
+  const { ctx, compositions, upload } = await world(() => pieza(WEDNESDAY), async () => (transcriptions += 1, transcript));
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 140));
+  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
+  const { id } = (await (await upload()).json()) as ItemView;
+  await ctx.queue.work();
+  assert.equal(transcriptions, 1, 'el planner por pieza transcribe el video al llegar');
+  const subtitles = () => (lifecycle.view(ctx, ctx.store.getItem(id) as Item).skills ?? []).find((choice) => choice.category === 'subtitulos');
+  assert.equal(subtitles()?.option, 'subtitulos-editorial');
+  assert.match(subtitles()?.reason ?? '', /Claude la eligió según la idea/);
+
+  lifecycle.chooseSkill(ctx, id, 'subtitulos', 'fijo:subtitulos-karaoke');
+  assert.equal(subtitles()?.option, 'subtitulos-karaoke');
+  lifecycle.approve(ctx, id);
+  while (await ctx.queue.work());
+  const produced = ctx.store.getItem(id) as Item;
+  assert.equal(produced.status, 'revision', produced.error ?? '');
+  assert.equal(transcriptions, 1, 'producir con otro estilo usa la misma transcripción');
+  const [job] = compositions;
+  assert.equal(job.data.edit?.style, 'karaoke');
+  // Las palabras son las de la transcripción dentro del corte del plan (0,5 a 15 s): «sola» (15–15,8) queda fuera.
+  assert.deepEqual(job.data.edit?.words.map((word) => word.text), transcript.slice(0, -1).map((word) => word.text));
+  assert.equal(job.data.edit?.words[0].start, 0.5);
+  assert.deepEqual(job.data.plan?.captions, { top: 1420, bottom: 1500 });
 });
