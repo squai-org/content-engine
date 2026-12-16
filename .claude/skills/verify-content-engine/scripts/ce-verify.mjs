@@ -280,17 +280,19 @@ async function browse(flags, rest) {
         await page.getByPlaceholder('Contraseña').fill(state.password);
         await page.getByRole('button', { name: 'Entrar' }).click();
         await page.getByRole('button', { name: 'Calendario' }).first().waitFor({ timeout });
-      } else if (kind === 'click') await locate(page, arg).click({ timeout });
+      } else if (kind === 'click') await locate(page, arg).click({ timeout, modifiers: arg.modifiers });
       else if (kind === 'fill') await locate(page, arg).fill(arg.value, { timeout });
       else if (kind === 'select') await locate(page, arg).selectOption(arg.value, { timeout });
       else if (kind === 'upload') await locate(page, arg).setInputFiles(arg.files.map((file) => resolve(ROOT, file)), { timeout });
       else if (kind === 'press') await page.keyboard.press(arg);
       else if (kind === 'drag') {
-        // Arrastra desde el centro de L en `steps` movimientos y anota las peticiones a /api durante y después.
+        // Arrastra desde `from` (fracción de la caja de L; el centro si falta) en `steps` movimientos y anota las
+        // peticiones a /api durante y después.
         const box = await locate(page, arg).boundingBox({ timeout });
         if (!box) throw new Error('el elemento a arrastrar no se ve');
         const [dx, dy] = arg.by;
-        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        const [fx, fy] = arg.from ?? [0.5, 0.5];
+        const [x, y] = [box.x + box.width * fx, box.y + box.height * fy];
         const steps = arg.steps ?? 20;
         await page.mouse.move(x, y);
         await page.mouse.down();
