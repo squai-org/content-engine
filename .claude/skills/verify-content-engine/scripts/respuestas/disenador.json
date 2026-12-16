@@ -1,0 +1,4 @@
+{
+  "message": "claude falso: agrandé el título.",
+  "operations": [{ "op": "update", "layer": "titulo", "changes": { "style": { "size": 120 } } }]
+}
