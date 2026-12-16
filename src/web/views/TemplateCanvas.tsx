@@ -62,6 +62,10 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
   const frame = useRef<HTMLIFrameElement>(null);
   const moveable = useRef<Moveable | null>(null);
   const [ready, setReady] = useState(false);
+  /** Lo último que se le pasó a Moveable: las cajas que mueve, un separador y las guías. */
+  const aimed = useRef<(HTMLElement | null)[]>([]);
+  /** Si el botón del ratón sigue apretado desde que se eligió una capa en el lienzo. */
+  const held = useRef(false);
   const latest = useRef({ document, onGesture, onSelect, selection });
   latest.current = { document, onGesture, onSelect, selection };
 
@@ -192,22 +196,29 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
     instance.on('dragGroupEnd', end);
   }
 
+  /**
+   * Le pasa a Moveable las cajas que mueve y las demás como guías. Si nada cambió no le pasa nada: cambiar el
+   * objetivo, aunque sea por las mismas cajas, corta el gesto en curso.
+   */
+  const aim = (targets: HTMLElement[]) => {
+    const instance = moveable.current;
+    const root = overlay.current;
+    if (!instance || !root) return;
+    const others = [...root.querySelectorAll<HTMLElement>('[data-proxy]')].filter(
+      (candidate) => !targets.some((target) => target.contains(candidate) || candidate.contains(target)),
+    );
+    const next = [...targets, null, ...others];
+    if (next.length === aimed.current.length && next.every((element, index) => element === aimed.current[index])) return;
+    aimed.current = next;
+    instance.setState({ target: targets, resizable: targets.length === 1, rotatable: targets.length === 1, elementGuidelines: [root, ...others] });
+  };
+
   // La selección, el zoom y las guías: a qué cajas se ajusta lo que se mueve.
   useEffect(() => {
     const instance = moveable.current;
-    if (!instance || !overlay.current) return;
-    const targets = selection.map(proxy).filter((target): target is HTMLElement => !!target && !target.closest('.locked'));
-    const moving = new Set(targets);
-    const others = [...overlay.current.querySelectorAll<HTMLElement>('[data-proxy]')].filter(
-      (candidate) => ![...moving].some((target) => target.contains(candidate) || candidate.contains(target)),
-    );
-    instance.setState({
-      target: targets,
-      resizable: targets.length === 1,
-      rotatable: targets.length === 1,
-      elementGuidelines: [overlay.current, ...others],
-    });
-    instance.updateRect();
+    if (!instance) return;
+    aim(selection.map(proxy).filter((target): target is HTMLElement => !!target && !target.closest('.locked')));
+    if (!held.current && !instance.isDragging()) instance.updateRect();
   }, [ready, selection, zoom, document]);
 
   /** Qué capa elige un clic: la de más afuera que no sea un grupo abierto (uno que contiene a la selección). */
@@ -226,7 +237,7 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
     return chain[index].id;
   };
 
-  const press = (event: React.PointerEvent) => {
+  const press = (event: React.MouseEvent) => {
     if (event.button !== 0) return;
     const id = choose(event.target, false);
     const { selection: current, onSelect: select } = latest.current;
@@ -246,7 +257,12 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
     const target = proxy(id);
     const instance = moveable.current;
     if (instance && target && !target.closest('.locked')) {
-      instance.setState({ target: [target], resizable: true, rotatable: true }, () => instance.dragStart(event.nativeEvent, target));
+      const input = event.nativeEvent;
+      held.current = true;
+      window.addEventListener('mouseup', () => (held.current = false), { once: true });
+      // Moveable toma la caja nueva un momento después; si el botón ya se soltó fue un clic, no un arrastre.
+      void instance.waitToChangeTarget().then(() => held.current && instance.dragStart(input, target));
+      aim([target]);
     }
   };
 
@@ -259,7 +275,7 @@ export function TemplateCanvas({ document, page, zoom, selection, onSelect, onGe
           className="canvas-overlay"
           data-testid="lienzo"
           style={{ width, height }}
-          onPointerDown={press}
+          onMouseDown={press}
           onDoubleClick={(event) => {
             const id = choose(event.target, true);
             if (id) latest.current.onSelect([id]);

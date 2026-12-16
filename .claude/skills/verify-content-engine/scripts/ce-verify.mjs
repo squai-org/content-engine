@@ -262,6 +262,11 @@ async function browse(flags, rest) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'es-CO' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  const requests = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
+  });
   let index = 0;
   try {
     for (const step of steps) {
@@ -280,6 +285,24 @@ async function browse(flags, rest) {
       else if (kind === 'select') await locate(page, arg).selectOption(arg.value, { timeout });
       else if (kind === 'upload') await locate(page, arg).setInputFiles(arg.files.map((file) => resolve(ROOT, file)), { timeout });
       else if (kind === 'press') await page.keyboard.press(arg);
+      else if (kind === 'drag') {
+        // Arrastra desde el centro de L en `steps` movimientos y anota las peticiones a /api durante y después.
+        const box = await locate(page, arg).boundingBox({ timeout });
+        if (!box) throw new Error('el elemento a arrastrar no se ve');
+        const [dx, dy] = arg.by;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        const steps = arg.steps ?? 20;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        const start = requests.length;
+        for (let step = 1; step <= steps; step += 1) await page.mouse.move(x + (dx * step) / steps, y + (dy * step) / steps);
+        await page.waitForTimeout(300);
+        note(`  peticiones /api durante el arrastre (${steps} movimientos): ${JSON.stringify(requests.slice(start))}`);
+        const released = requests.length;
+        await page.mouse.up();
+        await page.waitForTimeout(1500);
+        note(`  peticiones /api al soltar: ${JSON.stringify(requests.slice(released))}`);
+      }
       else if (kind === 'confirm') page.once('dialog', (dialog) => (arg === false ? dialog.dismiss() : dialog.accept(typeof arg === 'string' ? arg : undefined)));
       else if (kind === 'see') await locate(page, arg).waitFor({ state: 'visible', timeout });
       else if (kind === 'gone') await locate(page, arg).waitFor({ state: 'hidden', timeout });

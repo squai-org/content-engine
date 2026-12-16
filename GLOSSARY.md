@@ -74,7 +74,7 @@ Archivo editable en Templates que define un diseño, un marco o una biblioteca d
 _Avoid_: template (en prosa), diseño, tema
 
 **Plantilla visual**:
-Una plantilla del perfil cuyo original es un documento JSON con versión de esquema ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): formato, variantes y láminas con capas de id estable, en orden de pintado, con su geometría y su contenido (un campo de la lámina que escribe el productor o un texto fijo). Cada propiedad tiene un valor propio o una referencia a la marca del perfil (una variable de `tokens.css`). La vista previa y la producción usan el mismo HTML/CSS compilado del documento. El esquema 1 admite un post con una lámina y capas de texto.
+Una plantilla del perfil cuyo original es un documento JSON con versión de esquema ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): formato, variantes y láminas con capas de id estable, en orden de pintado, con su geometría y su contenido (un campo de la lámina que escribe el productor o un texto fijo). Cada propiedad tiene un valor propio o una referencia a la marca del perfil (una variable de `tokens.css`). La vista previa y la producción usan el mismo HTML/CSS compilado del documento. El esquema 1 admite un post con una lámina y capas de texto, imagen (un recurso del perfil, `recurso:<id>-v<n>`), forma, SVG estático, **grupo** y **contenedor**; un documento que solo tiene texto sigue siendo válido sin migrar.
 _Avoid_: plantilla nueva, diseño JSON
 
 **Borrador de la plantilla**:
@@ -82,8 +82,24 @@ El documento de una plantilla visual que se está editando, guardado en el servi
 _Avoid_: autoguardado, copia de trabajo
 
 **Operación de edición**:
-Un cambio al borrador de una plantilla visual expresado sobre sus capas (`update` de propiedades de una capa) o sobre el documento entero (`replace`). Las operaciones de una intervención llegan juntas contra una revisión y dejan una sola revisión nueva, para deshacerlas como unidad. El lienzo y Claude emiten las mismas operaciones.
+Un cambio al borrador de una plantilla visual expresado sobre sus capas o sobre el documento entero: `update` (propiedades de una capa, incluidas bloquear y ocultar), `create`, `delete`, `move` (orden de pintado o cambio de padre sin moverla en la lámina), `group`, `ungroup` y `replace`. Las operaciones de una **intervención** llegan juntas contra una revisión y dejan una sola revisión nueva, para deshacerlas como unidad. El lienzo y Claude emiten las mismas operaciones y `applyOperations` las valida igual.
 _Avoid_: parche, comando
+
+**Intervención**:
+Lo que se deshace o rehace de una vez en una plantilla visual: un gesto del lienzo al soltarlo (mover, redimensionar, girar), una acción sobre las capas (crear, duplicar, borrar, agrupar, ordenar, alinear, bloquear, ocultar) o una ráfaga de ediciones del panel de propiedades. Deshacer guarda el documento anterior como otra intervención.
+_Avoid_: paso, transacción
+
+**Grupo y contenedor**:
+Capas que contienen capas. La geometría de sus hijas es relativa a su esquina y gira con ellas. Un grupo se mueve, gira y escala con todo lo que tiene: su caja siempre encierra a sus hijas y sin hijas desaparece. Un contenedor es una caja con fondo opcional que recorta a sus hijas; redimensionarlo no las escala.
+_Avoid_: frame, carpeta
+
+**Capa bloqueada / oculta**:
+Una capa bloqueada no se elige ni se mueve desde el lienzo, aunque sigue en el HTML; se edita desde la lista de capas. Una capa oculta no sale en el HTML de la vista previa ni de la producción.
+_Avoid_: capa fija, capa invisible
+
+**Lienzo**:
+La zona central del editor de una plantilla visual. Muestra la página compilada del borrador y, encima, una caja por capa; los gestos sobre esas cajas salen como operaciones de edición al soltar, sin compilar ni pedir nada al servidor mientras se mueven. El zoom de vista no cambia las coordenadas del diseño. La biblioteca que maneja las cajas (Moveable) queda detrás de un adaptador: sus objetos no se guardan.
+_Avoid_: canvas (en prosa), vista previa
 
 **Versión de la plantilla**:
 Una copia inmutable del borrador de una plantilla visual, numerada, que crea «Publicar versión». La última publicada o restaurada es la **versión activa**: su HTML compilado queda en `templates/<nombre>.html` del perfil, con origen `plantilla` en el historial del archivo, y el productor lo usa en las producciones siguientes. Restaurar una versión crea otra con su documento, la activa y la pone en el borrador; no cambia las versiones anteriores ni las piezas ya producidas.
