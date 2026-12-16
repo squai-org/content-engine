@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
 import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
-import { type Beat, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type VideoZone } from './domain.ts';
+import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -44,6 +44,7 @@ export type CompositionJob = {
   tokens: string;
   data: CompositionData;
   composition?: string;
+  animation?: CustomAnimation;
   width: number;
   height: number;
   path: string;
@@ -207,8 +208,11 @@ const NETWORK_POLICY = [
   "form-action 'none'",
 ].join('; ');
 
-export function withoutNetwork(html: string): string {
-  return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${NETWORK_POLICY}">`);
+export function withoutNetwork(html: string, offline = false): string {
+  const policy = offline
+    ? "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"
+    : NETWORK_POLICY;
+  return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${policy}">`);
 }
 
 /** La plantilla de video con sus datos; en el marco, también con la composición en su lugar. */
@@ -241,14 +245,31 @@ async function load(page: Page, html: string, waitUntil: 'networkidle' | 'domcon
   );
 }
 
-async function withBrowser<T>(
+/** Los procesos que reproducen propuestas reciben solo las variables necesarias para arrancar. */
+export function renderEnvironment(): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    /^(PATH|PATHEXT|SYSTEMROOT|WINDIR|TEMP|TMP|TMPDIR|LANG|LC_ALL|LD_LIBRARY_PATH)$/i.test(name)));
+}
+
+export async function withBrowser<T>(
   executablePath: string | undefined,
   work: (browser: Browser) => Promise<T>,
+  budgetMs?: number,
 ): Promise<T> {
-  const browser = await chromium.launch({ executablePath });
+  const start = Date.now();
+  const browser = await chromium.launch({
+    executablePath,
+    ...(budgetMs !== undefined && { timeout: Math.max(1, budgetMs), env: renderEnvironment(), args: ['--js-flags=--max-old-space-size=192'] }),
+  });
+  let timer: NodeJS.Timeout | undefined;
   try {
-    return await work(browser);
+    if (budgetMs === undefined) return await work(browser);
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('La animación agotó el tiempo de validación.')), Math.max(0, budgetMs - (Date.now() - start)));
+    });
+    return await Promise.race([work(browser), deadline]);
   } finally {
+    clearTimeout(timer);
     await browser.close();
   }
 }
@@ -397,6 +418,29 @@ export function markFrames(executablePath: string | undefined, frames: { source:
 
 type Timelines = { __timelines?: Record<string, { duration?: () => number; seek: (time: number) => void } | undefined> };
 
+/** Muestrea en ambos sentidos. La misma posición del reloj debe producir los mismos píxeles. */
+export async function sampleAnimation(page: Page, { artifact, hash }: CustomAnimation, start: number) {
+  const { duration, timeline } = artifact;
+  let middle: Buffer | undefined;
+  for (const fraction of [0.5, 0.99, 0.01, 0.5]) {
+    const valid = await page.evaluate(async ({ hash, at, count }) => {
+      const clock = (window as unknown as Timelines).__timelines?.main;
+      if (!clock?.seek) return false;
+      const images = [...document.querySelectorAll<HTMLImageElement>('img[data-animation]')];
+      await Promise.all(images.map(image => image.decode()));
+      clock.seek(at);
+      return images.length === count && images.every(image =>
+        image.dataset.animation === hash && image.getBoundingClientRect().width > 0 && getComputedStyle(image).visibility === 'visible');
+    }, { hash, at: start + duration * fraction, count: timeline.length });
+    if (!valid) throw new Error('Falta el reloj o una capa visible en el fotograma de muestra.');
+    const frame = await page.screenshot();
+    if (fraction === 0.5) {
+      if (middle && !frame.equals(middle)) throw new Error('El reloj no reproduce el mismo fotograma de muestra.');
+      middle = frame;
+    }
+  }
+}
+
 /**
  * Verifica en el navegador la página de un reel animado (el marco con su composición y GSAP incrustado)
  * antes de renderizar el video: sin errores de JavaScript, con el timeline `main` registrado y con la
@@ -407,16 +451,17 @@ type Timelines = { __timelines?: Record<string, { duration?: () => number; seek:
 export function verifyComposition(
   executablePath: string | undefined,
   html: string,
-  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames' | 'scenes'>,
+  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames' | 'scenes' | 'animation'>,
   background?: (at: number) => Promise<string>,
 ): Promise<Verification> {
   return withBrowser(executablePath, async (browser) => {
-    const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1,
+      ...(job.animation && { offline: true, serviceWorkers: 'block' }) });
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
     await page.route('**', (route) => {
       const { protocol, hostname } = new URL(route.request().url());
-      return protocol === 'https:' && FONT_HOSTS.has(hostname) ? route.continue() : route.abort();
+      return !job.animation && protocol === 'https:' && FONT_HOSTS.has(hostname) ? route.continue() : route.abort();
     });
     await load(page, html, 'domcontentloaded');
     const duration = await page.evaluate(() => {
@@ -424,10 +469,11 @@ export function verifyComposition(
       return typeof timeline?.duration === 'function' ? timeline.duration() : null;
     });
     if (duration === null) errors.push('El timeline main no está registrado en window.__timelines.');
-    else if (Math.abs(duration - job.data.duration) > DURATION_TOLERANCE) {
+    else if (!Number.isFinite(duration) || Math.abs(duration - job.data.duration) > DURATION_TOLERANCE) {
       errors.push(`El timeline dura ${Math.round(duration * 100) / 100} s; el guion dura ${job.data.duration} s.`);
     }
     if (errors.length) return { errors };
+    if (job.animation) await sampleAnimation(page, job.animation, job.data.beats[job.animation.artifact.beat - 1].start);
     const detecting = job.scenes && job.data.footage ? await browser.newPage() : null;
     if (detecting) await openFaceDetector(detecting);
     const faces: Face[][] = [];
@@ -469,7 +515,7 @@ export function verifyComposition(
       if (detecting) faces.push(await detectFaces(detecting, 'data:image/jpeg;base64,' + jpg.toString('base64')));
     }
     return errors.length ? { errors } : { frames: job.frames, ...(detecting && { faces }) };
-  });
+  }, job.animation?.artifact.limits.validationMs);
 }
 
 export function chromiumRenderer(executablePath: string | undefined): Renderer {

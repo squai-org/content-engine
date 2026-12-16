@@ -1,5 +1,5 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Word, captionRules, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema } from './domain.ts';
+import { type Beat, buildEdit, type Word, captionRules, type CustomAnimation, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema, videoZone } from './domain.ts';
 import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -19,6 +19,7 @@ import {
 } from './render.ts';
 import { templateMeta, type TemplateInfo } from './workspace.ts';
 import { outputRate } from './video-output.ts';
+import { animationPage, checkAnimation } from './animacion.ts';
 
 /**
  * Template rendering: turns a template plus content into láminas or a video. The template's own
@@ -40,6 +41,7 @@ export type AnimatedReel = {
   beats: Beat[];
   graphics?: GraphicsData;
   composition: string;
+  animation?: CustomAnimation;
   cta_word: string;
   voice?: { path: string; words: Word[] };
 };
@@ -134,6 +136,11 @@ export async function videoJob(
   planned = plan(engines, template, content),
 ): Promise<CompositionJob> {
   if (planned.engine !== 'hyperframes') throw new Error('El boceto necesita una composición de video.');
+  const animation = 'beats' in content ? content.animation : undefined;
+  if (animation) {
+    if (!animation.accepted) throw new Error('La animación no está aprobada.');
+    checkAnimation(animation, planned.data.beats, videoZone(engines.workspace.values(SISTEMA_DE_VIDEO)));
+  }
   return {
     fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),
     template: template.html,
@@ -141,6 +148,7 @@ export async function videoJob(
     data: planned.data,
     mix: content.mix,
     ...(planned.composition !== undefined ? { composition: planned.composition } : {}),
+    ...(animation && { animation }),
     width: template.width,
     height: template.height,
     path: files.path(files.video),
@@ -188,13 +196,13 @@ export async function render(
   return { assets, frames };
 }
 
-const PLAYER = `
+const player = (animation = false) => `
 (() => {
   const timeline = (window.__timelines || {}).main;
   if (!timeline) return;
   const report = () => parent.postMessage({ player: { time: timeline.time(), playing: !timeline.paused() } }, "*");
   timeline.eventCallback("onUpdate", report);
-  timeline.eventCallback("onComplete", () => { timeline.pause(); report(); });
+  timeline.eventCallback("onComplete", () => { timeline.pause(); ${animation ? 'timeline.seek(0);' : ''} report(); });
   addEventListener("message", (event) => {
     const command = event.data && event.data.player;
     if (!command) return;
@@ -205,6 +213,13 @@ const PLAYER = `
   });
   timeline.play(0);
 })();`;
+
+export function previewAnimation(animation: CustomAnimation) {
+  return {
+    hash: animation.hash,
+    html: animationPage(animation).replace('</body>', () => `<script>${player(true)}</script></body>`),
+  };
+}
 
 const SAMPLE_WORDS =
   'Así se ve un video grabado con subtítulos. Cada palabra se enciende cuando se dice. Encima van gráficos, íconos y personajes.';
@@ -324,7 +339,7 @@ export function preview(engines: Engines, html: string, service: string): Previe
   const page = localGsap(
     buildCompositionHtml(html, engines.workspace.tokens(), planned.data, planned.composition),
     `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
-  ).replace(/<\/body>/i, () => `<script>${PLAYER}</script></body>`);
+  ).replace(/<\/body>/i, () => `<script>${player()}</script></body>`);
   return { ...meta, duration: planned.data.duration, slides: [page] };
 }
 

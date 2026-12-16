@@ -10,6 +10,7 @@ import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
 import { mp4Index } from './mp4.ts';
+import { animationScript } from './animacion.ts';
 import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
 import {
   buildCompositionHtml,
@@ -20,6 +21,7 @@ import {
   gsapPath,
   localGsap,
   markFrames,
+  renderEnvironment,
   verifyComposition,
   withoutNetwork,
 } from './render.ts';
@@ -82,6 +84,7 @@ type Outcome = { code: number | null; output: string };
 
 function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}) {
   return new Promise<Outcome>((done, fail) => {
+    options.signal?.throwIfAborted();
     const child = spawn(command, args, {
       env: options.env ?? process.env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -94,8 +97,13 @@ function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
     const stop = () => {
+      if (!child.pid) return;
+      if (process.platform === 'win32') {
+        execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => child.kill());
+        return;
+      }
       try {
-        process.kill(-(child.pid as number), 'SIGKILL');
+        process.kill(-child.pid, 'SIGKILL');
       } catch {}
     };
     options.signal?.addEventListener('abort', stop, { once: true });
@@ -401,6 +409,14 @@ export function videoComposer(config: Config): Composer {
   const cache = join(config.dataDir, 'cache');
   const shell = headlessShell(config);
 
+  function compositionPage(job: CompositionJob, data = job.data) {
+    const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
+    if (!job.animation) return job.composition === undefined ? page : withoutNetwork(page);
+    const { animation } = job;
+    const start = data.beats[animation.artifact.beat - 1].start;
+    return withoutNetwork(page, true).replace(/<\/body>/i, () => animationScript(animation, start) + '</body>');
+  }
+
   async function hyperframes(job: CompositionJob): Promise<void> {
     const project = join(cache, 'hyperframes', randomUUID());
     mkdirSync(project, { recursive: true });
@@ -412,12 +428,12 @@ export function videoComposer(config: Config): Composer {
         attach(job.footage, join(project, 'footage.mp4'));
         data.footage = { ...data.footage, src: 'footage.mp4' };
       }
-      const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
+      const page = compositionPage(job, data);
       // El audio del material se incorpora directamente en muxVideo, sin pasar por el AAC de HyperFrames.
       const html = job.footage ? page.replace(/<video\b(?=[^>]*\bsrc=["']footage\.mp4["'])/gi, '<video muted') : page;
       writeFileSync(
         join(project, 'index.html'),
-        localGsap(job.composition === undefined ? html : withoutNetwork(html), '<script src="gsap.min.js"></script>'),
+        localGsap(html, '<script src="gsap.min.js"></script>'),
       );
       const picture = join(project, 'picture.mp4');
       // Reservar espacio para el búfer VBR, el audio y las tablas del MP4, también en videos largos.
@@ -433,7 +449,7 @@ export function videoComposer(config: Config): Composer {
         ],
         {
           signal: job.signal,
-          env: { ...process.env, ...HYPERFRAMES_ENV, ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}) },
+          env: { ...(job.animation ? renderEnvironment() : process.env), ...HYPERFRAMES_ENV, ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}) },
         },
       );
       if (result.code !== 0 || !existsSync(picture)) {
@@ -468,16 +484,24 @@ export function videoComposer(config: Config): Composer {
       return { frames: [] };
     }
     // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
-    if (job.composition !== undefined) {
+    const verify = job.composition !== undefined || !!job.animation;
+    if (verify) {
       const page = localGsap(
-        withoutNetwork(buildCompositionHtml(job.template, job.tokens, job.data, job.composition)),
+        compositionPage(job),
         `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
       );
       const verified = await verifyComposition(shell, page, job);
       job.signal?.throwIfAborted();
       if ('errors' in verified) return verified;
     }
-    await hyperframes(job);
-    return { frames: job.composition !== undefined ? job.frames : [] };
+    const deadline = job.animation && AbortSignal.timeout(job.animation.artifact.limits.renderMs);
+    const signal = deadline && job.signal ? AbortSignal.any([deadline, job.signal]) : deadline ?? job.signal;
+    try {
+      await hyperframes({ ...job, signal });
+    } catch (error) {
+      if (deadline?.aborted) throw new Error('La animación agotó el tiempo de render. Puedes volver a los componentes.');
+      throw error;
+    }
+    return { frames: verify ? job.frames : [] };
   };
 }
