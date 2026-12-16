@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   type AnimationArtifact, type AnimationLayer, type Beat, type CustomAnimation, type SkillChoice, type Spec,
-  type VideoZone, boxViolations, CANVAS, SISTEMA_DE_VIDEO, videoZone,
+  type VideoZone, boxViolations, CANVAS, SISTEMA_DE_VIDEO, screenZone,
 } from './domain.ts';
 import { gsapPath, sampleAnimation, withBrowser } from './render.ts';
 import type { Workspace } from './workspace.ts';
@@ -27,12 +27,13 @@ export const animationSchema = {
 };
 
 export function animationAllowed(skills: SkillChoice[] | null): boolean {
-  return !!skills?.some(s => s.category === 'animaciones' && s.mode === 'automatico' && !s.problem)
+  if (!skills) return true;
+  return skills.some(s => s.category === 'animaciones' && s.mode === 'automatico' && !s.problem)
     && skills.some(s => s.category === 'composicion' && s.mode !== 'desactivado' && !s.problem);
 }
 
 export function animationBrief(profile: Profile, options: string[]): string {
-  const { safe, captions, buttons } = videoZone(profile.values(SISTEMA_DE_VIDEO));
+  const { safe, buttons } = screenZone(profile.values(SISTEMA_DE_VIDEO));
   return [
     'En animation devuelve null salvo que no basten las animaciones del catálogo (' + (options.join(', ') || 'sin opciones') + ').',
     'Solo entonces explica en reason por qué y propón una animación adicional para un beat (desde 1).',
@@ -40,7 +41,7 @@ export function animationBrief(profile: Profile, options: string[]): string {
     'timeline de GSAP con hasta ' + LIMITS.layers + ' capas simultáneas fromTo, x/y de esquina superior izquierda, w/h en px.',
     'html solo texto con <b>, <i> o <br>. css solo color y background-color #RRGGBB, font-size y border-radius en px. Sin JavaScript.',
     'icon vacío o un ícono del perfil: ' + profile.videoCatalog().icons.join(', '),
-    'Respeta la zona segura y evita la franja de subtítulos y los botones: ' + JSON.stringify({ safe, captions, buttons }),
+    'Respeta la zona segura y evita los botones: ' + JSON.stringify({ safe, buttons }),
   ].join(' ');
 }
 
@@ -97,7 +98,7 @@ export async function prepareAnimation(input: unknown, beats: Beat[], profile: P
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) throw new Error('Falta el motivo de la animación o es demasiado largo.');
     if (Object.keys(draft).some(k => !['reason', 'beat', 'duration', 'timeline'].includes(k))) throw new Error('Solo se admite el reloj del plan, sin código adicional.');
     checkDuration(draft, beats);
-    const zone = videoZone(profile.values(SISTEMA_DE_VIDEO));
+    const zone = screenZone(profile.values(SISTEMA_DE_VIDEO));
     timeline.forEach(layer => checkLayer(layer, zone));
     if (timeline.every(({ from, to }) => from.x === to.x && from.y === to.y)) throw new Error('El reloj no mueve ninguna capa.');
     const resources = [...new Set(timeline.map(layer => layer.icon).filter(Boolean))];

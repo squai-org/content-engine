@@ -7,7 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import { catalog, catalogExample } from './catalogo.ts';
-import { catalogOptions, parsePreferences } from './seleccion.ts';
+import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -306,10 +306,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
-  const enginesOf = (profile: unknown) => ({
-    ...ctx,
-    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
-  });
+  // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.
+  const enginesOf = (profile: unknown) => {
+    const id = existing(typeof profile === 'string' ? profile : SQUAI.id).id;
+    const files = workspace.profile(id);
+    return { ...ctx, workspace: files, videoSelection: () => profileSelection(ctx, id, 'reel') };
+  };
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };

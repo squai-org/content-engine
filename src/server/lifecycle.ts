@@ -21,7 +21,7 @@ import {
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
-  videoZone,
+  screenZone,
   type Slide,
   withTargetSeconds,
   annotationLabel,
@@ -171,8 +171,12 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
+/** Si la pieza lleva música: es de video y su selección de skills no la deja fuera. */
+const withMusic = (ctx: Pick<Context, 'workspace' | 'store' | 'catalog' | 'capabilities'>, item: Item): boolean =>
+  carriesMusic(item) && seleccion.pieceSelection(ctx, item).on('musica');
+
 function requireMusic(ctx: Context, item: Item, action: PieceAction) {
-  if (!carriesMusic(item) || (action === 'produce' && preproducing(item))) return;
+  if (!withMusic(ctx, item) || (action === 'produce' && preproducing(item))) return;
   const id = (action === 'revise' && item.annotations.find(a => a.target === 'musica')?.text) || item.music_id;
   if (!id || !ctx.store.getMusic(id)) throw new LifecycleError('Elige la música de la pieza antes de producir.', 409);
 }
@@ -284,7 +288,7 @@ function approvable(ctx: Context, id: string): Item {
   if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; solo se aprueba en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
-  if (carriesMusic(item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
+  if (withMusic(ctx, item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
   const choices = seleccion.resolvePiece(ctx, item);
   const skills = seleccion.selectionProblems(choices);
   if (skills.length) throw new LifecycleError(`Revisa las skills antes de aprobar. ${skills.join(' ')}`, 409);
@@ -294,7 +298,7 @@ function approvable(ctx: Context, id: string): Item {
     if (!animation.accepted) throw new LifecycleError('Acepta la animación o vuelve a los componentes antes de aprobar.', 409);
     if (!animationAllowed(choices)) throw new LifecycleError('Las skills elegidas no permiten esta animación. Vuelve a los componentes.', 409);
     try {
-      checkAnimation(animation, item.spec.guion?.beats ?? [], videoZone(ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO)));
+      checkAnimation(animation, item.spec.guion?.beats ?? [], screenZone(ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO)));
     } catch (error) {
       throw new LifecycleError((error as Error).message, 409);
     }
@@ -397,6 +401,7 @@ function musicItem(ctx: Context, id: string): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!carriesMusic(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva música.`, 409);
+  if (!withMusic(ctx, item)) throw new LifecycleError('La música está desactivada en esta pieza: actívala en sus skills para elegir un tema.', 409);
   if (!canChooseMusic(item)) throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   return item;
@@ -642,7 +647,8 @@ export function allowed(item: Item, working = false): Allowed {
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
 export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'catalog' | 'capabilities'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
-  const can = allowed(item, busy(ctx, item.id));
+  const all = allowed(item, busy(ctx, item.id));
+  const can = all.music && !withMusic(ctx, item) ? { ...all, music: false } : all;
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,

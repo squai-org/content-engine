@@ -316,8 +316,8 @@ svg text{fill:#fff;font:bold 22px sans-serif;paint-order:stroke;stroke:#000;stro
 <rect x="0" y="${top}" width="${left}" height="${bottom - top}" ${shade}/>
 <rect x="${right}" y="${top}" width="${1080 - right}" height="${bottom - top}" ${shade}/>
 <rect x="${zone.buttons.left}" y="${zone.buttons.top}" width="${1080 - zone.buttons.left}" height="${1920 - zone.buttons.top}" ${shade}/>
-<rect x="${left}" y="${band.top}" width="${right - left}" height="${band.bottom - band.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
-<text x="${left + 12}" y="${band.top + 34}">SUBTÍTULOS</text>
+${band ? `<rect x="${left}" y="${band.top}" width="${right - left}" height="${band.bottom - band.top}" fill="rgba(255,200,0,0.3)" stroke="#ffc800" stroke-width="4" stroke-dasharray="16 10"/>
+<text x="${left + 12}" y="${band.top + 34}">SUBTÍTULOS</text>` : ''}
 ${faceMarks(faces)}
 ${grid.join('\n')}
 </svg></body></html>`;

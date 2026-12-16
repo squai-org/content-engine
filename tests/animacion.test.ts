@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { paqueteSquai } from '../src/server/workspace-updates/139-paquete-squai.ts';
 import { createApp } from '../src/server/app.ts';
 import { animationPage, prepareAnimation } from '../src/server/animacion.ts';
 import { CANVAS, normalizeGuion } from '../src/server/domain.ts';
@@ -20,6 +22,7 @@ const beats = normalizeGuion(reelProposal.guion, fixtureGuionRules()).beats;
 
 test('una propuesta sin reloj explica el fallo y deja producir con la biblioteca y la misma selección', async () => {
   const { ctx, compositions } = setup(async () => ({ ...reelProposal, animation: { ...draft, timeline: [] } }));
+  applyWorkspaceUpdates(ctx, [paqueteSquai]);
   const { id } = lifecycle.create(ctx, { title: 'Sin reloj', format: 'motion' });
   await ctx.queue.work();
   const proposed = lifecycle.view(ctx, ctx.store.getItem(id)!);
@@ -56,7 +59,7 @@ test('solo acepta el reloj del plan, recursos del perfil y recorridos dentro de 
   await rejects({ ...draft, timeline: [{ ...layer, css: 'background:url(https://example.org)' }] }, /CSS/);
   await rejects({ ...draft, timeline: [{ ...layer, icon: '../otro' }] }, /Ícono/);
   await rejects({ ...draft, timeline: [{ ...layer, to: { x: 900, y: 900 } }] }, /zona segura/);
-  await rejects({ ...draft, timeline: [{ ...layer, to: { x: 400, y: 1350 } }] }, /subtítulos/);
+  await rejects({ ...draft, timeline: [{ ...layer, to: { x: 600, y: 1150 } }] }, /botones/);
   await rejects({ ...draft, timeline: Array(5).fill(layer) }, /límite/);
 });
 
@@ -74,7 +77,9 @@ test('el productor omite la propuesta si se desactivaron las animaciones y el se
 });
 
 test('el motion usa la misma huella y los mismos píxeles de la vista previa tras aprobar y cambiar el ícono', browser, async () => {
-  const { ctx, compositions } = setup(async () => ({ ...reelProposal, animation: draft }), { HEADLESS_SHELL_PATH: shell! });
+  const { ctx, compositions } = setup(async () => ({
+    ...reelProposal, animation: { ...draft, timeline: [{ ...layer, to: { x: 400, y: 1350 } }] },
+  }), { HEADLESS_SHELL_PATH: shell! });
   const { id } = lifecycle.create(ctx, { title: 'Etiqueta', format: 'motion' });
   await ctx.queue.work();
   const animation = ctx.store.getItem(id)?.spec?.animation;

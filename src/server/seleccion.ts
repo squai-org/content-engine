@@ -6,6 +6,8 @@
 
 import { catalog, choiceProblems } from './catalogo.ts';
 import type { Context } from './context.ts';
+import { effectFiles } from './sounds.ts';
+import { withParameters } from './valores.ts';
 import {
   type CatalogOption,
   type Item,
@@ -15,15 +17,19 @@ import {
   NETWORKS,
   type ProfileSkillPreferences,
   SKILL_CATEGORIES,
+  SISTEMA_DE_VIDEO,
   SKILL_FORMATS,
+  SKILL_RESOURCES,
   type SkillCategory,
   type SkillChoice,
   type SkillFormat,
   type SkillMode,
   type SkillPreferences,
   type SkillProposal,
+  type SkillResource,
   type SkillSource,
   skillFormat,
+  type Values,
 } from './domain.ts';
 
 const CATEGORIES = Object.keys(SKILL_CATEGORIES) as SkillCategory[];
@@ -80,8 +86,14 @@ export function resolveSkills(input: {
   options: readonly CatalogOption[];
   levels: SkillLevels;
   proposals: Partial<Record<SkillCategory, SkillProposal>>;
+  /** Los recursos que pide la opción y la pieza no tiene, ya en palabras; sin esto, ninguno falta. */
+  missing?: (option: CatalogOption) => string[];
 }): SkillChoice[] {
-  const { format, options, levels, proposals } = input;
+  const { format, options, levels, proposals, missing = () => [] } = input;
+  const lacking = (option: CatalogOption) => {
+    const absent = missing(option);
+    return absent.length ? `Falta ${absent.join(' y ')} para ${option.id}.` : '';
+  };
   return CATEGORIES.map((category) => {
     const { mode, source, where, conflict } = decide(category, levels);
     const base: SkillChoice = { category, mode, source, option: null, version: '', parameters: {}, instructions: '', reason: '', problem: null };
@@ -96,16 +108,27 @@ export function resolveSkills(input: {
       if (!option || problems.length) {
         return { ...base, option: id, version: option?.version ?? '', reason: `Fijada ${where}.`, problem: problems.join(' ') };
       }
+      // Antes del render: una opción fija que pide un recurso que la pieza no tiene frena la aprobación con el motivo.
+      const absent = lacking(option);
+      if (absent) return { ...base, option: id, version: option.version, reason: `Fijada ${where}.`, problem: `${absent} Agrégalo o elige otra opción.` };
       return withOption(base, option, `Fijada ${where}.`);
     }
-    const executable = options.filter((option) => option.category === category && option.executable.includes(format));
-    if (!executable.length) return { ...base, reason: `Ninguna opción de ${label(category)} se ejecuta en ${format}: la función queda fuera.` };
+    const executable = options.filter((option) => !option.manual && option.category === category && option.executable.includes(format));
+    if (!executable.length) {
+      const manual = options.some(option => option.manual && option.category === category && option.executable.includes(format));
+      return { ...base, reason: manual
+        ? `Elige una opción fija de ${label(category)} para activarla en ${format}.`
+        : `Ninguna opción de ${label(category)} se ejecuta en ${format}: la función queda fuera.` };
+    }
     const proposal = proposals[category];
     const option = executable.find((candidate) => candidate.id === proposal?.option);
     const automatic = source === 'productor' ? 'Claude la eligió según la idea' : `Automático ${where}: Claude la eligió según la idea`;
     if (!option || !proposal) {
       return { ...base, reason: `Claude no eligió entre ${executable.map((candidate) => candidate.id).join(', ')}: fija una opción o vuelve a preproducir.` };
     }
+    // En automático solo vale lo realizable: sin el recurso, la función queda fuera y la pieza dice qué falta.
+    const absent = lacking(option);
+    if (absent) return { ...base, reason: `${absent} La función queda fuera.` };
     return withOption(base, option, `${automatic}. ${proposal.reason}`);
   });
 }
@@ -113,7 +136,7 @@ export function resolveSkills(input: {
 /** Las opciones que el productor puede elegir en automático, por función: solo las que el motor ejecuta en el formato. */
 export function automaticMenu(options: readonly CatalogOption[], format: SkillFormat): Partial<Record<SkillCategory, CatalogOption[]>> {
   return Object.fromEntries(
-    CATEGORIES.map((category) => [category, options.filter((option) => option.category === category && option.executable.includes(format))])
+    CATEGORIES.map((category) => [category, options.filter((option) => !option.manual && option.category === category && option.executable.includes(format))])
       .filter(([, executable]) => executable.length),
   );
 }
@@ -134,7 +157,27 @@ export function validProposals(answer: unknown, menu: Partial<Record<SkillCatego
 /** Las opciones del catálogo como el motor las ejecuta ahora. */
 export const catalogOptions = (ctx: Pick<Context, 'catalog' | 'capabilities'>): CatalogOption[] => catalog(ctx.catalog, ctx.capabilities);
 
-type SelectionContext = Pick<Context, 'store' | 'catalog' | 'capabilities'>;
+type SelectionContext = Pick<Context, 'store' | 'catalog' | 'capabilities' | 'workspace'>;
+
+const LOCKUP = /<template\b[^>]*\bid="lockup"[^>]*>(?:(?!<\/template>)[\s\S])*?<svg\b/i;
+
+/** Si la pieza tiene el recurso: el logo en la biblioteca de componentes de su perfil, música o efectos en la biblioteca de sonidos. */
+function hasResource(ctx: SelectionContext, item: Item, resource: SkillResource): boolean {
+  if (resource === 'musica') return ctx.store.listMusic().length > 0;
+  if (resource === 'efectos') return effectFiles(ctx).size > 0;
+  try {
+    const profile = ctx.workspace.profile(item.profile_id);
+    const template = profile.pickTemplate(item.spec?.template ?? '', { format: 'reel', footage: true });
+    return LOCKUP.test(profile.read('templates', template.name) ?? '');
+  } catch {
+    return false;
+  }
+}
+
+/** Los recursos que pide la opción y la pieza no tiene, en palabras. */
+const missingResources = (ctx: SelectionContext, item: Item) => (option: CatalogOption): string[] =>
+  option.resources.filter((resource): resource is SkillResource => resource in SKILL_RESOURCES && !hasResource(ctx, item, resource as SkillResource))
+    .map((resource) => SKILL_RESOURCES[resource]);
 
 /** Las skills de la pieza resueltas ahora, con las preferencias de su perfil y sus redes; null si no es de video. */
 export function resolvePiece(ctx: SelectionContext, item: Item): SkillChoice[] | null {
@@ -142,15 +185,21 @@ export function resolvePiece(ctx: SelectionContext, item: Item): SkillChoice[] |
   if (!format) return null;
   const preferences = ctx.store.getSkillPreferences(item.profile_id);
   const networks = [...new Set(ctx.store.listPublications(item.id).map((publication) => publication.network))];
+  const options = catalogOptions(ctx);
+  // Sin catálogo (antes de la actualización o al revertirla) se conserva el flujo anterior.
+  // Una excepción explícita o una opción fija que desapareció sí debe resolverse.
+  if (!options.length && !Object.keys(item.skill_overrides).length && !preferences.formats[format]
+      && !networks.some(network => preferences.networks[network]?.[format])) return null;
   return resolveSkills({
     format,
-    options: catalogOptions(ctx),
+    options,
     levels: {
       piece: item.skill_overrides,
       networks: Object.fromEntries(networks.map((network) => [network, preferences.networks[network]?.[format] ?? {}])),
       profile: preferences.formats[format] ?? {},
     },
     proposals: item.spec?.skill_proposals ?? {},
+    missing: missingResources(ctx, item),
   });
 }
 
@@ -241,4 +290,59 @@ export function skillsBrief(choices: readonly SkillChoice[]): string {
     }),
     off.length ? `Funciones fuera de esta pieza: ${off.join(', ')}. No las uses ni les reserves espacio.` : '',
   ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Lo que el motor usa de la selección de una pieza: qué funciones lleva y con qué valores. Una función va si su
+ * selección tiene una opción; sus parámetros mandan sobre el sistema de video del perfil. Si no hay selección (una
+ * pieza que no es de video o un contexto sin catálogo, como el set de regresión) van todas, con los valores del perfil.
+ */
+export type VideoSelection = { on(category: SkillCategory): boolean; values: Values };
+
+export function selectionOf(choices: readonly SkillChoice[] | null, profile: Values): VideoSelection {
+  if (!choices) return {
+    on: () => true,
+    values: withParameters(SISTEMA_DE_VIDEO, profile, { 'graficos.minimos': '1', 'graficos.cierre.logo': 'sí' }, 'video anterior'),
+  };
+  const active = choices.filter((choice): choice is SkillChoice & { option: string } => Boolean(choice.option) && !choice.problem);
+  return {
+    on: (category) => active.some((choice) => choice.category === category),
+    values: active.reduce((values, choice) => withParameters(SISTEMA_DE_VIDEO, values, choice.parameters, choice.option), profile),
+  };
+}
+
+type PieceContext = Pick<Context, 'workspace'> & Partial<Pick<Context, 'catalog' | 'capabilities'>> & { store?: object };
+
+/**
+ * Las skills con que se trabaja la pieza: las aprobadas si ya se aprobó; si no, como quedarían al aprobar. Una pieza
+ * aprobada antes de elegir skills se resuelve con las preferencias de ahora. Null si no es de video o si el contexto
+ * no tiene catálogo ni preferencias (el set de regresión).
+ */
+export function pieceChoices(ctx: PieceContext, item: Item): SkillChoice[] | null {
+  const resolvable = ctx.catalog && ctx.capabilities && ctx.store && 'getSkillPreferences' in ctx.store;
+  return item.spec?.skills ?? (resolvable ? resolvePiece(ctx as SelectionContext, item) : null);
+}
+
+/** La selección con que el motor trabaja la pieza, sobre el sistema de video de su perfil. */
+export function pieceSelection(ctx: PieceContext, item: Item): VideoSelection {
+  return selectionOf(pieceChoices(ctx, item), ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO));
+}
+
+/**
+ * El sistema de video de un perfil con las skills que fija para `format`, sin pieza: lo que usa la vista previa de una
+ * plantilla. Una función en automático toma la primera opción que el motor ejecuta en el formato.
+ */
+export function profileSelection(ctx: SelectionContext, profile: string, format: SkillFormat): VideoSelection {
+  const options = catalogOptions(ctx);
+  const profileModes = ctx.store.getSkillPreferences(profile).formats[format] ?? {};
+  if (!options.length && !Object.keys(profileModes).length) return selectionOf(null, ctx.workspace.profile(profile).values(SISTEMA_DE_VIDEO));
+  const first = Object.fromEntries(Object.entries(automaticMenu(options, format)).map(([category, executable]) =>
+    [category, { option: executable?.[0]?.id ?? '', reason: 'Vista previa.' }]));
+  const choices = resolveSkills({
+    format,
+    options,
+    levels: { piece: {}, networks: {}, profile: profileModes },
+    proposals: first,
+  });
+  return selectionOf(choices, ctx.workspace.profile(profile).values(SISTEMA_DE_VIDEO));
 }

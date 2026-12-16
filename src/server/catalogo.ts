@@ -4,8 +4,8 @@
 // ofrece como ejecutable en los formatos donde el motor tiene todas las que pide. Una instrucción por sí sola
 // no implementa un efecto. Explorar el catálogo no llama a Claude ni instala nada.
 
-import { type CapabilityAdapter, type CatalogEntry, type CatalogOption, FORMATS, type Format, SKILL_CATEGORIES } from './domain.ts';
-import { parseValue, typeOf, valueBlock, withoutValueBlock } from './valores.ts';
+import { type CapabilityAdapter, type CatalogEntry, type CatalogOption, FORMATS, type Format, SISTEMA_DE_VIDEO, SKILL_CATEGORIES, SKILL_RESOURCES } from './domain.ts';
+import { parameterLimits, parseValue, typeOf, valueBlock, withoutValueBlock } from './valores.ts';
 
 /** Un SKILL.md del catálogo tal como lo entrega su fuente; `path` lo identifica dentro de ella. */
 export type CatalogFile = { path: string; text: string };
@@ -24,7 +24,7 @@ const VERSION = /^\d+(?:\.\d+){0,2}$/;
 /** El ejemplo es un archivo suelto junto a la entrada: un video o una imagen, sin rutas. */
 const EXAMPLE = /^[a-z0-9][a-z0-9_-]*\.(?:mp4|png|jpe?g|webp)$/i;
 const REQUIRED = ['name', 'description', 'version', 'categoria', 'formatos', 'capacidades', 'origen', 'licencia', 'ejemplo'];
-const FIELDS = [...REQUIRED, 'recursos'];
+const FIELDS = [...REQUIRED, 'recursos', 'seleccion'];
 
 const list = (raw = '') => raw.split(',').map((item) => item.trim()).filter(Boolean);
 
@@ -42,7 +42,9 @@ function readEntry({ path, text }: CatalogFile): { entry: CatalogEntry; problems
     else if (fields.has(field[1])) problems.push(`${field[1]} está repetido.`);
     else fields.set(field[1], field[2].trim());
   }
+  if (fields.has('seleccion') && fields.get('seleccion') !== 'manual') problems.push('seleccion solo admite manual.');
   const entry: CatalogEntry = {
+    manual: fields.get('seleccion') === 'manual',
     id: fields.get('name') ?? '',
     version: fields.get('version') ?? '',
     category: fields.get('categoria') ?? '',
@@ -68,6 +70,9 @@ function readEntry({ path, text }: CatalogFile): { entry: CatalogEntry; problems
   const unknown = entry.formats.filter((format) => !(FORMATS as readonly string[]).includes(format));
   if (unknown.length) problems.push(`Formatos que no existen: ${unknown.join(', ')}.`);
   if (entry.example && !EXAMPLE.test(entry.example)) problems.push(`ejemplo es un video .mp4 o una imagen .png, .jpg o .webp junto a la entrada; dice «${entry.example}».`);
+  const resources = entry.resources.filter((resource) => !(resource in SKILL_RESOURCES));
+  if (resources.length) problems.push(`recursos son de ${Object.keys(SKILL_RESOURCES).join(', ')}; dice ${resources.join(', ')}.`);
+  if (['sí', 'si'].includes(entry.parameters['graficos.cierre.logo']?.toLowerCase()) && !entry.resources.includes('logo')) entry.resources.push('logo');
   if (!entry.instructions) problems.push('Faltan las instrucciones creativas después del bloque.');
   return { entry, problems };
 }
@@ -76,12 +81,16 @@ function readEntry({ path, text }: CatalogFile): { entry: CatalogEntry; problems
 function parameterProblems(entry: CatalogEntry, adapters: readonly CapabilityAdapter[]): string[] {
   const used = entry.capabilities.map((id) => adapters.find((adapter) => adapter.id === id));
   if (used.some((adapter) => !adapter)) return [];
-  return Object.entries(entry.parameters).flatMap(([key, raw]) => {
+  const values = new Map<string, unknown>();
+  const problems = Object.entries(entry.parameters).flatMap(([key, raw]) => {
     const type = used.map((adapter) => typeOf({ document: '', keys: (adapter as CapabilityAdapter).parameters }, key)).find(Boolean);
     if (!type) return [`${PARAMETER}${key} no es un parámetro de ${entry.capabilities.join(', ')}.`];
     const parsed = parseValue(type, raw);
-    return 'problem' in parsed ? [`${PARAMETER}${key} ${parsed.problem}; dice «${raw}».`] : [];
+    if ('problem' in parsed) return [`${PARAMETER}${key} ${parsed.problem}; dice «${raw}».`];
+    if (typeOf(SISTEMA_DE_VIDEO, key)) values.set(key, parsed.value);
+    return [];
   });
+  return problems.concat(parameterLimits(SISTEMA_DE_VIDEO, values));
 }
 
 /** Por qué el motor no ejecuta la entrada en `format`: las capacidades que no tiene ahí. */

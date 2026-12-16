@@ -319,7 +319,7 @@ const amplitude = (db: number) => 10 ** (db / 20);
 const meter = 'ebur128=peak=sample:framelog=verbose';
 
 /** Agrupa palabras cercanas y deja que la cama se recupere en cada pausa larga y al cierre. */
-function envelope(job: CompositionJob, mix: AudioMix) {
+function envelope(job: CompositionJob, mix: NonNullable<AudioMix['bed']>) {
   const spans: { start: number; end: number }[] = [];
   for (const { start, end } of job.data.edit?.words ?? []) {
     const last = spans.at(-1);
@@ -339,7 +339,10 @@ function levels(output: string) {
   return { lufs, peak };
 }
 
-/** Una pista por entrada, también cuando se superponen. Normaliza sobre PCM y verifica el AAC decodificado. */
+/**
+ * Una pista por entrada, también cuando se superponen: la voz, la cama si la pieza lleva música y cada efecto.
+ * Normaliza sobre PCM y verifica el AAC decodificado.
+ */
 async function mixVideo(config: Config, picture: string, job: CompositionJob, voice: string[], mix: AudioMix) {
   const { duration } = job.data;
   const temp = join(config.dataDir, 'cache', 'mezcla', randomUUID());
@@ -352,17 +355,20 @@ async function mixVideo(config: Config, picture: string, job: CompositionJob, vo
   };
   try {
     const format = 'aformat=sample_rates=48000:channel_layouts=stereo';
-    const inputs = [...voice, '-stream_loop', '-1', '-i', mix.music];
-    const filters = [
-      `[0:a:0]${format},highpass=f=${mix.highpass},apad,atrim=duration=${duration}[voice]`,
-      `[1:a:0]${format},atrim=duration=${duration},volume=${mix.bedDb}dB,${envelope(job, mix)},` +
-        `afade=t=in:d=${Math.min(duration, mix.fadeIn)},afade=t=out:st=${Math.max(0, duration - mix.fadeOut)}:d=${Math.min(duration, mix.fadeOut)}[bed]`,
-    ];
-    const tracks = ['[voice]', '[bed]'];
+    const inputs = [...voice];
+    const filters = [`[0:a:0]${format},highpass=f=${mix.highpass},apad,atrim=duration=${duration}[voice]`];
+    const tracks = ['[voice]'];
+    const { music, bed } = mix;
+    if (music && bed) {
+      inputs.push('-stream_loop', '-1', '-i', music);
+      tracks.push('[bed]');
+      filters.push(`[1:a:0]${format},atrim=duration=${duration},volume=${bed.bedDb}dB,${envelope(job, bed)},` +
+        `afade=t=in:d=${Math.min(duration, bed.fadeIn)},afade=t=out:st=${Math.max(0, duration - bed.fadeOut)}:d=${Math.min(duration, bed.fadeOut)}[bed]`);
+    }
     mix.effects.forEach(({ path, at }, i) => {
       inputs.push('-i', path);
+      filters.push(`[${tracks.length}:a:0]${format},volume=${mix.effectDb}dB,adelay=${Math.round(at * 48000)}S:all=1[fx${i}]`);
       tracks.push(`[fx${i}]`);
-      filters.push(`[${i + 2}:a:0]${format},volume=${mix.effectDb}dB,adelay=${Math.round(at * 48000)}S:all=1[fx${i}]`);
     });
     filters.push(`${tracks.join('')}amix=inputs=${tracks.length}:duration=first:normalize=0,${meter}[mix]`);
     const raw = levels(await ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_f32le', pcm));
@@ -391,7 +397,8 @@ async function muxVideo(config: Config, picture: string, job: CompositionJob) {
   const input = audio
     ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]
     : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
-  if (job.mix) return mixVideo(config, picture, job, input, job.mix);
+  // Sin voz, música ni efectos no hay nada que nivelar: el video sale con silencio.
+  if (job.mix && (audio || job.mix.music || job.mix.effects.length)) return mixVideo(config, picture, job, input, job.mix);
   const mixed = await run(
     config.ffmpegPath,
     [

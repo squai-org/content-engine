@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
-import { SISTEMA_DE_VIDEO } from '../src/server/domain.ts';
+import { SISTEMA_DE_VIDEO, videoZone } from '../src/server/domain.ts';
 import { componentLibrary, graphicsRules, graphicsViolations, stickerSvg } from '../src/server/graficos.ts';
 import { readValues } from '../src/server/valores.ts';
 
@@ -10,7 +10,10 @@ const TEMPLATE = readFileSync(resolve('tests/fixtures/workspace/templates/compon
 const SYSTEM_PATH = 'tests/fixtures/workspace/bases/sistema-de-video.md';
 const SYSTEM = readFileSync(resolve(SYSTEM_PATH), 'utf8');
 const library = componentLibrary(TEMPLATE);
-const rules = (text = SYSTEM, service = 'One') => graphicsRules(readValues(SISTEMA_DE_VIDEO, SYSTEM_PATH, text), service);
+const rules = (text = SYSTEM, service = 'One') => {
+  const values = readValues(SISTEMA_DE_VIDEO, SYSTEM_PATH, text);
+  return graphicsRules(values, service, videoZone(values, { subtitulos: true, graficos: true }));
+};
 const catalog = { icons: ['bulb', 'question', 'star', 'tap', 'tick', 'rocket'], characters: ['peep-bust-1', 'peep-bust-2'] };
 const context = (said = 'hoy les cuento qué es un agente') => ({ catalog, words: 12, said });
 
@@ -122,8 +125,10 @@ test('el sticker de un ícono de línea: silueta de papel con margen, sombra des
   assert.match(sticker, /viewBox="-3\.25 -3\.25 16\.50 16\.50"/);
 });
 
-test('rechaza gráficos vacíos, nombres heredados y stickers sin ancho', () => {
-  assert.match(graphicsViolations([], library, rules(), context()).join(' '), /al menos un gráfico/);
+test('respeta el mínimo del paquete y rechaza nombres heredados y stickers sin ancho', () => {
+  assert.deepEqual(graphicsViolations([], library, rules(), context()), []);
+  const required = rules(SYSTEM.replace('---', '---\ngraficos.minimos: 1'));
+  assert.match(graphicsViolations([], library, required, context()).join(' '), /al menos un gráfico/);
   const invalid = [
     { kind: 'constructor', from: 1, to: 2 },
     { kind: 'sticker', icon: 'bulb', size: -1, x: 540, y: 500, from: 1, to: 2 },
