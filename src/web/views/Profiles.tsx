@@ -5,6 +5,7 @@ import { Channels } from './Channels.tsx';
 import { History } from './History.tsx';
 import { Learnings } from './Learnings.tsx';
 import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
+import { ProfileSkills } from './SkillModes.tsx';
 import { Templates } from './Templates.tsx';
 
 type Props = {
@@ -19,7 +20,7 @@ type Props = {
   /** De vuelta de conectar una cuenta: el perfil que se abre en su pestaña Canales y el error, si lo hubo. */
   returned?: { profile: string; notice: string };
 };
-type Tab = 'ficha' | 'estrategia' | 'canales' | 'taxonomia' | 'templates' | 'aprendizajes';
+type Tab = 'ficha' | 'estrategia' | 'canales' | 'taxonomia' | 'templates' | 'skills' | 'aprendizajes';
 
 const TYPE_LABEL: Record<ProfileType, string> = { empresa: 'Empresa', persona: 'Persona' };
 
@@ -234,6 +235,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
               { value: 'canales', label: 'Canales' },
               { value: 'taxonomia', label: 'Taxonomía' },
               { value: 'templates', label: 'Templates' },
+              { value: 'skills', label: 'Skills de video' },
               { value: 'aprendizajes', label: 'Aprendizajes' },
             ]}
             onChange={setTab}
@@ -273,6 +275,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
             onSample={onSample}
           />
         )}
+        {tab === 'skills' && <ProfileSkills key={current.id} profile={current.id} />}
         {tab === 'aprendizajes' && <Learnings key={current.id} taxonomy={taxonomy} onOpen={onOpenItem} profile={current.id} />}
       </section>
     );

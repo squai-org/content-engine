@@ -100,6 +100,9 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
   const { put, option, list } = await harness();
   put('zoom-suave', entry('zoom-suave', 'camara', 'zoom-de-camara'), 'Acerca la cámara al rostro en cada énfasis.');
   put('karaoke', entry('karaoke', 'subtitulos', 'subtitulos-karaoke', { formatos: 'reel, motion', 'parametros.subtitulos.palabras': '3' }));
+  put('sin-rebote', entry('sin-rebote', 'graficos', 'graficos-de-biblioteca', { 'parametros.ubicacion.rebote': '0' }));
+  assert.deepEqual((await option('sin-rebote')).executable, []);
+  assert.match((await option('sin-rebote')).reasons.join(' '), /ubicacion.rebote/);
   put('karaoke-raro', entry('karaoke-raro', 'subtitulos', 'subtitulos-karaoke', { 'parametros.subtitulos.palabras': 'tres' }));
   put('karaoke-zoom', entry('karaoke-zoom', 'subtitulos', 'subtitulos-karaoke', { 'parametros.zoom.escala': '1,2' }));
 

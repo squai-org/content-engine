@@ -2557,9 +2557,9 @@ test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte',
   const mix = compositions[0].mix;
   assert.ok(mix);
   const track = ctx.store.getMusic(ctx.store.getItem(item.id)!.music_id!)!;
-  assert.ok(mix.music.endsWith(join(...track.file.split('/'))));
+  assert.ok(mix.music?.endsWith(join(...track.file.split('/'))));
   assert.deepEqual(mix.effects, [{ path: join(ctx.workspace.root, 'sonidos/efectos/pop.wav'), at: 0.5 }]);
-  assert.equal(mix.bedDb, -16.5);
+  assert.equal(mix.bed?.bedDb, -16.5);
 });
 
 test('anotación música cambia solo el tema y reutiliza la imagen de la versión', async () => {
@@ -2588,7 +2588,7 @@ test('anotación música cambia solo el tema y reutiliza la imagen de la versió
   assert.match(eventsOf(ctx, item.id, 'ajustes').join(' '), /Música: Otro/);
   assert.equal(compositions[1].picture, compositions[0].path);
   assert.notEqual(compositions[1].path, compositions[0].path);
-  assert.ok(compositions[1].mix?.music.endsWith('otro.mp3'));
+  assert.ok(compositions[1].mix?.music?.endsWith('otro.mp3'));
   assert.deepEqual(compositions[1].mix?.effects, compositions[0].mix?.effects);
 });
 

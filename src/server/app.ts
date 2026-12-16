@@ -7,6 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import { catalog, catalogExample } from './catalogo.ts';
+import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -50,7 +51,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, renderSample, sampleTemplate } from './rendering.ts';
+import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -256,6 +257,15 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
+  // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
+  app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
+  app.put('/api/profiles/:id/skills', async (c) => {
+    const profile = profileOf(c).id;
+    const preferences = parsePreferences(catalogOptions(ctx), await c.req.json().catch(() => null));
+    if (typeof preferences === 'string') return c.json({ error: preferences }, 400);
+    store.setSkillPreferences(profile, preferences);
+    return c.json(store.getSkillPreferences(profile));
+  });
   app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
@@ -296,10 +306,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
-  const enginesOf = (profile: unknown) => ({
-    ...ctx,
-    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
-  });
+  // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.
+  const enginesOf = (profile: unknown) => {
+    const id = existing(typeof profile === 'string' ? profile : SQUAI.id).id;
+    const files = workspace.profile(id);
+    return { ...ctx, workspace: files, videoSelection: () => profileSelection(ctx, id, 'reel') };
+  };
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
@@ -539,6 +551,22 @@ export function createApp(ctx: Context): Hono {
     const { music_id } = (await c.req.json()) as { music_id?: unknown };
     if (typeof music_id !== 'string') return c.json({ error: 'Falta el tema elegido.' }, 400);
     return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
+  });
+
+  // Una excepción de skills solo para esta pieza; `mode` null la devuelve a lo que hereda.
+  app.put('/api/items/:id/skills', async (c) => {
+    const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
+    return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
+  });
+
+  app.get('/api/items/:id/animation', (c) => {
+    const animation = store.getItem(c.req.param('id'))?.spec?.animation;
+    if (!animation || 'problem' in animation) return c.json({ error: 'No hay animación válida.' }, 404);
+    return c.json(previewAnimation(animation));
+  });
+  app.put('/api/items/:id/animation', async (c) => {
+    const { hash, accept } = ((await c.req.json()) ?? {}) as { hash?: unknown; accept?: unknown };
+    return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
   });
 
   app.post('/api/items/:id/sketch', async (c) =>

@@ -100,6 +100,7 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     approved_at: null,
     music_id: null,
     music_options: [],
+    skill_overrides: {},
     target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],

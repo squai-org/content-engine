@@ -21,6 +21,7 @@ import {
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
+  screenZone,
   type Slide,
   withTargetSeconds,
   annotationLabel,
@@ -61,9 +62,15 @@ import {
   recordsVideo,
   storyMaterial,
   takesVoice,
+  type SkillCategory,
+  skillFormat,
+  type SkillMode,
+  type SkillPreferences,
 } from './domain.ts';
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
+import * as seleccion from './seleccion.ts';
+import { animationAllowed, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { storyPhotoHtml } from './render.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
@@ -164,8 +171,12 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
+/** Si la pieza lleva música: es de video y su selección de skills no la deja fuera. */
+const withMusic = (ctx: Pick<Context, 'workspace' | 'store' | 'catalog' | 'capabilities'>, item: Item): boolean =>
+  carriesMusic(item) && seleccion.pieceSelection(ctx, item).on('musica');
+
 function requireMusic(ctx: Context, item: Item, action: PieceAction) {
-  if (!carriesMusic(item) || (action === 'produce' && preproducing(item))) return;
+  if (!withMusic(ctx, item) || (action === 'produce' && preproducing(item))) return;
   const id = (action === 'revise' && item.annotations.find(a => a.target === 'musica')?.text) || item.music_id;
   if (!id || !ctx.store.getMusic(id)) throw new LifecycleError('Elige la música de la pieza antes de producir.', 409);
 }
@@ -257,9 +268,14 @@ function approvedStage(item: Item): Status {
   return missingMaterial(item) ? 'esperando-material' : 'produciendo';
 }
 
-/** Deja la preproducción aprobada, con quién la aprobó en el historial y la etapa a la que pasa. */
+/**
+ * Deja la preproducción aprobada, con quién la aprobó en el historial y la etapa a la que pasa. Una pieza de video
+ * guarda en su plan la selección de skills tal como se aprobó: revisión, boceto y producción parten de ella.
+ */
 function markApproved(ctx: Context, item: Item, by: string, next?: Status): Item {
-  const approved = ctx.store.updateItem(item.id, { approved_at: ctx.now().toISOString() });
+  const skills = seleccion.resolvePiece(ctx, item);
+  const spec = skills && item.spec ? { ...item.spec, skills } : item.spec;
+  const approved = ctx.store.updateItem(item.id, { approved_at: ctx.now().toISOString(), spec });
   ctx.store.addEvent(item.id, 'aprobacion', `Preproducción aprobada por ${by}`);
   ctx.store.addEvent(item.id, 'estado', `preproduccion → ${next ?? approvedStage(approved)}`);
   return approved;
@@ -272,7 +288,21 @@ function approvable(ctx: Context, id: string): Item {
   if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; solo se aprueba en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
-  if (carriesMusic(item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
+  if (withMusic(ctx, item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
+  const choices = seleccion.resolvePiece(ctx, item);
+  const skills = seleccion.selectionProblems(choices);
+  if (skills.length) throw new LifecycleError(`Revisa las skills antes de aprobar. ${skills.join(' ')}`, 409);
+  const { animation } = item.spec;
+  if (animation) {
+    if ('problem' in animation) throw new LifecycleError(animation.problem + ' Vuelve a los componentes.', 409);
+    if (!animation.accepted) throw new LifecycleError('Acepta la animación o vuelve a los componentes antes de aprobar.', 409);
+    if (!animationAllowed(choices)) throw new LifecycleError('Las skills elegidas no permiten esta animación. Vuelve a los componentes.', 409);
+    try {
+      checkAnimation(animation, item.spec.guion?.beats ?? [], screenZone(ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO)));
+    } catch (error) {
+      throw new LifecycleError((error as Error).message, 409);
+    }
+  }
   const noTemplate = missingTemplate(ctx, item);
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   return item;
@@ -352,7 +382,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec, music_options: preproduction.music });
   saveCopies(ctx, item.id, preproduction.copies);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
-  const hook = preproductionRequired(saved)
+  const hook = preproductionRequired(saved) || saved.spec?.animation
     ? undefined
     : automations.onStatus(ctx.store, 'preproduccion').find((candidate) => candidate.action === 'produce');
   if (!hook) return saved;
@@ -371,6 +401,7 @@ function musicItem(ctx: Context, id: string): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!carriesMusic(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva música.`, 409);
+  if (!withMusic(ctx, item)) throw new LifecycleError('La música está desactivada en esta pieza: actívala en sus skills para elegir un tema.', 409);
   if (!canChooseMusic(item)) throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   return item;
@@ -396,6 +427,49 @@ export async function uploadMusic(ctx: Context, id: string, name: string, body: 
   const track = await sounds.addMusic(ctx, name, body);
   ctx.store.addEvent(id, 'musica', `Tema subido a la biblioteca: ${track.title}`);
   return ctx.store.updateItem(id, { music_options: [...item.music_options, track.id] });
+}
+
+/**
+ * La persona fija, desactiva o deja en automático una función solo para esta pieza, o la devuelve a lo que hereda
+ * (`mode` null). La excepción no cambia otras piezas ni las preferencias del perfil.
+ */
+export function chooseSkill(ctx: Context, id: string, category: unknown, mode: unknown): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!skillFormat(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva skills de video.`, 409);
+  if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; las skills se eligen en preproducción.`, 409);
+  if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
+  const problem = seleccion.modeProblem(seleccion.catalogOptions(ctx), category, mode);
+  if (problem) throw new LifecycleError(problem, 400);
+  const key = category as SkillCategory;
+  const { [key]: _previous, ...rest } = item.skill_overrides;
+  const overrides: SkillPreferences = mode === null ? rest : { ...rest, [key]: mode as SkillMode };
+  ctx.store.addEvent(id, 'skills', `${seleccion.describeMode(key, (mode ?? null) as SkillMode | null)} en la pieza`);
+  return ctx.store.updateItem(id, { skill_overrides: overrides });
+}
+
+/** La decisión nombra la propuesta vista. Un render fallido se puede reintentar sin ella con las mismas skills. */
+export function reviewAnimation(ctx: Context, id: string, hash: unknown, accept: unknown): Item {
+  const item = ctx.store.getItem(id);
+  if (!item?.spec?.animation) throw new LifecycleError('No hay animación propuesta.', 404);
+  const { animation, ...spec } = item.spec;
+  const retry = item.status === 'error' && ctx.store.latestJob(id)?.status === 'failed' && accept === false;
+  if (busy(ctx, id) || (item.status !== 'preproduccion' && !retry)) throw new LifecycleError('La animación no se puede cambiar ahora.', 409);
+  if (typeof accept !== 'boolean' || hash !== ('hash' in animation ? animation.hash : null)) {
+    throw new LifecycleError('La propuesta cambió. Revisa la animación actual.', 409);
+  }
+  if (accept) {
+    if ('problem' in animation) throw new LifecycleError(animation.problem, 409);
+    if (!animationAllowed(seleccion.resolvePiece(ctx, item))) throw new LifecycleError('Las skills elegidas no permiten esta animación.', 409);
+    ctx.store.addEvent(id, 'animacion', 'Animación aceptada · ' + animation.hash);
+    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: true } } });
+  }
+  ctx.store.addEvent(id, 'animacion', 'Animación descartada. Se usan solo los componentes.');
+  // Una versión anterior todavía conserva el artefacto de su MP4 hasta que se produzca el siguiente.
+  if (item.iteration && 'artifact' in animation) {
+    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: false } } });
+  }
+  return ctx.store.updateItem(id, { spec });
 }
 
 /** Lo que la persona corrige de la preproducción: el texto de las láminas, el guion del video o el texto de cada beat. */
@@ -566,13 +640,15 @@ export function allowed(item: Item, working = false): Allowed {
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
     as_is: item.status === 'preproduccion' && item.spec !== null && !working && publishesPhotoAsIs(item),
     music: canChooseMusic(item) && !working,
+    skills: item.status === 'preproduccion' && skillFormat(item) !== null && !working,
   };
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item: Item): ItemView {
+export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'catalog' | 'capabilities'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
-  const can = allowed(item, busy(ctx, item.id));
+  const all = allowed(item, busy(ctx, item.id));
+  const can = all.music && !withMusic(ctx, item) ? { ...all, music: false } : all;
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
@@ -580,6 +656,7 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item:
     missing_template: noTemplate,
     duration_range: durationRange(ctx, item),
     music_choices: musicChoices(ctx, item),
+    skills: seleccion.pieceSkills(ctx, item),
     owner: name(item.profile_id),
     active_channels: ctx.store.listPublications(item.id).map((publication) => {
       const channel = ctx.store.getChannel(publication.profile_id, publication.network);
@@ -1026,7 +1103,8 @@ export async function recordVersion(
     signal?.throwIfAborted();
     updated = ctx.store.updateItem(item.id, {
       cta_word: version.cta_word,
-      spec: version.spec,
+      // Las versiones nuevas parten de las skills aprobadas: nadie las vuelve a elegir.
+      spec: { ...version.spec, ...pick(item.spec, 'skills', 'skill_proposals') },
       ...(version.music_id !== undefined ? { music_id: version.music_id } : {}),
       assets,
       iteration,
@@ -1166,4 +1244,9 @@ export async function replaceBackdrop(ctx: Context, id: string, write: () => Pro
     tryQueueRun(ctx, 'revise', saved);
   }
   return ctx.store.getItem(id) as Item;
+}
+
+/** Solo las claves de `spec` que tiene, para llevarlas a la versión siguiente. */
+function pick<K extends keyof Spec>(spec: Spec | null, ...keys: K[]): Partial<Pick<Spec, K>> {
+  return Object.fromEntries(keys.filter((key) => spec?.[key] !== undefined).map((key) => [key, spec?.[key]])) as Partial<Pick<Spec, K>>;
 }

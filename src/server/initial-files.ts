@@ -11,6 +11,7 @@ import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { DURATION_VALUES } from './workspace-updates/120-duracion-por-formato.ts';
 import { GRAPHICS_VALUES, initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
 import { MOTION_VALUES, PERSONAJES } from './workspace-updates/136-motion-componentes.ts';
+import { motionControls } from './workspace-updates/139-paquete-squai.ts';
 import { MIX_VALUES } from './workspace-updates/133-diseno-sonoro.ts';
 import { withMusic } from './workspace-updates/123-musica-de-la-pieza.ts';
 import { PLACEMENT_VALUES } from './workspace-updates/132-ubicacion.ts';
@@ -56,7 +57,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
     [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
     [`${dir}/personajes.md`]: PERSONAJES,
-    [`${dir}/templates/componentes.html`]: initialComponents(id),
+    [`${dir}/templates/componentes.html`]: motionControls(initialComponents(id)),
     [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
 }

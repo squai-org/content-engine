@@ -29,7 +29,9 @@ import {
   type PublicationStatus,
   type PublishedLink,
   type ProfileIdentity,
+  type ProfileSkillPreferences,
   type RegenerationTarget,
+  type SkillPreferences,
   SQUAI,
   type Spec,
   type Status,
@@ -258,6 +260,7 @@ const ITEM_COLUMNS = [
   'target_seconds',
   'music_id',
   'music_options',
+  'skill_overrides',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -269,6 +272,7 @@ function toItem(row: Row): Item {
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
     music_options: JSON.parse(row.music_options as string) as string[],
+    skill_overrides: JSON.parse(row.skill_overrides as string) as SkillPreferences,
     voiceover: row.voiceover === 1,
   };
 }
@@ -402,6 +406,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
   // La voz en off del motion: los motion de antes quedan sin voz.
   addColumn(db, 'items', 'voiceover', 'INTEGER NOT NULL DEFAULT 0');
+  // Las excepciones de skills de la pieza: las piezas de antes heredan todo de su perfil.
+  addColumn(db, 'items', 'skill_overrides', "TEXT NOT NULL DEFAULT '{}'");
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -623,7 +629,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets' || column === 'annotations' || column === 'music_options') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations' || column === 'music_options' || column === 'skill_overrides') params.push(JSON.stringify(value));
         else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);
       }
@@ -1157,6 +1163,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlanning(profile: string, planning: Planning): void {
       setSetting(planningKey(profile), planning);
+    },
+
+    /** Las preferencias de skills de video del perfil; un perfil nuevo no tiene ninguna y todo queda en automático. */
+    getSkillPreferences(profile: string): ProfileSkillPreferences {
+      return { formats: {}, networks: {}, ...getSetting<Partial<ProfileSkillPreferences>>(`skills:${profile}`, {}) };
+    },
+
+    setSkillPreferences(profile: string, preferences: ProfileSkillPreferences): void {
+      setSetting(`skills:${profile}`, preferences);
     },
 
     /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
