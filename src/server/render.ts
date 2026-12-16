@@ -139,6 +139,10 @@ export function buildSlideHtml(
     image_position: slide.position ?? 'center',
     image: '',
   };
+  // Los campos propios que declara una plantilla visual: vacíos si la lámina no los trae, nunca el marcador.
+  for (const field of /<meta name="campos" content="([^"]*)"/.exec(template)?.[1].split(',') ?? []) {
+    if (!Object.hasOwn(values, field)) values[field] = rich(slide.fields?.[field] ?? '');
+  }
   for (const [key, value] of Object.entries(context)) values[key] = escapeHtml(value);
   return template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
 }
