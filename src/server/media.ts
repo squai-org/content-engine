@@ -38,7 +38,7 @@ const BACKDROP = `${FOOTAGE}-foto`;
 const VOICE = `${FOOTAGE}-voz`;
 const isJpeg = (head: Buffer) => head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
 /** Foto de fondo admitida: por extensión, su tipo y la firma que tienen los primeros bytes de ese formato. */
-const BACKDROP_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
+export const BACKDROP_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
   '.jpg': { mime: 'image/jpeg', matches: isJpeg },
   '.jpeg': { mime: 'image/jpeg', matches: isJpeg },
   '.png': { mime: 'image/png', matches: (head) => head.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])) },

@@ -12,6 +12,7 @@ import {
   type EditPlan,
   type Graphic,
   graphicTexts,
+  isResourceKey,
   type Range,
   type SafeZone,
   slug,
@@ -372,6 +373,13 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
   for (const icon of [...icons].filter(safeName)) {
     const line = read(`icons/${icon}.svg`)?.toString('utf8');
     if (!line) continue;
+    // Los dibujos propios conservan sus colores y formas. El sticker común extrae solo los trazados de línea.
+    if (isResourceKey(icon)) {
+      const original = svgUri(line);
+      assets[`icono/${icon}`] = original;
+      for (const accent of Object.keys(rules.accents)) assets[`sticker/${accent}/${icon}`] = original;
+      continue;
+    }
     assets[`icono/${icon}`] = svgUri(inked(line, rules.ink));
     for (const [accent, color] of Object.entries(rules.accents)) {
       assets[`sticker/${accent}/${icon}`] = svgUri(stickerSvg(line, color, { paper: rules.paper, ink: rules.ink, margin: rules.sticker.margin, offset: rules.sticker.offset }));
@@ -379,7 +387,7 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
   }
   for (const character of [...characters].filter(safeName)) {
     const svg = read(`peeps/${character}.svg`)?.toString('utf8');
-    if (svg) assets[`personaje/${character}`] = svgUri(inked(svg, rules.ink).replace(/#FFFFFF\b/gi, rules.paper));
+    if (svg) assets[`personaje/${character}`] = svgUri(isResourceKey(character) ? svg : inked(svg, rules.ink).replace(/#FFFFFF\b/gi, rules.paper));
   }
   const fonts = library.fonts
     .flatMap(({ family, file, weight }) => {

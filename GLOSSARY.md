@@ -93,6 +93,12 @@ _Avoid_: imagen de fondo, fondo, background
 Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. La analítica sale del Instagram de Squai.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
+**Recurso visual**:
+Fuente, logo, imagen, SVG, icono o ilustración de un perfil. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
+
+**Paquete de recursos**:
+Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
+
 **Perfil dueño**:
 El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
 _Avoid_: dueño de la cuenta, autor
