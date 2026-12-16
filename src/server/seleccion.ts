@@ -295,13 +295,15 @@ export function skillsBrief(choices: readonly SkillChoice[]): string {
 /**
  * Lo que el motor usa de la selección de una pieza: qué funciones lleva y con qué valores. Una función va si su
  * selección tiene una opción; sus parámetros mandan sobre el sistema de video del perfil. Si no hay selección (una
- * pieza que no es de video o un contexto sin catálogo, como el set de regresión) van todas, con los valores del perfil.
+ * pieza que no es de video o un contexto sin catálogo, como el set de regresión) van todas menos la cámara, con los
+ * valores del perfil.
  */
 export type VideoSelection = { on(category: SkillCategory): boolean; values: Values };
 
 export function selectionOf(choices: readonly SkillChoice[] | null, profile: Values): VideoSelection {
   if (!choices) return {
-    on: () => true,
+    // El flujo anterior al catálogo no tenía cámara: el video queda con su encuadre.
+    on: (category) => category !== 'camara',
     values: withParameters(SISTEMA_DE_VIDEO, profile, { 'graficos.minimos': '1', 'graficos.cierre.logo': 'sí' }, 'video anterior'),
   };
   const active = choices.filter((choice): choice is SkillChoice & { option: string } => Boolean(choice.option) && !choice.problem);

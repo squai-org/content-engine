@@ -129,6 +129,9 @@ import {
   unrequestedSlideChanges,
   type Usage,
   withRegenerated,
+  CAMERA_TRANSITIONS,
+  type CameraMove,
+  type Point,
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import {
@@ -149,6 +152,7 @@ import {
 import * as learnings from './learnings.ts';
 import { automaticMenu, catalogOptions, pieceChoices, pieceSelection, resolvePiece, skillsBrief, validProposals, type VideoSelection } from './seleccion.ts';
 import { animationAllowed, animationBrief, animationSchema, prepareAnimation } from './animacion.ts';
+import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblems, framingAt, peakInstants, timedCamera } from './camara.ts';
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
@@ -394,12 +398,40 @@ const EDIT_PROPERTIES = {
   },
 };
 const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'graphics'];
+const CAMERA_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    properties: {
+      from: INDEX,
+      to: INDEX,
+      focus: {
+        anyOf: [
+          { type: 'string', enum: ['rostro'] },
+          { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false },
+        ],
+      },
+      scale: { type: 'number' },
+      transition: { type: 'string', enum: [...CAMERA_TRANSITIONS] },
+    },
+    required: ['from', 'to', 'focus', 'scale', 'transition'],
+    additionalProperties: false,
+  },
+};
 
-/** El plan del reel grabado: copy, corte, subtítulos y los gráficos con los tipos y campos de la biblioteca de componentes. */
-const editSchema = ({ library, rules }: Pick<FootagePlanning, 'library' | 'rules'>, revising: boolean) => ({
+/**
+ * El plan del reel grabado: copy, corte, subtítulos, los gráficos con los tipos y campos de la biblioteca de componentes
+ * y, si la pieza lleva cámara, sus acercamientos. Sin cámara el plan no los tiene: el video conserva su encuadre.
+ */
+const editSchema = ({ library, rules, camera }: Pick<FootagePlanning, 'library' | 'rules' | 'camera'>, revising: boolean) => ({
   type: 'object',
-  properties: { ...EDIT_PROPERTIES, graphics: graphicsSchema(library, rules), ...(revising ? LEARNING_PROPERTIES : {}) },
-  required: [...EDIT_REQUIRED, ...(revising ? ['learning', 'learning_scope'] : [])],
+  properties: {
+    ...EDIT_PROPERTIES,
+    graphics: graphicsSchema(library, rules),
+    ...(camera ? { camera: CAMERA_SCHEMA } : {}),
+    ...(revising ? LEARNING_PROPERTIES : {}),
+  },
+  required: [...EDIT_REQUIRED, ...(camera ? ['camera'] : []), ...(revising ? ['learning', 'learning_scope'] : [])],
   additionalProperties: false,
 });
 
@@ -868,6 +900,8 @@ type FootagePlanning = {
   captions: CaptionRules | null;
   catalog: ReturnType<ProfileFiles['videoCatalog']>;
   characters: CharacterRules;
+  /** Hasta cuánto y cómo se acerca la cámara; null si la pieza no lleva cámara o no tiene video que acercar (motion). */
+  camera: CameraRules | null;
   selection: VideoSelection;
 };
 
@@ -890,9 +924,21 @@ function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.
     catalog: profile.videoCatalog(),
     // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
     characters: on('graficos') ? rotation(item, ctx.store?.listItems?.() ?? [], values) : { height: null, recent: [], window: 0 },
+    camera: on('camara') && item.format !== 'motion' ? cameraRules(values) : null,
     selection,
   };
 }
+
+/** Lo que se le dice al productor de la cámara: cómo pedir acercamientos sobre el video grabado. */
+const cameraBrief = (camera: CameraRules | null) =>
+  !camera ? '' : [
+    'Zoom de cámara: en `camera`, los acercamientos sobre el video grabado según la skill de cámara elegida. Los gráficos y los subtítulos no se acercan: quedan encima, en su lugar.',
+    '- `from` y `to`: índices de palabra de la transcripción, como en los gráficos. Los acercamientos no se superponen.',
+    `- \`focus\`: «rostro» para la cara de quien habla en ese momento, o un punto {x, y} del lienzo ${CANVAS.width}×${CANVAS.height} que queda fijo.`,
+    `- \`scale\`: más de 1 y hasta ${camera.maxScale}.`,
+    `- \`transition\`: suave entra y sale en ${camera.ramp} s; puntual salta al encuadre y vuelve de golpe.`,
+    '- Un acercamiento que saque la cara de la zona segura, de los botones o de los subtítulos se omite. Deja la lista vacía si la idea no pide énfasis.',
+  ].join('\n');
 
 /** Lo que se le dice al productor de los efectos: los de la biblioteca, o que la pieza va sin ellos. */
 const effectsBrief = ({ sound, effects }: Pick<FootagePlanning, 'sound' | 'effects'>, motion = false) =>
@@ -900,11 +946,13 @@ const effectsBrief = ({ sound, effects }: Pick<FootagePlanning, 'sound' | 'effec
     : effects.length ? `${motion ? 'Elige efectos sfx' : 'Efectos sonoros de la biblioteca para sfx'}: ${effects.join(', ')}` : 'Sin efectos disponibles: omite sfx.';
 
 const planningBrief = (planning: FootagePlanning) =>
-  [graphicsBrief(planning.library, planning.rules, planning.catalog), charactersBrief(planning.characters), effectsBrief(planning)].filter(Boolean).join('\n');
+  [graphicsBrief(planning.library, planning.rules, planning.catalog), charactersBrief(planning.characters), effectsBrief(planning), cameraBrief(planning.camera)]
+    .filter(Boolean).join('\n');
 
-/** Lo que se planifica del reel grabado según lo que lleva: siempre el corte; los subtítulos y los gráficos, si van. */
-const editParts = ({ captions, rules }: FootagePlanning) =>
-  ['el corte', captions ? 'los subtítulos' : '', rules ? 'el plan de gráficos' : ''].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1');
+/** Lo que se planifica del reel grabado según lo que lleva: siempre el corte; los subtítulos, los gráficos y la cámara, si van. */
+const editParts = ({ captions, rules, camera }: FootagePlanning) =>
+  ['el corte', captions ? 'los subtítulos' : '', rules ? 'el plan de gráficos' : '', camera ? 'los acercamientos de cámara' : '']
+    .filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1');
 
 function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[], planning: FootagePlanning): string {
   return [
@@ -939,7 +987,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
-    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}) }, null, 2)}`,
+    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}), ...(item.spec?.edit?.camera?.length ? { camera: item.spec.edit.camera } : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
     planningBrief(planning),
@@ -1335,6 +1383,7 @@ function editProblems(
       said,
     }),
     ...characterViolations(filled, planning.characters),
+    ...cameraViolations(output.camera, planning.camera, transcript.words.length),
     ...(requiresWord && planning.rules ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
     ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
   ];
@@ -1597,6 +1646,7 @@ function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): Ed
     trim: previous.trim,
     fixes: previous.fixes,
     graphics,
+    ...(previous.camera ? { camera: previous.camera } : {}),
     script: item.spec?.script ?? output.script,
     cta_word: item.cta_word || output.cta_word,
   };
@@ -1646,6 +1696,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
       catalog: planning.catalog, words: transcript.words.length, said: saidIn(item, transcript),
     });
     problems.push(...ctaViolations(timedGraphics(transcript, approved, library), item.cta_word, rules?.ctaSeconds ?? null));
+    problems.push(...cameraViolations(approved.camera ?? [], planning.camera, transcript.words.length));
     if (problems.length) throw new FinalError(`El plan aprobado ya no es válido: ${problems.join(' ')}`);
   }
   const previous = item.spec?.edit;
@@ -1656,7 +1707,8 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     const graphics = next.graphics.map((graphic, index) => changed.has(index + 1) ? graphic : previous.graphics[index]);
     return { ...next, graphics };
   };
-  const placement = await placeTexts(run, item, video, transcript, normalizePlan(output, transcript), planning);
+  const framed = await frameCamera(run, item, video, transcript, normalizePlan(output, transcript), planning);
+  const placement = await placeTexts(run, item, video, transcript, framed, planning);
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
   const read = (path: string) => owner(ctx, item).videoAsset(path);
@@ -1688,6 +1740,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
         ...buildEdit(transcript, plan, captions),
         start: plan.trim.start,
         graphics: graphicsData(library, rules, zone, elements, read),
+        camera: planning.camera ? timedCamera(transcript, plan, planning.camera) : [],
         path: mediaFolder(ctx.config).path(video),
       },
     };
@@ -1778,6 +1831,52 @@ function boxRules(item: Item, { safe, captions, buttons, ctaY, bounce, float }: 
   ].filter(Boolean);
 }
 
+/**
+ * El encuadre de los acercamientos: mira el video original donde cada uno llega a su escala, resuelve el foco
+ * `rostro` en la cara más grande y omite, con aviso, los que no encuentran cara o sacan una de la zona segura, de los
+ * botones o de los subtítulos. Los que quedan llevan su foco en px. Si el paso falla, el video conserva su encuadre.
+ */
+async function frameCamera(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { camera, zone }: FootagePlanning): Promise<EditPlan> {
+  const { ctx } = run;
+  const moves = plan.camera ?? [];
+  if (!camera || !moves.length) return { ...plan, camera: [] };
+  const center = { x: CANVAS.width / 2, y: CANVAS.height / 2 };
+  // Cada acercamiento en segundos (con un foco provisorio si es al rostro); fuera del corte no se aplica.
+  const timed = moves.map((move) => timedCamera(transcript, { ...plan, camera: [{ ...move, focus: move.focus === 'rostro' ? center : move.focus }] }, camera)[0]);
+  const instants = timed.flatMap((move, index) => (move ? peakInstants(move).map((at) => ({ element: `camara-${index + 1}`, at: Math.round((plan.trim.start + at) * 100) / 100 })) : []));
+  if (!instants.length) return { ...plan, camera: [] };
+  const folder = join(ctx.config.dataDir, 'cache', 'camara', randomUUID());
+  try {
+    const frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), instants, folder, zone, run.signal);
+    const omitted: string[] = [];
+    const kept = moves.flatMap((move, index): CameraMove[] => {
+      if (!timed[index]) return [];
+      const seen = frames.filter((frame) => frame.element === `camara-${index + 1}`);
+      const focus = move.focus === 'rostro' ? faceFocus(seen[0]?.faces ?? []) : move.focus;
+      const problems = !focus ? ['no se ve un rostro al que acercarse'] : [...new Set(seen.flatMap((frame) => faceProblems(frame.faces, { scale: move.scale, ...focus }, zone)))];
+      if (problems.length) {
+        omitted.push(`acercamiento ${index + 1} (${problems.join('; ')})`);
+        return [];
+      }
+      return [{ ...move, focus: focus as Point }];
+    });
+    if (omitted.length) pending(run, item, 'Acercamientos omitidos', enumerated(omitted), '; el video conserva su encuadre en esos tramos');
+    const detail = kept.map((move) => `${move.scale}× ${move.transition} hacia (${(move.focus as Point).x}, ${(move.focus as Point).y}), palabras ${move.from}–${move.to}`).join('; ');
+    if (kept.length) {
+      log(run, 'step', 'Encuadre', detail);
+      ctx.store.addEvent(item.id, 'camara', `${kept.length} acercamiento(s): ${detail}.`);
+    }
+    return { ...plan, camera: kept };
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    ctx.log.error('camara.error', `No se comprobó el encuadre: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    pending(run, item, 'Acercamientos omitidos', 'falló la comprobación del encuadre', '; el video conserva su encuadre original');
+    return { ...plan, camera: [] };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 /** El plan ubicado, sus textos, los frames del material que miró el paso de ubicación (con sus caras) y la zona con que se valida. */
 type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]; zone: VideoZone };
 
@@ -1827,7 +1926,7 @@ function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan)
  * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
  * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
  */
-async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules, zone }: FootagePlanning): Promise<PlacedPlan> {
+async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules, zone, camera }: FootagePlanning): Promise<PlacedPlan> {
   const { ctx } = run;
   const elements = !rules ? [] : placeables(transcript, plan, graphic => {
     const { box, sticker, fields } = library.kinds[graphic.kind];
@@ -1845,7 +1944,10 @@ async function placeTexts(run: Run, item: Item, video: string, transcript: Trans
   };
   try {
     log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
-    frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), placementInstants(elements), folder, zone, run.signal);
+    // Los textos se ubican sobre el encuadre que tendrá el render en cada instante, con sus caras ahí.
+    const moves = camera ? timedCamera(transcript, plan, camera) : [];
+    const instants = placementInstants(elements).map((instant) => (moves.length ? { ...instant, framing: framingAt(moves, instant.at - plan.trim.start) } : instant));
+    frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), instants, folder, zone, run.signal);
     const { answers, problems } = await askChecked<Placement>(run, {
       prompt: placementPrompt(ctx, run.job.agent, item, elements, frames, zone),
       schema: PLACEMENT_SCHEMA,

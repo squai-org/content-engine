@@ -99,6 +99,7 @@ test('el catálogo trae una tarjeta por categoría y su ejemplo local, sin llama
 test('una entrada separa instrucciones de capacidades; la incompatible dice por qué y no se ofrece', async () => {
   const { put, option, list } = await harness();
   put('zoom-suave', entry('zoom-suave', 'camara', 'zoom-de-camara'), 'Acerca la cámara al rostro en cada énfasis.');
+  put('corte-swipe', entry('corte-swipe', 'transiciones', 'transicion-swipe'), 'Cambia de plano con un barrido.');
   put('karaoke', entry('karaoke', 'subtitulos', 'subtitulos-karaoke', { formatos: 'reel, motion', 'parametros.subtitulos.palabras': '3' }));
   put('sin-rebote', entry('sin-rebote', 'graficos', 'graficos-de-biblioteca', { 'parametros.ubicacion.rebote': '0' }));
   assert.deepEqual((await option('sin-rebote')).executable, []);
@@ -106,15 +107,20 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
   put('karaoke-raro', entry('karaoke-raro', 'subtitulos', 'subtitulos-karaoke', { 'parametros.subtitulos.palabras': 'tres' }));
   put('karaoke-zoom', entry('karaoke-zoom', 'subtitulos', 'subtitulos-karaoke', { 'parametros.zoom.escala': '1,2' }));
 
+  const swipe = await option('corte-swipe');
+  assert.equal(swipe.instructions, 'Cambia de plano con un barrido.');
+  assert.deepEqual(swipe.capabilities, ['transicion-swipe']);
+  assert.deepEqual(swipe.executable, []);
+  assert.deepEqual(swipe.reasons, [
+    'En reel: el motor no tiene la capacidad transicion-swipe.',
+    'En motion: el motor no tiene la capacidad transicion-swipe.',
+    'En story: el motor no tiene la capacidad transicion-swipe.',
+  ]);
+  // El zoom acerca el video grabado: en motion no hay video y escalar la composición recortaría lo protegido.
   const zoom = await option('zoom-suave');
   assert.equal(zoom.instructions, 'Acerca la cámara al rostro en cada énfasis.');
-  assert.deepEqual(zoom.capabilities, ['zoom-de-camara']);
-  assert.deepEqual(zoom.executable, []);
-  assert.deepEqual(zoom.reasons, [
-    'En reel: el motor no tiene la capacidad zoom-de-camara.',
-    'En motion: el motor no tiene la capacidad zoom-de-camara.',
-    'En story: el motor no tiene la capacidad zoom-de-camara.',
-  ]);
+  assert.deepEqual(zoom.executable, ['reel', 'story']);
+  assert.deepEqual(zoom.reasons, ['En motion: zoom-de-camara solo está para reel, story.']);
 
   const karaoke = await option('karaoke');
   assert.deepEqual(karaoke.parameters, { 'subtitulos.palabras': '3' });
@@ -131,8 +137,8 @@ test('una entrada separa instrucciones de capacidades; la incompatible dice por 
   assert.deepEqual(choiceProblems(options, 'motion', ['karaoke']), [
     'karaoke no se ejecuta en motion. En motion: subtitulos-karaoke solo está para reel, story.',
   ]);
-  assert.deepEqual(choiceProblems(options, 'reel', ['zoom-suave', 'sin-entrada']), [
-    'zoom-suave no se ejecuta en reel. En reel: el motor no tiene la capacidad zoom-de-camara.',
+  assert.deepEqual(choiceProblems(options, 'reel', ['corte-swipe', 'sin-entrada']), [
+    'corte-swipe no se ejecuta en reel. En reel: el motor no tiene la capacidad transicion-swipe.',
     'sin-entrada no está en el catálogo.',
   ]);
 });

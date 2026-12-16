@@ -1,5 +1,6 @@
 import { readFileSync, rmSync } from 'node:fs';
-import { type Beat, buildEdit, type Word, captionRules, type CustomAnimation, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema, screenZone, videoZone } from './domain.ts';
+import { cameraRules, timedCamera } from './camara.ts';
+import { type Beat, buildEdit, CANVAS, type Word, captionRules, type TimedCameraMove, type CustomAnimation, type Edit, type EditPlan, SISTEMA_DE_VIDEO, type Slide, type Values, type ValueSchema, screenZone, videoZone } from './domain.ts';
 import { type AssetReader, componentLibrary, type GraphicsData, graphicsData, graphicsRules, timedGraphics } from './graficos.ts';
 import { type Files, readBackdrop } from './media.ts';
 import { assembleCharacters } from './peeps.ts';
@@ -30,9 +31,9 @@ export type Template = TemplateInfo & { html: string };
 
 /**
  * Un video grabado ya planificado: sus subtítulos (`edit`), dónde empieza, sus gráficos listos para la biblioteca
- * de componentes y, al producir, su archivo.
+ * de componentes, los acercamientos de la cámara y, al producir, su archivo.
  */
-export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; path?: string };
+export type Footage = { duration: number; edit: Edit; start: number; graphics: GraphicsData; camera?: TimedCameraMove[]; path?: string };
 /**
  * Un motion: los beats de su guion, la composición del animador y la palabra de CTA del cierre. Un motion con
  * voz en off lleva su archivo y sus palabras: la música baja bajo ellas y no hay subtítulos.
@@ -90,10 +91,10 @@ function plan(engines: Engines, template: Template, content: Content, images: st
         ...(content.voice ? { voice: content.voice.path } : {}),
       };
     }
-    const { duration, edit, start, path, graphics } = content.footage;
+    const { duration, edit, start, path, graphics, camera } = content.footage;
     return {
       engine: 'hyperframes',
-      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit, plan: graphics },
+      data: { service: content.service, duration, beats: [], footage: { src: '', start }, edit, plan: graphics, ...(camera?.length ? { camera } : {}) },
       footage: path,
     };
   }
@@ -118,7 +119,8 @@ function summary(template: Template, content: Content, planned: Plan): [string, 
   const { edit } = content.footage;
   return [
     'Renderizando video',
-    `${seconds} s · ${edit.captions.length} subtítulos · ${content.footage.graphics.elements.length} gráficos · ${template.name}`,
+    [`${seconds} s`, `${edit.captions.length} subtítulos`, `${content.footage.graphics.elements.length} gráficos`,
+      content.footage.camera?.length ? `${content.footage.camera.length} acercamientos` : '', template.name].filter(Boolean).join(' · '),
   ];
 }
 
@@ -246,7 +248,11 @@ function sampleFootage(engines: Engines, template: Template, service: string): F
   const zone = videoZone(values, { subtitulos, graficos });
   const rules = graficos ? graphicsRules(values, service, zone) : null;
   const graphics = graphicsData(library, rules, zone, timedGraphics(transcript, plan, library), engines.workspace.videoAsset);
-  return { ...buildEdit(transcript, plan, subtitulos ? captionRules(values) : null), start: 0, graphics };
+  // Con cámara, la muestra se acerca de a poco al centro de la frase del medio, como lo haría un reel.
+  const camera = selection?.on('camara')
+    ? timedCamera(transcript, { ...plan, camera: [{ from: 8, to: 15, focus: { x: CANVAS.width / 2, y: 760 }, scale: cameraRules(values).maxScale, transition: 'suave' }] }, cameraRules(values))
+    : [];
+  return { ...buildEdit(transcript, plan, subtitulos ? captionRules(values) : null), start: 0, graphics, camera };
 }
 
 const SAMPLE_SLIDES: Slide[] = [

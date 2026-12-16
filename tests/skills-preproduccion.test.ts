@@ -44,7 +44,7 @@ const ENTRIES: Record<string, Fields> = {
   bloques: entry('bloques', 'subtitulos', 'subtitulos-karaoke', { formatos: 'reel, story' }),
   cifras: entry('cifras', 'graficos', 'graficos-de-biblioteca'),
   'cama-suave': entry('cama-suave', 'musica', 'musica-de-fondo', { 'parametros.mezcla.cama-db': '-20' }),
-  'zoom-suave': entry('zoom-suave', 'camara', 'zoom-de-camara'),
+  'zoom-suave': entry('zoom-suave', 'camara', 'zoom-3d'),
 };
 
 function putEntry(ctx: Context, folder: string, fields: Fields, instructions = `Instrucciones de ${fields.name}.`) {
@@ -188,7 +188,7 @@ test('automático solo toma opciones ejecutables; fijo conserva la elegida; una 
 
   const incompatible = resolve({ piece: { camara: 'fijo:zoom-suave' } });
   assert.equal(incompatible.camara.option, 'zoom-suave');
-  assert.match(incompatible.camara.problem ?? '', /zoom-suave no se ejecuta en reel.*zoom-de-camara/);
+  assert.match(incompatible.camara.problem ?? '', /zoom-suave no se ejecuta en reel.*zoom-3d/);
   assert.match(resolve({ piece: { subtitulos: 'fijo:karaoke' } }, CHOSEN, 'motion').subtitulos.problem ?? '', /karaoke no se ejecuta en motion/);
 });
 
