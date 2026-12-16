@@ -38,6 +38,8 @@ import {
   type TemplateDocument,
   type TemplateChat,
   type TemplateTurn,
+  type SkillDraft,
+  type SkillTurn,
   type TurnStatus,
   type TemplateOrigin,
   type VisualTemplateDraft,
@@ -244,6 +246,36 @@ CREATE TABLE IF NOT EXISTS visual_template_turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS visual_template_turns_chat ON visual_template_turns (chat_id);
+CREATE TABLE IF NOT EXISTS skill_drafts (
+  skill TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  restored_from INTEGER,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS skill_chats (
+  id TEXT PRIMARY KEY,
+  skill TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS skill_chats_skill ON skill_chats (skill);
+CREATE TABLE IF NOT EXISTS skill_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL REFERENCES skill_chats(id),
+  request TEXT NOT NULL,
+  reference TEXT,
+  revision INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  reply TEXT NOT NULL DEFAULT '',
+  proposal TEXT,
+  error TEXT,
+  progress TEXT NOT NULL DEFAULT '',
+  cost_usd REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS skill_turns_chat ON skill_turns (chat_id);
 `;
 
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
@@ -1388,6 +1420,83 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     addTemplateTurnCost(id: number, usd: number): void {
       db.prepare('UPDATE visual_template_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
+    },
+
+    getSkillDraft(skill: string): SkillDraft | null {
+      const row = db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row | undefined;
+      return row ? ({ ...row } as unknown as SkillDraft) : null;
+    },
+
+    /**
+     * Guarda el texto del borrador si sigue en la revisión `from` (null: no hay borrador). Devuelve el borrador
+     * nuevo, o null si otro cambio llegó antes.
+     */
+    saveSkillDraft(skill: string, text: string, from: number | null, restoredFrom: number | null = null): SkillDraft | null {
+      const at = now();
+      const { changes } = from === null
+        ? db.prepare('INSERT OR IGNORE INTO skill_drafts (skill, text, revision, restored_from, updated_at) VALUES (?, ?, 1, ?, ?)').run(skill, text, restoredFrom, at)
+        : db.prepare('UPDATE skill_drafts SET text = ?, revision = revision + 1, restored_from = ?, updated_at = ? WHERE skill = ? AND revision = ?')
+          .run(text, restoredFrom, at, skill, from);
+      return changes ? ({ ...(db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row) } as unknown as SkillDraft) : null;
+    },
+
+    deleteSkillDraft(skill: string): void {
+      db.prepare('DELETE FROM skill_drafts WHERE skill = ?').run(skill);
+    },
+
+    /** Las conversaciones de la skill, la más reciente primero, con su primer pedido como título. */
+    listSkillChats(skill: string, id: string | null = null): TemplateChat[] {
+      return db
+        .prepare(
+          `SELECT c.id, c.created_at, c.updated_at,
+             coalesce((SELECT request FROM skill_turns WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
+           FROM skill_chats c WHERE c.skill = ? AND (? IS NULL OR c.id = ?) ORDER BY c.updated_at DESC, c.rowid DESC`,
+        )
+        .all(skill, id, id).map((row) => ({ ...row })) as TemplateChat[];
+    },
+
+    createSkillChat(skill: string): TemplateChat {
+      const id = randomUUID();
+      const at = now();
+      db.prepare('INSERT INTO skill_chats (id, skill, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, skill, at, at);
+      return { id, title: '', created_at: at, updated_at: at };
+    },
+
+    listSkillTurns(chat: string): SkillTurn[] {
+      return (db.prepare('SELECT * FROM skill_turns WHERE chat_id = ? ORDER BY id').all(chat) as Row[]).map((row) => ({ ...row }) as unknown as SkillTurn);
+    },
+
+    /** El turno `id` si es de una conversación de esa skill. */
+    getSkillTurn(skill: string, id: number): SkillTurn | null {
+      const row = db
+        .prepare('SELECT t.* FROM skill_turns t JOIN skill_chats c ON c.id = t.chat_id WHERE t.id = ? AND c.skill = ?')
+        .get(id, skill) as Row | undefined;
+      return row ? ({ ...row } as unknown as SkillTurn) : null;
+    },
+
+    addSkillTurn(chat: string, request: string, revision: number, reference: string | null): SkillTurn {
+      const at = now();
+      const { lastInsertRowid } = db
+        .prepare('INSERT INTO skill_turns (chat_id, request, reference, revision, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(chat, request, reference, revision, 'running', at);
+      db.prepare('UPDATE skill_chats SET updated_at = ? WHERE id = ?').run(at, chat);
+      return { ...(db.prepare('SELECT * FROM skill_turns WHERE id = ?').get(lastInsertRowid) as Row) } as unknown as SkillTurn;
+    },
+
+    /** Cambia el turno si sigue en `from`, como los de la plantilla: cancelar y responder no se pisan. */
+    updateSkillTurn(id: number, from: TurnStatus, changes: Partial<Pick<SkillTurn, 'status' | 'reply' | 'proposal' | 'error' | 'progress'>>): boolean {
+      const values: Row = { ...changes };
+      if (changes.status && changes.status !== 'running') values.finished_at = now();
+      const columns = Object.keys(values);
+      if (!columns.length) return false;
+      const { changes: count } = db
+        .prepare(`UPDATE skill_turns SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
+        .run(...(Object.values(values) as (string | number | null)[]), id, from);
+      return count > 0;
+    },
+
+    addSkillTurnCost(id: number, usd: number): void {
+      db.prepare('UPDATE skill_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
     },
 
     close(): void {

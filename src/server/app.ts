@@ -51,6 +51,7 @@ import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import * as templateChat from './template-chat.ts';
+import * as skills from './skill-editor.ts';
 import * as visualTemplates from './visual-templates.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
@@ -718,6 +719,29 @@ export function createApp(ctx: Context): Hono {
       'Content-Type': TYPES[extname(example.name).toLowerCase()],
       'X-Content-Type-Options': 'nosniff',
     });
+  });
+
+  // La sección Skills: borrador, activación, referencias y su propio chat Claude (ADR 0004).
+  const skill = (c: { req: { param: (name: 'skill') => string } }) => c.req.param('skill');
+  app.get('/api/skills/:skill', (c) => c.json(skills.state(ctx, skill(c))));
+  app.post('/api/skills/:skill/borrador', (c) => c.json(skills.startDraft(ctx, skill(c)), 201));
+  app.put('/api/skills/:skill/borrador', async (c) => c.json(skills.edit(ctx, skill(c), await c.req.json())));
+  app.delete('/api/skills/:skill/borrador', (c) => c.json(skills.discardDraft(ctx, skill(c))));
+  app.post('/api/skills/:skill/restaurar', async (c) => c.json(skills.restore(ctx, skill(c), await c.req.json())));
+  app.post('/api/skills/:skill/activar', async (c) => c.json(skills.activate(ctx, skill(c), await c.req.json())));
+  app.post('/api/skills/:skill/referencias', bodyLimit({
+    maxSize: 200 * 1024 * 1024,
+    onError: (c) => c.json({ error: 'La referencia supera los 200 MB.' }, 413),
+  }), async (c) => c.json({ name: skills.addReference(ctx, skill(c), c.req.query('name') ?? '', new Uint8Array(await c.req.arrayBuffer())) }, 201));
+  app.get('/api/skills/:skill/chats', (c) => c.json(skills.chats(ctx, skill(c))));
+  app.post('/api/skills/:skill/chats', (c) => c.json(skills.startChat(ctx, skill(c)), 201));
+  app.get('/api/skills/:skill/chats/:chat', (c) => c.json(skills.conversation(ctx, skill(c), c.req.param('chat'))));
+  app.post('/api/skills/:skill/chats/:chat/turns', async (c) => c.json(skills.ask(ctx, skill(c), c.req.param('chat'), await c.req.json()), 202));
+  app.post('/api/skills/:skill/turns/:turn/cancel', (c) => c.json(skills.cancel(ctx, skill(c), c.req.param('turn'))));
+  app.post('/api/skills/:skill/turns/:turn/discard', (c) => c.json(skills.discard(ctx, skill(c), c.req.param('turn'))));
+  app.post('/api/skills/:skill/turns/:turn/apply', async (c) => {
+    const body = await c.req.json();
+    return c.json(skills.apply(ctx, skill(c), c.req.param('turn'), body.revision));
   });
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));

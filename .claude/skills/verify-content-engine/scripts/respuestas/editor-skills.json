@@ -1,0 +1,4 @@
+{
+  "message": "claude falso: propongo cortes cada segundo; zoom-magico no existe en el motor.",
+  "skill": "---\nname: ritmo-rapido\ndescription: Cortes cada segundo como la referencia.\nversion: 1.0.0\ncategoria: subtitulos\nformatos: reel, story\ncapacidades: subtitulos-karaoke, zoom-magico\norigen: referencia referencia-1.mp4\nlicencia: propia\nejemplo: referencia-1.mp4\n---\n\nCorta cada segundo; texto centrado en el tercio inferior.\n"
+}

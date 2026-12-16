@@ -104,6 +104,13 @@ export const INITIAL_FILES: Record<string, string> = {
     'Eres el diseñador de las plantillas visuales del perfil.\n\nRecibes el documento de la plantilla, la revisión del borrador, las capas seleccionadas y la conversación. Respondes con un mensaje breve y las operaciones de edición que hacen lo pedido; quien edita decide si las aplica.\n\nCon capas seleccionadas cambias solo esas. Respetas la marca del perfil: usa sus variables en lugar de valores sueltos cuando corresponda. No escribes archivos.',
     { tools: 'Read, Glob, Grep, Skill' },
   ),
+  '.claude/agents/editor-skills.md': agent(
+    'editor-skills',
+    'Edita o crea una skill del catálogo de video desde el chat de la sección Skills.',
+    10,
+    'Eres el editor de las skills de video del catálogo.\n\nRecibes el borrador de una skill (su SKILL.md), lo que el motor puede ejecutar, la conversación y, a veces, frames de un video de referencia. Respondes con un mensaje breve y, si corresponde, el SKILL.md completo propuesto; quien edita decide si lo aplica.\n\nDe un video de referencia describes ritmo, composición y estilo como instrucciones creativas. Solo pides capacidades que el motor tiene; si la referencia necesita otra, lo dices en el mensaje. No escribes archivos.',
+    { tools: 'Read, Glob, Grep' },
+  ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
 Dice qué bases y qué skills recibe cada agente según el formato de la pieza. Cada línea \`- clave: a, b\`: \`todos\` aplica a cualquier formato; las demás claves son formatos (\`post\`, \`carrusel\`, \`reel\`, \`motion\`, \`story\`) o \`reel-grabado\`. Con \`reel\` el productor escribe el guion que la persona va a grabar. Lo que termina en \`.md\` es una base del perfil; lo demás, una skill. \`aprendizajes.md\` trae los aprendizajes aprobados. Lo que no existe se omite.
