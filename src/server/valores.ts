@@ -24,7 +24,7 @@ const toNumber = (raw: string) => Number(raw.replace(',', '.'));
 const items = (raw: string) => raw.split(',').map((item) => item.trim());
 
 /** El valor de `raw` según su tipo, o el motivo por el que no es de ese tipo. */
-function parseValue(type: ValueType, raw: string): { value: unknown } | { problem: string } {
+export function parseValue(type: ValueType, raw: string): { value: unknown } | { problem: string } {
   switch (type) {
     case 'numero':
       return NUMBER.test(raw) ? { value: toNumber(raw) } : { problem: 'es un número, como 1,5' };
@@ -55,7 +55,8 @@ function parseValue(type: ValueType, raw: string): { value: unknown } | { proble
   }
 }
 
-function typeOf(schema: ValueSchema, key: string): ValueType | undefined {
+/** El tipo de la clave en el esquema, también por un patrón `.*`; undefined si no es suya. */
+export function typeOf(schema: ValueSchema, key: string): ValueType | undefined {
   if (schema.keys[key]) return schema.keys[key];
   const pattern = Object.keys(schema.keys).find((name) => name.endsWith('.*') && key.startsWith(name.slice(0, -1)) && key.length > name.length - 1);
   return pattern ? schema.keys[pattern] : undefined;
@@ -108,11 +109,16 @@ function reader(schema: ValueSchema, path: string, values: Map<string, unknown>)
   };
 }
 
+/** Aplica los límites del documento también a parámetros ya tipados de una skill. */
+export function parameterLimits(schema: ValueSchema, values: Map<string, unknown>): string[] {
+  return schema.check?.(reader(schema, schema.document, values)) ?? [];
+}
+
 /** Por qué no se puede guardar el bloque de valores de `text`; vacío si se puede (también si no trae bloque). */
 export function valueBlockProblems(schema: ValueSchema, text: string): string[] {
   const { values, problems } = parse(schema, text);
   if (problems.length) return problems.map((problem) => `Bloque de valores: ${problem}`);
-  return (schema.check?.(reader(schema, schema.document, values)) ?? []).map((problem) => `Bloque de valores: ${problem}`);
+  return parameterLimits(schema, values).map((problem) => `Bloque de valores: ${problem}`);
 }
 
 /**
@@ -141,4 +147,31 @@ export function addValues(text: string, lines: string): string {
   if (block === null) return `---\n${missing.join('\n')}\n---\n\n${text}`;
   const rest = withoutValueBlock(text);
   return `---\n${[block.replace(/\r\n/g, '\n').replace(/\n+$/, ''), ...missing].filter(Boolean).join('\n')}\n---\n${rest}`;
+}
+
+/**
+ * Los valores de `base` con `parameters` encima: los parámetros de una skill elegida mandan sobre el documento del
+ * perfil, y lo que la skill no declara sigue saliendo del documento. `origin` nombra la skill si un parámetro no se lee.
+ */
+export function withParameters(schema: ValueSchema, base: Values, parameters: Record<string, string>, origin: string): Values {
+  const own = new Map<string, unknown>();
+  for (const [key, raw] of Object.entries(parameters)) {
+    const type = typeOf(schema, key);
+    const parsed = type ? parseValue(type, raw.trim()) : { problem: `no es un valor de ${schema.document}` };
+    if ('problem' in parsed) throw new Error(`El parámetro ${key} de ${origin} ${parsed.problem}; dice «${raw}».`);
+    own.set(key, parsed.value);
+  }
+  const problems = parameterLimits(schema, own);
+  if (problems.length) throw new Error(origin + ': ' + problems.join(' '));
+  const get = <T>(read: (key: string) => T) => (key: string): T => (own.has(key) ? (own.get(key) as T) : read(key));
+  return {
+    has: (key) => own.has(key) || base.has(key),
+    names: (prefix) => [...new Set([...[...own.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)), ...base.names(prefix)])],
+    number: get(base.number),
+    flag: get(base.flag),
+    list: get(base.list),
+    range: get(base.range),
+    order: get(base.order),
+    missing: base.missing,
+  };
 }

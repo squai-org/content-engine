@@ -1,6 +1,7 @@
 // Los gráficos del reel grabado: el productor escribe un plan y la biblioteca de componentes (una plantilla del
 // workspace) lo dibuja. La plantilla declara sus tipos y campos; aquí se lee esa declaración, se valida el plan
-// contra ella y contra el sistema de video del perfil (acentos, factor del sticker, personajes), se pasan las
+// contra ella y contra los valores de la skill de gráficos elegida (acentos, factor del sticker, personajes, cuántos
+// gráficos, CTA y cierre), se pasan las
 // palabras a segundos y se arma lo que la plantilla recibe: los elementos, los stickers por acento generados
 // desde el ícono de línea, los personajes y las fuentes, todo en línea. Ningún tipo, estilo ni número vive aquí.
 
@@ -19,7 +20,6 @@ import {
   type Transcript,
   type Values,
   type VideoZone,
-  videoZone,
   withoutAccents,
   wordClock,
 } from './domain.ts';
@@ -103,7 +103,10 @@ export function componentLibrary(html: string): ComponentLibrary {
   return { common, kinds, fonts, sample: raw.muestra ?? [] };
 }
 
-/** Las reglas de los gráficos de una pieza, leídas del bloque de valores del sistema de video de su perfil. */
+/**
+ * Las reglas de los gráficos de una pieza: los valores de la skill de gráficos elegida sobre el sistema de video del
+ * perfil. Lo que la skill no exige (CTA, mínimo de gráficos, logo al cierre, exclusiones) queda sin exigir.
+ */
 export type GraphicsRules = {
   accents: { principal: string; secundario: string };
   secondaryShare: number;
@@ -114,14 +117,20 @@ export type GraphicsRules = {
   excluded: string[];
   /** Los personajes que no son humanos, por la palabra que el guion tiene que decir para usarlos. */
   creatures: Record<string, string[]>;
-  /** La zona segura donde va todo gráfico y la franja de subtítulos que ninguno toca. */
+  /** La zona segura donde va todo gráfico y, si la pieza lleva subtítulos, la franja que ninguno toca. */
   zone: VideoZone;
-  ctaSeconds: number;
+  /** Los segundos que el CTA muestra completa la palabra de CTA; null si la skill no exige CTA. */
+  ctaSeconds: number | null;
+  /** Cuántos gráficos lleva al menos el plan. */
+  minimum: number;
+  /** Si el cierre del motion lleva el logo (`lockup`). */
+  closingLogo: boolean;
 };
 
 /** El acento principal es el del servicio de la pieza; sin uno propio, el `defecto`. */
-export function graphicsRules(values: Values, service: string): GraphicsRules {
+export function graphicsRules(values: Values, service: string, zone: VideoZone): GraphicsRules {
   const own = slug(service);
+  const restrict = !values.has('graficos.personajes.restringir') || values.flag('graficos.personajes.restringir');
   const principal = values.has(`graficos.acento.principal.${own}`) ? `graficos.acento.principal.${own}` : 'graficos.acento.principal.defecto';
   const color = (key: string) => values.list(key)[0];
   return {
@@ -135,10 +144,12 @@ export function graphicsRules(values: Values, service: string): GraphicsRules {
       margin: values.number('graficos.sticker.margen'),
       offset: values.number('graficos.sticker.desplazamiento'),
     },
-    excluded: values.list('graficos.personajes.excluidos'),
-    creatures: Object.fromEntries(values.names('graficos.personajes.criatura.').map((name) => [name, values.list(`graficos.personajes.criatura.${name}`)])),
-    zone: videoZone(values),
-    ctaSeconds: values.number('ubicacion.cta_segundos'),
+    excluded: restrict && values.has('graficos.personajes.excluidos') ? values.list('graficos.personajes.excluidos') : [],
+    creatures: !restrict ? {} : Object.fromEntries(values.names('graficos.personajes.criatura.').map((name) => [name, values.list(`graficos.personajes.criatura.${name}`)])),
+    zone,
+    ctaSeconds: (!values.has('graficos.cta.obligatorio') || values.flag('graficos.cta.obligatorio')) && values.has('ubicacion.cta_segundos') ? values.number('ubicacion.cta_segundos') : null,
+    minimum: values.has('graficos.minimos') ? values.number('graficos.minimos') : 0,
+    closingLogo: values.has('graficos.cierre.logo') && values.flag('graficos.cierre.logo'),
   };
 }
 
@@ -150,10 +161,14 @@ export type PlanContext = { catalog: Catalog; words: number; said: string; secon
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const normalized = (text: string) => withoutAccents(text).toLowerCase();
 
-/** Por qué no sirve cada gráfico del plan; vacío si todos sirven. */
-export function graphicsViolations(graphics: unknown[], library: ComponentLibrary, rules: GraphicsRules, context: PlanContext): string[] {
+/** Lo que se le dice al productor que trae gráficos en una pieza que no los lleva. */
+export const GRAPHICS_OFF = 'Esta pieza va sin gráficos: devuelve la lista de gráficos vacía.';
+
+/** Por qué no sirve cada gráfico del plan; vacío si todos sirven. Sin reglas, la pieza no lleva gráficos. */
+export function graphicsViolations(graphics: unknown[], library: ComponentLibrary, rules: GraphicsRules | null, context: PlanContext): string[] {
+  if (!rules) return graphics.length ? [GRAPHICS_OFF] : [];
   const problems: string[] = [];
-  if (!graphics.length) return ['El plan debe incluir al menos un gráfico.'];
+  if (graphics.length < rules.minimum) return [`El plan debe incluir al menos ${rules.minimum === 1 ? 'un gráfico' : `${rules.minimum} gráficos`}.`];
   const { safe } = rules.zone;
   const icons = new Set(context.catalog.icons);
   const characters = new Set(context.catalog.characters);
@@ -251,9 +266,9 @@ export function withDefaults(graphic: Graphic, kind: ComponentKind, common: Reco
   return filled as Graphic;
 }
 
-/** La palabra completa debe leerse de corrido, contando solo el tramo que llega al render. */
-export function ctaViolations(elements: TimedGraphic[], word: string, seconds: number): string[] {
-  if (!word) return [];
+/** La palabra completa debe leerse de corrido, contando solo el tramo que llega al render; sin `seconds`, no se exige CTA. */
+export function ctaViolations(elements: TimedGraphic[], word: string, seconds: number | null): string[] {
+  if (!word || seconds === null) return [];
   const target = normalizeCtaWord(word);
   const visible = elements.some(({ kind, text, from, to }) =>
     kind === 'cta' && normalizeCtaWord(String(text ?? '')).split(/[^\p{L}\p{N}_]+/u).includes(target) &&
@@ -293,14 +308,20 @@ export function timedGraphics(transcript: Transcript, plan: EditPlan, library: C
   });
 }
 
-/** Lo que recibe la plantilla de componentes: los gráficos en segundos, los acentos y colores, y los archivos en línea. */
+/**
+ * Lo que recibe la plantilla de componentes: los gráficos en segundos, los acentos y colores, y los archivos en
+ * línea. Sin gráficos no hay acentos ni colores: la plantilla usa los suyos para los subtítulos.
+ */
 export type GraphicsData = {
   safe: SafeZone;
-  /** La franja de subtítulos: la base de los subtítulos es su borde de abajo. */
+  /** La franja de subtítulos: la base de los subtítulos es su borde de abajo; null si la pieza no los lleva. */
   captions: VideoZone['captions'];
-  accents: { principal: string; secundario: string };
-  paper: string;
-  ink: string;
+  buttons?: VideoZone['buttons'];
+  bounce?: number;
+  float?: number;
+  accents: Partial<{ principal: string; secundario: string }>;
+  paper?: string;
+  ink?: string;
   sticker: { factor: number };
   elements: TimedGraphic[];
   /** `sticker/<acento>/<ícono>`, `icono/<ícono>` y `personaje/<nombre>` → data URI del SVG. */
@@ -351,7 +372,7 @@ export function stickerSvg(svg: string, accent: string, { paper, ink, margin, of
  * tipo) como sticker en cada acento y como línea, cada personaje y las fuentes de la plantilla, en línea. Lo que
  * el catálogo no tiene queda fuera: la validación del plan ya lo rechazó.
  */
-export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, elements: TimedGraphic[], read: AssetReader): GraphicsData {
+export function graphicsData(library: ComponentLibrary, rules: GraphicsRules | null, zone: VideoZone, elements: TimedGraphic[], read: AssetReader): GraphicsData {
   const icons = new Set<string>();
   const characters = new Set<string>();
   const collect = (fields: Record<string, Field>, value: Record<string, unknown>) => {
@@ -370,6 +391,15 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
   }
   const assets: Record<string, string> = {};
   const safeName = (name: string) => NAME.test(name);
+  const fonts = library.fonts
+    .flatMap(({ family, file, weight }) => {
+      const data = read(`fonts/${file}`);
+      return data
+        ? [`@font-face { font-family: '${family.replace(/'/g, '')}'; font-weight: ${weight}; font-style: normal; src: url(data:font/woff2;base64,${data.toString('base64')}) format('woff2'); }`]
+        : [];
+    })
+    .join('\n');
+  if (!rules) return { safe: zone.safe, buttons: zone.buttons, captions: zone.captions, accents: {}, sticker: { factor: 1 }, elements: [], assets, fonts };
   for (const icon of [...icons].filter(safeName)) {
     const line = read(`icons/${icon}.svg`)?.toString('utf8');
     if (!line) continue;
@@ -389,22 +419,17 @@ export function graphicsData(library: ComponentLibrary, rules: GraphicsRules, el
     const svg = read(`peeps/${character}.svg`)?.toString('utf8');
     if (svg) assets[`personaje/${character}`] = svgUri(isResourceKey(character) ? svg : inked(svg, rules.ink).replace(/#FFFFFF\b/gi, rules.paper));
   }
-  const fonts = library.fonts
-    .flatMap(({ family, file, weight }) => {
-      const data = read(`fonts/${file}`);
-      return data
-        ? [`@font-face { font-family: '${family.replace(/'/g, '')}'; font-weight: ${weight}; font-style: normal; src: url(data:font/woff2;base64,${data.toString('base64')}) format('woff2'); }`]
-        : [];
-    })
-    .join('\n');
   return {
-    safe: rules.zone.safe,
-    captions: rules.zone.captions,
+    safe: zone.safe,
+    captions: zone.captions,
+    buttons: zone.buttons,
+    bounce: zone.bounce,
+    float: zone.float,
     accents: rules.accents,
     paper: rules.paper,
     ink: rules.ink,
     sticker: { factor: rules.sticker.factor },
-    elements: elements.map(element => element.box ? { ...element, area: motionBox(element.box, rules.zone) } : element),
+    elements: elements.map(element => element.box ? { ...element, area: motionBox(element.box, zone) } : element),
     assets,
     fonts,
   };
@@ -439,11 +464,12 @@ function objectSchema(fields: Record<string, Field>, extra: Record<string, objec
   };
 }
 
-/** Los gráficos del plan como esquema JSON: un objeto por tipo de la biblioteca, con sus campos. */
-export function graphicsSchema(library: ComponentLibrary): object {
+/** Los gráficos del plan como esquema JSON: un objeto por tipo de la biblioteca, con sus campos; sin reglas, ninguno. */
+export function graphicsSchema(library: ComponentLibrary, rules: GraphicsRules | null): object {
+  if (!rules) return { type: 'array', maxItems: 0, items: { type: 'object' } };
   return {
     type: 'array',
-    minItems: 1,
+    ...(rules.minimum ? { minItems: rules.minimum } : {}),
     items: {
       anyOf: Object.entries(library.kinds).map(([name, kind]) => objectSchema({ ...library.common, ...kind.fields }, { kind: { type: 'string', const: name } })),
     },
@@ -464,9 +490,12 @@ const decimal = (value: number) => String(Math.round(value * 100) / 100).replace
 
 /**
  * Lo que el productor necesita saber para escribir el plan de gráficos: los tipos y campos de la biblioteca de
- * componentes, los acentos, el sticker, el ritmo y el catálogo de íconos y personajes, con las exclusiones.
+ * componentes, los acentos, el sticker, el ritmo y el catálogo de íconos y personajes, con las exclusiones, y lo que
+ * la skill de gráficos exige (cuántos, el CTA). Lo que la skill no exige no se pide. Sin reglas, la pieza va sin gráficos.
  */
-export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, catalog: Catalog, motion = false): string {
+export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules | null, catalog: Catalog, motion = false): string {
+  if (!rules) return motion ? 'Esta pieza va sin gráficos: escribe en composition una lista JSON vacía, []' : `${GRAPHICS_OFF.replace('la lista de gráficos', '`graphics`')}`;
+  const { zone } = rules;
   const kinds = Object.entries(library.kinds).map(([name, kind]) => {
     const notes = [
       kind.accent ? `siempre acento ${kind.accent}` : '',
@@ -478,14 +507,20 @@ export function graphicsBrief(library: ComponentLibrary, rules: GraphicsRules, c
   const people = catalog.characters.filter((name) => !rules.excluded.includes(name) && !Object.values(rules.creatures).some((names) => names.includes(name)));
   return [
     motion ? 'Escribe en composition una lista JSON serializada de gráficos con kind y campos de la biblioteca. from, to y todo campo palabra o palabras son segundos absolutos desde el inicio del motion. Posiciones en px, lienzo 1080×1920.' : 'Plan de gráficos (`graphics`): una lista de elementos, cada uno con `kind` y los campos de su tipo según la biblioteca de componentes de la plantilla. Posiciones en px del lienzo 1080×1920. `from`, `to` y los campos de tipo palabra son índices de la transcripción: el gráfico aparece en la palabra que lo motiva y se va cuando la idea termina. El servidor rechaza tipos y campos que la biblioteca no declara.',
-    `Zona segura: x de ${rules.zone.safe.left} a ${rules.zone.safe.right}, y de ${rules.zone.safe.top} a ${rules.zone.safe.bottom} px. Franja de subtítulos: y de ${rules.zone.captions.top} a ${rules.zone.captions.bottom} px; ningún gráfico la toca.`,
-    `Evita los botones desde x=${rules.zone.buttons.left}, y=${rules.zone.buttons.top}. Centra el CTA en (${CANVAS.width / 2}, ${rules.zone.ctaY}). Si hay palabra de CTA, muéstrala completa en el texto de cta durante al menos ${decimal(rules.ctaSeconds)} s dentro del corte.`,
+    rules.minimum ? `Al menos ${rules.minimum === 1 ? 'un gráfico' : `${rules.minimum} gráficos`}.` : 'Los gráficos son opcionales: ninguno si la idea no lo necesita.',
+    `Zona segura: x de ${zone.safe.left} a ${zone.safe.right}, y de ${zone.safe.top} a ${zone.safe.bottom} px.${zone.captions ? ` Franja de subtítulos: y de ${zone.captions.top} a ${zone.captions.bottom} px; ningún gráfico la toca.` : ''} Todo gráfico, con su rebote ×${decimal(zone.bounce)} y su flote ±${decimal(zone.float)} px, queda dentro.`,
+    [
+      `Evita los botones desde x=${zone.buttons.left}, y=${zone.buttons.top}.`,
+      zone.ctaY !== null ? `Centra el CTA en (${CANVAS.width / 2}, ${zone.ctaY}).` : '',
+      rules.ctaSeconds !== null ? `Si hay palabra de CTA, muéstrala completa en el texto de cta durante al menos ${decimal(rules.ctaSeconds)} s dentro del corte.` : '',
+      rules.closingLogo ? 'El cierre lleva el logo (lockup).' : '',
+    ].filter(Boolean).join(' '),
     `Campos de todo gráfico: ${Object.entries(library.common).map(([name, field]) => fieldLine(name, field)).join(', ')}.`,
     `Tipos:\n${kinds.join('\n')}`,
-    `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}). Cerca de ${Math.round(rules.secondaryShare * 100)} % de los íconos, alguna etiqueta o chip y algún bloque detrás de personajes van con \`accent: "secundario"\`; el resto, el principal. El CTA y la palabra que suena en los subtítulos, siempre el principal.`,
+    `Acentos: el principal (${hex(rules.accents.principal)}, el del servicio) y el secundario (${hex(rules.accents.secundario)}): cerca de ${Math.round(rules.secondaryShare * 100)} % de los gráficos van con \`accent: "secundario"\`; el resto, el principal.`,
     `Ritmo: algo nuevo cada ${decimal(rules.pace.min)} a ${decimal(rules.pace.max)} s; nunca dos ideas a la vez.`,
     `Íconos del catálogo: ${catalog.icons.join(', ')}.`,
-    `Personajes (personas): ${people.join(', ')}.${creatures.length ? ` Criaturas: ${creatures.join('; ')}.` : ''} Nunca: ${rules.excluded.join(', ')}.`,
+    `Personajes (personas): ${people.join(', ')}.${creatures.length ? ` Criaturas: ${creatures.join('; ')}.` : ''}${rules.excluded.length ? ` Nunca: ${rules.excluded.join(', ')}.` : ''}`,
   ].join('\n\n');
 }
 

@@ -6,12 +6,25 @@ import { existsSync, readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 const agent = args[args.indexOf('--agent') + 1] ?? '';
-const file = new URL(`./respuestas/${agent}.json`, import.meta.url);
+const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}');
+const asked = schema.properties ?? {};
+// Un guion por beats (motion, reel o story de video antes de grabar) tiene su propia respuesta guardada.
+const file = new URL(`./respuestas/${agent}${asked.guion ? '-guion' : ''}.json`, import.meta.url);
+/** La elección de skills de la preproducción: la primera opción de cada función, con un motivo. */
+const skillsChoice = (properties) => ({
+  skills: Object.fromEntries(Object.entries(properties).map(([category, field]) => [
+    category,
+    { option: field.properties.option.enum[0], reason: `claude falso: ${field.properties.option.enum[0]} sirve a la idea.` },
+  ])),
+});
 const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
-if (!existsSync(file)) {
+if (asked.skills) {
+  line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
+    result: 'Skills elegidas.', structured_output: skillsChoice(asked.skills.properties ?? {}) });
+} else if (!existsSync(file)) {
   line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: `claude falso: no hay respuesta guardada para el agente ${agent}` });
 } else {

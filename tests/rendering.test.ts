@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildEdit, SISTEMA_DE_VIDEO, normalizeGuion } from '../src/server/domain.ts';
+import { videoZone, buildEdit, SISTEMA_DE_VIDEO, normalizeGuion } from '../src/server/domain.ts';
 import { componentLibrary, graphicsData, graphicsRules, type TimedGraphic } from '../src/server/graficos.ts';
 import { readValues } from '../src/server/valores.ts';
 import type { Files } from '../src/server/media.ts';
@@ -35,7 +35,10 @@ const ANIMATOR_SKILL_PATH = join(import.meta.dirname, 'fixtures', 'animador-ante
 
 const VIDEO = INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'];
 const values = () => readValues(SISTEMA_DE_VIDEO, 'sistema-de-video.md', readFileSync('tests/fixtures/workspace/bases/sistema-de-video.md', 'utf8'));
-const graphics = (elements: TimedGraphic[] = []) => graphicsData(componentLibrary(VIDEO), graphicsRules(values(), 'Grow'), elements, () => null);
+const graphics = (elements: TimedGraphic[] = []) => {
+  const zone = videoZone(values(), { subtitulos: true, graficos: true });
+  return graphicsData(componentLibrary(VIDEO), graphicsRules(values(), 'Grow', zone), zone, elements, () => null);
+};
 
 function ports(verdicts: Verification[] = []) {
   const rendered: RenderJob[] = [];

@@ -1,7 +1,8 @@
 import type { Executor } from './agents.ts';
+import type { CatalogSource } from './catalogo.ts';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
-import type { Network } from './domain.ts';
+import type { CapabilityAdapter, Network } from './domain.ts';
 import type { Logger } from './logger.ts';
 import type { Monitor } from './monitor.ts';
 import type { NetworkClient } from './networks.ts';
@@ -21,6 +22,9 @@ export type Context = {
   compose: Composer;
   photos: Photos;
   media: MediaTools;
+  /** Las fuentes del catálogo de skills (el workspace) y las capacidades de render que aporta el motor. */
+  catalog: CatalogSource[];
+  capabilities: readonly CapabilityAdapter[];
   /** El cliente de cada red; las cuentas conectadas viven en los canales del store. */
   networks: Record<Network, NetworkClient>;
   monitor: Monitor;

@@ -1,0 +1,44 @@
+// Las capacidades de render que este motor aporta hoy, con los formatos donde las ejecuta y los parámetros que
+// lee: las claves del sistema de video que la skill elegida puede fijar (ADR 0001). Lo demás del sistema de video
+// (zona segura, botones, duración, guion y niveles de la voz) son límites técnicos del perfil, no de una skill. Una
+// entrada del catálogo que pide otra capacidad (zoom, transiciones…) no se ofrece como ejecutable hasta que llegue
+// su adaptador.
+
+import { type CapabilityAdapter, SISTEMA_DE_VIDEO, type ValueType } from './domain.ts';
+
+/** Las claves del sistema de video con su tipo: las que empiezan con un prefijo terminado en punto y las exactas. */
+const keys = (...names: string[]): Record<string, ValueType> =>
+  Object.fromEntries(Object.entries(SISTEMA_DE_VIDEO.keys).filter(([key]) => names.some((name) => (name.endsWith('.') ? key.startsWith(name) : key === name))));
+
+export const ENGINE_CAPABILITIES: readonly CapabilityAdapter[] = [
+  {
+    id: 'subtitulos-karaoke',
+    description: 'Subtítulos por bloques que marcan la palabra dicha, sobre la transcripción del video grabado.',
+    formats: ['reel', 'story'],
+    parameters: keys('subtitulos.'),
+  },
+  {
+    id: 'graficos-de-biblioteca',
+    description: 'Gráficos de la biblioteca de componentes del perfil, anclados a palabras del corte o a segundos del guion.',
+    formats: ['reel', 'motion', 'story'],
+    parameters: keys('graficos.', 'ubicacion.cta_y', 'ubicacion.cta_segundos', 'ubicacion.rebote', 'ubicacion.flote', 'motion.altura_personaje', 'motion.piezas_sin_repetir'),
+  },
+  {
+    id: 'musica-de-fondo',
+    description: 'Cama musical de la biblioteca de sonidos, con ducking bajo la voz y normalización.',
+    formats: ['reel', 'motion', 'story'],
+    parameters: keys('musica.', 'mezcla.cama-db', 'mezcla.ducking-db', 'mezcla.ataque-s', 'mezcla.recuperacion-s', 'mezcla.pausa-s', 'mezcla.entrada-s', 'mezcla.salida-s'),
+  },
+  {
+    id: 'efectos-sonoros',
+    description: 'Efectos de la biblioteca de sonidos en la entrada de cada gráfico.',
+    formats: ['reel', 'motion', 'story'],
+    parameters: keys('mezcla.efectos-db'),
+  },
+  {
+    id: 'composicion-gsap',
+    description: 'Composición HTML animada con GSAP y renderizada con HyperFrames, sin red.',
+    formats: ['motion'],
+    parameters: {},
+  },
+];
