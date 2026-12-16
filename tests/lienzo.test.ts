@@ -241,12 +241,69 @@ test(
       await saved();
       assert.deepEqual(await geometry('titulo'), moved);
 
+      // Redimensionar y girar con las asas de Moveable: cada gesto, una escritura del borrador.
+      const writes = (mark: number) => since(mark).filter((request) => request.endsWith('/draft')).length;
+      await page.locator('.layer-name', { hasText: 'Logo' }).click();
+      mark = requests.length;
+      const corner = await page.locator('.moveable-se').boundingBox();
+      assert.ok(corner);
+      await drag(page, { x: corner.x + corner.width / 2, y: corner.y + corner.height / 2 }, 67, 67);
+      await saved();
+      const resized = await geometry('logo');
+      assert.ok(resized && resized.width > 200 && resized.height > 200 && resized.x === 80, JSON.stringify(resized));
+      const handle = await page.locator('.moveable-rotation-control').boundingBox();
+      assert.ok(handle);
+      await drag(page, { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }, 150, 150);
+      await saved();
+      const turned = await geometry('logo');
+      assert.ok(turned && turned.rotation !== 0 && turned.width === resized.width, JSON.stringify(turned));
+      assert.equal(writes(mark), 2);
+
+      // Duplicar, borrar, ocultar, ordenar y alinear desde las capas: una escritura y un paso de deshacer cada una.
+      const tree = () => names(page, '.layer-name');
+      mark = requests.length;
+      await page.getByRole('button', { name: 'Duplicar' }).click();
+      await saved();
+      assert.deepEqual((await tree()).filter((name) => name === 'SVG Logo').length, 2);
+      await page.getByRole('button', { name: 'Borrar' }).click();
+      await saved();
+      assert.deepEqual((await tree()).filter((name) => name === 'SVG Logo').length, 1);
+      await page.getByRole('button', { name: 'Ocultar Logo' }).click();
+      await saved();
+      assert.equal(await page.locator('[data-proxy="logo"]').count(), 0);
+      await page.waitForFunction(() => !document.querySelector<HTMLIFrameElement>('.canvas-page')?.contentDocument?.querySelector('[data-capa="logo"]'));
+      await page.getByRole('button', { name: 'Ocultar Logo' }).click();
+      await saved();
+      await page.locator('.layer-name', { hasText: 'Logo' }).click();
+      await page.getByRole('button', { name: 'Bajar' }).click();
+      await saved();
+      // La lista va de arriba hacia abajo: el logo queda debajo del grupo y sobre el título.
+      assert.deepEqual(await tree(), [
+        'Grupo Externo',
+        'Forma barra',
+        'Grupo Interno',
+        'Forma punto-b',
+        'Forma punto-a',
+        'SVG Logo',
+        'Texto Título',
+        'Forma bloqueada',
+      ]);
+      await page.getByRole('button', { name: 'Alinear: Izquierda' }).click();
+      await saved();
+      assert.equal((await geometry('logo'))?.x, 0);
+      assert.equal(writes(mark), 6);
+      for (let step = 0; step < 6; step++) {
+        await page.getByRole('button', { name: 'Deshacer' }).click();
+        await saved();
+      }
+      assert.deepEqual(await geometry('logo'), turned);
+
       // Al recargar se conservan la jerarquía, el orden y el aspecto.
       const before = await draft();
-      const tree = await names(page, '.layer-name');
+      const layout = await names(page, '.layer-name');
       await page.reload();
       await open();
-      assert.deepEqual(await names(page, '.layer-name'), tree);
+      assert.deepEqual(await names(page, '.layer-name'), layout);
       assert.deepEqual((await draft()).document, before.document);
       await pageShows(page, 'titulo', moved.x);
       for (const row of (await fidelity(page)).rows) assert.ok(row.delta <= 1, `${row.id} se corre ${row.delta}px tras recargar`);
