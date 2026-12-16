@@ -39,6 +39,7 @@ import {
   type TemplateChat,
   type TemplateTurn,
   type TurnStatus,
+  type TemplateOrigin,
   type VisualTemplateDraft,
   type VisualTemplateSummary,
   type VisualTemplateVersion,
@@ -445,6 +446,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
+  // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
+  addColumn(db, 'visual_templates', 'origin', 'TEXT');
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversions', 'INTEGER');
@@ -1271,11 +1274,17 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return { ...(summary as VisualTemplateSummary), document: JSON.parse(draft as string) as TemplateDocument };
     },
 
-    /** Crea la plantilla con su primer borrador (revisión 1) y sin versión activa. */
-    createVisualTemplate(profile: string, name: string, document: TemplateDocument): void {
+    /** Crea la plantilla con su primer borrador (revisión 1) y sin versión activa; `origin`, si es una importación. */
+    createVisualTemplate(profile: string, name: string, document: TemplateDocument, origin: TemplateOrigin | null = null): void {
       const at = now();
-      db.prepare('INSERT INTO visual_templates (profile_id, name, draft, revision, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?)')
-        .run(profile, name, JSON.stringify(document), at, at);
+      db.prepare('INSERT INTO visual_templates (profile_id, name, draft, revision, origin, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?)')
+        .run(profile, name, JSON.stringify(document), origin && JSON.stringify(origin), at, at);
+    },
+
+    /** El original y el informe de una plantilla visual importada; null si no se importó. */
+    getVisualOrigin(profile: string, name: string): TemplateOrigin | null {
+      const row = db.prepare('SELECT origin FROM visual_templates WHERE profile_id = ? AND name = ?').get(profile, name) as { origin: string | null } | undefined;
+      return row?.origin ? (JSON.parse(row.origin) as TemplateOrigin) : null;
     },
 
     /**

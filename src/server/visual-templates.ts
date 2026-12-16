@@ -19,6 +19,7 @@ import {
   SLIDE_FIELDS,
   starterDocument,
   TEMPLATE_FORMATS,
+  type TemplateOrigin,
   type TemplateDocument,
   type TemplateFormat,
   type VisualTemplateDraft,
@@ -26,6 +27,7 @@ import {
   type VisualTemplateSummary,
 } from './domain.ts';
 import { buildSlideHtml } from './render.ts';
+import { importTemplate } from './template-import.ts';
 
 /**
  * Plantillas visuales de un perfil (ADR 0003): un borrador que se edita por operaciones contra su revisión y
@@ -70,22 +72,43 @@ export function state(ctx: Ctx, profile: string, name: string): VisualTemplateSt
     published: active !== null && JSON.stringify(active) === JSON.stringify(draft.document),
     html: compileDocument(draft.document),
     versions: ctx.store.listVisualVersions(profile, name),
+    origin: ctx.store.getVisualOrigin(profile, name),
   };
 }
 
-/**
- * Crea la plantilla de `format` (post si no viene) con el documento inicial como borrador; el nombre no puede ser
- * el de una plantilla HTML del perfil.
- */
-export function create(ctx: Ctx, profile: string, name: unknown, format: unknown = 'post'): VisualTemplateState {
+/** Un nombre libre para una plantilla visual nueva: no puede ser el de otra ni el de una plantilla HTML del perfil. */
+function freeName(ctx: Ctx, profile: string, name: unknown): string {
   if (typeof name !== 'string' || !NAME.test(name)) throw new InputError('Nombre inválido: minúsculas, números y guiones.');
-  if (!TEMPLATE_FORMATS.includes(format as TemplateFormat)) throw new InputError(`El formato debe ser ${TEMPLATE_FORMATS.join(' o ')}.`);
-  const files = ctx.workspace.profile(profile);
-  if (ctx.store.getVisualTemplate(profile, name) || files.read('templates', htmlName(name)) !== null) {
+  if (ctx.store.getVisualTemplate(profile, name) || ctx.workspace.profile(profile).read('templates', htmlName(name)) !== null) {
     throw new InputError('Ya hay una plantilla con ese nombre.', 409);
   }
-  ctx.store.createVisualTemplate(profile, name, starterDocument(format as TemplateFormat));
-  return state(ctx, profile, name);
+  return name;
+}
+
+/** Crea la plantilla de `format` (post si no viene) con el documento inicial como borrador. */
+export function create(ctx: Ctx, profile: string, name: unknown, format: unknown = 'post'): VisualTemplateState {
+  const target = freeName(ctx, profile, name);
+  if (!TEMPLATE_FORMATS.includes(format as TemplateFormat)) throw new InputError(`El formato debe ser ${TEMPLATE_FORMATS.join(' o ')}.`);
+  ctx.store.createVisualTemplate(profile, target, starterDocument(format as TemplateFormat));
+  return state(ctx, profile, target);
+}
+
+/**
+ * Importa la plantilla HTML `template` del perfil a una plantilla visual nueva, sin publicar, con la lectura
+ * del navegador (`scan`). El original no cambia y su HTML queda además junto a la copia, con el informe de lo
+ * que pasó como capa nativa, lo que quedó como bloque opaco y lo que requiere intervención.
+ */
+export function importHtml(ctx: Ctx, profile: string, name: unknown, template: unknown, scan: unknown): VisualTemplateState {
+  const target = freeName(ctx, profile, name);
+  const html = typeof template === 'string' && /^[\w.-]+\.html$/.test(template) ? ctx.workspace.profile(profile).read('templates', template) : null;
+  if (html === null) throw new InputError('No existe esa plantilla HTML.', 404);
+  if (ctx.store.listVisualTemplates(profile).some((entry) => htmlName(entry.name) === template)) {
+    throw new InputError('Esa plantilla ya es la salida de una plantilla visual: ábrela en su editor.');
+  }
+  const { document, report } = importTemplate(html, scan);
+  const origin: TemplateOrigin = { template: template as string, html, imported_at: new Date().toISOString(), report };
+  ctx.store.createVisualTemplate(profile, target, document, origin);
+  return state(ctx, profile, target);
 }
 
 /** Aplica una intervención (sus operaciones juntas) al borrador en `revision`: deja una sola revisión nueva. */

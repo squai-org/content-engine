@@ -2966,3 +2966,45 @@ form.field-row input:not([type='checkbox']) {
   padding: 16px;
   border-radius: var(--radius);
 }
+
+/* Pestaña Código de la plantilla visual: documento editable, bloques HTML e informe de importación. */
+.code-view .code-source {
+  flex: none;
+  height: 360px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.block-code,
+.code-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.code-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.import-report ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.import-report h3 {
+  margin: 6px 0 2px;
+  font-size: 12px;
+}
+
+button.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
