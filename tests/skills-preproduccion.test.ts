@@ -91,7 +91,9 @@ function world(planner?: () => unknown) {
     if (placing(input)) return placed;
     if (input.agent === 'planner' && planner) return planner();
     prompts.push({ agent: input.agent, prompt: input.prompt, kind: editing(input) ? 'edicion' : 'guion' });
-    return editing(input) ? structuredClone(edit) : structuredClone(reelProposal);
+    if (!editing(input)) return structuredClone(reelProposal);
+    const schema = keys(input) as { graphics: { maxItems?: number } };
+    return structuredClone(schema.graphics.maxItems === 0 ? { ...edit, graphics: [] } : edit);
   });
   applyWorkspaceUpdates(result.ctx, WORKSPACE_UPDATES.filter((update) => [120, 122].includes(update.number)));
   activate(result.ctx);
@@ -237,7 +239,7 @@ test('una story de video a mano: la selección se ve en preproducción, la fija 
   await upload(ctx, story.id);
   await ctx.queue.work();
   const sketch = ctx.store.getItem(story.id)?.spec?.sketch;
-  assert.ok(sketch, 'espera en el boceto');
+  assert.ok(sketch, ctx.store.getItem(story.id)?.error ?? 'espera en el boceto');
   const production = prompts.filter((entry) => entry.kind === 'edicion');
   assert.equal(production.length, 1);
   assert.match(production[0].prompt, /<skill nombre="karaoke" funcion="subtitulos" version="1\.0\.0">\nInstrucciones de karaoke\./);
@@ -289,7 +291,8 @@ test('una idea del planner pasa por la misma elección y produce con la selecci�
   assert.match(shown.subtitulos.reason, /Fijada en Instagram/);
   assert.equal(shown.musica.option, null);
   assert.match(shown.musica.reason, /Desactivada en el perfil/);
-  await approveWithMusic(ctx, planned.id);
+  assert.equal(lifecycle.view(ctx, ctx.store.getItem(planned.id) as Item).allowed.music, false);
+  lifecycle.approve(ctx, planned.id);
   await upload(ctx, planned.id);
   await ctx.queue.work();
   const production = prompts.filter((entry) => entry.kind === 'edicion');

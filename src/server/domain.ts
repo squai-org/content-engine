@@ -119,6 +119,19 @@ export type Guion = { variant: GuionVariant; beats: Beat[] };
  */
 export type Scene = { number: number; at: number; asset: string };
 export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
+/** Un fromTo de GSAP sobre una capa de tamaño fijo. El reloj siempre es el del guion. */
+export type AnimationLayer = {
+  html: string; css: string; icon: string; w: number; h: number;
+  from: { x: number; y: number }; to: { x: number; y: number }; ease: string;
+};
+export type AnimationArtifact = {
+  beat: number;
+  duration: number;
+  timeline: (AnimationLayer & { png: string })[];
+  resources: string[];
+  limits: { layers: number; bytes: number; seconds: number; validationMs: number; renderMs: number };
+};
+export type CustomAnimation = { reason: string; artifact: AnimationArtifact; hash: string; accepted: boolean };
 export type Spec = {
   sketch?: Sketch;
   template: string;
@@ -128,6 +141,8 @@ export type Spec = {
   rules?: AppliedRule[];
   guion?: Guion;
   composition?: string;
+  /** La propuesta de motion es independiente de la selección de skills. Un fallo conserva solo el motivo. */
+  animation?: CustomAnimation | { problem: string };
   /** Lo que eligió el productor en la preproducción para cada función con opciones ejecutables. */
   skill_proposals?: Partial<Record<SkillCategory, SkillProposal>>;
   /** La selección de skills aprobada, una por función: revisión, boceto y producción parten de ella. */
@@ -1469,6 +1484,11 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     'graficos.sticker.desplazamiento': 'numero',
     'graficos.personajes.excluidos': 'lista',
     'graficos.personajes.criatura.*': 'lista',
+    'graficos.minimos': 'numero',
+    'graficos.cierre.logo': 'si-no',
+    'graficos.cta.obligatorio': 'si-no',
+    'graficos.cta.centrado': 'si-no',
+    'graficos.personajes.restringir': 'si-no',
     'zona_segura.arriba': 'numero',
     'zona_segura.abajo': 'numero',
     'zona_segura.lados': 'numero',
@@ -1522,6 +1542,9 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
     if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
     for (const key of ['motion.altura_personaje', 'motion.piezas_sin_repetir']) {
       if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) <= 0)) problems.push(key + ' debe ser un entero positivo.');
+    }
+    if (values.has('graficos.minimos') && !(Number.isSafeInteger(values.number('graficos.minimos')) && values.number('graficos.minimos') >= 0)) {
+      problems.push('graficos.minimos es un entero desde 0.');
     }
     if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
     if (values.has('subtitulos.franja')) {
@@ -2054,7 +2077,8 @@ function captionBlocks(words: Word[], rules: CaptionRules): Edit['captions'] {
   return captions;
 }
 
-export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules): { duration: number; edit: Edit } {
+/** El corte del video con sus palabras y, si la pieza lleva subtítulos (`rules`), sus bloques; sin ellos, ninguno. */
+export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules | null): { duration: number; edit: Edit } {
   const all = fixedWords(transcript, plan);
   const { start, end } = plan.trim;
   const duration = round(end - start);
@@ -2066,7 +2090,7 @@ export function buildEdit(transcript: Transcript, plan: EditPlan, rules: Caption
       start: round(Math.max(0, word.start - start)),
       end: round(Math.min(duration, word.end - start)),
     }));
-  return { duration, edit: { words, captions: captionBlocks(words, rules) } };
+  return { duration, edit: { words, captions: rules ? captionBlocks(words, rules) : [] } };
 }
 
 /**
@@ -2111,12 +2135,16 @@ export function placementInstants(elements: Placeable[]): FrameInstant[] {
 export const CANVAS = { width: 1080, height: 1920 };
 /** La zona segura de Reels y Stories, por sus bordes en px del lienzo 1080×1920. */
 export type SafeZone = { left: number; right: number; top: number; bottom: number };
-/** La zona segura y la franja de subtítulos del reel (la base de los subtítulos es su borde de abajo). */
+/**
+ * Lo que se reserva en el lienzo de un video: la zona segura y la columna de botones de la red, que valen siempre, y
+ * lo que depende de las funciones de la pieza: la franja de subtítulos solo si los lleva (la base de los subtítulos
+ * es su borde de abajo), el centro del CTA si sus gráficos lo fijan y el rebote y el flote de sus gráficos.
+ */
 export type VideoZone = {
   safe: SafeZone;
-  captions: { top: number; bottom: number };
+  captions: { top: number; bottom: number } | null;
   buttons: { left: number; top: number };
-  ctaY: number;
+  ctaY: number | null;
   bounce: number;
   float: number;
 };
@@ -2132,14 +2160,32 @@ export function safeZone(values: Values): SafeZone {
   };
 }
 
-/** La zona segura y la franja de subtítulos del sistema de video del perfil. */
-export function videoZone(values: Values): VideoZone {
-  const band = values.range('subtitulos.franja');
+/** Lo técnico del lienzo, sin funciones: la zona segura y los botones; nada se mueve ni hay franja. */
+export function screenZone(values: Values): VideoZone {
   return {
     safe: safeZone(values),
-    captions: { top: band.min, bottom: band.max },
+    captions: null,
     buttons: { left: values.number('ubicacion.botones_x'), top: values.number('ubicacion.botones_y') },
-    ctaY: values.number('ubicacion.cta_y'),
+    ctaY: null,
+    bounce: 1,
+    float: 0,
+  };
+}
+
+/**
+ * La zona de una pieza con lo que tiene activo: la franja de `subtitulos.franja` si lleva subtítulos y, si lleva
+ * gráficos, su rebote, su flote y el centro del CTA (`ubicacion.cta_y`, si la skill lo fija).
+ */
+export function videoZone(values: Values, on: { subtitulos: boolean; graficos: boolean }): VideoZone {
+  const zone = screenZone(values);
+  if (on.subtitulos) {
+    const band = values.range('subtitulos.franja');
+    zone.captions = { top: band.min, bottom: band.max };
+  }
+  if (!on.graficos) return zone;
+  return {
+    ...zone,
+    ctaY: (!values.has('graficos.cta.centrado') || values.flag('graficos.cta.centrado')) && values.has('ubicacion.cta_y') ? values.number('ubicacion.cta_y') : null,
     bounce: values.number('ubicacion.rebote'),
     float: values.number('ubicacion.flote'),
   };
@@ -2206,13 +2252,13 @@ export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zo
     if (x + w > zone.buttons.left && y + h > zone.buttons.top) {
       problems.push(`El rectángulo de \`${element}\` toca la columna de botones (x ≥ ${zone.buttons.left}, y ≥ ${zone.buttons.top}).`);
     }
-    if (kind === 'cta' && (box.x + box.w / 2 !== CANVAS.width / 2 || box.y + box.h / 2 !== zone.ctaY)) {
+    if (kind === 'cta' && zone.ctaY !== null && (box.x + box.w / 2 !== CANVAS.width / 2 || box.y + box.h / 2 !== zone.ctaY)) {
       problems.push(`El CTA de \`${element}\` debe estar centrado en (${CANVAS.width / 2}, ${zone.ctaY}).`);
     }
     if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
       problems.push(`El rectángulo de \`${element}\` sale de la zona segura: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
     }
-    if (y < captions.bottom && y + h > captions.top) {
+    if (captions && y < captions.bottom && y + h > captions.top) {
       problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${captions.top}–${captions.bottom}).`);
     }
     if (box.w < min.w || box.h < min.h) {
@@ -2485,6 +2531,17 @@ export type CapabilityAdapter = {
   parameters: Record<string, ValueType>;
 };
 
+/**
+ * Los recursos que una entrada del catálogo puede pedir en `recursos`, con lo que falta si la pieza no los tiene: el
+ * motor los comprueba en el perfil y en la biblioteca de sonidos antes de aprobar.
+ */
+export const SKILL_RESOURCES = {
+  logo: 'el logo del perfil en su biblioteca de componentes',
+  musica: 'un tema en la biblioteca de sonidos',
+  efectos: 'efectos en la biblioteca de sonidos',
+} as const;
+export type SkillResource = keyof typeof SKILL_RESOURCES;
+
 /** Una entrada leída. Lo que falta queda vacío y su motivo va en `reasons` de la opción. */
 export type CatalogEntry = {
   id: string;
@@ -2495,6 +2552,8 @@ export type CatalogEntry = {
   /** Las capacidades de render que necesita: sin ellas las instrucciones no tienen efecto. */
   capabilities: string[];
   resources: string[];
+  /** Las opciones de marca requieren una elección explícita. */
+  manual?: boolean;
   /** `clave → valor` del bloque de valores, sin el prefijo `parametros.`; los tipa el adaptador que los lee. */
   parameters: Record<string, string>;
   origin: string;

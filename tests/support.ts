@@ -6,6 +6,7 @@ import type { Executor } from '../src/server/agents.ts';
 import { ENGINE_CAPABILITIES } from '../src/server/capacidades.ts';
 import type { CatalogSource } from '../src/server/catalogo.ts';
 import type { Context } from '../src/server/context.ts';
+import { pieceSelection } from '../src/server/seleccion.ts';
 import { createApp } from '../src/server/app.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { createStore, type ItemSeed, type Store } from '../src/server/db.ts';
@@ -314,7 +315,8 @@ export async function produceNew(ctx: Context, id: string): Promise<Item> {
   await ctx.queue.work();
   const item = ctx.store.getItem(id) as Item;
   if (item.status !== 'preproduccion' || !item.spec || !carriesMusic(item)) return item;
-  await approveWithMusic(ctx, id);
+  if (pieceSelection(ctx, item).on('musica')) await approveWithMusic(ctx, id);
+  else lifecycle.approve(ctx, id);
   await ctx.queue.work();
   return ctx.store.getItem(id) as Item;
 }

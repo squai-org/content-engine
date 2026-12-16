@@ -7,7 +7,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import { catalog, catalogExample } from './catalogo.ts';
-import { catalogOptions, parsePreferences } from './seleccion.ts';
+import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -51,7 +51,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, renderSample, sampleTemplate } from './rendering.ts';
+import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -306,10 +306,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
-  const enginesOf = (profile: unknown) => ({
-    ...ctx,
-    workspace: workspace.profile(existing(typeof profile === 'string' ? profile : SQUAI.id).id),
-  });
+  // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.
+  const enginesOf = (profile: unknown) => {
+    const id = existing(typeof profile === 'string' ? profile : SQUAI.id).id;
+    const files = workspace.profile(id);
+    return { ...ctx, workspace: files, videoSelection: () => profileSelection(ctx, id, 'reel') };
+  };
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
@@ -555,6 +557,16 @@ export function createApp(ctx: Context): Hono {
   app.put('/api/items/:id/skills', async (c) => {
     const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
     return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
+  });
+
+  app.get('/api/items/:id/animation', (c) => {
+    const animation = store.getItem(c.req.param('id'))?.spec?.animation;
+    if (!animation || 'problem' in animation) return c.json({ error: 'No hay animación válida.' }, 404);
+    return c.json(previewAnimation(animation));
+  });
+  app.put('/api/items/:id/animation', async (c) => {
+    const { hash, accept } = ((await c.req.json()) ?? {}) as { hash?: unknown; accept?: unknown };
+    return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
   });
 
   app.post('/api/items/:id/sketch', async (c) =>
