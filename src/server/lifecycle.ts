@@ -21,6 +21,7 @@ import {
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
+  videoZone,
   type Slide,
   withTargetSeconds,
   annotationLabel,
@@ -69,6 +70,7 @@ import {
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
 import * as seleccion from './seleccion.ts';
+import { animationAllowed, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { storyPhotoHtml } from './render.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
@@ -283,8 +285,20 @@ function approvable(ctx: Context, id: string): Item {
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
   if (carriesMusic(item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
-  const skills = seleccion.selectionProblems(seleccion.resolvePiece(ctx, item));
+  const choices = seleccion.resolvePiece(ctx, item);
+  const skills = seleccion.selectionProblems(choices);
   if (skills.length) throw new LifecycleError(`Revisa las skills antes de aprobar. ${skills.join(' ')}`, 409);
+  const { animation } = item.spec;
+  if (animation) {
+    if ('problem' in animation) throw new LifecycleError(animation.problem + ' Vuelve a los componentes.', 409);
+    if (!animation.accepted) throw new LifecycleError('Acepta la animación o vuelve a los componentes antes de aprobar.', 409);
+    if (!animationAllowed(choices)) throw new LifecycleError('Las skills elegidas no permiten esta animación. Vuelve a los componentes.', 409);
+    try {
+      checkAnimation(animation, item.spec.guion?.beats ?? [], videoZone(ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO)));
+    } catch (error) {
+      throw new LifecycleError((error as Error).message, 409);
+    }
+  }
   const noTemplate = missingTemplate(ctx, item);
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   return item;
@@ -364,7 +378,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec, music_options: preproduction.music });
   saveCopies(ctx, item.id, preproduction.copies);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
-  const hook = preproductionRequired(saved)
+  const hook = preproductionRequired(saved) || saved.spec?.animation
     ? undefined
     : automations.onStatus(ctx.store, 'preproduccion').find((candidate) => candidate.action === 'produce');
   if (!hook) return saved;
@@ -427,6 +441,26 @@ export function chooseSkill(ctx: Context, id: string, category: unknown, mode: u
   const overrides: SkillPreferences = mode === null ? rest : { ...rest, [key]: mode as SkillMode };
   ctx.store.addEvent(id, 'skills', `${seleccion.describeMode(key, (mode ?? null) as SkillMode | null)} en la pieza`);
   return ctx.store.updateItem(id, { skill_overrides: overrides });
+}
+
+/** La decisión nombra la propuesta vista. Un primer render fallido se puede reintentar sin ella con las mismas skills. */
+export function reviewAnimation(ctx: Context, id: string, hash: unknown, accept: unknown): Item {
+  const item = ctx.store.getItem(id);
+  if (!item?.spec?.animation) throw new LifecycleError('No hay animación propuesta.', 404);
+  const { animation, ...spec } = item.spec;
+  const retry = item.status === 'error' && item.iteration === 0 && accept === false;
+  if (busy(ctx, id) || (item.status !== 'preproduccion' && !retry)) throw new LifecycleError('La animación no se puede cambiar ahora.', 409);
+  if (typeof accept !== 'boolean' || hash !== ('hash' in animation ? animation.hash : null)) {
+    throw new LifecycleError('La propuesta cambió. Revisa la animación actual.', 409);
+  }
+  if (accept) {
+    if ('problem' in animation) throw new LifecycleError(animation.problem, 409);
+    if (!animationAllowed(seleccion.resolvePiece(ctx, item))) throw new LifecycleError('Las skills elegidas no permiten esta animación.', 409);
+    ctx.store.addEvent(id, 'animacion', 'Animación aceptada · ' + animation.hash);
+    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: true } } });
+  }
+  ctx.store.addEvent(id, 'animacion', 'Animación descartada. Se usan solo los componentes.');
+  return ctx.store.updateItem(id, { spec });
 }
 
 /** Lo que la persona corrige de la preproducción: el texto de las láminas, el guion del video o el texto de cada beat. */

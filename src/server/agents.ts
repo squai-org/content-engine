@@ -146,7 +146,8 @@ import {
   timedGraphics,
 } from './graficos.ts';
 import * as learnings from './learnings.ts';
-import { automaticMenu, catalogOptions, skillsBrief, validProposals } from './seleccion.ts';
+import { automaticMenu, catalogOptions, resolvePiece, skillsBrief, validProposals } from './seleccion.ts';
+import { animationAllowed, animationBrief, animationSchema, prepareAnimation } from './animacion.ts';
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
@@ -728,7 +729,7 @@ const reelRevisionBrief = (rules: GuionRules) => [
 
 /** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
 function currentProposal(ctx: PromptContext, item: Item): string {
-  const { composition: _composition, ...spec } = item.spec ?? ({} as Spec);
+  const { composition: _composition, animation: _animation, ...spec } = item.spec ?? ({} as Spec);
   return JSON.stringify({ copies: channelsOf(ctx, item), ...spec }, null, 2);
 }
 
@@ -828,7 +829,7 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
-    `Propuesta actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), ...item.spec }, null, 2)}`,
+    `Propuesta actual:\n${currentProposal(ctx, item)}`,
     annotations.length
       ? `Anotación de la persona:\n${annotationList(annotations)}`
       : `Sin anotación: propón una alternativa distinta a ${part} actual.`,
@@ -2030,6 +2031,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     rules: appliedRules(proposal.rules),
     ...(guion ? { guion } : {}),
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
+    ...(guion && item.spec?.animation && { animation: item.spec.animation }),
   };
   const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: footagePlanning(ctx, item) } : null;
   const draw = template && rerender
@@ -2203,6 +2205,7 @@ async function renderReel(reel: ReelJob, composition: string, files: Files): Pro
   const graphics = graphicsData(planning.library, planning.rules, elements, owner(run.ctx, item).videoAsset);
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements),
+    ...(item.spec?.animation && 'artifact' in item.spec.animation && { animation: item.spec.animation }),
     ...(reel.voice ? { voice: { path: reel.voice.path, words: reel.voice.transcript.words } } : {}),
   };
   return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
@@ -2254,12 +2257,17 @@ function voiceBrief(voice?: Voice): string {
 function animatePrompt(reel: ReelJob, correction?: Correction): string {
   const { item, run: { ctx }, planning: { library, rules, catalog, effects } } = reel;
   const data = reelData(reel);
+  const animation = item.spec?.animation;
   return [
     contextBrief(ctx, ANIMATOR, item),
     'Escribe la composición de este motion. Aplica tu skill y las bases de este mensaje.',
     `Pieza:\n${itemBrief(item)}`,
     `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
     voiceBrief(reel.voice),
+    animation && 'artifact' in animation
+      ? 'Reserva espacio para esta animación ya aprobada. El servidor la añade al inicio del beat. No la dupliques: ' +
+        JSON.stringify({ ...animation.artifact, timeline: animation.artifact.timeline.map(({ png, ...layer }) => layer) })
+      : '',
     graphicsBrief(library, rules, catalog, true),
     charactersBrief(reel.planning.characters),
     'Fondo de marca. Compón el cierre con lockup. Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
@@ -2579,7 +2587,17 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
     return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
   }
-  const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item));
+  let prompt = producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item));
+  let schema = proposalSchema(ctx, item);
+  const custom = item.format === 'motion' && ctx.capabilities.some(c => c.id === 'composicion-gsap' && c.formats.includes('motion'))
+    && animationAllowed(resolvePiece(ctx, item));
+  if (custom) {
+    const options = automaticMenu(catalogOptions(ctx), 'motion').animaciones ?? [];
+    prompt += '\n\n' + animationBrief(owner(ctx, item), options.map(o => o.id + ': ' + o.description));
+    const base = reelSchema(guionRulesOf(ctx, item));
+    schema = { ...base, properties: { ...base.properties, animation: animationSchema }, required: [...base.required, 'animation'] };
+  }
+  const output = await propose<Proposal & { animation?: unknown }>(run, item, prompt, schema);
   const { guion } = output;
   const spec = await proposeSkills(run, item, {
     template: output.template ?? '',
@@ -2588,6 +2606,9 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     rules: appliedRules(output.rules),
     ...(guion ? { guion } : {}),
   });
+  if (custom && guion && output.animation != null) {
+    spec.animation = await prepareAnimation(output.animation, guion.beats, owner(ctx, item), ctx.config.headlessShellPath ?? ctx.config.chromiumPath);
+  }
   const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
   return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
 }

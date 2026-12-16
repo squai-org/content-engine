@@ -51,7 +51,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, renderSample, sampleTemplate } from './rendering.ts';
+import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -555,6 +555,16 @@ export function createApp(ctx: Context): Hono {
   app.put('/api/items/:id/skills', async (c) => {
     const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
     return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
+  });
+
+  app.get('/api/items/:id/animation', (c) => {
+    const animation = store.getItem(c.req.param('id'))?.spec?.animation;
+    if (!animation || 'problem' in animation) return c.json({ error: 'No hay animación válida.' }, 404);
+    return c.json(previewAnimation(animation));
+  });
+  app.put('/api/items/:id/animation', async (c) => {
+    const { hash, accept } = (await c.req.json()) as { hash?: unknown; accept?: unknown };
+    return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
   });
 
   app.post('/api/items/:id/sketch', async (c) =>

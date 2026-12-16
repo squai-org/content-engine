@@ -43,7 +43,7 @@ import {
   usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
-import { Icon, Modal, Segmented } from '../ui.tsx';
+import { Icon, Modal, Player, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
@@ -185,6 +185,7 @@ export function ItemModal({
   const footageInput = useRef<HTMLInputElement>(null);
   const musicInput = useRef<HTMLInputElement>(null);
   const [savingMusic, setSavingMusic] = useState(false);
+  const [preview, setPreview] = useState<{ hash: string; html: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -362,6 +363,10 @@ export function ItemModal({
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const sketch = item?.status === 'produciendo' ? item.spec?.sketch : undefined;
+  const animation = item?.spec?.animation;
+  const decideAnimation = (accept: boolean) => run(() => api(`/items/${itemId}/animation`, 'PUT', {
+    accept, hash: animation && 'hash' in animation ? animation.hash : null,
+  }), true);
   const produced = item !== null && (item.iteration > 0 || !!sketch);
   const guion = item?.spec ? guionText(item.spec) : '';
   const publications = item?.publications ?? [];
@@ -613,6 +618,37 @@ export function ItemModal({
                 disabled={!item.allowed.skills}
                 onChange={(category, mode) => run(() => api(`/items/${item.id}/skills`, 'PUT', { category, mode }), true)}
               />
+            </section>
+          )}
+
+          {item && animation && (
+            <section className="sound-track glass" aria-label="Animación personalizada">
+              <strong>Animación personalizada</strong>
+              {'problem' in animation ? (
+                <span role="alert">No se pudo validar la animación. {animation.problem}</span>
+              ) : (
+                <>
+                  <span>{animation.reason}</span>
+                  <span>Beat {animation.artifact.beat} · {animation.artifact.duration} s · Recursos del perfil · {animation.artifact.resources.join(', ') || 'ninguno'}</span>
+                  <small className="muted" title={animation.hash}>
+                    SHA-256 {animation.hash.slice(0, 12)}… · Máximo {animation.artifact.limits.layers} capas, {animation.artifact.limits.bytes / 1024} KiB y {animation.artifact.limits.seconds} s.
+                    {' '}Validación de hasta {animation.artifact.limits.validationMs / 1000} s y render de hasta {animation.artifact.limits.renderMs / 60000} min.
+                  </small>
+                  {preview?.hash === animation.hash ? (
+                    <Player html={preview.html} width={1080} height={1920} duration={animation.artifact.duration} fit={400} />
+                  ) : (
+                    <button type="button" onClick={() => run(async () => {
+                      setPreview(await api(`/items/${item.id}/animation`));
+                    }, true)}>Ver animación</button>
+                  )}
+                  {animation.accepted ? <strong>Animación aceptada</strong> : preproducing && (
+                    <button type="button" onClick={() => decideAnimation(true)}>Aceptar animación</button>
+                  )}
+                </>
+              )}
+              {(preproducing || (status === 'error' && !item.iteration && !activeJob)) && (
+                <button type="button" onClick={() => decideAnimation(false)}>Usar solo componentes</button>
+              )}
             </section>
           )}
 
@@ -1134,7 +1170,8 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id) || !!item?.skills?.some((choice) => choice.problem)} onClick={() => approve()}>
+              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id) ||
+                !!item?.skills?.some((choice) => choice.problem) || (!!animation && ('problem' in animation || !animation.accepted))} onClick={() => approve()}>
                 <Icon name="check" size={14} />
                 {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
               </button>
