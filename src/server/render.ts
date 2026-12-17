@@ -6,6 +6,7 @@ import { type Browser, chromium, type Page } from 'playwright-core';
 import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
 import { cameraScript } from './camara.ts';
+import { motionScript, type MotionStyle } from './motion.ts';
 import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, slidePosition, type TimedCameraMove, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
@@ -28,6 +29,7 @@ export type CompositionData = {
   footage?: { src: string; start: number };
   edit?: Edit;
   plan?: GraphicsData;
+  motion?: MotionStyle;
   /** Los acercamientos de la cámara sobre el video grabado; sin ellos, el encuadre original. */
   camera?: TimedCameraMove[];
 };
@@ -236,8 +238,8 @@ export function buildCompositionHtml(template: string, tokens: string, data: Com
     media_start: String(data.footage?.start ?? 0),
   };
   const page = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
-  const camera = data.footage && data.camera ? cameraScript(data.camera) : '';
-  return camera ? page.replace(/<\/body>/i, () => `<script>${camera}</script></body>`) : page;
+  const script = data.footage ? cameraScript(data.camera ?? []) : motionScript(data);
+  return script ? page.replace(/<\/body>/i, () => `<script>${script}</script></body>`) : page;
 }
 
 /** `waitUntil`: el reel no espera a que la red quede quieta; sus fuentes tienen el mismo tope que el resto. */

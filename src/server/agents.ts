@@ -2387,6 +2387,7 @@ async function renderReel(reel: ReelJob, composition: string, files: Files): Pro
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
     animation: approvedAnimation(item),
+    motion: planning.selection.motion,
     // Los subtítulos del motion siguen los tiempos de la voz, con las reglas de la opción aprobada.
     ...(reel.voice ? { voice: { path: reel.voice.path, edit: buildEdit(reel.voice.transcript, normalizePlan({}, reel.voice.transcript), planning.captions).edit } } : {}),
   };

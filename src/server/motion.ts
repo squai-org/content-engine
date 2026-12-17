@@ -2,6 +2,57 @@ import { boxViolations, CANVAS, graphicElement, type Graphic, type Item, type Va
 import { ctaViolations, GRAPHICS_OFF, graphicsViolations, withDefaults, type Catalog, type ComponentLibrary, type GraphicsRules } from './graficos.ts';
 import type { CompositionData } from './render.ts';
 
+export type MotionStyle = { panels: boolean; wipe: boolean; kinetic: boolean };
+
+/** Las tres capas usan el reloj de la biblioteca. No mueven las cajas ni la pista de subtítulos. */
+export function motionScript({ motion, beats, plan }: CompositionData): string {
+  if (!motion || !plan || !beats.length || !Object.values(motion).some(Boolean)) return '';
+  const chips = plan.elements.filter(el => el.kind === 'chip');
+  const titles = plan.elements.length
+    ? chips.map(el => [el.from, el.to - el.from])
+    : beats.map(beat => [beat.start, beat.seconds]);
+  const cuts = beats.slice(1).map(({ start, seconds }, i) => [start, Math.min(0.32, seconds / 2, beats[i].seconds / 2)]);
+  return `(() => {
+  const main = window.__timelines.main;
+  const graphics = document.getElementById("graphics");
+  if (${motion.panels}) {
+    document.getElementById("root").style.background =
+      "linear-gradient(var(--paper) 49.8%, var(--principal) 49.8% 50.2%, color-mix(in srgb, var(--principal) 20%, var(--paper)) 50.2%)";
+  }
+  if (${motion.kinetic}) {
+    const timing = ${JSON.stringify(titles)};
+    graphics.querySelectorAll("${plan.elements.length ? '.chip' : ':scope > div'}").forEach((title, i) => {
+      const [start, span] = timing[i];
+      const line = document.createElement("span");
+      const words = title.textContent.trim().split(/\\s+/).map(text => {
+        const word = document.createElement("span");
+        word.style.display = "inline-block";
+        word.textContent = text;
+        line.append(word, " ");
+        return word;
+      });
+      title.replaceChildren(line);
+      const duration = Math.min(0.4, span / 3);
+      main.fromTo(words, { opacity: 0, yPercent: 35 }, {
+        opacity: 1, yPercent: 0, ease: "power4.out", duration, stagger: Math.min(0.1, duration / words.length)
+      }, start);
+    });
+  }
+  if (${motion.wipe}) {
+    for (const [cut, half] of ${JSON.stringify(cuts)}) {
+      for (const [color, delay] of [["principal", 0], ["secundario", half * 0.2]]) {
+        const band = document.createElement("div");
+        band.style.cssText = "position:absolute;inset:0;background:var(--" + color + ")";
+        graphics.after(band);
+        const step = { duration: half * 0.8, ease: "power3.inOut" };
+        main.fromTo(band, { xPercent: -100 }, { ...step, xPercent: 0 }, cut - half + delay);
+        main.to(band, { ...step, xPercent: 100 }, cut + delay);
+      }
+    }
+  }
+})();`;
+}
+
 /**
  * Los personajes de los videos del perfil (reel grabado, story de video y motion): el alto mínimo y los
  * protagonistas de sus últimas piezas, que no se repiten. Salen de `motion.altura_personaje` y
