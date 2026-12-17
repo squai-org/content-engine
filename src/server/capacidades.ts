@@ -1,7 +1,7 @@
 // Las capacidades de render que este motor aporta hoy, con los formatos donde las ejecuta y los parámetros que
 // lee: las claves del sistema de video que la skill elegida puede fijar (ADR 0001). Lo demás del sistema de video
 // (zona segura, botones, duración, guion y niveles de la voz) son límites técnicos del perfil, no de una skill. Una
-// entrada del catálogo que pide otra capacidad (transiciones…) no se ofrece como ejecutable hasta que llegue su
+// entrada del catálogo que pide otra capacidad no se ofrece como ejecutable hasta que llegue su
 // adaptador.
 
 import { type CapabilityAdapter, SISTEMA_DE_VIDEO, type ValueType } from './domain.ts';
@@ -52,6 +52,24 @@ export const ENGINE_CAPABILITIES: readonly CapabilityAdapter[] = [
       'En motion no hay video que acercar: escalar la composición recortaría el contenido protegido.',
     formats: ['reel', 'story'],
     parameters: keys('camara.'),
+  },
+  {
+    id: 'paneles-comparativos',
+    description: 'Dos paneles horizontales para contrastar conceptos con los colores del perfil.',
+    formats: ['motion'],
+    parameters: {},
+  },
+  {
+    id: 'barrido-doble',
+    description: 'Dos bandas de color cubren el cambio de beat sin tapar los subtítulos.',
+    formats: ['motion'],
+    parameters: {},
+  },
+  {
+    id: 'entrada-por-palabras',
+    description: 'Entrada escalonada de las palabras de los chips o del guion sin gráficos.',
+    formats: ['motion'],
+    parameters: {},
   },
   {
     id: 'composicion-gsap',

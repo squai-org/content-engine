@@ -7,6 +7,8 @@ import { createApp } from '../src/server/app.ts';
 import { ENGINE_CAPABILITIES } from '../src/server/capacidades.ts';
 import { catalog, type CatalogSource, choiceProblems } from '../src/server/catalogo.ts';
 import { type CapabilityAdapter, type CatalogOption, SKILL_CATEGORIES, SQUAI } from '../src/server/domain.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
+import { skillsAbiertas } from '../src/server/workspace-updates/142-skills-abiertas.ts';
 import { activate, login, produceNew, proposal, reelProposal, setup } from './support.ts';
 
 /** Un PNG de un píxel: el ejemplo local de las entradas. */
@@ -64,6 +66,31 @@ async function harness(ports: Parameters<typeof setup>[2] = {}) {
   const option = async (id: string) => (await list()).options.find((candidate) => candidate.id === id) as CatalogOption;
   return { ctx, app, headers, inputs, put, list, option };
 }
+
+test('las ocho adaptaciones abiertas se exploran con video local y sin ejecuciones de Claude', async () => {
+  const { ctx, app, headers, inputs, list } = await harness();
+  applyWorkspaceUpdates(ctx, [skillsAbiertas]);
+  const { options } = await list();
+  assert.deepEqual(options.map(option => option.category).sort(), Object.keys(SKILL_CATEGORIES).sort());
+  const videos = new Set<string>();
+  for (const option of options) {
+    assert.deepEqual(option.reasons, []);
+    assert.ok(option.executable.length && option.description && option.instructions);
+    assert.match(option.origin, /[a-f0-9]{40}/);
+    assert.match(option.license, /^(MIT|Apache-2\.0)$/);
+    const response = await app.request('/api/catalogo/' + option.id + '/ejemplo', { headers });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'video/mp4');
+    const video = Buffer.from(await response.arrayBuffer());
+    assert.equal(video.toString('ascii', 4, 8), 'ftyp');
+    assert.ok(video.includes('avc1') && video.includes('mdat'), option.id);
+    videos.add(video.toString('base64'));
+  }
+  assert.equal(videos.size, options.length);
+  assert.equal(inputs.length, 0);
+  revertWorkspaceUpdate(ctx, skillsAbiertas.number);
+  assert.deepEqual((await list()).options, []);
+});
 
 test('el catálogo trae una tarjeta por categoría y su ejemplo local, sin llamar a Claude', async () => {
   const { app, headers, inputs, put, list } = await harness();

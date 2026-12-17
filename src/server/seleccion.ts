@@ -309,7 +309,12 @@ export function skillsBrief(choices: readonly SkillChoice[]): string {
  * un contexto sin catálogo, como el set de regresión) van todas menos la cámara, con los valores del perfil y
  * subtítulos karaoke.
  */
-export type VideoSelection = { on(category: SkillCategory): boolean; values: Values; captions: CaptionStyle | null };
+export type VideoSelection = {
+  on(category: SkillCategory): boolean;
+  values: Values;
+  captions: CaptionStyle | null;
+  motion?: import('./motion.ts').MotionStyle;
+};
 
 /** El estilo que dibuja una opción de subtítulos: el de su primera capacidad que dibuja subtítulos. */
 const captionStyle = ({ capabilities = ['subtitulos-karaoke'] }: SkillChoice): CaptionStyle | null =>
@@ -324,7 +329,13 @@ export function selectionOf(choices: readonly SkillChoice[] | null, profile: Val
   };
   const active = choices.filter((choice): choice is SkillChoice & { option: string } => Boolean(choice.option) && !choice.problem);
   const subtitles = active.find((choice) => choice.category === 'subtitulos');
+  const uses = (category: SkillCategory, id: string) => active.some(choice => choice.category === category && choice.capabilities?.includes(id));
   return {
+    motion: {
+      panels: uses('composicion', 'paneles-comparativos'),
+      wipe: uses('transiciones', 'barrido-doble'),
+      kinetic: uses('animaciones', 'entrada-por-palabras'),
+    },
     on: (category) => active.some((choice) => choice.category === category),
     values: active.reduce((values, choice) => withParameters(SISTEMA_DE_VIDEO, values, choice.parameters, choice.option), profile),
     captions: subtitles ? captionStyle(subtitles) : null,

@@ -42,6 +42,7 @@ export type Footage = { duration: number; edit: Edit; start: number; graphics: G
  */
 export type AnimatedReel = {
   beats: Beat[];
+  motion?: CompositionData['motion'];
   graphics?: GraphicsData;
   composition: string;
   animation?: CustomAnimation;
@@ -86,6 +87,7 @@ function plan(engines: Engines, template: Template, content: Content, images: st
         engine: 'hyperframes',
         data: {
           ...compositionData(content.service, content.beats, content.cta_word),
+          ...(content.motion && { motion: content.motion }),
           ...(content.graphics ? { plan: content.graphics } : {}),
           ...(content.voice ? { edit: content.voice.edit } : {}),
         },
