@@ -132,7 +132,7 @@ Una capa bloqueada no se elige ni se mueve desde el lienzo, aunque sigue en el H
 _Avoid_: capa fija, capa invisible
 
 **Lienzo**:
-La zona central del editor de una plantilla visual. Muestra la página compilada del borrador y, encima, una caja por capa; los gestos sobre esas cajas salen como operaciones de edición al soltar, sin compilar ni pedir nada al servidor mientras se mueven. El zoom de vista no cambia las coordenadas del diseño. La biblioteca que maneja las cajas (Moveable) queda detrás de un adaptador: sus objetos no se guardan.
+La zona central del editor de una plantilla visual. Muestra la página compilada del borrador y, encima, una caja por capa; los gestos sobre esas cajas salen como operaciones de edición al soltar, sin compilar ni pedir nada al servidor mientras se mueven. El zoom de vista no cambia las coordenadas del diseño. La biblioteca que maneja las cajas (Moveable 0.53.0, licencia MIT) queda detrás de un adaptador (`src/web/views/TemplateCanvas.tsx`): sus objetos no se guardan. Se eligió porque las cajas coinciden con la página compilada en la prueba de fidelidad de `tests/lienzo.test.ts`. Ver ADR 0003.
 _Avoid_: canvas (en prosa), vista previa
 
 **Versión de la plantilla**:
