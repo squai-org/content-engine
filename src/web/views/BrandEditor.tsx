@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, BRAND_CATEGORIES, BRAND_GUIDES, type BrandCategory, type BrandDocument, type BrandEntry, type BrandState, inProfile } from '../api.ts';
+import { api, BRAND_CATEGORIES, BRAND_GUIDES, type BrandCategory, type BrandDocument, type BrandEntry, type BrandState, inProfile, parseBrandPatch } from '../api.ts';
 import { Icon } from '../ui.tsx';
 import { ProposalChat } from './ProposalChat.tsx';
 
@@ -126,15 +126,26 @@ export function BrandEditor({ profile, onClose }: { profile?: string; onClose: (
             show(next);
           }}
           proposal={(text) => {
-            const proposed = (JSON.parse(text) as BrandDocument).entries;
+            const patch = parseBrandPatch(JSON.parse(text));
+            const before = new Map(state.document.entries.map((entry) => [entry.id, entry]));
+            const removed = patch.remove.filter((id) => before.has(id));
+            const changes = patch.set.filter((entry) => before.get(entry.id)?.value !== entry.value || before.get(entry.id)?.category !== entry.category);
             return (
-              <details>
-                <summary>Ver la marca propuesta ({proposed.length} valores)</summary>
+              <details open={removed.length > 0}>
+                <summary>
+                  Ver los cambios propuestos ({changes.length} {changes.length === 1 ? 'valor' : 'valores'}
+                  {removed.length ? `, borra ${removed.length}` : ''}). El resto de la marca no cambia.
+                </summary>
                 <ul>
-                  {proposed.map((entry) => (
+                  {changes.map((entry) => (
                     <li key={entry.id}>
-                      {CATEGORY_LABEL[entry.category]} · --{entry.id}: {entry.value}
+                      {before.has(entry.id) ? 'Cambia' : 'Agrega'} {CATEGORY_LABEL[entry.category]} · --{entry.id}: {entry.value}
                       {entry.reference ? ` (de ${entry.reference})` : ''}
+                    </li>
+                  ))}
+                  {removed.map((id) => (
+                    <li key={id} className="error-text">
+                      Borra --{id}
                     </li>
                   ))}
                 </ul>

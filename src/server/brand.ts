@@ -3,15 +3,18 @@ import { extname, join } from 'node:path';
 import { withContract } from './agents.ts';
 import type { Context } from './context.ts';
 import {
+  applyBrandPatch,
   BRAND_CATEGORIES,
   BRAND_GUIDES,
   brandFromTokens,
   type BrandDocument,
   type BrandDraft,
+  type BrandEntry,
   type BrandState,
   compileBrand,
   InputError,
   parseBrand,
+  parseBrandPatch,
   RESOURCE_REF,
   type SkillConversation,
   type SkillTurn,
@@ -24,8 +27,8 @@ import { DESIGNER } from './template-chat.ts';
  * bordes, sombras, degradados, texturas, composición y estilo fotográfico), con borrador y versiones. Publicar
  * escribe su `tokens.css`, el que heredan las propiedades vinculadas de las plantillas y lee el productor al
  * renderizar: cambia los usos futuros, no las piezas ya generadas ni las excepciones locales de una plantilla.
- * Tiene su propio chat con Claude, que propone una marca completa a partir de un pedido y una referencia (un
- * manual o una imagen); la persona la revisa y la aplica al borrador.
+ * Tiene su propio chat con Claude, que propone cambios a partir de un pedido y una referencia (un manual o una
+ * imagen): los valores que agrega o reemplaza y los que borra por nombre. La persona los revisa y los aplica.
  */
 
 type Ctx = Pick<Context, 'store' | 'workspace' | 'executor' | 'log' | 'config'>;
@@ -35,6 +38,12 @@ const HISTORY_TURNS = 8;
 const HISTORY_CHARS = 1000;
 const MAX_REQUEST = 4000;
 export const REFERENCE_EXTENSIONS = ['.pdf', '.md', '.txt', '.png', '.jpg', '.jpeg', '.webp'];
+
+const ENTRY_SCHEMA = {
+  type: 'object',
+  required: ['id', 'category', 'value'],
+  properties: { id: { type: 'string' }, category: { enum: [...BRAND_CATEGORIES] }, value: { type: 'string' }, reference: { type: 'string' } },
+};
 
 const TURN_SCHEMA = {
   type: 'object',
@@ -47,18 +56,8 @@ const TURN_SCHEMA = {
         { type: 'null' },
         {
           type: 'object',
-          required: ['schema', 'entries'],
-          properties: {
-            schema: { const: 1 },
-            entries: {
-              type: 'array',
-              items: {
-                type: 'object',
-                required: ['id', 'category', 'value'],
-                properties: { id: { type: 'string' }, category: { enum: [...BRAND_CATEGORIES] }, value: { type: 'string' }, reference: { type: 'string' } },
-              },
-            },
-          },
+          required: ['set', 'remove'],
+          properties: { set: { type: 'array', items: ENTRY_SCHEMA }, remove: { type: 'array', items: { type: 'string' } } },
         },
       ],
     },
@@ -138,15 +137,50 @@ function missingResources(ctx: Ctx, profile: string, document: BrandDocument): s
   return document.entries.filter((entry) => RESOURCE_REF.test(entry.value) && !keys.has(entry.value)).map((entry) => entry.id);
 }
 
-/** Guarda `document` como borrador si sigue en `revision`. El editor marca como manual lo que la persona cambia. */
-export function edit(ctx: Ctx, profile: string, revision: unknown, input: unknown): BrandState {
-  const draft = draftOf(ctx, profile);
+/** Guarda `document` como borrador si `draft` sigue en `revision`. */
+function save(ctx: Ctx, profile: string, draft: BrandDraft, revision: unknown, document: BrandDocument): BrandState {
   current(draft, revision);
-  const document = parseBrand(input);
   const missing = missingResources(ctx, profile, document);
   if (missing.length) throw new InputError(`La marca usa recursos que el perfil no tiene: ${missing.join(', ')}.`);
   if (ctx.store.saveBrandDraft(profile, document, draft.revision) === null) current(draftOf(ctx, profile), revision);
   return state(ctx, profile);
+}
+
+const provenance = (entry: BrandEntry) => JSON.stringify([entry.id, entry.category, entry.value, entry.origin, entry.reference ?? '']);
+
+/**
+ * La procedencia que declara el editor solo vale si el servidor ya la registró: el mismo valor con la misma
+ * procedencia en el borrador, en una versión, en el `tokens.css` del perfil o en una propuesta aplicada (así
+ * deshacer la recupera). Cualquier otro valor lo escribió la persona.
+ */
+function attested(ctx: Ctx, profile: string, draft: BrandDraft, document: BrandDocument): BrandDocument {
+  const claimed = document.entries.filter((entry) => entry.origin !== 'manual');
+  if (!claimed.length) return document;
+  const known = new Set(
+    [
+      draft.document,
+      brandFromTokens(ctx.workspace.profile(profile).read('templates', TOKENS) ?? ''),
+      ...ctx.store.listBrandVersions(profile).map((version) => ctx.store.getBrandVersion(profile, version.number)),
+    ]
+      .flatMap((source) => source?.entries ?? [])
+      .concat(
+        ctx.store
+          .listBrandChats(profile)
+          .flatMap((chat) => ctx.store.listBrandTurns(chat.id))
+          .flatMap((turn) => (turn.status === 'applied' && turn.proposal ? parseBrandPatch(JSON.parse(turn.proposal)).set : [])),
+      )
+      .map(provenance),
+  );
+  const entries = document.entries.map((entry) =>
+    entry.origin === 'manual' || known.has(provenance(entry)) ? entry : { id: entry.id, category: entry.category, value: entry.value, origin: 'manual' as const },
+  );
+  return { schema: 1, entries };
+}
+
+/** Lo que guarda el editor. La procedencia "claude" o "tokens" que el servidor no registró queda como manual. */
+export function edit(ctx: Ctx, profile: string, revision: unknown, input: unknown): BrandState {
+  const draft = draftOf(ctx, profile);
+  return save(ctx, profile, draft, revision, attested(ctx, profile, draft, parseBrand(input)));
 }
 
 /** Deja `document` como versión activa y como `tokens.css` del perfil, todo o nada (y como borrador si viene `draftRevision`). */
@@ -255,24 +289,19 @@ function brief(ctx: Ctx, profile: string, draft: BrandDraft, turn: SkillTurn, hi
       ? `Conversación anterior:\n${history.map((past) => `Persona: ${clip(past.request)}\nClaude (${past.status}): ${clip(past.reply || past.error || '')}`).join('\n')}`
       : '',
     `Pedido: ${turn.request}`,
-    'Responde con `message` (qué propones, en una o dos frases, en español) y `brand`: la marca completa propuesta, o null si solo respondes una pregunta.',
+    'Responde con `message` (qué propones, en una o dos frases, en español) y `brand`, o null si solo respondes una pregunta. En `brand.set` van solo los valores que agregas o cambias, completos; en `brand.remove`, los ids que propones borrar. Lo que no nombras queda como está.',
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
-/** La propuesta de Claude como marca válida: lo que viene de Claude queda con esa procedencia. */
-function proposalOf(output: unknown, before: BrandDocument): string | null {
+/** Los cambios que propone Claude, validados: lo que agrega o reemplaza queda con esa procedencia. */
+function proposalOf(output: unknown): string | null {
   const answer = output as { message?: unknown; brand?: unknown } | null;
   if (typeof answer?.message !== 'string' || answer.brand === undefined) throw new Error('Claude devolvió una respuesta inválida: falta el mensaje o la marca.');
   if (answer.brand === null) return null;
-  const proposed = parseBrand(answer.brand);
-  const kept = new Map(before.entries.map((entry) => [entry.id, entry]));
-  const entries = proposed.entries.map((entry) => {
-    const was = kept.get(entry.id);
-    return was && was.value === entry.value && was.category === entry.category ? was : { ...entry, origin: 'claude' as const };
-  });
-  return JSON.stringify({ schema: 1, entries });
+  const { set, remove } = parseBrandPatch(answer.brand);
+  return JSON.stringify({ set: set.map((entry) => ({ ...entry, origin: 'claude' })), remove });
 }
 
 async function respond(ctx: Ctx, profile: string, draft: BrandDraft, turn: SkillTurn, history: SkillTurn[], signal: AbortSignal) {
@@ -295,7 +324,7 @@ async function respond(ctx: Ctx, profile: string, draft: BrandDraft, turn: Skill
     if (signal.aborted) return;
     let proposal: string | null;
     try {
-      proposal = proposalOf(output, draft.document);
+      proposal = proposalOf(output);
     } catch (error) {
       throw new Error(`Claude propuso una marca inválida: ${(error as Error).message}`);
     }
@@ -336,11 +365,15 @@ export function cancel(ctx: Ctx, profile: string, id: string): SkillTurn {
   return turnOf(ctx, profile, id);
 }
 
-/** Pone la propuesta en el borrador que tiene la persona en `revision`: una sola intervención. */
+/**
+ * Aplica los cambios propuestos al borrador que tiene la persona en `revision`, en una sola intervención: solo
+ * cambian los valores que la propuesta nombra.
+ */
 export function apply(ctx: Ctx, profile: string, id: string, revision: unknown): BrandState {
   const turn = turnOf(ctx, profile, id);
   if (turn.status !== 'proposed' || !turn.proposal) throw new InputError('Ese turno no tiene una propuesta por aplicar.', 409);
-  const result = edit(ctx, profile, revision, JSON.parse(turn.proposal));
+  const draft = draftOf(ctx, profile);
+  const result = save(ctx, profile, draft, revision, parseBrand(applyBrandPatch(draft.document, parseBrandPatch(JSON.parse(turn.proposal)))));
   ctx.store.updateBrandTurn(turn.id, 'proposed', { status: 'applied' });
   return result;
 }

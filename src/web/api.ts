@@ -102,6 +102,7 @@ export type {
 export {
   applyOperations,
   BRAND_CATEGORIES,
+  parseBrandPatch,
   BRAND_GUIDES,
   blockMarkup,
   SCAN_STYLES,
