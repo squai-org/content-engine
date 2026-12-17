@@ -39,7 +39,7 @@ export function verifyOutput(video: VideoInfo, fps: number): void {
   if (!(Math.abs(video.fps - fps) < FPS_TOLERANCE)) throw new Error(`El video debe tener ${Math.round(fps * 100) / 100} fps.`);
   if (!(video.bitrate > 0 && video.bitrate <= MAX_VIDEO_BITRATE)) throw new Error('El video debe tener hasta 25 Mbps.');
   if (video.audioCodec !== 'aac' || video.sampleRate !== 48000 || video.audioBitrate !== AUDIO_BITRATE) {
-    throw new Error('El video debe tener audio AAC a 48 kHz y 128 kbps.');
+    throw new Error(`El video debe tener audio AAC a 48 kHz y 128 kbps: tiene ${video.audioCodec || 'sin audio'}, ${video.sampleRate} Hz y ${video.audioBitrate} bps.`);
   }
   if (!video.faststart) throw new Error('El MP4 debe tener faststart.');
   if (!(video.bytes > 0 && video.bytes <= MAX_VIDEO_BYTES)) throw new Error('El video debe pesar hasta 300 MB.');

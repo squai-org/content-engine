@@ -15,7 +15,9 @@ import { headlessShell, login, setup } from './support.ts';
 const shell = headlessShell();
 
 /** El elemento de la capa `id` en la página del lienzo: su posición en el diseño y, si es un bloque, lo de adentro. */
-function inCanvas(page: Page, id: string) {
+/** La caja de la capa en el lienzo. Espera a que el iframe la pinte: al cambiar de pestaña se vuelve a montar. */
+async function inCanvas(page: Page, id: string) {
+  await page.waitForFunction((layer) => !!document.querySelector<HTMLIFrameElement>('.canvas-page')?.contentDocument?.querySelector(`[data-capa="${layer}"]`), id);
   return page.evaluate((layer) => {
     const frame = document.querySelector<HTMLIFrameElement>('.canvas-page');
     const element = frame?.contentDocument?.querySelector<HTMLElement>(`[data-capa="${layer}"]`);
