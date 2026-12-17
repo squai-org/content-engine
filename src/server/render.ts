@@ -6,7 +6,7 @@ import { type Browser, chromium, type Page } from 'playwright-core';
 import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
 import { cameraScript } from './camara.ts';
-import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, type TimedCameraMove, type VideoZone } from './domain.ts';
+import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, slidePosition, type TimedCameraMove, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
@@ -111,12 +111,6 @@ function rich(text: string): string {
   return escapeHtml(text).replace(/\[\[(.+?)\]\]/g, '<mark>$1</mark>');
 }
 
-function position(index: number, total: number): string {
-  if (total === 1) return 'single';
-  if (index === 0) return 'first';
-  return index === total - 1 ? 'last' : 'middle';
-}
-
 export function buildSlideHtml(
   template: string,
   tokens: string,
@@ -134,7 +128,9 @@ export function buildSlideHtml(
     source: escapeHtml(slide.source ?? ''),
     index: String(index + 1),
     total: String(total),
-    position: position(index, total),
+    position: slidePosition(index, total),
+    // El diseño que eligió el productor, si la plantilla lo dibuja; si no, la lámina muestra el de su lugar.
+    design: slide.design && /^[\w-]+$/.test(slide.design) && template.includes(`data-lamina="${slide.design}"`) ? slide.design : '',
     service: '',
     seconds: '4',
     lang: 'es',

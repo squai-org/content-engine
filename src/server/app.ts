@@ -54,6 +54,7 @@ import * as sounds from './sounds.ts';
 import * as templateChat from './template-chat.ts';
 import * as skills from './skill-editor.ts';
 import * as visualTemplates from './visual-templates.ts';
+import * as aiTests from './pruebas-ia.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
@@ -262,6 +263,11 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
+  /** Las pruebas con IA de las plantillas del perfil: apagadas hasta que la persona las activa. */
+  app.get('/api/profiles/:id/ai-tests', (c) => c.json({ enabled: store.getAiTests(profileOf(c).id) }));
+  app.put('/api/profiles/:id/ai-tests', async (c) =>
+    c.json(aiTests.setEnabled(ctx, profileOf(c).id, ((await c.req.json()) as { enabled?: unknown }).enabled)),
+  );
   // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
   app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
   app.put('/api/profiles/:id/skills', async (c) => {
@@ -378,6 +384,11 @@ export function createApp(ctx: Context): Hono {
     const body = (await c.req.json()) as { revision?: unknown };
     return c.json(templateChat.apply(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'), body.revision));
   });
+
+  /** Un ejemplo nuevo de Claude para el diseño del editor: solo si el perfil activó las pruebas con IA. */
+  app.post('/api/visual-templates/:name/ai-sample', async (c) =>
+    c.json(await aiTests.sample(ctx, templateProfile(c), c.req.param('name'), ((await c.req.json()) as { document?: unknown }).document)),
+  );
 
   app.post('/api/visual-templates/:name/duplicate', async (c) => {
     const body = (await c.req.json()) as { profile?: unknown; name?: unknown };

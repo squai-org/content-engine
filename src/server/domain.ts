@@ -84,6 +84,8 @@ export type Slide = {
   tone?: TextTone;
   /** Los campos propios de la plantilla visual, por id: los que declara su `<meta name="campos">`. */
   fields?: Record<string, string>;
+  /** El diseño de la plantilla visual que eligió el productor para la lámina (id de la lámina del diseño); sin él, el de su lugar. */
+  design?: string;
 };
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
 export const TEXT_TONES = ['claro', 'oscuro'] as const;
@@ -3209,7 +3211,7 @@ const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
  * no puede llamarse así. Los de `SLIDE_FIELDS` sí, porque son esos mismos campos.
  */
 const RESERVED_FIELDS = [
-  'tokens', 'index', 'total', 'position', 'service', 'seconds', 'lang', 'align', 'image_position', 'image',
+  'tokens', 'index', 'total', 'position', 'design', 'service', 'seconds', 'lang', 'align', 'image_position', 'image',
   'composition', 'fonts', 'data', 'duration', 'footage', 'media_start',
 ];
 /** Cuántos campos, láminas, maestros y caracteres de muestra admite un documento. */
@@ -4220,22 +4222,24 @@ export function compilePage(document: TemplateDocument, id: string): string {
  * marcador `{{campo}}`, que llena el productor; los campos propios se declaran en `<meta name="campos">`.
  * Cada capa lleva su id en `data-capa` y anida a sus hijas, así su geometría es relativa a su padre como en el
  * documento; una instancia anida las capas de su maestro. Las capas ocultas no salen. Un carrusel de varias
- * láminas las lleva todas y cada lámina de la pieza muestra la de su lugar (`designFor`).
+ * láminas las lleva todas y cada lámina de la pieza muestra la que eligió el productor (`{{design}}`) o, sin
+ * elección, la de su lugar (`designFor`).
  */
 export function compileDocument(document: TemplateDocument): string {
   const slides = slidesOf(document);
   if (slides.length === 1) return compilePage(document, slides[0].id);
   const parts = slides.map((slide) => ({ slide, ...pageParts(document, slide.layers) }));
   const positions: SlidePosition[] = ['single', 'first', 'middle', 'last'];
-  const shown = positions.map((position) => `body[data-posicion="${position}"] [data-lamina="${designFor(document, position).id}"]`);
+  const placed = positions.map((position) => `body[data-diseno=""][data-posicion="${position}"] [data-lamina="${designFor(document, position).id}"]`);
+  const chosen = slides.map((slide) => `body[data-diseno="${slide.id}"] [data-lamina="${slide.id}"]`);
   const css = [
     '.lamina { position: absolute; inset: 0; display: none; }',
-    `${shown.join(', ')} { display: block; }`,
+    `${[...placed, ...chosen].join(', ')} { display: block; }`,
     ...new Set(parts.flatMap((part) => part.css)),
     ...parts.flatMap(({ slide, rules }) => [`[data-lamina="${slide.id}"] { background: ${cssValue(slide.background)}; }`, ...rules]),
   ];
   const body = parts.map(({ slide, html }) => `<section class="lamina" data-lamina="${slide.id}">\n${html.join('\n')}\n</section>`).join('\n');
-  return pageHtml(document, document.formats[0], cssValue(slides[0].background), css, body, ' data-posicion="{{position}}"');
+  return pageHtml(document, document.formats[0], cssValue(slides[0].background), css, body, ' data-posicion="{{position}}" data-diseno="{{design}}"');
 }
 
 /**
@@ -4243,12 +4247,184 @@ export function compileDocument(document: TemplateDocument): string {
  * lo que falta para producirla.
  */
 export function missingFields(document: TemplateDocument, slide: SlideDesign, values: Record<string, string>): FieldDef[] {
+  return shownFields(document, slide).filter((field) => field.required && !values[field.id]?.trim());
+}
+
+/** Los campos que muestra la lámina `slide`, también en sus instancias, en el orden de los campos del documento. */
+export function shownFields(document: TemplateDocument, slide: SlideDesign): FieldDef[] {
   const shown = new Set(
     drawnLayers(document, slide.layers).flatMap((layer) =>
       layer.type === 'text' && 'field' in layer.content ? [layer.content.field] : layer.type === 'image' && layer.field ? [layer.field] : [],
     ),
   );
-  return fieldsOf(document).filter((field) => field.required && shown.has(field.id) && !values[field.id]?.trim());
+  return fieldsOf(document).filter((field) => shown.has(field.id));
+}
+
+// ---- Producción con una plantilla visual ----
+
+/** El lugar de la lámina `index` en una pieza de `total` láminas. */
+export function slidePosition(index: number, total: number): SlidePosition {
+  if (total === 1) return 'single';
+  return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
+}
+
+/** Los valores de los campos de una lámina de la pieza: los del productor y los propios. */
+export function slideValues(slide: Slide): Record<string, string> {
+  const { kicker, title, body, note = '', source = '' } = slide;
+  return { ...slide.fields, kicker, title, body, note, source };
+}
+
+/**
+ * El diseño de la lámina `index` de una pieza de `total`: el que eligió el productor (`design`) si la plantilla
+ * lo tiene; si no, el de su lugar (`designFor`).
+ */
+export function pieceDesign(document: TemplateDocument, slide: Pick<Slide, 'design'>, index: number, total: number): SlideDesign {
+  return slidesOf(document).find((design) => design.id === slide.design) ?? designFor(document, slidePosition(index, total));
+}
+
+/**
+ * Lo que incumplen las láminas de la pieza con la plantilla visual: un diseño que la plantilla no tiene y, en el
+ * diseño de cada lámina, los campos obligatorios que quedaron vacíos.
+ */
+export function pieceDesignViolations(document: TemplateDocument, slides: Slide[]): string[] {
+  const designs = slidesOf(document);
+  const options = designs.map((design) => `${design.id} (${slideLabel(design)})`).join(', ');
+  return slides.flatMap((slide, index) => {
+    if (slide.design && !designs.some((design) => design.id === slide.design)) {
+      return [`Lámina ${index + 1}: la plantilla no tiene el diseño «${slide.design}»; usa ${options}.`];
+    }
+    const design = pieceDesign(document, slide, index, slides.length);
+    const missing = missingFields(document, design, slideValues(slide));
+    return missing.length ? [`Lámina ${index + 1} (${slideLabel(design)}): falta ${missing.map((field) => field.name).join(', ')}.`] : [];
+  });
+}
+
+// ---- Destinos de una plantilla visual ----
+
+/** Los márgenes de la zona segura de un destino, como fracción del ancho (izquierda, derecha) o del alto (arriba, abajo). */
+export type Margins = { top: number; right: number; bottom: number; left: number };
+/**
+ * Dónde sale una plantilla visual: una red en un formato, con la proporción ancho/alto que admite y la zona
+ * segura donde el contenido no queda tapado ni recortado (la grilla del perfil en Instagram, la barra y el
+ * contador del documento en LinkedIn). Son límites de cada red: viven en el código, separados de la marca.
+ */
+export type Destination = { network: Network; format: TemplateFormat; ratio: Range; margins: Margins };
+
+const DESTINATIONS: readonly Destination[] = [
+  { network: 'instagram', format: 'post', ratio: { min: 0.8, max: 1.91 }, margins: { top: 0.05, right: 0.06, bottom: 0.05, left: 0.06 } },
+  { network: 'instagram', format: 'carrusel', ratio: { min: 0.8, max: 1.91 }, margins: { top: 0.05, right: 0.06, bottom: 0.07, left: 0.06 } },
+  { network: 'linkedin', format: 'post', ratio: { min: 0.8, max: 1.91 }, margins: { top: 0.05, right: 0.05, bottom: 0.05, left: 0.05 } },
+  { network: 'linkedin', format: 'carrusel', ratio: { min: 0.5625, max: 1.91 }, margins: { top: 0.08, right: 0.06, bottom: 0.09, left: 0.06 } },
+];
+
+/** Los destinos del formato: las redes donde sale (`formatFits`). */
+export function destinationsOf(format: TemplateFormat): Destination[] {
+  return DESTINATIONS.filter((destination) => destination.format === format && formatFits(format, destination.network));
+}
+
+/** La zona segura del destino en px de una lámina de `width`×`height`. */
+export function safeArea({ margins }: Destination, width: number, height: number): Box {
+  const x = Math.round(width * margins.left);
+  const y = Math.round(height * margins.top);
+  return { x, y, w: Math.round(width * (1 - margins.right)) - x, h: Math.round(height * (1 - margins.bottom)) - y };
+}
+
+/**
+ * Un aviso local de la plantilla visual, sin llamar a Claude: una medida que un destino no admite, una capa con
+ * contenido fuera de la zona segura de un destino o una skill de generación que cambió de versión. `fix`: la
+ * intervención que lo corrige en el borrador; la versión activa no cambia hasta publicar.
+ */
+export type TemplateWarning = {
+  kind: 'medida' | 'margen' | 'skill';
+  message: string;
+  slide?: string;
+  layer?: string;
+  networks?: Network[];
+  fix?: Operation[];
+};
+
+/** La versión de una skill de generación con que se probó una versión de la plantilla: su versión en el historial y su contenido. */
+export type SkillStamp = { name: string; version: number | null; hash: string };
+
+const labelOf = (networks: Network[]) => networks.map((network) => NETWORK_LABEL[network]).join(' y ');
+
+/** Si la capa lleva contenido: texto, imagen, SVG, instancia o bloque, o un grupo o contenedor que los tiene. */
+function carriesContent(document: TemplateDocument, layer: Layer): boolean {
+  if (layer.type === 'shape') return false;
+  if (layer.type === 'group' || layer.type === 'container') return visible(layer.children).some((child) => carriesContent(document, child));
+  return true;
+}
+
+/** La caja que ocupa la capa en su lámina, girada, alineada a los ejes. */
+function occupied({ x, y, width, height, rotation }: Geometry): Box {
+  const radians = (rotation * Math.PI) / 180;
+  const w = Math.abs(width * Math.cos(radians)) + Math.abs(height * Math.sin(radians));
+  const h = Math.abs(width * Math.sin(radians)) + Math.abs(height * Math.cos(radians));
+  return { x: x + width / 2 - w / 2, y: y + height / 2 - h / 2, w, h };
+}
+
+const within = (box: Box, area: Box) => box.x >= area.x - 0.5 && box.y >= area.y - 0.5 && box.x + box.w <= area.x + area.w + 0.5 && box.y + box.h <= area.y + area.h + 0.5;
+
+/** La geometría que deja la capa dentro de `area`: la mueve y, si no gira, la achica si no cabe. Null si girada no cabe. */
+function fitted(geometry: Geometry, area: Box): Partial<Geometry> | null {
+  const box = occupied(geometry);
+  if (geometry.rotation % 360 !== 0 && (box.w > area.w || box.h > area.h)) return null;
+  const width = Math.min(geometry.width, area.w);
+  const height = Math.min(geometry.height, area.h);
+  const clamp = (value: number, min: number, max: number) => Math.round(Math.min(Math.max(value, min), max));
+  const dx = (geometry.rotation % 360 === 0 ? 0 : (box.w - width) / 2);
+  const dy = (geometry.rotation % 360 === 0 ? 0 : (box.h - height) / 2);
+  return {
+    x: clamp(geometry.x, area.x + dx, area.x + area.w - width - dx),
+    y: clamp(geometry.y, area.y + dy, area.y + area.h - height - dy),
+    ...(width !== geometry.width && { width }),
+    ...(height !== geometry.height && { height }),
+  };
+}
+
+/**
+ * Las medidas y márgenes de cada destino que incumple la plantilla: el tamaño que la red no admite y cada capa de
+ * primer nivel con contenido que sale de la zona segura (un fondo que cubre toda la lámina no cuenta). La
+ * corrección la deja dentro de la zona segura de todos los destinos.
+ */
+export function frameWarnings(document: TemplateDocument): TemplateWarning[] {
+  const { format, width, height } = document.formats[0];
+  const destinations = destinationsOf(format);
+  const warnings: TemplateWarning[] = [];
+  const ratio = width / height;
+  const misfit = destinations.filter((destination) => ratio < destination.ratio.min - 0.001 || ratio > destination.ratio.max + 0.001);
+  if (misfit.length) {
+    warnings.push({
+      kind: 'medida',
+      networks: misfit.map((destination) => destination.network),
+      message: `${width}×${height} no es una medida que admita ${labelOf(misfit.map((destination) => destination.network))} para ${format}.`,
+    });
+  }
+  const areas = destinations.map((destination) => ({ network: destination.network, area: safeArea(destination, width, height) }));
+  const common: Box = areas.reduce<Box>((all, { area }) => {
+    const x = Math.max(all.x, area.x);
+    const y = Math.max(all.y, area.y);
+    return { x, y, w: Math.min(all.x + all.w, area.x + area.w) - x, h: Math.min(all.y + all.h, area.y + area.h) - y };
+  }, { x: 0, y: 0, w: width, h: height });
+  for (const slide of slidesOf(document)) {
+    for (const layer of visible(slide.layers)) {
+      if (!carriesContent(document, layer)) continue;
+      const box = occupied(layer.geometry);
+      if (box.x <= 0 && box.y <= 0 && box.x + box.w >= width && box.y + box.h >= height) continue;
+      const out = areas.filter(({ area }) => !within(box, area)).map(({ network }) => network);
+      if (!out.length) continue;
+      const geometry = fitted(layer.geometry, common);
+      warnings.push({
+        kind: 'margen',
+        slide: slide.id,
+        layer: layer.id,
+        networks: out,
+        message: `«${layer.name}» (${slideLabel(slide)}) sale de la zona segura de ${labelOf(out)}.`,
+        ...(geometry && { fix: [{ op: 'update', layer: layer.id, changes: { geometry } }] }),
+      });
+    }
+  }
+  return warnings;
 }
 
 // ---- Importación de una plantilla HTML ----
@@ -4306,6 +4482,12 @@ export type VisualTemplateState = VisualTemplateDraft & {
   html: string;
   versions: VisualTemplateVersion[];
   origin: TemplateOrigin | null;
+  /** Los destinos del formato con su zona segura en px: las guías del lienzo. */
+  destinations: { network: Network; label: string; area: Box }[];
+  /** Los avisos locales: medidas y márgenes del borrador y las skills de generación que cambiaron desde la versión activa. */
+  checks: TemplateWarning[];
+  /** Si el perfil tiene activadas las pruebas con IA: solo entonces se ofrece pedir ejemplos a Claude. */
+  ai_tests: boolean;
 };
 
 

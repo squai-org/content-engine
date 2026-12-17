@@ -48,6 +48,7 @@ import {
   type VisualTemplateDraft,
   type VisualTemplateSummary,
   type VisualTemplateVersion,
+  type SkillStamp,
   type Usage,
   type WorkspaceUpdateInfo,
   isBackdropFile,
@@ -521,6 +522,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
   addColumn(db, 'visual_templates', 'origin', 'TEXT');
+  // Las skills de generación con que se publicó cada versión de una plantilla visual: el aviso si cambian.
+  addColumn(db, 'visual_template_versions', 'skills', 'TEXT');
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversions', 'INTEGER');
@@ -1390,6 +1393,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(`skills:${profile}`, preferences);
     },
 
+    /** Si el perfil pidió las pruebas con IA de sus plantillas: apagadas hasta que se activan. */
+    getAiTests(profile: string): boolean {
+      return getSetting<boolean>(`pruebas-ia:${profile}`, false);
+    },
+
+    setAiTests(profile: string, enabled: boolean): void {
+      setSetting(`pruebas-ia:${profile}`, enabled);
+    },
+
     /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
     getPlannerProfiles(): string[] {
       return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
@@ -1440,14 +1452,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     /** Guarda `document` como la versión siguiente y la deja activa; devuelve su número. */
-    addVisualVersion(profile: string, name: string, document: TemplateDocument, restoredFrom: number | null = null): number {
+    addVisualVersion(profile: string, name: string, document: TemplateDocument, restoredFrom: number | null = null, skills: SkillStamp[] | null = null): number {
       const last = db
         .prepare('SELECT max(number) AS number FROM visual_template_versions WHERE profile_id = ? AND name = ?')
         .get(profile, name) as { number: number | null };
       const number = (last.number ?? 0) + 1;
       const at = now();
-      db.prepare('INSERT INTO visual_template_versions (profile_id, name, number, document, restored_from, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(profile, name, number, JSON.stringify(document), restoredFrom, at);
+      db.prepare('INSERT INTO visual_template_versions (profile_id, name, number, document, restored_from, skills, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(profile, name, number, JSON.stringify(document), restoredFrom, skills && JSON.stringify(skills), at);
       db.prepare('UPDATE visual_templates SET active = ?, updated_at = ? WHERE profile_id = ? AND name = ?').run(number, at, profile, name);
       return number;
     },
@@ -1464,6 +1476,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT document FROM visual_template_versions WHERE profile_id = ? AND name = ? AND number = ?')
         .get(profile, name, number) as { document: string } | undefined;
       return row ? (JSON.parse(row.document) as TemplateDocument) : null;
+    },
+
+    /** Las skills de generación con que se publicó la versión; null si se publicó antes de registrarlas. */
+    getVisualVersionSkills(profile: string, name: string, number: number): SkillStamp[] | null {
+      const row = db
+        .prepare('SELECT skills FROM visual_template_versions WHERE profile_id = ? AND name = ? AND number = ?')
+        .get(profile, name, number) as { skills: string | null } | undefined;
+      return row?.skills ? (JSON.parse(row.skills) as SkillStamp[]) : null;
     },
 
     /** Las conversaciones de la plantilla, de la más reciente a la más vieja, con su primer pedido como título. */

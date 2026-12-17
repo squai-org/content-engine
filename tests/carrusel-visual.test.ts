@@ -197,7 +197,7 @@ test('la vista previa con una pieza existente no la modifica y prueba textos cor
   await edit([{ op: 'create', parent: slidesOf(current().document)[2].id, layer: text('llamado', 'cta', 1100) }]);
   assert.equal((await call('POST', '/api/visual-templates/mi-carrusel/publish?profile=squai', { revision: current().revision })).status, 200);
 
-  const slides = [SLIDE, { ...SLIDE, title: 'Segunda idea' }, { ...SLIDE, title: 'Tercera idea' }, { ...SLIDE, title: 'Cierre con [[acción]]' }];
+  const slides = [SLIDE, { ...SLIDE, title: 'Segunda idea' }, { ...SLIDE, title: 'Tercera idea' }, { ...SLIDE, title: 'Cierre con [[acción]]', fields: { cta: 'Escribe GUIA' } }];
   const produced = await produce(slides);
   assert.equal(produced.item.spec?.template, 'mi-carrusel.html');
   assert.equal(produced.pages.length, 4);
@@ -208,8 +208,9 @@ test('la vista previa con una pieza existente no la modifica y prueba textos cor
   assert.equal(withPiece.status, 200);
   assert.deepEqual(withPiece.body.pages.map((page) => page.label), ['Lámina 1 · Portada', 'Lámina 2 · Desarrollo', 'Lámina 3 · Desarrollo', 'Lámina 4 · Cierre']);
   assert.deepEqual(withPiece.body.pages.map((page) => page.html), produced.pages);
-  // El productor todavía no escribe el CTA propio: la vista previa lo avisa y la lámina no muestra el marcador.
-  assert.deepEqual(withPiece.body.pages[3].missing, ['Llamada a la acción']);
+  // El productor completa el CTA propio del cierre: no falta nada y la lámina no muestra el marcador.
+  assert.deepEqual(withPiece.body.pages[3].missing, []);
+  assert.match(produced.pages[3], /data-capa="llamado">Escribe GUIA</);
   assert.doesNotMatch(produced.pages[3], /\{\{cta\}\}/);
   assert.deepEqual(ctx.store.getItem(produced.item.id), before);
 

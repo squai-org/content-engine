@@ -1908,6 +1908,36 @@ a:focus-visible {
   touch-action: none;
 }
 
+/* La zona segura de cada destino: una guía sobre el lienzo que no se elige ni tapa los gestos. */
+.canvas-guide {
+  position: absolute;
+  border: 3px dashed #e5484d;
+  pointer-events: none;
+}
+
+.canvas-guide.guide-1 {
+  border-color: #0a66c2;
+}
+
+.canvas-guide span {
+  position: absolute;
+  top: 4px;
+  left: 6px;
+  font-size: 22px;
+  color: inherit;
+  opacity: 0.8;
+}
+
+.canvas-guide.guide-0 span {
+  color: #e5484d;
+}
+
+.canvas-guide.guide-1 span {
+  top: auto;
+  bottom: 4px;
+  color: #0a66c2;
+}
+
 .proxy {
   position: absolute;
   cursor: move;

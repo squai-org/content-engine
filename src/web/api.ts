@@ -95,6 +95,8 @@ export type {
   BrandEntry,
   BrandState,
   Value,
+  Box,
+  TemplateWarning,
   VisualTemplateState,
   VisualTemplateSummary,
   WorkspaceUpdateInfo,

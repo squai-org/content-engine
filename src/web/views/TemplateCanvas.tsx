@@ -1,6 +1,6 @@
 import type Moveable from 'moveable';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { childrenOf, findLayer, type Geometry, type Layer, type Operation, type Page, type TemplateDocument } from '../api.ts';
+import { type Box, childrenOf, findLayer, type Geometry, type Layer, type Operation, type Page, type TemplateDocument } from '../api.ts';
 
 /**
  * El lienzo de una plantilla visual: el adaptador entre los gestos y el puerto de edición (ADR 0003).
@@ -21,6 +21,8 @@ type Props = {
   /** Escala de la vista: no cambia las coordenadas del diseño. */
   zoom: number;
   selection: string[];
+  /** La zona segura de cada destino de la plantilla, en coordenadas del diseño: guías que no se eligen ni se mueven. */
+  guides?: { label: string; area: Box }[];
   onSelect: (selection: string[]) => void;
   onGesture: (operations: Operation[]) => void;
 };
@@ -57,7 +59,7 @@ function styleBox(element: HTMLElement | null | undefined, geometry: Geometry, t
   element.style.transform = `translate(${translate[0]}px, ${translate[1]}px) rotate(${geometry.rotation}deg)`;
 }
 
-export function TemplateCanvas({ document, sheet, page, zoom, selection, onSelect, onGesture }: Props) {
+export function TemplateCanvas({ document, sheet, page, zoom, selection, guides = [], onSelect, onGesture }: Props) {
   const { width, height } = sheet;
   const overlay = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -287,6 +289,16 @@ export function TemplateCanvas({ document, sheet, page, zoom, selection, onSelec
         >
           <Boxes layers={sheet.layers} />
         </div>
+        {guides.map(({ label, area }, index) => (
+          <div
+            key={label}
+            className={`canvas-guide guide-${index}`}
+            aria-label={`Zona segura de ${label}`}
+            style={{ left: area.x, top: area.y, width: area.w, height: area.h }}
+          >
+            <span>{label}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

@@ -1,28 +1,36 @@
+import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import {
   applyOperations,
   brandRefs,
   compileDocument,
   compilePage,
-  designFor,
+  destinationsOf,
   type FieldDef,
   fieldsOf,
+  frameWarnings,
   InputError,
   type Item,
   missingFields,
+  NETWORK_LABEL,
   pageOf,
   parseDocument,
+  pieceDesign,
+  safeArea,
+  shownFields,
+  type SkillStamp,
   type Slide,
   type SlideDesign,
-  type SlidePosition,
   slideLabel,
   slidesOf,
+  slideValues,
   SLIDE_FIELDS,
   starterDocument,
   TEMPLATE_FORMATS,
   type TemplateOrigin,
   type TemplateDocument,
   type TemplateFormat,
+  type TemplateWarning,
   type VisualTemplateDraft,
   type VisualTemplateState,
   type VisualTemplateSummary,
@@ -65,16 +73,99 @@ export function list(ctx: Ctx, profile: string): VisualTemplateSummary[] {
   return ctx.store.listVisualTemplates(profile);
 }
 
+/** El agente que escribe las láminas: sus skills de generación son las que dimensionan los campos del diseño. */
+export const PRODUCER = 'productor';
+
+/**
+ * Las skills de generación del formato de la plantilla, las mismas que recibe el productor (el manifiesto de
+ * contexto y su frontmatter) más la del perfil que se llama como la plantilla, con su versión en el historial y
+ * su contenido. Solo lee archivos: no llama a Claude.
+ */
+export function generationSkills(ctx: Ctx, profile: string, format: TemplateFormat, name: string): SkillStamp[] {
+  const files = ctx.workspace.profile(profile);
+  const own = files.read('skills', name);
+  const skills = [...files.agentContext(PRODUCER, format).skills, ...(own?.trim() ? [{ name, text: own }] : [])];
+  return [...new Map(skills.map((skill) => [skill.name, skill])).values()].map(({ name: skill, text }) => ({
+    name: skill,
+    version: files.versions('skills', skill)[0]?.id ?? null,
+    hash: createHash('sha256').update(text).digest('hex').slice(0, 16),
+  }));
+}
+
+const versionLabel = (stamp: SkillStamp) => (stamp.version === null ? 'sin versión' : `v${stamp.version}`);
+
+/**
+ * Lo que cambió en las skills de generación desde que se publicó la versión activa: un aviso de que el
+ * productor puede pedir otros campos o largos, no un error comprobado. Sin versión activa, o publicada antes de
+ * registrar sus skills, no hay contra qué comparar.
+ */
+function skillWarnings(ctx: Ctx, profile: string, draft: VisualTemplateDraft): TemplateWarning[] {
+  const recorded = draft.active === null ? null : ctx.store.getVisualVersionSkills(profile, draft.name, draft.active);
+  if (!recorded) return [];
+  const current = generationSkills(ctx, profile, draft.document.formats[0].format, draft.name);
+  const notice = 'Revisa la vista previa antes de producir: es un aviso de cambio de versión, no un error comprobado.';
+  return [
+    ...recorded.flatMap((before): TemplateWarning[] => {
+      const now = current.find((skill) => skill.name === before.name);
+      if (!now) return [{ kind: 'skill', message: `La skill ${before.name} ya no llega al productor desde la versión activa ${draft.active}. ${notice}` }];
+      if (now.hash === before.hash) return [];
+      return [{ kind: 'skill', message: `La skill ${before.name} cambió de versión (${versionLabel(before)} → ${versionLabel(now)}) desde la versión activa ${draft.active}. ${notice}` }];
+    }),
+    ...current
+      .filter((skill) => !recorded.some((before) => before.name === skill.name))
+      .map((skill): TemplateWarning => ({ kind: 'skill', message: `La skill ${skill.name} llega al productor desde la versión activa ${draft.active}. ${notice}` })),
+  ];
+}
+
 export function state(ctx: Ctx, profile: string, name: string): VisualTemplateState {
   const draft = found(ctx, profile, name);
   const active = draft.active === null ? null : ctx.store.getVisualVersion(profile, name, draft.active);
+  const { format, width, height } = draft.document.formats[0];
   return {
     ...draft,
     published: active !== null && JSON.stringify(active) === JSON.stringify(draft.document),
     html: compileDocument(draft.document),
     versions: ctx.store.listVisualVersions(profile, name),
     origin: ctx.store.getVisualOrigin(profile, name),
+    destinations: destinationsOf(format).map((destination) => ({
+      network: destination.network,
+      label: `${NETWORK_LABEL[destination.network]} · ${format}`,
+      area: safeArea(destination, width, height),
+    })),
+    checks: [...frameWarnings(draft.document), ...skillWarnings(ctx, profile, draft)],
+    ai_tests: ctx.store.getAiTests(profile),
   };
+}
+
+/**
+ * El documento de la versión activa de la plantilla visual cuyo HTML es `templates/<file>` del perfil, si ese HTML
+ * deja elegir el diseño de cada lámina; null para una plantilla HTML suelta o compilada antes de poder elegir.
+ */
+export function activeDocument(
+  store: Pick<Context['store'], 'getVisualTemplate' | 'getVisualVersion'>,
+  profile: string,
+  file: string,
+  html: string,
+): TemplateDocument | null {
+  const name = file.replace(/\.html$/, '');
+  const draft = NAME.test(name) ? store.getVisualTemplate(profile, name) : null;
+  if (!draft || draft.active === null || !html.includes('data-diseno="{{design}}"')) return null;
+  return store.getVisualVersion(profile, name, draft.active);
+}
+
+/** Lo que el productor necesita para elegir el diseño de cada lámina de `file` y completar sus campos. */
+export function designsBrief(document: TemplateDocument, file: string): string {
+  const fields = fieldsOf(document);
+  const own = fields.filter((field) => !(SLIDE_FIELDS as readonly string[]).includes(field.id));
+  const shown = (design: SlideDesign) =>
+    shownFields(document, design).map((field) => `${field.id}${field.required ? '*' : ''} (${field.name}, ${field.kind})`);
+  return [
+    `Plantilla visual ${file}: en \`design\` de cada lámina va el id del diseño que mejor sirve a su contenido. Sin \`design\`, la primera usa la portada, la última el cierre y las demás el desarrollo.`,
+    ...slidesOf(document).map((design) => `- ${design.id} · ${slideLabel(design)}: ${shown(design).join(', ') || 'sin campos'}`),
+    own.length
+      ? `Los campos propios (${own.map((field) => field.id).join(', ')}) van en \`fields\` por id; los demás en su lugar. Con * es obligatorio en el diseño que lo muestra. Una imagen es su URL.`
+      : 'Con * es obligatorio en el diseño que lo muestra.',
+  ].join('\n');
 }
 
 /** Un nombre libre para una plantilla visual nueva: no puede ser el de otra ni el de una plantilla HTML del perfil. */
@@ -159,11 +250,12 @@ export function edit(ctx: Ctx, profile: string, name: string, revision: unknown,
 
 /** Deja `document` como versión activa nueva y su HTML para el productor, todo o nada. */
 function activate(ctx: Ctx, profile: string, name: string, document: TemplateDocument, restoredFrom: number | null, draftRevision?: number): void {
+  const skills = generationSkills(ctx, profile, document.formats[0].format, name);
   ctx.store.withWorkspaceTransaction(() => {
     if (draftRevision !== undefined && ctx.store.saveVisualDraft(profile, name, draftRevision, document) === null) {
       throw new InputError('El borrador cambió mientras se restauraba. Recarga para ver los cambios recientes.', 409);
     }
-    ctx.store.addVisualVersion(profile, name, document, restoredFrom);
+    ctx.store.addVisualVersion(profile, name, document, restoredFrom, skills);
     ctx.workspace.profile(profile).write('templates', htmlName(name), compileDocument(document), 'plantilla');
   });
 }
@@ -226,20 +318,9 @@ function asSlide(values: Record<string, string>): Slide {
   return { kicker: values.kicker ?? '', title: values.title ?? '', body: values.body ?? '', note: values.note ?? '', source: values.source ?? '', fields };
 }
 
-/** Los valores de los campos de una lámina ya producida: los suyos del productor y los propios. */
-function valuesOf(slide: Slide): Record<string, string> {
-  const { kicker, title, body, note = '', source = '' } = slide;
-  return { ...slide.fields, kicker, title, body, note, source };
-}
-
-function position(index: number, total: number): SlidePosition {
-  if (total === 1) return 'single';
-  return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
-}
-
 /**
  * Llena el diseño `document` (el borrador que se ve en el editor, aunque no se haya guardado) con `content`:
- * con una pieza del perfil, cada lámina ya producida en el diseño que le toca, igual que al producir; si no,
+ * con una pieza del perfil, cada lámina ya producida en el diseño que eligió el productor o el de su lugar, igual que al producir; si no,
  * cada lámina del diseño (o solo `page`, que puede ser un maestro) con la muestra, textos cortos, extensos o
  * vacíos, con `service` como el servicio de la muestra. Solo lee: no guarda el documento ni toca la pieza. Cada página dice qué campos obligatorios faltan.
  */
@@ -264,12 +345,12 @@ export function preview(
     const html = compileDocument(document);
     return {
       pages: slides.map((slide, index) => {
-        const design = designFor(document, position(index, slides.length));
+        const design = pieceDesign(document, slide, index, slides.length);
         return {
           slide: design.id,
           label: `Lámina ${index + 1} · ${slideLabel(design)}`,
           html: fill(html, slide, index, slides.length, item.service),
-          missing: missing(design, valuesOf(slide)),
+          missing: missing(design, slideValues(slide)),
         };
       }),
     };
