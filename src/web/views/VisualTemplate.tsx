@@ -46,6 +46,7 @@ import {
   type TemplatePreview,
   type TemplateTurn,
   type TemplateOrigin,
+  type TemplateWarning,
   type TextLayer,
   type Value,
   type VisualPreviewPage,
@@ -600,6 +601,50 @@ function CodeTab({
 }
 
 /** El informe de la importación: lo que pasó como capa nativa, lo que quedó como bloque opaco y lo que hay que revisar. */
+const CHECK_GROUPS: { kind: TemplateWarning['kind']; title: string }[] = [
+  { kind: 'medida', title: 'Medidas de los destinos' },
+  { kind: 'margen', title: 'Márgenes y zonas seguras' },
+  { kind: 'skill', title: 'Skills de generación' },
+];
+
+/**
+ * Los avisos locales del borrador, cada tipo por separado: medidas que un destino no admite, capas fuera de una
+ * zona segura (con «Corregir», que cambia solo el borrador) y skills que cambiaron desde la versión activa. Los
+ * campos que faltan y los textos que no caben se ven en la vista previa de cada lámina. Ninguno llama a Claude.
+ */
+function ChecksPanel({ checks, onFix, onSelect }: { checks: TemplateWarning[]; onFix: (fix: Operation[]) => void; onSelect: (id: string) => void }) {
+  if (!checks.length) return null;
+  return (
+    <div className="checks" aria-label="Avisos">
+      {CHECK_GROUPS.map(({ kind, title }) => {
+        const own = checks.filter((check) => check.kind === kind);
+        if (!own.length) return null;
+        return (
+          <Fragment key={kind}>
+            <h2>{title}</h2>
+            {own.map((check) => (
+              <p key={check.message} className="banner warning">
+                {check.layer ? (
+                  <button type="button" className="link" onClick={() => onSelect(check.layer as string)}>
+                    {check.message}
+                  </button>
+                ) : (
+                  check.message
+                )}
+                {check.fix && (
+                  <button type="button" onClick={() => onFix(check.fix as Operation[])}>
+                    Corregir
+                  </button>
+                )}
+              </p>
+            ))}
+          </Fragment>
+        );
+      })}
+    </div>
+  );
+}
+
 function ImportPanel({ origin, onSelect }: { origin: TemplateOrigin; onSelect: (id: string) => void }) {
   const { native, opaque, attention } = origin.report;
   const row = (entry: TemplateOrigin['report']['native'][number]) => (
@@ -1152,12 +1197,19 @@ function PreviewView({
   path,
   profile,
   service,
+  aiTests,
+  onAiTests,
+  onSample,
   onGrow,
 }: {
   document: TemplateDocument;
   path: (suffix: string) => string;
   profile?: string;
   service: string;
+  /** Si el perfil activó las pruebas con IA: solo entonces se puede pedir un ejemplo a Claude. */
+  aiTests: boolean;
+  onAiTests: (enabled: boolean) => void;
+  onSample: (operations: Operation[]) => void;
   onGrow: (layer: string, height: number) => void;
 }) {
   const [source, setSource] = useState<PreviewSource>('muestra');
@@ -1165,6 +1217,30 @@ function PreviewView({
   const [pages, setPages] = useState<VisualPreviewPage[]>([]);
   const [overflows, setOverflows] = useState<Overflow[]>([]);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const piece = source.startsWith('pieza:') ? pieces.find((each) => each.id === source.slice('pieza:'.length)) : undefined;
+  /** Pide a Claude, solo por esta acción, un ejemplo nuevo con las skills del productor: queda como muestra del borrador. */
+  const sample = async () => {
+    setBusy('Claude escribe un ejemplo…');
+    try {
+      onSample((await api<{ operations: Operation[] }>(path('/ai-sample'), 'POST', { document })).operations);
+      setSource('muestra');
+      setBusy('');
+    } catch (failure) {
+      setBusy('');
+      setError((failure as Error).message);
+    }
+  };
+  /** Reformula la lámina de la pieza que no cabe: el revisor la reescribe; el diseño no cambia. */
+  const reformulate = async (slide: number) => {
+    if (!piece) return;
+    try {
+      await api(`/items/${piece.id}/regenerate`, 'POST', { target: slide });
+      setBusy(`La lámina ${slide} de «${piece.title}» se reformula: vuelve a revisión con el texto nuevo.`);
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  };
   const { width, height } = document.formats[0];
   const scale = 260 / width;
   const fields = fieldsOf(document);
@@ -1221,7 +1297,18 @@ function PreviewView({
           </select>
         </label>
         <span className="muted">La vista previa no guarda nada ni modifica la pieza.</span>
+        <div className="spacer" />
+        <label className="row" title="Ejemplos nuevos de Claude con las skills del productor, solo cuando los pides.">
+          <input type="checkbox" checked={aiTests} onChange={(event) => onAiTests(event.target.checked)} />
+          <span>Pruebas con IA</span>
+        </label>
+        {aiTests && (
+          <button type="button" disabled={!!busy} onClick={() => void sample()}>
+            Ejemplo con Claude
+          </button>
+        )}
       </div>
+      {busy && <p className="banner" role="status">{busy}</p>}
       {error && <p className="banner error">{error}</p>}
       <div className="preview-pages">
         {pages.map((page, index) => {
@@ -1250,6 +1337,11 @@ function PreviewView({
                     {layer && (
                       <button type="button" onClick={() => onGrow(layer.id, layer.geometry.height + each.excess)}>
                         Agrandar la caja
+                      </button>
+                    )}
+                    {piece?.allowed.regenerate && (
+                      <button type="button" onClick={() => void reformulate(index + 1)}>
+                        Reformular la lámina {index + 1}
                       </button>
                     )}
                   </p>
@@ -1311,6 +1403,8 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
   /** La lámina o el maestro que muestra el lienzo; vacío, la primera lámina. */
   const [pageId, setPageId] = useState('');
   const [zoom, setZoom] = useState(0.5);
+  /** Si el lienzo muestra la zona segura de cada destino. */
+  const [guides, setGuides] = useState(true);
   const [steps, setSteps] = useState({ undo: 0, redo: 0 });
   const tokens = useBrandTokens(profile);
   const revision = useRef(0);
@@ -1737,6 +1831,9 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
                   </select>
                 )}
                 <div className="spacer" />
+                <button type="button" aria-pressed={guides} onClick={() => setGuides(!guides)} title="La zona segura de cada destino">
+                  Zonas seguras
+                </button>
                 <button type="button" className="round" aria-label="Alejar" onClick={() => zoomTo(-1)}>
                   <Icon name="minus" size={14} />
                 </button>
@@ -1803,6 +1900,13 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
               path={path}
               profile={profile}
               service={service}
+              aiTests={saved.ai_tests}
+              onAiTests={(enabled) =>
+                void api<{ enabled: boolean }>(`/profiles/${profile ?? 'squai'}/ai-tests`, 'PUT', { enabled })
+                  .then((result) => setSaved((state) => state && { ...state, ai_tests: result.enabled }))
+                  .catch((failure) => setError((failure as Error).message))
+              }
+              onSample={(operations) => intervene(operations)}
               onGrow={(layer, height) => intervene([{ op: 'update', layer, changes: { geometry: { height: Math.ceil(height) } } }])}
             />
           ) : tab === 'lienzo' ? (
@@ -1813,6 +1917,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
                 page={page}
                 zoom={zoom}
                 selection={selection}
+                guides={guides && sheet.kind === 'slide' ? saved.destinations : []}
                 onSelect={setSelection}
                 onGesture={(operations) => intervene(operations)}
               />
@@ -1859,6 +1964,16 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
             </>
           ) : (
             <>
+              <ChecksPanel
+                checks={saved.checks}
+                onFix={(fix) => intervene(fix)}
+                onSelect={(id) => {
+                  const slide = slidesOf(document).find((each) => each.layers.some((layer) => layer.id === id));
+                  if (slide) setPageId(slide.id);
+                  setTab('lienzo');
+                  setSelection([id]);
+                }}
+              />
               {saved.origin && <ImportPanel origin={saved.origin} onSelect={(id) => setSelection([id])} />}
               <h2>Capas</h2>
               <div className="layer-actions">

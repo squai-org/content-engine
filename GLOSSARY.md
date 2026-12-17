@@ -78,11 +78,11 @@ Una plantilla del perfil cuyo original es un documento JSON con versión de esqu
 _Avoid_: plantilla nueva, diseño JSON
 
 **Campo dinámico**:
-Un contenido de la lámina que completa el productor en cada pieza: texto, CTA o imagen, con id estable (su marcador `{{id}}`), nombre y si es obligatorio. Sin lista propia, una plantilla visual usa los cinco que el productor ya escribe (antetítulo, título obligatorio, apoyo, nota y fuente). Los propios se declaran en el HTML compilado y salen vacíos, nunca como marcador, si la lámina no los trae. La vista previa avisa en cada lámina los obligatorios que muestra y quedaron vacíos.
+Un contenido de la lámina que completa el productor en cada pieza: texto, CTA o imagen, con id estable (su marcador `{{id}}`), nombre y si es obligatorio. Sin lista propia, una plantilla visual usa los cinco que el productor ya escribe (antetítulo, título obligatorio, apoyo, nota y fuente). Los propios se declaran en el HTML compilado y el productor los escribe en `fields` de la lámina; salen vacíos, nunca como marcador, si la lámina no los trae. Un obligatorio que el diseño elegido muestra y quedó vacío no deja producir la pieza, y la vista previa lo avisa en cada lámina.
 _Avoid_: variable, placeholder
 
 **Tipo de lámina**:
-El papel de una lámina del carrusel: portada, desarrollo, comparación, estadísticas, cierre o uno propio con su nombre. Al producir, la primera lámina de la pieza usa la portada, la última el cierre y las del medio el desarrollo (sin esos tipos, la primera, la última y la segunda del diseño).
+El papel de una lámina del carrusel: portada, desarrollo, comparación, estadísticas, cierre o uno propio con su nombre. Al producir, el productor recibe los diseños de lámina de la versión activa con los campos que muestra cada uno y elige el de cada lámina según su contenido (`design`, el id del diseño); el servidor rechaza un diseño que la plantilla no tiene. Sin elección, la primera lámina de la pieza usa la portada, la última el cierre y las del medio el desarrollo (sin esos tipos, la primera, la última y la segunda del diseño).
 
 **Componente maestro**:
 Un grupo de capas reutilizable de una plantilla visual, con su nombre y su tamaño. Sus **instancias** lo dibujan vinculado en las láminas: editar el maestro las cambia todas y cada una conserva sus ajustes locales (contenido, estilo de texto, relleno, recurso, visible). Un maestro no puede contenerse a sí mismo, directo o a través de otro, ni borrarse mientras tenga instancias.
@@ -136,8 +136,16 @@ La zona central del editor de una plantilla visual. Muestra la página compilada
 _Avoid_: canvas (en prosa), vista previa
 
 **Versión de la plantilla**:
-Una copia inmutable del borrador de una plantilla visual, numerada, que crea «Publicar versión». La última publicada o restaurada es la **versión activa**: su HTML compilado queda en `templates/<nombre>.html` del perfil, con origen `plantilla` en el historial del archivo, y el productor lo usa en las producciones siguientes. Restaurar una versión crea otra con su documento, la activa y la pone en el borrador; no cambia las versiones anteriores ni las piezas ya producidas.
+Una copia inmutable del borrador de una plantilla visual, numerada, que crea «Publicar versión». La última publicada o restaurada es la **versión activa**: su HTML compilado queda en `templates/<nombre>.html` del perfil, con origen `plantilla` en el historial del archivo, y el productor lo usa en las producciones siguientes. Restaurar una versión crea otra con su documento, la activa y la pone en el borrador; no cambia las versiones anteriores ni las piezas ya producidas. Cada versión registra la versión de las **skills de generación** con que se publicó: las del manifiesto de contexto del productor para su formato y la del perfil que se llama como la plantilla. Si una cambia, el editor lo avisa como cambio de versión, no como error comprobado, hasta publicar otra.
 _Avoid_: versión de un archivo (eso es el historial del workspace), release
+
+**Destino de una plantilla visual**:
+Una red donde sale el formato de la plantilla (post o carrusel en Instagram y LinkedIn), con la proporción que admite y su **zona segura**: el margen donde el contenido no queda tapado ni recortado. Son límites de cada red, en el código y separados de la marca. El lienzo dibuja la zona segura de cada destino y el editor avisa por separado la medida que un destino no admite y cada capa de primer nivel con contenido que sale de una zona segura; «Corregir» la mueve dentro de la de todos los destinos, en el borrador. Los campos que faltan y los textos que no caben se avisan en la vista previa; con una pieza, el texto que no cabe se puede reformular (regenerar esa lámina) sin tocar el diseño. Ninguno de estos avisos llama a Claude. Ver [ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md).
+_Avoid_: margen de la marca, área segura
+
+**Prueba con IA**:
+Un ejemplo nuevo que Claude escribe para cada lámina de una plantilla visual con las mismas bases y skills de generación del productor, y que queda como contenido de muestra del borrador. Es opcional por perfil, empieza desactivada y corre solo cuando la persona la pide («Ejemplo con Claude»): abrir, guardar, publicar o cambiar una skill nunca la disparan. Ver [ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md).
+_Avoid_: validación con IA, test generativo
 
 **Formato sin plantilla**:
 Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado, la story de video y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
