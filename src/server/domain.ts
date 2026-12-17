@@ -1020,7 +1020,8 @@ export type VersionOrigin =
   | 'migracion'
   | 'copia'
   | 'plantilla'
-  | 'skills';
+  | 'skills'
+  | 'marca';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
@@ -2710,10 +2711,14 @@ export type SkillChoice = {
 /** Versión del esquema del documento. Un cambio incompatible sube el número y migra los guardados. */
 export const TEMPLATE_SCHEMA = 1;
 
-/** Una referencia a la marca del perfil: el nombre de una variable de `tokens.css` (`fondo` → `var(--fondo)`). */
-export type BrandRef = { brand: string };
-/** El valor de una propiedad: propio de la plantilla o heredado de la marca del perfil. */
-export type Value<T> = T | BrandRef;
+/**
+ * Una propiedad vinculada a la marca del perfil: el nombre de una variable de `tokens.css` (`fondo` →
+ * `var(--fondo)`). Sin `local` hereda: cambiar la marca cambia los usos futuros. Con `local` es una excepción de
+ * la plantilla que no sigue a la marca; «Restaurar herencia» quita solo `local` y la propiedad vuelve a heredar.
+ */
+export type BrandRef<T = string> = { brand: string; local?: T };
+/** El valor de una propiedad: propio de la plantilla (sin vínculo) o vinculado a la marca del perfil. */
+export type Value<T> = T | BrandRef<T>;
 
 /** Los campos de la lámina que el productor ya escribe en cada pieza (`Slide`). */
 export const SLIDE_FIELDS = ['kicker', 'title', 'body', 'note', 'source'] as const;
@@ -3222,7 +3227,8 @@ function brandOr<T>(value: unknown, where: string, local: (value: unknown) => T)
   if (typeof value === 'object' && value !== null && 'brand' in value) {
     const brand = (value as BrandRef).brand;
     if (typeof brand !== 'string' || !TOKEN_ID.test(brand)) invalidDocument(`${where}: la referencia de marca debe nombrar una variable de tokens.css.`);
-    return { brand };
+    const own = (value as { local?: unknown }).local;
+    return own === undefined ? { brand } : { brand, local: local(own) };
   }
   return local(value);
 }
@@ -4004,7 +4010,7 @@ export function applyOperations(document: TemplateDocument, operations: unknown)
 // ---- Compilación a HTML/CSS ----
 
 function cssValue(value: Value<string>): string {
-  return typeof value === 'string' ? value : `var(--${value.brand})`;
+  return typeof value === 'string' ? value : (value.local ?? `var(--${value.brand})`);
 }
 
 const LITERAL_ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '{': '&#123;', '}': '&#125;' };
@@ -4421,3 +4427,139 @@ export function outsideSelection(before: TemplateDocument, after: TemplateDocume
   });
   return outside;
 }
+
+// ---- Marca del perfil (ADR 0003) ----
+
+/**
+ * Qué configura la marca. Las categorías visuales compilan a variables de `tokens.css` que las plantillas
+ * heredan; composición y estilo fotográfico son pautas en prosa que el productor y Claude leen.
+ */
+export const BRAND_CATEGORIES = [
+  'color', 'tipografia', 'forma', 'logo', 'espaciado', 'borde', 'sombra', 'degradado', 'textura', 'composicion', 'fotografia',
+] as const;
+export type BrandCategory = (typeof BRAND_CATEGORIES)[number];
+/** Las categorías que son pauta escrita y no una variable CSS. */
+export const BRAND_GUIDES: readonly BrandCategory[] = ['composicion', 'fotografia'];
+
+/**
+ * De dónde viene un valor de la marca: escrito por la persona, propuesto por Claude (con la referencia que leyó,
+ * un manual o una imagen) o leído del `tokens.css` que el perfil ya tenía.
+ */
+export const BRAND_ORIGINS = ['manual', 'claude', 'tokens'] as const;
+export type BrandOrigin = (typeof BRAND_ORIGINS)[number];
+
+/**
+ * Un valor de la marca. `id` es el nombre de su variable (`fuente` → `--fuente`), el mismo que usan las
+ * propiedades vinculadas de las plantillas. `value` es CSS, un recurso del perfil (`recurso:<id>-v<n>`: logo,
+ * textura o archivo de fuente) o, en una pauta, texto.
+ */
+export type BrandEntry = { id: string; category: BrandCategory; value: string; origin: BrandOrigin; reference?: string };
+export type BrandDocument = { schema: 1; entries: BrandEntry[] };
+
+const BRAND_LIMITS = { entries: 120, value: 300, guide: 2000, reference: 120 };
+/** Un valor CSS que no puede cerrar la regla ni pedir nada a la red: sin `;{}<>\\` ni `url(`. */
+const BRAND_CSS = /^[^;{}<>\\\n]+$/;
+
+function invalidBrand(reason: string): never {
+  throw new InputError(`Marca inválida: ${reason}`);
+}
+
+/** Valida una marca que llega de fuera (el editor, Claude o una versión guardada). */
+export function parseBrand(input: unknown): BrandDocument {
+  const raw = input as { schema?: unknown; entries?: unknown } | null;
+  if (raw?.schema !== 1 || !Array.isArray(raw.entries)) invalidBrand('debe tener schema 1 y una lista de valores.');
+  if (raw.entries.length > BRAND_LIMITS.entries) invalidBrand(`admite hasta ${BRAND_LIMITS.entries} valores.`);
+  const seen = new Set<string>();
+  const entries = raw.entries.map((item, index): BrandEntry => {
+    const entry = item as Partial<Record<keyof BrandEntry, unknown>>;
+    const where = `el valor ${index + 1}`;
+    if (typeof entry.id !== 'string' || !TOKEN_ID.test(entry.id)) invalidBrand(`${where}: el nombre debe ser minúsculas, números y guiones.`);
+    if (seen.has(entry.id)) invalidBrand(`«${entry.id}» está repetido.`);
+    seen.add(entry.id);
+    if (!BRAND_CATEGORIES.includes(entry.category as BrandCategory)) invalidBrand(`«${entry.id}»: la categoría debe ser ${BRAND_CATEGORIES.join(', ')}.`);
+    const category = entry.category as BrandCategory;
+    const value = typeof entry.value === 'string' ? entry.value.trim() : '';
+    if (!value) invalidBrand(`«${entry.id}» no tiene valor.`);
+    if (BRAND_GUIDES.includes(category)) {
+      if (value.length > BRAND_LIMITS.guide) invalidBrand(`«${entry.id}»: la pauta admite hasta ${BRAND_LIMITS.guide} caracteres.`);
+    } else if (!RESOURCE_REF.test(value) && (value.length > BRAND_LIMITS.value || !BRAND_CSS.test(value) || /url\s*\(|@import|expression/i.test(value))) {
+      invalidBrand(`«${entry.id}»: el valor debe ser CSS simple o un recurso del perfil (recurso:<id>-v<n>).`);
+    }
+    const origin = BRAND_ORIGINS.includes(entry.origin as BrandOrigin) ? (entry.origin as BrandOrigin) : 'manual';
+    const reference = typeof entry.reference === 'string' && entry.reference.trim() ? entry.reference.trim().slice(0, BRAND_LIMITS.reference) : undefined;
+    return { id: entry.id, category, value, origin, ...(reference && { reference }) };
+  });
+  return { schema: 1, entries };
+}
+
+/** Texto seguro dentro de un comentario CSS que va en un `<style>`: no cierra el comentario ni la etiqueta. */
+const cssComment = (text: string) => text.replace(/\*\//g, '* /').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * El `tokens.css` de la marca: cada valor visual como variable de `:root` (un recurso, como `url(recurso:…)`, o
+ * un archivo de fuente como `@font-face` con el nombre de la variable) y las pautas como comentarios.
+ */
+export function compileBrand(document: BrandDocument): string {
+  const guides = document.entries.filter((entry) => BRAND_GUIDES.includes(entry.category));
+  const visual = document.entries.filter((entry) => !BRAND_GUIDES.includes(entry.category));
+  const fonts = visual.filter((entry) => entry.category === 'tipografia' && RESOURCE_REF.test(entry.value));
+  const css = (entry: BrandEntry) =>
+    !RESOURCE_REF.test(entry.value) ? entry.value : entry.category === 'tipografia' ? `'${entry.id}', sans-serif` : `url(${entry.value})`;
+  return [
+    '/* Marca del perfil: se edita en Templates › Marca. */',
+    ...guides.map((entry) => `/* ${entry.category} · ${entry.id}: ${cssComment(entry.value)} */`),
+    ...fonts.map((entry) => `@font-face { font-family: '${entry.id}'; src: url(${entry.value}); }`),
+    ':root {',
+    ...visual.map((entry) => `  --${entry.id}: ${css(entry)};`),
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** La categoría que sugiere el nombre y el valor de una variable que el perfil ya tenía. */
+function guessCategory(id: string, value: string): BrandCategory {
+  if (/fuente|font|tipo/.test(id)) return 'tipografia';
+  if (/gradient/.test(value)) return 'degradado';
+  if (/sombra|shadow/.test(id)) return 'sombra';
+  if (/borde|border/.test(id)) return 'borde';
+  if (/radio|radius|forma/.test(id)) return 'forma';
+  if (/espacio|margen|space|gap/.test(id)) return 'espaciado';
+  if (/logo/.test(id)) return 'logo';
+  if (/textura|texture/.test(id)) return 'textura';
+  return 'color';
+}
+
+/** La marca que ya tenía el perfil en su `tokens.css` (las variables de `:root`): el punto de partida del editor. */
+export function brandFromTokens(css: string): BrandDocument {
+  const seen = new Set<string>();
+  const entries: BrandEntry[] = [];
+  for (const [, id, raw] of css.matchAll(/--([a-z0-9][a-z0-9-]{0,39})\s*:\s*([^;}]+)/g)) {
+    const value = raw.trim().replace(/^url\((recurso:[\da-f-]+-v\d+)\)$/, '$1');
+    if (seen.has(id) || !value) continue;
+    seen.add(id);
+    entries.push({ id, category: guessCategory(id, value), value, origin: 'tokens' });
+  }
+  return { schema: 1, entries };
+}
+
+/** Las variables de marca que usan las propiedades vinculadas de un documento de plantilla. */
+export function brandRefs(document: unknown): string[] {
+  const found = new Set<string>();
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) return node.forEach(walk);
+    if (typeof node !== 'object' || node === null) return;
+    if (typeof (node as BrandRef).brand === 'string') found.add((node as BrandRef).brand);
+    Object.values(node).forEach(walk);
+  };
+  walk(document);
+  return [...found].sort();
+}
+
+/** El borrador de la marca de un perfil. `revision` 0: todavía no se editó y es lo que dice su `tokens.css`. */
+export type BrandDraft = { document: BrandDocument; revision: number; active: number | null; updated_at: string | null };
+export type BrandVersion = { number: number; restored_from: number | null; created_at: string };
+/**
+ * Lo que ve el editor de marca: el borrador, si ya es la versión activa, las versiones, las referencias que
+ * aportó la persona para el chat y la lámina de muestra con el borrador aplicado.
+ */
+export type BrandState = BrandDraft & { published: boolean; versions: BrandVersion[]; references: string[]; css: string; board: string };

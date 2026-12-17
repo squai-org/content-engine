@@ -1,6 +1,7 @@
 import type { Context } from './context.ts';
 import {
   applyOperations,
+  brandRefs,
   compileDocument,
   compilePage,
   designFor,
@@ -109,6 +110,42 @@ export function importHtml(ctx: Ctx, profile: string, name: unknown, template: u
   const origin: TemplateOrigin = { template: template as string, html, imported_at: new Date().toISOString(), report };
   ctx.store.createVisualTemplate(profile, target, document, origin);
   return state(ctx, profile, target);
+}
+
+/** Lo que no encontró una plantilla duplicada en el perfil destino: variables de su marca y recursos. */
+export type DuplicateWarnings = { brand: string[]; resources: string[] };
+
+/**
+ * Duplica el borrador de la plantilla `name` como `target` en el perfil `to`: una copia independiente, sin
+ * publicar, con su propio historial. Las propiedades vinculadas quedan vinculadas a la marca del destino (por
+ * nombre de variable) y cada recurso se revincula al recurso activo del destino con el mismo tipo y nombre.
+ * Advierte las variables y recursos que el destino no tiene. El original y sus piezas generadas no cambian.
+ */
+export function duplicate(
+  ctx: Ctx,
+  profile: string,
+  name: string,
+  to: string,
+  target: unknown,
+): VisualTemplateState & { warnings: DuplicateWarnings } {
+  const source = found(ctx, profile, name);
+  if (to === profile) throw new InputError('Elige otro perfil: para una copia en el mismo perfil crea una plantilla nueva.');
+  const copyName = freeName(ctx, to, target);
+  const from = ctx.workspace.profile(profile).resources.list();
+  const destination = ctx.workspace.profile(to).resources.list();
+  const resources = new Set<string>();
+  const json = JSON.stringify(source.document).replace(/recurso:([\da-f-]+)-v(\d+)/g, (key, id: string) => {
+    const original = from.find((row) => row.id === id);
+    const match = original && destination.filter((row) => row.kind === original.kind && row.name === original.name).at(-1);
+    if (match) return `recurso:${match.id}-v${match.version}`;
+    resources.add(original?.name ?? key);
+    return key;
+  });
+  const document = parseDocument(JSON.parse(json));
+  const tokens = new Set([...(ctx.workspace.profile(to).read('templates', 'tokens.css') ?? '').matchAll(/--([a-z0-9-]+)\s*:/g)].map((match) => match[1]));
+  const warnings = { brand: brandRefs(document).filter((token) => !tokens.has(token)), resources: [...resources].sort() };
+  ctx.store.createVisualTemplate(to, copyName, document);
+  return { ...state(ctx, to, copyName), warnings };
 }
 
 /** Aplica una intervención (sus operaciones juntas) al borrador en `revision`: deja una sola revisión nueva. */

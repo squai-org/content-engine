@@ -3008,3 +3008,58 @@ button.link {
   font: inherit;
   cursor: pointer;
 }
+
+.value-input {
+  flex-wrap: wrap;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.value-origin {
+  flex-basis: 100%;
+  padding-left: 88px;
+}
+
+.brand-board {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 12px;
+  background: #f4f4f5;
+}
+
+.brand-entry {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--separator);
+}
+
+.brand-entry input,
+.brand-entry select,
+.brand-entry textarea {
+  width: 100%;
+}
+
+.duplicate-menu {
+  position: relative;
+}
+
+.duplicate-menu > [role='group'] {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 10;
+  width: 380px;
+  flex-wrap: wrap;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated, var(--bg));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.brand-entry small {
+  grid-column: 1 / -1;
+}

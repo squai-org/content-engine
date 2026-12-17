@@ -41,6 +41,9 @@ import {
   type SkillDraft,
   type SkillTurn,
   type TurnStatus,
+  type BrandDocument,
+  type BrandDraft,
+  type BrandVersion,
   type TemplateOrigin,
   type VisualTemplateDraft,
   type VisualTemplateSummary,
@@ -276,6 +279,44 @@ CREATE TABLE IF NOT EXISTS skill_turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS skill_turns_chat ON skill_turns (chat_id);
+CREATE TABLE IF NOT EXISTS brands (
+  profile_id TEXT PRIMARY KEY,
+  draft TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  active INTEGER,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS brand_versions (
+  profile_id TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  document TEXT NOT NULL,
+  restored_from INTEGER,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (profile_id, number)
+);
+CREATE TABLE IF NOT EXISTS brand_chats (
+  id TEXT PRIMARY KEY,
+  skill TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS brand_chats_profile ON brand_chats (skill);
+CREATE TABLE IF NOT EXISTS brand_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL REFERENCES brand_chats(id),
+  request TEXT NOT NULL,
+  reference TEXT,
+  revision INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  reply TEXT NOT NULL DEFAULT '',
+  proposal TEXT,
+  error TEXT,
+  progress TEXT NOT NULL DEFAULT '',
+  cost_usd REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS brand_turns_chat ON brand_turns (chat_id);
 `;
 
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
@@ -632,6 +673,74 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
          ORDER BY c.updated_at DESC, c.rowid DESC`,
       )
       .all(profile, name, id, id).map((row) => ({ ...row })) as TemplateChat[];
+  }
+
+  /**
+   * Conversaciones con propuestas completas (la de una skill, la de la marca de un perfil): cada una en sus
+   * tablas `<kind>_chats` y `<kind>_turns`, con la clave de lo que se edita en la columna `skill`.
+   */
+  function proposalChats<K extends 'skill' | 'brand'>(kind: K) {
+    const [chats, turns] = [`${kind}_chats`, `${kind}_turns`];
+    const Kind = kind === 'skill' ? 'Skill' : 'Brand';
+    const methods = {
+      /** Las conversaciones, la más reciente primero, con su primer pedido como título. */
+      list(subject: string, id: string | null = null): TemplateChat[] {
+        return db
+          .prepare(
+            `SELECT c.id, c.created_at, c.updated_at,
+               coalesce((SELECT request FROM ${turns} WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
+             FROM ${chats} c WHERE c.skill = ? AND (? IS NULL OR c.id = ?) ORDER BY c.updated_at DESC, c.rowid DESC`,
+          )
+          .all(subject, id, id).map((row) => ({ ...row })) as TemplateChat[];
+      },
+      create(subject: string): TemplateChat {
+        const id = randomUUID();
+        const at = now();
+        db.prepare(`INSERT INTO ${chats} (id, skill, created_at, updated_at) VALUES (?, ?, ?, ?)`).run(id, subject, at, at);
+        return { id, title: '', created_at: at, updated_at: at };
+      },
+      turns(chat: string): SkillTurn[] {
+        return (db.prepare(`SELECT * FROM ${turns} WHERE chat_id = ? ORDER BY id`).all(chat) as Row[]).map((row) => ({ ...row }) as unknown as SkillTurn);
+      },
+      /** El turno `id` si es de una conversación de `subject`. */
+      turn(subject: string, id: number): SkillTurn | null {
+        const row = db.prepare(`SELECT t.* FROM ${turns} t JOIN ${chats} c ON c.id = t.chat_id WHERE t.id = ? AND c.skill = ?`).get(id, subject) as Row | undefined;
+        return row ? ({ ...row } as unknown as SkillTurn) : null;
+      },
+      addTurn(chat: string, request: string, revision: number, reference: string | null): SkillTurn {
+        const at = now();
+        const { lastInsertRowid } = db
+          .prepare(`INSERT INTO ${turns} (chat_id, request, reference, revision, status, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+          .run(chat, request, reference, revision, 'running', at);
+        db.prepare(`UPDATE ${chats} SET updated_at = ? WHERE id = ?`).run(at, chat);
+        return { ...(db.prepare(`SELECT * FROM ${turns} WHERE id = ?`).get(lastInsertRowid) as Row) } as unknown as SkillTurn;
+      },
+      /** Cambia el turno si sigue en `from`, como los de la plantilla: cancelar y responder no se pisan. */
+      updateTurn(id: number, from: TurnStatus, changes: Partial<Pick<SkillTurn, 'status' | 'reply' | 'proposal' | 'error' | 'progress'>>): boolean {
+        const values: Row = { ...changes };
+        if (changes.status && changes.status !== 'running') values.finished_at = now();
+        const columns = Object.keys(values);
+        if (!columns.length) return false;
+        const { changes: count } = db
+          .prepare(`UPDATE ${turns} SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
+          .run(...(Object.values(values) as (string | number | null)[]), id, from);
+        return count > 0;
+      },
+      addTurnCost(id: number, usd: number): void {
+        db.prepare(`UPDATE ${turns} SET cost_usd = cost_usd + ? WHERE id = ?`).run(usd, id);
+      },
+    };
+    return {
+      [`list${Kind}Chats`]: methods.list,
+      [`create${Kind}Chat`]: methods.create,
+      [`list${Kind}Turns`]: methods.turns,
+      [`get${Kind}Turn`]: methods.turn,
+      [`add${Kind}Turn`]: methods.addTurn,
+      [`update${Kind}Turn`]: methods.updateTurn,
+      [`add${Kind}TurnCost`]: methods.addTurnCost,
+    } as {
+      [M in keyof typeof methods as `${{ list: 'list'; create: 'create'; turns: 'list'; turn: 'get'; addTurn: 'add'; updateTurn: 'update'; addTurnCost: 'add' }[M]}${K extends 'skill' ? 'Skill' : 'Brand'}${{ list: 'Chats'; create: 'Chat'; turns: 'Turns'; turn: 'Turn'; addTurn: 'Turn'; updateTurn: 'Turn'; addTurnCost: 'TurnCost' }[M]}`]: (typeof methods)[M];
+    };
   }
 
   return {
@@ -1444,59 +1553,44 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM skill_drafts WHERE skill = ?').run(skill);
     },
 
-    /** Las conversaciones de la skill, la más reciente primero, con su primer pedido como título. */
-    listSkillChats(skill: string, id: string | null = null): TemplateChat[] {
-      return db
-        .prepare(
-          `SELECT c.id, c.created_at, c.updated_at,
-             coalesce((SELECT request FROM skill_turns WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
-           FROM skill_chats c WHERE c.skill = ? AND (? IS NULL OR c.id = ?) ORDER BY c.updated_at DESC, c.rowid DESC`,
-        )
-        .all(skill, id, id).map((row) => ({ ...row })) as TemplateChat[];
+    ...proposalChats('skill'),
+    /** Las conversaciones de la marca de un perfil: las mismas que las de una skill, en sus propias tablas. */
+    ...proposalChats('brand'),
+
+    getBrand(profile: string): BrandDraft | null {
+      const row = db.prepare('SELECT draft, revision, active, updated_at FROM brands WHERE profile_id = ?').get(profile) as Row | undefined;
+      return row ? { ...(row as unknown as BrandDraft), document: JSON.parse(row.draft as string) as BrandDocument } : null;
     },
 
-    createSkillChat(skill: string): TemplateChat {
-      const id = randomUUID();
+    /** Guarda el borrador de la marca si sigue en `from` (0: el perfil aún no la editó). Devuelve la revisión nueva o null. */
+    saveBrandDraft(profile: string, document: BrandDocument, from: number): number | null {
       const at = now();
-      db.prepare('INSERT INTO skill_chats (id, skill, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, skill, at, at);
-      return { id, title: '', created_at: at, updated_at: at };
+      const json = JSON.stringify(document);
+      const { changes } = from === 0
+        ? db.prepare('INSERT OR IGNORE INTO brands (profile_id, draft, revision, updated_at) VALUES (?, ?, 1, ?)').run(profile, json, at)
+        : db.prepare('UPDATE brands SET draft = ?, revision = revision + 1, updated_at = ? WHERE profile_id = ? AND revision = ?').run(json, at, profile, from);
+      return changes ? from + 1 : null;
     },
 
-    listSkillTurns(chat: string): SkillTurn[] {
-      return (db.prepare('SELECT * FROM skill_turns WHERE chat_id = ? ORDER BY id').all(chat) as Row[]).map((row) => ({ ...row }) as unknown as SkillTurn);
-    },
-
-    /** El turno `id` si es de una conversación de esa skill. */
-    getSkillTurn(skill: string, id: number): SkillTurn | null {
-      const row = db
-        .prepare('SELECT t.* FROM skill_turns t JOIN skill_chats c ON c.id = t.chat_id WHERE t.id = ? AND c.skill = ?')
-        .get(id, skill) as Row | undefined;
-      return row ? ({ ...row } as unknown as SkillTurn) : null;
-    },
-
-    addSkillTurn(chat: string, request: string, revision: number, reference: string | null): SkillTurn {
+    /** Agrega una versión de la marca y la deja activa. */
+    addBrandVersion(profile: string, document: BrandDocument, restoredFrom: number | null = null): number {
       const at = now();
-      const { lastInsertRowid } = db
-        .prepare('INSERT INTO skill_turns (chat_id, request, reference, revision, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(chat, request, reference, revision, 'running', at);
-      db.prepare('UPDATE skill_chats SET updated_at = ? WHERE id = ?').run(at, chat);
-      return { ...(db.prepare('SELECT * FROM skill_turns WHERE id = ?').get(lastInsertRowid) as Row) } as unknown as SkillTurn;
+      const { number: last } = db.prepare('SELECT max(number) AS number FROM brand_versions WHERE profile_id = ?').get(profile) as { number: number | null };
+      const number = (last ?? 0) + 1;
+      db.prepare('INSERT INTO brand_versions (profile_id, number, document, restored_from, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(profile, number, JSON.stringify(document), restoredFrom, at);
+      db.prepare('UPDATE brands SET active = ?, updated_at = ? WHERE profile_id = ?').run(number, at, profile);
+      return number;
     },
 
-    /** Cambia el turno si sigue en `from`, como los de la plantilla: cancelar y responder no se pisan. */
-    updateSkillTurn(id: number, from: TurnStatus, changes: Partial<Pick<SkillTurn, 'status' | 'reply' | 'proposal' | 'error' | 'progress'>>): boolean {
-      const values: Row = { ...changes };
-      if (changes.status && changes.status !== 'running') values.finished_at = now();
-      const columns = Object.keys(values);
-      if (!columns.length) return false;
-      const { changes: count } = db
-        .prepare(`UPDATE skill_turns SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
-        .run(...(Object.values(values) as (string | number | null)[]), id, from);
-      return count > 0;
+    listBrandVersions(profile: string): BrandVersion[] {
+      return db.prepare('SELECT number, restored_from, created_at FROM brand_versions WHERE profile_id = ? ORDER BY number DESC')
+        .all(profile).map((row) => ({ ...row })) as BrandVersion[];
     },
 
-    addSkillTurnCost(id: number, usd: number): void {
-      db.prepare('UPDATE skill_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
+    getBrandVersion(profile: string, number: number): BrandDocument | null {
+      const row = db.prepare('SELECT document FROM brand_versions WHERE profile_id = ? AND number = ?').get(profile, number) as Row | undefined;
+      return row ? (JSON.parse(row.document as string) as BrandDocument) : null;
     },
 
     close(): void {

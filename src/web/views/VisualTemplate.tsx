@@ -22,6 +22,7 @@ import {
   type Geometry,
   IMAGE_FITS,
   inProfile,
+  type Profile,
   type InstanceLayer,
   type ItemView,
   type Layer,
@@ -166,13 +167,14 @@ function blockFromMarkup(markup: string): BlockContent[] {
   return [...body.childNodes].flatMap((node) => walk(node, false));
 }
 
-/** Las variables de la marca del perfil: las de su `tokens.css`. */
-function useBrandTokens(profile?: string): string[] {
-  const [tokens, setTokens] = useState<string[]>([]);
+/** Las variables de la marca del perfil, con su valor: las de su `tokens.css`. */
+type BrandTokens = Record<string, string>;
+function useBrandTokens(profile?: string): BrandTokens {
+  const [tokens, setTokens] = useState<BrandTokens>({});
   useEffect(() => {
     api<{ content: string }>(inProfile('/files/templates/tokens.css', profile))
-      .then((file) => setTokens([...file.content.matchAll(/--([a-z0-9-]+)\s*:/g)].map((match) => match[1])))
-      .catch(() => setTokens([]));
+      .then((file) => setTokens(Object.fromEntries([...file.content.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]*);/g)].map((match) => [match[1], match[2].trim()]))))
+      .catch(() => setTokens({}));
   }, [profile]);
   return tokens;
 }
@@ -190,6 +192,11 @@ function merge(first: LayerChanges | undefined, next: LayerChanges): LayerChange
 /** El id del padre de una capa: una lámina o una capa, que comparten el espacio de ids. */
 const parentOf = (place: LayerPlace) => place.parent.id;
 
+/**
+ * Una propiedad con su procedencia: propia (sin vínculo), heredada de una variable de la marca o vinculada con
+ * una excepción local. «Excepción local» deja un valor propio sin perder el vínculo; «Restaurar herencia» quita
+ * solo esa excepción y la propiedad vuelve a seguir a la marca.
+ */
 function ValueInput({
   label,
   value,
@@ -201,7 +208,7 @@ function ValueInput({
 }: {
   label: string;
   value: Value<string> | null;
-  tokens: string[];
+  tokens: BrandTokens;
   /** El valor propio con que empieza la propiedad al dejar de heredar de la marca. */
   fallback: string;
   /** Si la propiedad admite no tener valor (un contenedor sin relleno). */
@@ -209,9 +216,16 @@ function ValueInput({
   local: (value: string, onChange: (next: string) => void) => React.ReactNode;
   onChange: (next: Value<string> | null) => void;
 }) {
-  const brand = value !== null && typeof value !== 'string' ? value.brand : '';
+  const linked = value !== null && typeof value !== 'string' ? value : null;
+  const brand = linked?.brand ?? '';
+  const own = typeof value === 'string' ? value : linked?.local;
+  const origin = !linked
+    ? value === null ? '' : 'Valor propio de la plantilla'
+    : linked.local !== undefined
+      ? `Excepción local sobre la marca (--${brand})`
+      : brand in tokens ? `Hereda de la marca: --${brand} = ${tokens[brand]}` : `Hereda --${brand}, que falta en la marca del perfil`;
   return (
-    <label className="row">
+    <div className="row value-input">
       <span>{label}</span>
       <select
         aria-label={`${label}: origen`}
@@ -220,14 +234,84 @@ function ValueInput({
       >
         {none && <option value="-">Sin relleno</option>}
         <option value="">Propio</option>
-        {[...new Set([...tokens, ...(brand ? [brand] : [])])].map((token) => (
+        {[...new Set([...Object.keys(tokens), ...(brand ? [brand] : [])])].map((token) => (
           <option key={token} value={token}>
             Marca: {token}
           </option>
         ))}
       </select>
-      {typeof value === 'string' && local(value, onChange)}
-    </label>
+      {own !== undefined && local(own, (next) => onChange(linked ? { brand, local: next } : next))}
+      {linked && linked.local === undefined && (
+        <button type="button" onClick={() => onChange({ brand, local: /^#[0-9a-f]{6}$/i.test(tokens[brand] ?? '') || (!fallback.startsWith('#') && tokens[brand]) ? tokens[brand] : fallback })}>
+          Excepción local
+        </button>
+      )}
+      {linked?.local !== undefined && (
+        <button type="button" onClick={() => onChange({ brand })}>
+          Restaurar herencia
+        </button>
+      )}
+      {origin && <small className="muted value-origin">{origin}</small>}
+    </div>
+  );
+}
+
+type Duplicated = VisualTemplateState & { warnings: { brand: string[]; resources: string[] } };
+
+/**
+ * «Copiar a otro perfil» (duplicar entre perfiles): una copia independiente y sin publicar del borrador en el perfil elegido, vinculada a
+ * la marca de ese perfil. Muestra lo que el destino no tiene; el original y sus piezas no cambian.
+ */
+function DuplicateToProfile({ name, profile }: { name: string; profile?: string }) {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [open, setOpen] = useState(false);
+  const [target, setTarget] = useState('');
+  const [copyName, setCopyName] = useState(name);
+  const [result, setResult] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    api<Profile[]>('/profiles')
+      .then((list) => {
+        const others = list.filter((each) => each.id !== (profile ?? 'squai'));
+        setProfiles(others);
+        setTarget((current) => current || others[0]?.id || '');
+      })
+      .catch((failure) => setResult((failure as Error).message));
+  }, [open, profile]);
+  const duplicate = async () => {
+    try {
+      const copy = await api<Duplicated>(inProfile(`/visual-templates/${name}/duplicate`, profile), 'POST', { profile: target, name: copyName });
+      const missing = [
+        ...copy.warnings.brand.map((token) => `la variable de marca --${token}`),
+        ...copy.warnings.resources.map((resource) => `el recurso «${resource}»`),
+      ];
+      setResult(`Copia «${copy.name}» creada en ${target}, sin publicar.${missing.length ? ` Falta en su marca o recursos: ${missing.join(', ')}.` : ' Todo quedó vinculado a su marca.'}`);
+    } catch (failure) {
+      setResult((failure as Error).message);
+    }
+  };
+  return (
+    <div className="duplicate-menu">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Copiar a otro perfil
+      </button>
+      {open && (
+        <div className="row" role="group" aria-label="Copiar a otro perfil">
+          <select aria-label="Perfil destino" value={target} onChange={(event) => setTarget(event.target.value)}>
+            {profiles.map((each) => (
+              <option key={each.id} value={each.id}>
+                {each.name}
+              </option>
+            ))}
+          </select>
+          <input aria-label="Nombre de la copia" value={copyName} onChange={(event) => setCopyName(event.target.value)} />
+          <button type="button" className="primary" disabled={!target || !copyName.trim()} onClick={() => void duplicate()}>
+            Crear copia
+          </button>
+          {result && <p role="status" className="banner working">{result}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -253,7 +337,7 @@ function TextPanel({
 }: {
   layer: TextLayer;
   fields: readonly FieldDef[];
-  tokens: string[];
+  tokens: BrandTokens;
   onChange: (changes: LayerChanges) => void;
 }) {
   const { style, content } = layer;
@@ -566,7 +650,7 @@ function LayerPanel({
 }: {
   layer: Layer;
   fields: readonly FieldDef[];
-  tokens: string[];
+  tokens: BrandTokens;
   onChange: (changes: LayerChanges) => void;
   onAlign: (edge: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom') => void;
   onSvg: (markup: string) => void;
@@ -772,7 +856,7 @@ function SlidePanel({
   total: number;
   fields: readonly FieldDef[];
   sample: Record<string, string>;
-  tokens: string[];
+  tokens: BrandTokens;
   onChange: (changes: { kind?: string; name?: string | null; background?: SlideDesign['background'] }) => void;
   onSample: (values: Record<string, string>) => void;
   onDuplicate: () => void;
@@ -1598,6 +1682,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
         <button type="button" onClick={redo} disabled={!steps.redo || !!conflict} title="Rehacer (Ctrl+Shift+Z)">
           Rehacer
         </button>
+        <DuplicateToProfile name={name} profile={profile} />
         <button type="button" onClick={() => setHistory(!history)} aria-pressed={history}>
           <Icon name="clock" size={14} />
           Versiones
