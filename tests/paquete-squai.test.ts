@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { profileDir, videoZone } from '../src/server/domain.ts';
-import { componentLibrary, graphicsBrief, graphicsData, graphicsRules } from '../src/server/graficos.ts';
+import { videoComposer } from '../src/server/engines.ts';
+import { componentLibrary, graphicsBrief, graphicsData, graphicsRules, graphicsViolations } from '../src/server/graficos.ts';
 import { buildCompositionHtml, compositionData, gsapPath, localGsap, withoutNetwork } from '../src/server/render.ts';
 import { automaticMenu, catalogOptions, pieceSelection, resolvePiece } from '../src/server/seleccion.ts';
 import { audioMix } from '../src/server/sounds.ts';
@@ -58,14 +60,13 @@ test('la actualización conserva personalizaciones, se aplica una vez y revierte
   assert.deepEqual(catalogOptions(ctx), []);
 });
 
-const shell = headlessShell();
-test('el prompt y los fotogramas obedecen al paquete y el motion sin gráficos conserva el guion', { skip: !shell }, async () => {
+/** Un workspace con el paquete Squai y «sobrio», una opción de gráficos de estética distinta. */
+function withPackages() {
   const { ctx } = setup(async () => ({}));
   applyWorkspaceUpdates(ctx, [motionSinVideo, paqueteSquai]);
   const profile = ctx.workspace.profile('squai');
   const template = profile.read('templates', 'componentes.html')!;
   const library = componentLibrary(template);
-  const item = ctx.store.createItem({ title: 'Una idea', format: 'motion', service: 'One' });
   const dir = join(ctx.workspace.root, 'catalogo', 'sobrio');
   mkdirSync(dir);
   writeFileSync(join(dir, 'ejemplo.png'), readFileSync(join(dir, '../squai-graficos/ejemplo.png')));
@@ -89,6 +90,35 @@ parametros.ubicacion.flote: 0
 ---
 
 Mantén cada concepto en pantalla.`);
+  return { ctx, profile, template, library };
+}
+
+test('rebote, flote y mínimo de gráficos obedecen al paquete: sin mínimo, una pieza sin gráficos vale', () => {
+  const { ctx, profile, library } = withPackages();
+  const item = ctx.store.createItem({ title: 'Una idea', format: 'motion', service: 'One' });
+  const context = { catalog: profile.videoCatalog(), words: 10, said: 'una idea' };
+  const planned = (graficos: 'fijo:squai-cierre' | 'fijo:sobrio') => {
+    const selection = pieceSelection(ctx, { ...item, skill_overrides: { graficos } });
+    const zone = videoZone(selection.values, { graficos: true, subtitulos: false });
+    const rules = graphicsRules(selection.values, 'One', zone);
+    const data = graphicsData(library, rules, zone, [], profile.videoAsset);
+    return { rules, data, prompt: graphicsBrief(library, rules, profile.videoCatalog(), true) };
+  };
+  const brand = planned('fijo:squai-cierre');
+  assert.deepEqual([brand.data.bounce, brand.data.float], [1.21, 10]);
+  assert.match(brand.prompt, /Al menos un gráfico/);
+  assert.deepEqual(graphicsViolations([], library, brand.rules, context), ['El plan debe incluir al menos un gráfico.']);
+  const plain = planned('fijo:sobrio');
+  assert.deepEqual([plain.data.bounce, plain.data.float], [1, 0]);
+  assert.match(plain.prompt, /rebote ×1 y su flote ±0 px/);
+  assert.match(plain.prompt, /Los gráficos son opcionales/);
+  assert.deepEqual(graphicsViolations([], library, plain.rules, context), []);
+});
+
+const shell = headlessShell();
+test('el prompt y los fotogramas obedecen al paquete y el motion sin gráficos conserva el guion', { skip: !shell }, async () => {
+  const { ctx, profile, template, library } = withPackages();
+  const item = ctx.store.createItem({ title: 'Una idea', format: 'motion', service: 'One' });
   const browser = await chromium.launch({ executablePath: shell });
   try {
     const page = await browser.newPage({ offline: true, viewport: { width: 1080, height: 1920 } });
@@ -135,4 +165,39 @@ Mantén cada concepto en pantalla.`);
   } finally {
     await browser.close();
   }
+});
+
+test('sin música ni efectos la mezcla real conserva la voz del material y el MP4 pasa la validación', async t => {
+  if (spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg');
+  const { ctx } = setup(async () => ({}));
+  applyWorkspaceUpdates(ctx, [paqueteSquai]);
+  const item = ctx.store.createItem({ title: 'Una idea', format: 'reel', service: 'One' });
+  const piece = { ...item, skill_overrides: { musica: 'desactivado', sonido: 'desactivado' } as const };
+  const selection = pieceSelection(ctx, piece);
+  // Un plan con un efecto que la biblioteca no tiene: con los efectos apagados no se busca.
+  const mix = audioMix(ctx, piece, [{ from: 0.5, sfx: 'ausente' }], selection);
+  assert.deepEqual([mix.music, mix.bed, mix.effects], [null, null, []]);
+  const footage = join(ctx.config.dataDir, 'material.mp4');
+  const path = join(ctx.config.dataDir, 'salida.mp4');
+  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=s=1080x1920:r=25:d=3', '-f', 'lavfi', '-i', 'sine=440:d=3',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', footage]);
+  const data = compositionData('One', [{ role: 'gancho', text: 'Una idea', visual: '', characters: [], cta: '', seconds: 3 }], '');
+  await videoComposer(ctx.config)({
+    picture: footage, footage, mix, fps: '25', template: '', tokens: '', width: 1080, height: 1920, path, frames: [],
+    data: { ...data, duration: 3, edit: { words: [{ text: 'voz', start: 0, end: 1.1 }], captions: [] } },
+  });
+  const report = spawnSync('ffmpeg', ['-i', path, '-vn', '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' }).stderr.split('Summary:').pop()!;
+  assert.ok(Math.abs(Number(/I:\s+(-?[\d.]+) LUFS/.exec(report)?.[1]) - mix.lufs) <= 1, report);
+  // La voz (440 Hz) sigue ahí: su energía domina la de cualquier otra frecuencia.
+  const samples = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path, '-vn', '-ac', '1', '-ar', '48000', '-f', 'f32le', '-']);
+  const energy = (hz: number) => {
+    let cos = 0, sin = 0;
+    for (let i = 0; i < 9600; i++) {
+      const sample = samples.readFloatLE((48000 + i) * 4);
+      cos += sample * Math.cos(2 * Math.PI * hz * i / 48000);
+      sin += sample * Math.sin(2 * Math.PI * hz * i / 48000);
+    }
+    return Math.hypot(cos, sin);
+  };
+  assert.ok(energy(440) > 20 * energy(700), `440 Hz: ${energy(440)}, 700 Hz: ${energy(700)}`);
 });
