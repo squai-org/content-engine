@@ -4492,6 +4492,39 @@ export function parseBrand(input: unknown): BrandDocument {
   return { schema: 1, entries };
 }
 
+/**
+ * Lo que Claude propone cambiar en la marca: los valores que agrega o reemplaza (`set`) y los que borra por
+ * nombre (`remove`). Lo que no nombra queda como está, así una omisión no borra nada.
+ */
+export type BrandPatch = { set: BrandEntry[]; remove: string[] };
+
+/** Valida una propuesta. Las guardadas antes como marca completa (`entries`) se leen como cambios sin borrados. */
+export function parseBrandPatch(input: unknown): BrandPatch {
+  const raw = input as { set?: unknown; remove?: unknown; entries?: unknown } | null;
+  const legacy = raw !== null && Array.isArray(raw.entries) && raw.set === undefined;
+  const set = legacy ? raw.entries : raw?.set;
+  const remove = legacy ? [] : raw?.remove;
+  if (!Array.isArray(set) || !Array.isArray(remove)) invalidBrand('la propuesta debe tener `set` y `remove`.');
+  const { entries } = parseBrand({ schema: 1, entries: set });
+  for (const id of remove) {
+    if (typeof id !== 'string' || !TOKEN_ID.test(id)) invalidBrand('`remove` nombra valores por su id.');
+    if (entries.some((entry) => entry.id === id)) invalidBrand(`«${id}» no puede cambiarse y borrarse a la vez.`);
+  }
+  return { set: entries, remove: [...new Set(remove as string[])] };
+}
+
+/** `base` con `patch` aplicado: reemplaza en su lugar, agrega al final y borra lo nombrado. Un valor igual conserva su procedencia. */
+export function applyBrandPatch(base: BrandDocument, patch: BrandPatch): BrandDocument {
+  const proposed = new Map(patch.set.map((entry) => [entry.id, entry]));
+  const kept = base.entries.filter((entry) => !patch.remove.includes(entry.id));
+  const merged = kept.map((entry) => {
+    const next = proposed.get(entry.id);
+    return next && (next.category !== entry.category || next.value !== entry.value) ? next : entry;
+  });
+  const ids = new Set(base.entries.map((entry) => entry.id));
+  return { schema: 1, entries: [...merged, ...patch.set.filter((entry) => !ids.has(entry.id))] };
+}
+
 /** Texto seguro dentro de un comentario CSS que va en un `<style>`: no cierra el comentario ni la etiqueta. */
 const cssComment = (text: string) => text.replace(/\*\//g, '* /').replace(/[<>]/g, ' ').replace(/\s+/g, ' ').trim();
 

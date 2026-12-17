@@ -101,8 +101,8 @@ test('Claude propone la marca desde un manual o una imagen; la persona la aplica
   next.current = async () => ({
     message: 'Saqué la paleta y la tipografía del manual.',
     brand: {
-      schema: 1,
-      entries: [
+      remove: ['superficie'],
+      set: [
         fondo,
         { id: 'acento', category: 'color', value: '#ff5a1f', reference: 'referencia-1.pdf' },
         { id: 'fuente', category: 'tipografia', value: "'Poppins', Arial, sans-serif", reference: 'referencia-1.pdf' },
@@ -125,8 +125,11 @@ test('Claude propone la marca desde un manual o una imagen; la persona la aplica
   const applied = await call<BrandState>('POST', `/api/brand/turns/${proposed.id}/apply`, { revision: 0 });
   assert.equal(applied.status, 200, applied.body.error);
   const origin = Object.fromEntries(applied.body.document.entries.map((entry) => [entry.id, [entry.origin, entry.reference ?? '']]));
+  // Solo cambia lo que la propuesta nombra: lo que omite se conserva y borra solo lo que pide borrar.
   assert.deepEqual(origin, {
     fondo: ['tokens', ''],
+    texto: ['tokens', ''],
+    'texto-secundario': ['tokens', ''],
     acento: ['claude', 'referencia-1.pdf'],
     fuente: ['claude', 'referencia-1.pdf'],
     fotos: ['claude', 'referencia-2.png'],
@@ -140,13 +143,13 @@ test('Claude propone la marca desde un manual o una imagen; la persona la aplica
   assert.match(tokensOf(ctx), /--fuente: 'Poppins'/);
 
   // Una propuesta inválida falla sin tocar la marca; otra se puede descartar.
-  next.current = async () => ({ message: 'Uso una imagen externa.', brand: { schema: 1, entries: [{ id: 'fondo', category: 'textura', value: 'url(https://x.test/a.png)' }] } });
+  next.current = async () => ({ message: 'Uso una imagen externa.', brand: { set: [{ id: 'fondo', category: 'textura', value: 'url(https://x.test/a.png)' }], remove: [] } });
   await call('POST', `/api/brand/chats/${chat}/turns`, { request: 'Pon una textura', revision: 2 });
   const failed = await settled(chat);
   assert.equal(failed.status, 'failed');
   assert.match(failed.error ?? '', /marca inválida/);
   assert.match(asked.at(-1)?.prompt ?? '', /Conversación anterior:\nPersona: Propón la marca desde el manual/);
-  next.current = async () => ({ message: 'Otra paleta.', brand: { schema: 1, entries: [{ id: 'fondo', category: 'color', value: '#000000' }] } });
+  next.current = async () => ({ message: 'Otra paleta.', brand: { set: [{ id: 'fondo', category: 'color', value: '#000000' }], remove: [] } });
   await call('POST', `/api/brand/chats/${chat}/turns`, { request: 'Otra', revision: 2 });
   const other = await settled(chat);
   assert.equal((await call<SkillTurn>('POST', `/api/brand/turns/${other.id}/discard`)).body.status, 'discarded');
@@ -226,4 +229,29 @@ test('duplicar una plantilla a otro perfil crea una copia independiente vinculad
 
   assert.equal((await call('POST', '/api/visual-templates/portada/duplicate', { profile: 'squai', name: 'x' })).status, 400);
   assert.equal((await call('POST', '/api/visual-templates/portada/duplicate', { profile: 'ana', name: 'portada-ana' })).status, 409);
+});
+
+test('el editor no puede atribuir a Claude ni a tokens.css un valor que el servidor no registró; deshacer conserva la procedencia', async () => {
+  const { call, settled, next } = await harness();
+  const chat = (await call<TemplateChat>('POST', '/api/brand/chats')).body.id;
+  next.current = async () => ({ message: 'Acento naranja.', brand: { set: [{ id: 'acento', category: 'color', value: '#ff5a1f' }], remove: [] } });
+  await call('POST', `/api/brand/chats/${chat}/turns`, { request: 'Cambia el acento', revision: 0 });
+  const proposed = await settled(chat);
+  const before = (await call<BrandState>('GET', '/api/brand')).body.document;
+  const applied = (await call<BrandState>('POST', `/api/brand/turns/${proposed.id}/apply`, { revision: 0 })).body;
+
+  // Una llamada directa declara procedencias falsas: el servidor las guarda como manuales.
+  const forged = applied.document.entries.map((entry) =>
+    entry.id === 'fondo' ? { ...entry, value: '#123456', origin: 'claude', reference: 'manual.pdf' } : entry.id === 'texto' ? { ...entry, value: '#654321' } : entry,
+  );
+  const saved = (await call<BrandState>('PUT', '/api/brand/draft', { revision: 1, document: { schema: 1, entries: forged } })).body;
+  const origin = (document: BrandState['document']) => Object.fromEntries(document.entries.map((entry) => [entry.id, [entry.origin, entry.reference ?? '']]));
+  assert.deepEqual(origin(saved.document), { ...origin(applied.document), fondo: ['manual', ''], texto: ['manual', ''] });
+
+  // Deshacer reenvía documentos anteriores: la procedencia que el servidor registró se conserva.
+  const undone = (await call<BrandState>('PUT', '/api/brand/draft', { revision: 2, document: applied.document })).body;
+  assert.deepEqual(origin(undone.document), origin(applied.document));
+  assert.equal(origin(undone.document).acento[0], 'claude');
+  const first = (await call<BrandState>('PUT', '/api/brand/draft', { revision: 3, document: before })).body;
+  assert.deepEqual(origin(first.document), origin(before));
 });
