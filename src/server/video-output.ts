@@ -29,6 +29,12 @@ export function outputRate(source = ''): string {
   return fps >= 23 && fps <= 60 ? source : '30';
 }
 
+/**
+ * Sin la caja btrt (FFmpeg 8 no la escribe en el audio) la tasa sale del promedio real que mide ffprobe, que
+ * ronda la configurada: 128085 bps a 128 kbps.
+ */
+const AUDIO_BITRATE_TOLERANCE = 0.01;
+
 /** ffprobe da los fps promedio de frames y duración: con tasas fraccionarias difieren por el redondeo de las marcas de tiempo. */
 const FPS_TOLERANCE = 0.01;
 
@@ -38,7 +44,7 @@ export function verifyOutput(video: VideoInfo, fps: number): void {
   if (video.pixelFormat !== 'yuv420p') throw new Error('El video debe usar yuv420p.');
   if (!(Math.abs(video.fps - fps) < FPS_TOLERANCE)) throw new Error(`El video debe tener ${Math.round(fps * 100) / 100} fps.`);
   if (!(video.bitrate > 0 && video.bitrate <= MAX_VIDEO_BITRATE)) throw new Error('El video debe tener hasta 25 Mbps.');
-  if (video.audioCodec !== 'aac' || video.sampleRate !== 48000 || video.audioBitrate !== AUDIO_BITRATE) {
+  if (video.audioCodec !== 'aac' || video.sampleRate !== 48000 || !(Math.abs(video.audioBitrate - AUDIO_BITRATE) <= AUDIO_BITRATE * AUDIO_BITRATE_TOLERANCE)) {
     throw new Error(`El video debe tener audio AAC a 48 kHz y 128 kbps: tiene ${video.audioCodec || 'sin audio'}, ${video.sampleRate} Hz y ${video.audioBitrate} bps.`);
   }
   if (!video.faststart) throw new Error('El MP4 debe tener faststart.');

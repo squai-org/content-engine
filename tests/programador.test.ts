@@ -67,6 +67,7 @@ test('salida estándar comprobada sobre el archivo de la versión en cada reinte
     [{ audioCodec: 'mp3' }, /AAC/],
     [{ sampleRate: 44100 }, /48 kHz/],
     [{ audioBitrate: 192000 }, /128 kbps/],
+    [{ audioBitrate: 130000 }, /128 kbps/],
     [{ faststart: false }, /faststart/],
     [{ bytes: 300_000_001 }, /300 MB/],
   ];
