@@ -21,7 +21,6 @@ import {
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
-  screenZone,
   type Slide,
   withTargetSeconds,
   annotationLabel,
@@ -70,7 +69,7 @@ import {
 import * as channels from './channels.ts';
 import * as sounds from './sounds.ts';
 import * as seleccion from './seleccion.ts';
-import { animationAllowed, checkAnimation } from './animacion.ts';
+import { animationAllowed, animationZone, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { storyPhotoHtml } from './render.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
@@ -298,7 +297,7 @@ function approvable(ctx: Context, id: string): Item {
     if (!animation.accepted) throw new LifecycleError('Acepta la animación o vuelve a los componentes antes de aprobar.', 409);
     if (!animationAllowed(choices)) throw new LifecycleError('Las skills elegidas no permiten esta animación. Vuelve a los componentes.', 409);
     try {
-      checkAnimation(animation, item.spec.guion?.beats ?? [], screenZone(ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO)));
+      checkAnimation(animation, item.spec.guion?.beats ?? [], animationZone(ctx.workspace.profile(item.profile_id), choices));
     } catch (error) {
       throw new LifecycleError((error as Error).message, 409);
     }

@@ -434,8 +434,8 @@ export async function sampleAnimation(page: Page, { artifact, hash }: CustomAnim
   const layers = timeline.map(({ from, to, w, h }) => ({ from, to, w, h }));
   let middle: Buffer | undefined;
   let first: Buffer | undefined;
-  for (const fraction of [0.01, 0.5, 0.99, 0.5]) {
-    const valid = await page.evaluate(async ({ hash, at, end, layers }) => {
+  for (const fraction of [0, 0.5, 0.99, 1, 0.5, 0]) {
+    const valid = await page.evaluate(async ({ hash, at, end, layers, fraction }) => {
       const clock = (window as unknown as Timelines).__timelines?.main;
       if (!clock?.seek || !clock.paused?.() || !clock.duration || clock.duration() + 0.0001 < end) return false;
       const images = [...document.querySelectorAll<HTMLImageElement>('img[data-animation]')];
@@ -444,14 +444,23 @@ export async function sampleAnimation(page: Page, { artifact, hash }: CustomAnim
       return images.length === layers.length && images.every((image, i) => {
         const { from, to, w, h } = layers[i];
         const rect = image.getBoundingClientRect();
-        const inside = (v: number, a: number, b: number) => v >= Math.min(a, b) - 0.01 && v <= Math.max(a, b) + 0.01;
-        return image.dataset.animation === hash && getComputedStyle(image).visibility === 'visible'
-          && rect.width === w && rect.height === h && inside(rect.x, from.x, to.x) && inside(rect.y, from.y, to.y);
+        if (image.dataset.animation !== hash) return false;
+        const style = getComputedStyle(image);
+        if (fraction === 1) return style.visibility === 'hidden';
+        // Una traslación fraccionaria también redondea los bordes de la caja en Chromium.
+        const inside = (v: number, a: number, b = a) => v >= Math.min(a, b) - 0.01 && v <= Math.max(a, b) + 0.01;
+        const last = fraction === 0 ? from : to;
+        return style.visibility === 'visible' && style.opacity === '1' && inside(rect.width, w) && inside(rect.height, h)
+          && inside(rect.x, from.x, last.x) && inside(rect.y, from.y, last.y);
       });
-    }, { hash, at: start + duration * fraction, end: start + duration, layers });
+    }, { hash, at: start + duration * fraction, end: start + duration, layers, fraction });
     if (!valid) throw new Error('Falta el reloj o una capa no aparece en la zona prevista del fotograma de muestra.');
+    if (fraction === 1) continue;
     const frame = await page.screenshot();
-    if (fraction === 0.01) first = frame;
+    if (fraction === 0) {
+      if (first && !frame.equals(first)) throw new Error('El reloj no reproduce el primer fotograma de muestra.');
+      first = frame;
+    }
     if (fraction === 0.99 && first?.equals(frame)) throw new Error('No se detecta movimiento en los fotogramas de muestra.');
     if (fraction === 0.5) {
       if (middle && !frame.equals(middle)) throw new Error('El reloj no reproduce el mismo fotograma de muestra.');
