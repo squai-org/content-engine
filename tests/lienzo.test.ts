@@ -109,63 +109,73 @@ const names = (page: Page, selector: string) =>
   page.locator(selector).evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(/\s+/g, ' ').trim()));
 const pressed = (page: Page) => names(page, '.layer-name[aria-pressed="true"]');
 
+/**
+ * La app real en Chromium con la plantilla `mi-post` sembrada con `seed`; `executor` hace de Claude. `open` entra
+ * al editor y espera `layers` capas en la página compilada; `since` filtra lo que un gesto puede pedir.
+ */
+async function editor(executor: Parameters<typeof setup>[0], seed: Operation[]) {
+  const web = mkdtempSync(join(tmpdir(), 'ce-web-'));
+  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: web, emptyOutDir: true } });
+  const world = setup(executor, { PUBLIC_URL: 'http://127.0.0.1' });
+  const app = createApp({ ...world.ctx, config: { ...world.ctx.config, webDir: web } });
+  const cookie = await login(app);
+  const call = async <T>(method: string, path: string, body?: unknown) => {
+    const response = await app.request(path, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    assert.ok(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
+    return (await response.json()) as T;
+  };
+  await call('POST', '/api/visual-templates?profile=squai', { name: 'mi-post' });
+  if (seed.length) await call('POST', '/api/visual-templates/mi-post/draft?profile=squai', { revision: 1, operations: seed });
+  const draft = () => call<VisualTemplateState>('GET', '/api/visual-templates/mi-post?profile=squai');
+  const geometry = async (id: string) => findLayer((await draft()).document, id)?.layer.geometry;
+
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const browser = await chromium.launch({ executablePath: shell });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
+  });
+  // Lo que un gesto del editor puede pedir: escribir el borrador o renderizar la vista previa. La app además
+  // consulta la cola y las piezas cada tanto, y eso no cuenta.
+  const since = (mark: number) => requests.slice(mark).filter((request) => /visual-templates|templates\/preview/.test(request));
+  const saved = () => page.getByRole('status').filter({ hasText: 'Borrador guardado' }).waitFor();
+  const open = async (layers: number) => {
+    await page.getByRole('button', { name: 'Templates' }).first().click();
+    await page.getByRole('button', { name: 'mi-post' }).click();
+    await page.waitForFunction((count) => {
+      const frame = document.querySelector<HTMLIFrameElement>('.canvas-page');
+      return frame?.contentDocument?.querySelectorAll('[data-capa]').length === count;
+    }, layers);
+  };
+  await page.goto(base);
+  await page.getByPlaceholder('Contraseña').fill('clave');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: 'Calendario' }).first().waitFor();
+  const close = async () => {
+    await browser.close();
+    server.close();
+  };
+  return { page, errors, requests, since, saved, open, draft, geometry, close };
+}
+
 test(
   'el lienzo edita un grupo anidado, respeta una capa bloqueada y un SVG; arrastrar no llama a Claude ni renderiza en cada movimiento',
   { skip: shell ? false : 'no hay headless shell de playwright', timeout: 120_000 },
   async () => {
-    const web = mkdtempSync(join(tmpdir(), 'ce-web-'));
-    await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: web, emptyOutDir: true } });
     let claude = 0;
-    const world = setup(
-      async () => {
-        claude++;
-        return {};
-      },
-      { PUBLIC_URL: 'http://127.0.0.1' },
-    );
-    const app = createApp({ ...world.ctx, config: { ...world.ctx.config, webDir: web } });
-    const cookie = await login(app);
-    const call = async <T>(method: string, path: string, body?: unknown) => {
-      const response = await app.request(path, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-      assert.ok(response.ok, `${method} ${path}: ${response.status} ${await response.clone().text()}`);
-      return (await response.json()) as T;
-    };
-    await call('POST', '/api/visual-templates?profile=squai', { name: 'mi-post' });
-    await call('POST', '/api/visual-templates/mi-post/draft?profile=squai', { revision: 1, operations: SEED });
-    const draft = () => call<VisualTemplateState>('GET', '/api/visual-templates/mi-post?profile=squai');
-    const geometry = async (id: string) => findLayer((await draft()).document, id)?.layer.geometry;
+    const { page, errors, requests, since, saved, open: openAll, draft, geometry, close } = await editor(async () => {
+      claude++;
+      return {};
+    }, SEED);
     const seeded = await draft();
-
-    const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
-    await once(server, 'listening');
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const browser = await chromium.launch({ executablePath: shell });
+    const open = () => openAll(LAYERS.length);
     try {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      const errors: string[] = [];
-      page.on('pageerror', (error) => errors.push(error.message));
-      const requests: string[] = [];
-      page.on('request', (request) => {
-        const url = new URL(request.url());
-        if (url.pathname.startsWith('/api/')) requests.push(`${request.method()} ${url.pathname}`);
-      });
-      // Lo que un gesto del editor puede pedir: escribir el borrador o renderizar la vista previa. La app además
-      // consulta la cola y las piezas cada tanto, y eso no cuenta.
-      const since = (mark: number) => requests.slice(mark).filter((request) => /visual-templates|templates\/preview/.test(request));
-      const saved = () => page.getByRole('status').filter({ hasText: 'Borrador guardado' }).waitFor();
-
-      const open = async () => {
-        await page.getByRole('button', { name: 'Templates' }).first().click();
-        await page.getByRole('button', { name: 'mi-post' }).click();
-        await page.waitForFunction((count) => {
-          const frame = document.querySelector<HTMLIFrameElement>('.canvas-page');
-          return frame?.contentDocument?.querySelectorAll('[data-capa]').length === count;
-        }, LAYERS.length);
-      };
-      await page.goto(base);
-      await page.getByPlaceholder('Contraseña').fill('clave');
-      await page.getByRole('button', { name: 'Entrar' }).click();
-      await page.getByRole('button', { name: 'Calendario' }).first().waitFor();
       await open();
 
       // Fidelidad: cada caja del lienzo coincide con su elemento en la página compilada, también las de un grupo
@@ -311,8 +321,105 @@ test(
       assert.equal(claude, 0, 'el lienzo llamó a Claude');
       assert.deepEqual(errors, []);
     } finally {
-      await browser.close();
-      server.close();
+      await close();
+    }
+  },
+);
+
+test(
+  'con Claude desconectado el editor muestra chat, lienzo, capas y Código, y crea, agrupa y bloquea capas con un paso de deshacer cada gesto',
+  { skip: shell ? false : 'no hay headless shell de playwright', timeout: 120_000 },
+  async () => {
+    let claude = 0;
+    const { page, errors, requests, since, saved, open, draft, close } = await editor(async () => {
+      claude++;
+      throw new Error('Claude no tiene una sesión iniciada en el servidor.');
+    }, []);
+    const blank = await draft();
+    try {
+      await open(1);
+
+      // Chat a la izquierda, lienzo al centro, capas y propiedades a la derecha.
+      const chat = await page.getByRole('complementary', { name: 'Chat de la plantilla' }).boundingBox();
+      const center = await page.locator('.visual-center').boundingBox();
+      const side = await page.locator('.template-side').boundingBox();
+      assert.ok(chat && center && side);
+      assert.ok(chat.x + chat.width <= center.x + 1 && center.x + center.width <= side.x + 1, JSON.stringify({ chat, center, side }));
+      await page.locator('.template-side').getByRole('heading', { name: 'Capas' }).waitFor();
+
+      // Claude no responde: el turno falla sin tocar el borrador y el lienzo sigue.
+      await page.getByLabel('Pedido para Claude').fill('Agrega un logo');
+      await page.getByRole('button', { name: 'Enviar' }).click();
+      await page.getByText('Claude no tiene una sesión iniciada en el servidor.').waitFor();
+      await page.getByText('El borrador no cambió.').waitFor();
+      assert.equal(claude, 1);
+      assert.deepEqual((await draft()).document, blank.document);
+
+      // Cada tipo de capa desde la barra; con el contenedor elegido, la forma nace adentro.
+      const ids = async () => new Set([...JSON.stringify((await draft()).document).matchAll(/"id":"([^"]+)"/g)].map((match) => match[1]));
+      const mark = requests.length;
+      const added: string[] = [];
+      for (const label of ['contenedor', 'forma', 'texto', 'imagen', 'svg']) {
+        if (label === 'texto') await page.keyboard.press('Escape');
+        const known = await ids();
+        await page.getByRole('button', { name: `Añadir ${label}`, exact: true }).click();
+        await saved();
+        const fresh = [...(await ids())].filter((id) => !known.has(id));
+        assert.equal(fresh.length, 1, `${label}: ${fresh}`);
+        added.push(fresh[0]);
+      }
+      const created = (await draft()).document;
+      const [container, shapeId, text, image, svg] = added;
+      assert.deepEqual(
+        added.map((id) => findLayer(created, id)?.layer.type),
+        ['container', 'shape', 'text', 'image', 'svg'],
+      );
+      assert.equal((findLayer(created, shapeId)?.parent as Layer).id, container);
+      await page.waitForFunction(
+        (ids) => ids.every((id) => document.querySelector<HTMLIFrameElement>('.canvas-page')?.contentDocument?.querySelector(`[data-capa="${id}"]`)),
+        added,
+      );
+
+      // Agrupar el texto y el SVG.
+      await page.locator('.layer-name', { hasText: /^Texto Texto$/ }).click();
+      await page.locator('.layer-name', { hasText: /^SVG SVG$/ }).click({ modifiers: ['Shift'] });
+      await page.getByRole('button', { name: 'Agrupar', exact: true }).click();
+      await saved();
+      const grouped = (await draft()).document;
+      const group = (findLayer(grouped, text)?.parent as Layer).id;
+      assert.equal(findLayer(grouped, group)?.layer.type, 'group');
+      assert.equal((findLayer(grouped, svg)?.parent as Layer).id, group);
+
+      // Bloquear la imagen: arrastrarla por su franja de arriba, que no tapa otra capa, no cambia nada.
+      await page.getByRole('button', { name: 'Bloquear Imagen', exact: true }).click();
+      await saved();
+      const fixed = (await draft()).document;
+      assert.equal(findLayer(fixed, image)?.layer.locked, true);
+      await page.keyboard.press('Escape');
+      const steps = since(mark).filter((request) => request.endsWith('/draft')).length;
+      const locked = await page.locator(`[data-proxy="${image}"]`).boundingBox();
+      assert.ok(locked);
+      await drag(page, { x: locked.x + locked.width / 2, y: locked.y + 4 }, 80, 60);
+      await page.waitForTimeout(600);
+      assert.equal(since(mark).filter((request) => request.endsWith('/draft')).length, steps, 'la imagen bloqueada se movió');
+      assert.deepEqual((await draft()).document, fixed);
+      assert.equal(steps, 7, 'cinco capas, agrupar y bloquear: una escritura cada uno');
+
+      // Cada gesto, un paso de deshacer: siete pasos vuelven al borrador en blanco.
+      for (let step = 0; step < steps; step++) {
+        await page.getByRole('button', { name: 'Deshacer' }).click();
+        await saved();
+      }
+      assert.deepEqual((await draft()).document, blank.document);
+
+      // Código muestra la fuente del mismo documento.
+      await page.getByRole('tab', { name: 'Código' }).click();
+      await page.getByRole('tab', { name: 'Código', selected: true }).waitFor();
+
+      assert.equal(claude, 1, 'el lienzo llamó a Claude');
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
     }
   },
 );
