@@ -11,6 +11,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.ms-playwright
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,6 +20,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Las pruebas de navegador, render y mezcla se saltan sin el headless shell de Playwright ni FFmpeg.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run typecheck
-      - run: npm test
+      - name: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test-output.txt
+          # Que ninguna prueba se salte por falta de navegador o FFmpeg: aquí ambos están instalados.
+          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright)' test-output.txt; then
+            echo '::error::Pruebas omitidas por falta de navegador o FFmpeg.'
+            exit 1
+          fi
       - run: npm run build
