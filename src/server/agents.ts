@@ -2790,11 +2790,12 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
   }
   let prompt = producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item));
   let schema = proposalSchema(ctx, item);
+  const choices = item.format === 'motion' ? resolvePiece(ctx, item) : null;
   const custom = item.format === 'motion' && ctx.capabilities.some(c => c.id === 'composicion-gsap' && c.formats.includes('motion'))
-    && animationAllowed(resolvePiece(ctx, item));
+    && animationAllowed(choices);
   if (custom) {
     const options = automaticMenu(catalogOptions(ctx), 'motion').animaciones ?? [];
-    prompt += '\n\n' + animationBrief(owner(ctx, item), options.map(o => o.id + ': ' + o.description));
+    prompt += '\n\n' + animationBrief(owner(ctx, item), options.map(o => o.id + ': ' + o.description), choices);
     const base = reelSchema(guionRulesOf(ctx, item));
     schema = { ...base, properties: { ...base.properties, animation: animationSchema }, required: [...base.required, 'animation'] };
   }
@@ -2808,7 +2809,8 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     ...(guion ? { guion } : {}),
   });
   if (custom && guion && output.animation != null) {
-    spec.animation = await prepareAnimation(output.animation, guion.beats, owner(ctx, item), ctx.config.headlessShellPath ?? ctx.config.chromiumPath);
+    spec.animation = await prepareAnimation(output.animation, guion.beats, owner(ctx, item),
+      ctx.config.headlessShellPath ?? ctx.config.chromiumPath, resolvePiece(ctx, { ...item, spec }));
   }
   const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
   return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);

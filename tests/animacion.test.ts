@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { paqueteSquai } from '../src/server/workspace-updates/139-paquete-squai.ts';
+import { estilosDeSubtitulos } from '../src/server/workspace-updates/140-estilos-de-subtitulos.ts';
 import { createApp } from '../src/server/app.ts';
 import { animationPage, prepareAnimation } from '../src/server/animacion.ts';
 import { CANVAS, normalizeGuion } from '../src/server/domain.ts';
+import { videoComposer } from '../src/server/engines.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { compositionData, verifyComposition } from '../src/server/render.ts';
+import { compositionData, verifyComposition, withBrowser } from '../src/server/render.ts';
+import { previewAnimation } from '../src/server/rendering.ts';
 import { approveWithMusic, fixtureGuionRules, headlessShell, login, reelProposal, setup } from './support.ts';
 
 const shell = headlessShell();
@@ -74,6 +79,34 @@ test('el productor omite la propuesta si se desactivaron las animaciones y el se
   await ctx.queue.work();
   assert.equal(offered, false);
   assert.equal(ctx.store.getItem(id)?.spec?.animation, undefined);
+});
+
+test('el recorrido respeta la franja de la opción de subtítulos al proponer y al aprobar', browser, async () => {
+  // El borde inferior llega a 1410: invade la franja editorial (1400), pero no la del perfil (1420).
+  const animation = { ...draft, timeline: [{ ...layer, to: { x: 400, y: 1270 } }] };
+  const { ctx } = setup(async () => ({ ...reelProposal, animation }), { HEADLESS_SHELL_PATH: shell! });
+  applyWorkspaceUpdates(ctx, [estilosDeSubtitulos]);
+  const propose = async (title: string) => {
+    const { id } = lifecycle.create(ctx, { title, format: 'motion', voiceover: true });
+    lifecycle.requestRun(ctx, 'produce', id);
+    await ctx.queue.work();
+    return ctx.store.getItem(id)!;
+  };
+  const silent = await propose('Sin subtítulos');
+  const valid = silent.spec?.animation;
+  assert.ok(valid && 'artifact' in valid, silent.error ?? JSON.stringify(valid));
+  lifecycle.reviewAnimation(ctx, silent.id, valid.hash, true);
+  lifecycle.chooseSkill(ctx, silent.id, 'subtitulos', 'fijo:subtitulos-editorial');
+  assert.throws(() => lifecycle.approve(ctx, silent.id), /franja de subtítulos.*1400/);
+  lifecycle.reviewAnimation(ctx, silent.id, valid.hash, false);
+  const approved = lifecycle.approve(ctx, silent.id);
+  assert.equal(approved.spec?.skills?.find(s => s.category === 'subtitulos')?.option, 'subtitulos-editorial');
+
+  ctx.store.setSkillPreferences('squai', { formats: { motion: { subtitulos: 'fijo:subtitulos-editorial' } }, networks: {} });
+  const proposed = await propose('Con subtítulos');
+  const invalid = proposed.spec?.animation;
+  assert.ok(invalid && 'problem' in invalid, proposed.error ?? JSON.stringify(invalid));
+  assert.match(invalid.problem, /franja de subtítulos.*1400/);
 });
 
 test('el motion usa la misma huella y los mismos píxeles de la vista previa tras aprobar y cambiar el ícono', browser, async () => {
@@ -157,4 +190,57 @@ test('el navegador corta una animación que no termina a tiempo y deja verificar
   const next = await prepareAnimation(draft, beats, profile, shell);
   assert.ok(next && 'hash' in next);
   assert.equal(next.hash, animation.hash);
+});
+
+test('el MP4 reproduce la capa de la vista previa solo en su intervalo del segundo beat', { ...browser, timeout: 300_000 }, async t => {
+  if (spawnSync('ffmpeg', ['-version']).error) return t.skip('Se necesita FFmpeg');
+  const { ctx } = setup(async () => ({}), { HEADLESS_SHELL_PATH: shell! });
+  const profile = ctx.workspace.profile('squai');
+  const script = [{ ...beats[0], seconds: 0.2 }, { ...beats[1], seconds: 0.8 }];
+  const proposal = await prepareAnimation({ ...draft, beat: 2, duration: 0.64, timeline: [{ ...layer, ease: 'none' }] }, script, profile, shell);
+  assert.ok(proposal && 'artifact' in proposal, JSON.stringify(proposal));
+  const preview = previewAnimation(proposal);
+  const requests: string[] = [];
+  const sample = await withBrowser(shell, async browser => {
+    const page = await browser.newPage({ viewport: CANVAS });
+    page.on('request', request => requests.push(request.url()));
+    await page.setContent('<body style="margin:0"><iframe sandbox="allow-scripts" width="1080" height="1920" style="border:0"></iframe></body>');
+    await page.evaluate(html => { document.querySelector('iframe')!.srcdoc = html; }, preview.html);
+    const image = page.frameLocator('iframe').locator('img[data-animation="' + preview.hash + '"]');
+    await image.waitFor({ state: 'attached' });
+    await page.evaluate(time => new Promise<void>(resolve => {
+      const player = document.querySelector('iframe')!.contentWindow!;
+      window.addEventListener('message', event => {
+        if (event.source === player && event.data?.player?.time === time && !event.data.player.playing) resolve();
+      });
+      player.postMessage({ player: { seek: time } }, '*');
+    }), proposal.artifact.duration / 2);
+    assert.deepEqual(await image.boundingBox(), { x: 335, y: 860, width: layer.w, height: layer.h });
+    assert.equal(await image.evaluate(() => {
+      try { return !!parent.document; } catch { return false; }
+    }), false);
+    return image.screenshot();
+  }, proposal.artifact.limits.validationMs);
+  assert.deepEqual(requests, []);
+
+  const path = join(ctx.config.dataDir, 'motion.mp4');
+  const frames = script.map((_, i) => join(ctx.config.dataDir, i + '.jpg'));
+  const result = await videoComposer(ctx.config)({
+    ...CANVAS, path, frames, fps: '25', template: INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'], tokens: profile.tokens(),
+    data: compositionData('', script, ''), animation: { ...proposal, accepted: true },
+  });
+  assert.deepEqual(result, { frames });
+  // Compara la misma región antes, durante y después de la animación. El MP4 pierde algo de color al comprimir.
+  const rgb = (args: string[], filter: string) => execFileSync('ffmpeg', [
+    '-loglevel', 'error', ...args, '-frames:v', '1', '-vf', filter + 'scale=36:14', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-',
+  ], { input: sample });
+  const expected = rgb(['-i', '-'], '');
+  const difference = (at: number) => {
+    const actual = rgb(['-ss', String(at), '-i', path], 'crop=360:140:335:860:exact=1,');
+    assert.equal(actual.length, expected.length);
+    return actual.reduce((sum, value, i) => sum + Math.abs(value - expected[i]), 0) / actual.length;
+  };
+  assert.ok(difference(0.08) > 50);
+  assert.ok(difference(0.52) < 10);
+  assert.ok(difference(0.92) > 50);
 });

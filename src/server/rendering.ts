@@ -148,7 +148,11 @@ export async function videoJob(
   const animation = 'beats' in content ? content.animation : undefined;
   if (animation) {
     if (!animation.accepted) throw new Error('La animación no está aprobada.');
-    checkAnimation(animation, planned.data.beats, screenZone(engines.workspace.values(SISTEMA_DE_VIDEO)));
+    const zone = screenZone(engines.workspace.values(SISTEMA_DE_VIDEO));
+    const { plan } = planned.data;
+    checkAnimation(animation, planned.data.beats, plan
+      ? { ...zone, safe: plan.safe, buttons: plan.buttons ?? zone.buttons, captions: plan.captions }
+      : zone);
   }
   return {
     fps: outputRate(planned.footage ? await engines.media.frameRate(planned.footage, signal) : undefined),

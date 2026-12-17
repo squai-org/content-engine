@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   type AnimationArtifact, type AnimationLayer, type Beat, type CustomAnimation, type SkillChoice, type Spec,
-  type VideoZone, boxViolations, CANVAS, SISTEMA_DE_VIDEO, screenZone,
+  type VideoZone, boxViolations, CANVAS, SISTEMA_DE_VIDEO, screenZone, videoZone,
 } from './domain.ts';
 import { gsapPath, sampleAnimation, withBrowser } from './render.ts';
+import { selectionOf } from './seleccion.ts';
 import type { Workspace } from './workspace.ts';
 
 type Profile = ReturnType<Workspace['profile']>;
@@ -32,8 +33,16 @@ export function animationAllowed(skills: SkillChoice[] | null): boolean {
     && skills.some(s => s.category === 'composicion' && s.mode !== 'desactivado' && !s.problem);
 }
 
-export function animationBrief(profile: Profile, options: string[]): string {
-  const { safe, buttons } = screenZone(profile.values(SISTEMA_DE_VIDEO));
+/** El motion anterior al catálogo no lleva subtítulos. Con selección manda la franja de la opción elegida. */
+export function animationZone(profile: Profile, skills: SkillChoice[] | null): VideoZone {
+  const values = profile.values(SISTEMA_DE_VIDEO);
+  if (!skills) return screenZone(values);
+  const selection = selectionOf(skills, values);
+  return videoZone(selection.values, { subtitulos: !!selection.captions, graficos: false });
+}
+
+export function animationBrief(profile: Profile, options: string[], skills: SkillChoice[] | null): string {
+  const { safe, buttons, captions } = animationZone(profile, skills);
   return [
     'En animation devuelve null salvo que no basten las animaciones del catálogo (' + (options.join(', ') || 'sin opciones') + ').',
     'Solo entonces explica en reason por qué y propón una animación adicional para un beat (desde 1).',
@@ -41,7 +50,7 @@ export function animationBrief(profile: Profile, options: string[]): string {
     'timeline de GSAP con hasta ' + LIMITS.layers + ' capas simultáneas fromTo, x/y de esquina superior izquierda, w/h en px.',
     'html solo texto con <b>, <i> o <br>. css solo color y background-color #RRGGBB, font-size y border-radius en px. Sin JavaScript.',
     'icon vacío o un ícono del perfil: ' + profile.videoCatalog().icons.join(', '),
-    'Respeta la zona segura y evita los botones: ' + JSON.stringify({ safe, buttons }),
+    'Respeta la zona segura y evita los botones y la franja de subtítulos si la hay: ' + JSON.stringify({ safe, buttons, captions }),
   ].join(' ');
 }
 
@@ -88,7 +97,9 @@ export function checkAnimation(animation: CustomAnimation, beats: Beat[], zone: 
 }
 
 /** Solo la página desechable ve el HTML de Claude y los archivos del perfil. El reproductor recibe píxeles. */
-export async function prepareAnimation(input: unknown, beats: Beat[], profile: Profile, executablePath?: string): Promise<Spec['animation']> {
+export async function prepareAnimation(
+  input: unknown, beats: Beat[], profile: Profile, executablePath?: string, skills: SkillChoice[] | null = null,
+): Promise<Spec['animation']> {
   if (input == null) return;
   try {
     const draft = input as Draft;
@@ -98,7 +109,7 @@ export async function prepareAnimation(input: unknown, beats: Beat[], profile: P
     if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) throw new Error('Falta el motivo de la animación o es demasiado largo.');
     if (Object.keys(draft).some(k => !['reason', 'beat', 'duration', 'timeline'].includes(k))) throw new Error('Solo se admite el reloj del plan, sin código adicional.');
     checkDuration(draft, beats);
-    const zone = screenZone(profile.values(SISTEMA_DE_VIDEO));
+    const zone = animationZone(profile, skills);
     timeline.forEach(layer => checkLayer(layer, zone));
     if (timeline.every(({ from, to }) => from.x === to.x && from.y === to.y)) throw new Error('El reloj no mueve ninguna capa.');
     const resources = [...new Set(timeline.map(layer => layer.icon).filter(Boolean))];
@@ -153,8 +164,11 @@ export function animationScript({ artifact, hash }: CustomAnimation, start: numb
       image.style.cssText = "position:absolute;top:0;left:0;visibility:hidden;pointer-events:none";
       image.src = "data:image/png;base64," + layer.png;
       document.getElementById("root").append(image);
-      main.fromTo(image, {...layer.from, autoAlpha:1}, {...layer.to, duration, ease:layer.ease, immediateRender:false}, start);
-      main.set(image, {autoAlpha:0}, start + duration);
+      // seek(0) no dispara un set inicial. La visibilidad no debe depender del sentido de la búsqueda.
+      if (start === 0) image.style.visibility = "visible";
+      else main.set(image, {visibility:"visible"}, start);
+      main.fromTo(image, layer.from, {...layer.to, duration, ease:layer.ease, force3D:false}, start);
+      main.set(image, {visibility:"hidden"}, start + duration);
     }
   })();`;
 }
