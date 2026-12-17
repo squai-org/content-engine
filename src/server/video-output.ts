@@ -29,11 +29,14 @@ export function outputRate(source = ''): string {
   return fps >= 23 && fps <= 60 ? source : '30';
 }
 
+/** ffprobe da los fps promedio de frames y duración: con tasas fraccionarias difieren por el redondeo de las marcas de tiempo. */
+const FPS_TOLERANCE = 0.01;
+
 export function verifyOutput(video: VideoInfo, fps: number): void {
   if (video.width !== 1080 || video.height !== 1920) throw new Error('El video debe medir 1080×1920.');
   if (video.codec !== 'h264' || video.profile !== 'High') throw new Error('El video debe usar H.264 High.');
   if (video.pixelFormat !== 'yuv420p') throw new Error('El video debe usar yuv420p.');
-  if (video.fps !== fps) throw new Error(`El video debe tener ${fps} fps.`);
+  if (!(Math.abs(video.fps - fps) < FPS_TOLERANCE)) throw new Error(`El video debe tener ${Math.round(fps * 100) / 100} fps.`);
   if (!(video.bitrate > 0 && video.bitrate <= MAX_VIDEO_BITRATE)) throw new Error('El video debe tener hasta 25 Mbps.');
   if (video.audioCodec !== 'aac' || video.sampleRate !== 48000 || video.audioBitrate !== AUDIO_BITRATE) {
     throw new Error('El video debe tener audio AAC a 48 kHz y 128 kbps.');
