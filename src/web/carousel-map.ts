@@ -52,10 +52,14 @@ export function mapCarousel(source: string, samples: Record<string, string> = {}
   return { layers, marked };
 }
 
+// fit() vuelve a escribir style.fontSize al cargar las fuentes. Una regla de autor
+// con !important prevalece sobre esa asignación sin cambiar el script del diseño.
+const fontRule = '<style data-ce-font>[style*="--ce-font-size:"]{font-size:var(--ce-font-size)!important}</style>';
 const markerFor = (property: string) => '/*ce:' + property + '*/';
+const declaration = (property: string) => markerFor(property) + (property === 'font-size' ? '--ce-font-size' : property) + ': ';
 
 export function layerSetting(layer: CarouselLayer, property: string) {
-  const prefix = markerFor(property) + property + ': ';
+  const prefix = declaration(property);
   const start = layer.style.value.indexOf(prefix);
   if (start < 0) return '';
   const end = layer.style.value.indexOf(' !important;', start);
@@ -77,10 +81,18 @@ export function editLayer(source: string, layer: CarouselLayer, css: Record<stri
     if (from >= 0 && to >= 0) style = style.slice(0, from) + style.slice(to + 1);
     if (setting) {
       if (style && !style.trimEnd().endsWith(';')) style += ';';
-      style += marker + property + ': ' + setting + ' !important;';
+      style += declaration(property) + setting + ' !important;';
     }
   }
-  if (!style) return source.slice(0, start) + source.slice(end);
   const serialized = escapeText(style).replaceAll('"', '&quot;');
-  return source.slice(0, start) + (start === end ? ' ' : '') + 'style="' + serialized + '"' + source.slice(end);
+  const attribute = style ? (start === end ? ' ' : '') + 'style="' + serialized + '"' : '';
+  const removeSpace = !style && start !== end && source[start - 1] === ' ' && value.startsWith('/*ce:');
+  source = source.slice(0, removeSpace ? start - 1 : start) + attribute + source.slice(end);
+  if (!Object.hasOwn(css, 'font-size')) return source;
+  if (!source.includes(declaration('font-size'))) return source.replace(fontRule, '');
+  if (source.includes(fontRule)) return source;
+  const html = parse(source, { sourceCodeLocationInfo: true }).childNodes.find(node => node.nodeName === 'html');
+  const head = html && 'childNodes' in html ? html.childNodes.find(node => node.nodeName === 'head') : undefined;
+  const at = (head && 'tagName' in head && head.sourceCodeLocation?.endTag?.startOffset) || source.length;
+  return source.slice(0, at) + fontRule + source.slice(at);
 }

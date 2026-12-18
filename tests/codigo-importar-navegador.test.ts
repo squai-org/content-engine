@@ -178,10 +178,27 @@ test(
       await card.click();
       const canvas = page.frameLocator('iframe[title="Lienzo del carrusel"]');
       await canvas.locator('#background line').first().waitFor({ state: 'attached' });
-      assert.ok(await canvas.locator('h1').evaluate(el => parseFloat(getComputedStyle(el).fontSize)) >= 56);
+      const title = canvas.locator('h1');
+      const fontSize = () => title.evaluate(async el => {
+        await el.ownerDocument.fonts.ready;
+        return getComputedStyle(el).fontSize;
+      });
+      const automatic = await fontSize();
+      assert.ok(parseFloat(automatic) >= 56);
+      await title.click();
+      const size = page.getByLabel('Tamaño de letra (px)');
+      await size.fill('44');
+      await page.getByRole('button', { name: 'Aplicar cambios' }).click();
+      await canvas.locator('h1[style*="44px"]').waitFor({ timeout: 3000 });
+      assert.equal(await fontSize(), '44px');
+      await size.fill('');
+      await page.getByRole('button', { name: 'Aplicar cambios' }).click();
+      await canvas.locator('h1[style*="44px"]').waitFor({ state: 'detached' });
+      assert.equal(await fontSize(), automatic);
       await page.getByRole('button', { name: 'Lámina 2', exact: true }).click();
       await canvas.locator('#stepper circle').first().waitFor({ state: 'attached' });
       await canvas.locator('.sup').click();
+      await page.getByRole('heading', { name: 'Campo body' }).waitFor();
       await page.getByLabel('Tamaño de letra (px)').fill('48');
       await page.getByRole('button', { name: 'Aplicar cambios' }).click();
       await canvas.locator('.sup[style*="48px"]').waitFor();
@@ -189,7 +206,7 @@ test(
       await page.getByRole('tab', { name: 'Código' }).click();
       const htmlSource = page.getByRole('textbox', { name: 'HTML del carrusel' });
       const edited = await htmlSource.inputValue();
-      assert.equal(edited.replace(/ style="[^"]*48px[^"]*"/, ''), originals.carousel!.replaceAll('\r\n', '\n'));
+      assert.equal(edited.replace(/ style="[^"]*48px[^"]*"/, '').replace(/<style data-ce-font>[^<]+<\/style>/, ''), originals.carousel!.replaceAll('\r\n', '\n'));
       await page.getByRole('button', { name: 'Guardar borrador' }).click();
       await saved();
       await page.getByRole('button', { name: 'Volver' }).click();
