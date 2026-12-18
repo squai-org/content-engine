@@ -8,6 +8,7 @@ import {
   isVisual,
   type ChannelCopy,
   DAY_MS,
+  FIN_DE_VIDA_MS,
   type Allowed,
   carriesMusic,
   type Channel,
@@ -72,7 +73,8 @@ import * as seleccion from './seleccion.ts';
 import { animationAllowed, animationZone, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { type CompositionJob, storyPhotoHtml } from './render.ts';
-import { captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
+import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
+import * as sketches from './sketch.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 import type { ReadableStream } from 'node:stream/web';
 import { fpsNumber, outputRate, verifyOutput } from './video-output.ts';
@@ -119,6 +121,9 @@ function message(error: unknown): string {
 
 function enter(ctx: Context, item: Item, status: Status, error: string | null = null): Item {
   let updated = ctx.store.setStatus(item.id, status, error);
+  // Publicada en todos sus canales, la pieza termina su vida: desde ahí corre la espera antes de limpiarla.
+  const finished = status === 'publicada' ? (updated.finished_at ?? ctx.now().toISOString()) : null;
+  if (finished !== updated.finished_at) updated = ctx.store.updateItem(item.id, { finished_at: finished });
   // El boceto vive mientras se produce y, si el render final falló, hasta reintentarlo; otra etapa lo descarta.
   if (updated.spec?.sketch && status !== 'produciendo' && status !== 'error') {
     const { sketch: _, ...spec } = updated.spec;
@@ -671,8 +676,8 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'cata
     ...item,
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
-    versions: ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
-    perfil_actual: item.approved_at !== null && item.insumos === null,
+    versions: item.cleaned_at ? [] : ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
+    perfil_actual: item.approved_at !== null && item.insumos === null && item.cleaned_at === null,
     duration_range: durationRange(ctx, item),
     music_choices: musicChoices(ctx, item),
     skills: seleccion.pieceSkills(ctx, item),
@@ -755,6 +760,7 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
 export function reproduceVersion(ctx: Context, id: string, iteration: number): Job {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.cleaned_at) throw new LifecycleError(`La pieza terminó y el ${item.cleaned_at.slice(0, 10)} se borraron sus insumos: sus versiones ya no se reproducen.`, 409);
   if (item.status !== 'revision' && item.status !== 'error') throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
   const version = ctx.store.listItemVersions(id).find((entry) => entry.iteration === iteration);
   if (!version?.insumos) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
@@ -1088,13 +1094,40 @@ export function recover(ctx: Context): void {
   }
 }
 
-/** Borra la pieza: cancela su ejecución, y después su fila, su historial y sus medios. */
+/**
+ * Borra la pieza: cancela su ejecución, y después su fila, su historial, sus medios, sus hojas de escenas y sus insumos.
+ * Todo enseguida: sin fila no hay publicación que reintentar ni versión que restaurar, que es lo que cuida la espera.
+ */
 export async function remove(ctx: Context, id: string): Promise<void> {
   if (!ctx.store.getItem(id)) return;
   const active = ctx.store.latestJob(id);
   if (active) await ctx.queue.cancel(active.id);
   ctx.store.deleteItem(id);
   mediaFolder(ctx.config).remove(id);
+  sketches.discard(ctx, { id });
+  borrarInsumos(ctx, { id });
+}
+
+/**
+ * Limpia las piezas que terminaron hace `FIN_DE_VIDA_MS`: publicadas en todos sus canales. Borra sus insumos, sus hojas
+ * de escenas y todo medio suyo salvo el archivo que usan sus publicaciones, que sigue para reintentos y enlaces. Desde
+ * entonces sus versiones no se reproducen. Corre en el ciclo diario; repetirla no cambia nada.
+ */
+export function purgeFinished(ctx: Context): string[] {
+  const until = ctx.now().getTime() - FIN_DE_VIDA_MS;
+  const cleaned: string[] = [];
+  for (const item of ctx.store.listItems()) {
+    if (item.status !== 'publicada' || !item.finished_at || item.cleaned_at || new Date(item.finished_at).getTime() > until) continue;
+    if (ctx.store.listPublications(item.id).some((publication) => publication.status !== 'publicada')) continue;
+    borrarInsumos(ctx, item);
+    sketches.discard(ctx, item);
+    mediaFolder(ctx.config).keepOnly(item.id, item.assets);
+    // Sin carpeta, la pieza ya no tiene insumos: lo que aún la mira (la vista) lee el perfil actual.
+    ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString(), insumos: null });
+    ctx.store.addEvent(item.id, 'limpieza', 'Se borraron sus insumos y archivos intermedios; queda el archivo publicado.');
+    cleaned.push(item.id);
+  }
+  return cleaned;
 }
 
 /** Un archivo que sube la persona: reemplaza los medios de la pieza o se agrega al final. */

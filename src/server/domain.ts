@@ -253,10 +253,19 @@ export type Item = {
    * actual. Null antes de aprobar y en las piezas aprobadas antes de conservarlos, que leen el perfil actual.
    */
   insumos: string | null;
+  /**
+   * Cuándo terminó la vida de la pieza: publicada en todos sus canales. Pasado `FIN_DE_VIDA_MS` se borran sus insumos y
+   * todo lo que generó salvo el archivo que usan sus publicaciones. Null mientras sigue viva.
+   */
+  finished_at: string | null;
+  /** Cuándo se borraron sus insumos y archivos intermedios: desde entonces sus versiones no se reproducen. */
+  cleaned_at: string | null;
   created_at: string;
   updated_at: string;
 };
 
+/** Lo que espera una pieza terminada antes de borrar sus insumos y archivos intermedios: reintentos y restauraciones. */
+export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * Un recurso del perfil tal como quedó en los insumos: su versión, la huella de sus bytes y si estaba en la biblioteca

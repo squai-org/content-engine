@@ -45,7 +45,15 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       ticking = false;
     }
   }, 30000);
-  const retention = setInterval(() => ctx.log.prune(), DAY_MS);
+  // Una vez al día: la retención del log y la limpieza de las piezas que terminaron hace más de tres días.
+  const retention = setInterval(() => {
+    ctx.log.prune();
+    try {
+      lifecycle.purgeFinished(ctx);
+    } catch (error) {
+      console.error(message(error));
+    }
+  }, DAY_MS);
   return () => {
     clearInterval(worker);
     clearInterval(scheduler);

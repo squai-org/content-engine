@@ -99,6 +99,8 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     status: revising ? 'ajustes' : 'produciendo',
     approved_at: null,
     insumos: null,
+    finished_at: null,
+    cleaned_at: null,
     music_id: null,
     music_options: [],
     skill_overrides: {},

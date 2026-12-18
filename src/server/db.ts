@@ -400,6 +400,8 @@ const ITEM_COLUMNS = [
   'music_options',
   'skill_overrides',
   'insumos',
+  'finished_at',
+  'cleaned_at',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -562,6 +564,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'skill_overrides', "TEXT NOT NULL DEFAULT '{}'");
   // Los insumos aprobados de la pieza: las piezas de antes no los tienen y siguen leyendo el perfil actual.
   addColumn(db, 'items', 'insumos', 'TEXT');
+  // Las publicadas de antes terminan donde quedaron: su limpieza cuenta desde su última actualización.
+  addColumn(db, 'items', 'finished_at', 'TEXT', () => db.exec("UPDATE items SET finished_at = updated_at WHERE status = 'publicada'"));
+  addColumn(db, 'items', 'cleaned_at', 'TEXT');
   addColumn(db, 'item_versions', 'replay', 'TEXT');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");

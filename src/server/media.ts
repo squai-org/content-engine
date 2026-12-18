@@ -162,6 +162,14 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
 
     remove: (id: string) => rmSync(join(root, id), { recursive: true, force: true }),
 
+    /** Deletes everything of the pieza, footage included, except `keep`: what its publications use. */
+    keepOnly(id: string, keep: string[]): void {
+      const dir = join(root, id);
+      if (!existsSync(dir)) return;
+      const names = new Set(keep.map((asset) => basename(asset)));
+      for (const name of readdirSync(dir)) if (!names.has(name)) rmSync(join(dir, name), { recursive: true, force: true });
+    },
+
     upload(id: string, extension: string, bytes: Buffer): string {
       folderOf(id);
       const asset = `${id}/upload-${Date.now()}${extension}`;
