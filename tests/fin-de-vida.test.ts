@@ -114,8 +114,10 @@ test('una pieza que no terminó conserva sus insumos aunque pasen los días', as
   assert.equal(ctx.store.getItem(pending.id)?.iteration, 2);
 });
 
-test('borrar una pieza borra enseguida sus insumos, medios y bocetos', async () => {
+test('borrar una pieza borra enseguida sus insumos, medios y su boceto pendiente', async () => {
   const { ctx, item } = await published();
+  assert.ok(existsSync(join(ctx.config.dataDir, 'bocetos', item.id)));
   await lifecycle.remove(ctx, item.id);
+  assert.equal(existsSync(join(ctx.config.dataDir, 'bocetos', item.id)), false);
   assert.deepEqual(leftovers(ctx.config.dataDir, item.id), []);
 });
