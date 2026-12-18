@@ -207,6 +207,15 @@ CREATE TABLE IF NOT EXISTS music (
   source TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS carousel_drafts (
+  profile_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  base TEXT NOT NULL,
+  content TEXT NOT NULL,
+  original TEXT NOT NULL,
+  PRIMARY KEY (profile_id, name)
+);
 CREATE TABLE IF NOT EXISTS visual_templates (
   profile_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -1449,6 +1458,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
+    },
+
+    carouselDraft(profile: string, name: string) {
+      return db.prepare('SELECT revision, base, content, original FROM carousel_drafts WHERE profile_id = ? AND name = ?')
+        .get(profile, name) as { revision: number; base: string; content: string; original: string } | undefined;
+    },
+
+    saveCarouselDraft(profile: string, name: string, revision: number, base: string, content: string, original: string) {
+      const result = revision === 0
+        ? db.prepare('INSERT OR IGNORE INTO carousel_drafts (profile_id, name, revision, base, content, original) VALUES (?, ?, 1, ?, ?, ?)')
+          .run(profile, name, base, content, original)
+        : db.prepare('UPDATE carousel_drafts SET revision = revision + 1, base = ?, content = ? WHERE profile_id = ? AND name = ? AND revision = ?')
+          .run(base, content, profile, name, revision);
+      return result.changes === 1;
     },
 
     /** Las plantillas visuales del perfil, por nombre, sin sus documentos. */

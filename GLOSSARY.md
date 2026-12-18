@@ -96,7 +96,9 @@ Una capa de una plantilla visual con código propio, marcado y CSS, para lo que 
 _Avoid_: HTML personalizado, embed
 
 **Importación de una plantilla**:
-Al abrir por primera vez una plantilla HTML de post o carrusel del perfil, se crea un borrador visual con sus medidas y su formato. Al reabrir se recupera la misma copia. El navegador la pinta con contenido de muestra y sin scripts; cada campo que es el único contenido de su elemento pasa a capa de texto nativa, los textos, SVG y fondos lisos también, y lo que no (texto con formato mixto, listas, degradados, bordes) queda como bloque HTML opaco con su aspecto en línea. El informe, que el editor muestra y que «Publicar versión» recuerda, lista las capas nativas, los bloques opacos y lo que requiere intervención (scripts, campos sin equivalente como `{{service}}` o `{{position}}`, hojas externas, lo que no se ve en la lámina de muestra). El archivo original no cambia y su HTML queda además junto a la copia.
+Los carruseles HTML se editan sobre su código fuente. Abrirlos conserva el ajuste automático, los gráficos y los campos dinámicos. Guardar crea un borrador separado y solo publicar cambia la plantilla activa. Las copias visuales anteriores se muestran aparte.
+
+Al abrir por primera vez una plantilla HTML exclusiva de post del perfil, se crea un borrador visual con sus medidas y su formato. Al reabrir se recupera la misma copia. El navegador la pinta con contenido de muestra y sin scripts; cada campo que es el único contenido de su elemento pasa a capa de texto nativa, los textos, SVG y fondos lisos también, y lo que no (texto con formato mixto, listas, degradados, bordes) queda como bloque HTML opaco con su aspecto en línea. El informe, que el editor muestra y que «Publicar versión» recuerda, lista las capas nativas, los bloques opacos y lo que requiere intervención (scripts, campos sin equivalente como `{{service}}` o `{{position}}`, hojas externas, lo que no se ve en la lámina de muestra). El archivo original no cambia y su HTML queda además junto a la copia.
 _Avoid_: migración, conversión
 
 **Borrador de la plantilla**:

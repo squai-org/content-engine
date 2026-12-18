@@ -18,7 +18,8 @@ El borrador se recupera al reabrir. Publicar versión cambia la versión activa 
 
 ## Consecuencias
 
-- «Nuevo» abre el flujo visual para post y carrusel. Al abrir un diseño HTML por primera vez se crea un borrador visual independiente. La procedencia vincula la tarjeta con ese borrador en las aperturas siguientes. Código muestra el original y su historial, además del documento editable, los bloques aislados y la salida compilada.
+- «Nuevo» abre el flujo visual para post y carrusel. Al abrir un post HTML por primera vez se crea un borrador visual independiente. La procedencia vincula la tarjeta con ese borrador en las aperturas siguientes.
+- Un carrusel HTML puede ajustar texto y dibujar SVG en función del servicio, la posición y el número de láminas. Su fuente sigue siendo el HTML. Lienzo y Código editan el mismo borrador, separado del archivo activo. La vista previa ejecuta el diseño en un iframe aislado con los datos de muestra del productor. El lienzo identifica capas por su ubicación en el código y aplica cambios puntuales al original. Solo una publicación explícita cambia el archivo versionado. Se conserva también la fuente inicial al guardar el primer borrador. Las conversiones anteriores se mantienen aparte.
 - Un manual HTML de Marca aporta texto y estilos al chat. El servidor extrae los datos sin navegador ni red y el turno no tiene herramientas. Aplicar la propuesta cambia el borrador con su procedencia. Publicar sigue siendo una decisión aparte.
 
 - La biblioteca visual se puede sustituir sin cambiar el formato persistido ni los contratos del productor. Seleccionar adaptador mediante prueba de fidelidad de ida y vuelta con texto, grupos, SVG, herencia y bloque personalizado.

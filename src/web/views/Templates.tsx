@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   api,
   FORMAT_LABEL,
@@ -15,6 +15,8 @@ import { History } from './History.tsx';
 import { scanTemplate } from '../import-scan.ts';
 import { BrandEditor } from './BrandEditor.tsx';
 import { usePreview, VisualTemplateEditor } from './VisualTemplate.tsx';
+
+const CarouselEditor = lazy(() => import('./CarouselEditor.tsx'));
 
 type Props = {
   /** De quién son los templates; sin él, de squai. */
@@ -79,6 +81,8 @@ export function Templates({ profile, profilePicker, services }: Props) {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [designs, setDesigns] = useState<string[]>([]);
+  const [carousels, setCarousels] = useState<string[]>([]);
+  const [carousel, setCarousel] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const { loadList } = files;
   const [missing, setMissing] = useState<MissingTemplate[]>([]);
@@ -89,21 +93,24 @@ export function Templates({ profile, profilePicker, services }: Props) {
   const [visualError, setVisualError] = useState('');
 
   useEffect(() => {
-    if (editing || files.current) return;
+    if (editing || carousel || files.current) return;
     let active = true;
     void loadList();
     Promise.all([
       api<VisualTemplateSummary[]>(inProfile('/visual-templates', profile)),
-      api<{ missing: MissingTemplate[]; designs: string[] }>(inProfile('/templates', profile)),
+      api<{ missing: MissingTemplate[]; designs: string[]; carousels: string[] }>(inProfile('/templates', profile)),
     ]).then(([entries, catalog]) => {
       if (!active) return;
       setVisual(entries);
       setMissing(catalog.missing);
-      const covered = new Set(entries.flatMap(entry => [entry.name + '.html', entry.source]));
+      setCarousels(catalog.carousels);
+      const covered = new Set(entries.flatMap(entry => [
+        entry.name + '.html', entry.source && !catalog.carousels.includes(entry.source) ? entry.source : undefined,
+      ]));
       setDesigns(catalog.designs.filter(name => !covered.has(name)));
     }).catch((failure) => { if (active) setVisualError((failure as Error).message); });
     return () => { active = false; };
-  }, [editing, files.current, profile, loadList]);
+  }, [editing, carousel, files.current, profile, loadList]);
 
   const openVisual = async (path: string, body: () => Promise<object>) => {
     setBusy(true);
@@ -120,6 +127,7 @@ export function Templates({ profile, profilePicker, services }: Props) {
   };
 
   const others = files.names.filter((name) => !name.endsWith('.html'));
+  const copies = visual.filter(entry => entry.source && carousels.includes(entry.source));
   const picker = services.length > 0 && (
     <Segmented
       value={service}
@@ -129,6 +137,11 @@ export function Templates({ profile, profilePicker, services }: Props) {
   );
 
   if (brand) return <BrandEditor profile={profile} onClose={() => setBrand(false)} />;
+  if (carousel) return (
+    <Suspense fallback={<p role="status">Abriendo carrusel…</p>}>
+      <CarouselEditor name={carousel} profile={profile} services={services} initialService={service} onClose={() => setCarousel(null)} />
+    </Suspense>
+  );
   if (editing) {
     return <VisualTemplateEditor name={editing} profile={profile} service={service} onClose={() => setEditing(null)} />;
   }
@@ -192,15 +205,27 @@ export function Templates({ profile, profilePicker, services }: Props) {
             </p>
           )}
           <div className="template-grid" inert={busy}>
-            {visual.map((entry) => (
+            {visual.filter(entry => !copies.includes(entry)).map((entry) => (
               <VisualCard key={entry.name} summary={entry} profile={profile} service={service} onOpen={() => setEditing(entry.name)} />
             ))}
             {designs.map((name) => (
-              <Card key={name} name={name} profile={profile} service={service} onOpen={(content) =>
-                void openVisual('/visual-templates/import', async () => ({ template: name, scan: await scanTemplate(content, service, profile) }))
-              } />
+              <Card key={name} name={name} profile={profile} service={service} onOpen={(content) => {
+                if (carousels.includes(name)) setCarousel(name);
+                else void openVisual('/visual-templates/import', async () => ({ template: name, scan: await scanTemplate(content, service, profile) }));
+              }} />
             ))}
           </div>
+          {copies.length > 0 && (
+            <div className="list-section">
+              <h2>Copias visuales de carruseles</h2>
+              <p className="muted">Estas conversiones pueden omitir gráficos y ajustes automáticos. Abre el original arriba para conservarlos.</p>
+              {copies.map(entry => (
+                <button type="button" key={entry.name} className="list-row" onClick={() => setEditing(entry.name)}>
+                  {entry.name} · {entry.active === null ? 'Borrador sin publicar' : 'Versión ' + entry.active}
+                </button>
+              ))}
+            </div>
+          )}
           {others.length > 0 && (
             <div className="list-section">
               <h2>Estilos compartidos</h2>

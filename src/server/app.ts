@@ -8,6 +8,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import * as brand from './brand.ts';
+import { carouselSource, changeCarousel } from './carousel-source.ts';
 import { catalog, catalogExample } from './catalogo.ts';
 import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
@@ -316,8 +317,9 @@ export function createApp(ctx: Context): Hono {
   /** Los templates del perfil de `?profile=` (squai si no viene). */
   app.get('/api/templates', (c) => {
     const files = workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id);
-    const designs = [...files.templatesFor({ format: 'post' }), ...files.templatesFor({ format: 'carrusel' })];
-    return c.json({ missing: files.missingTemplates(), designs: [...new Set(designs.map(entry => entry.name))].sort() });
+    const carousels = files.templatesFor({ format: 'carrusel' }).map(entry => entry.name);
+    const designs = new Set([...files.templatesFor({ format: 'post' }).map(entry => entry.name), ...carousels]);
+    return c.json({ missing: files.missingTemplates(), designs: [...designs].sort(), carousels });
   });
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
@@ -342,6 +344,11 @@ export function createApp(ctx: Context): Hono {
 
   /** Las plantillas visuales del perfil de `?profile=` (squai si no viene): borrador, versión activa e historial. */
   const templateProfile = (c: Request) => existing(c.req.query('profile') ?? SQUAI.id).id;
+  app.get('/api/carousels/:name', (c) => c.json(carouselSource(ctx, templateProfile(c), c.req.param('name'))));
+  app.put('/api/carousels/:name/draft', async (c) =>
+    c.json(changeCarousel(ctx, templateProfile(c), c.req.param('name'), await c.req.json(), false)));
+  app.post('/api/carousels/:name/publish', async (c) =>
+    c.json(changeCarousel(ctx, templateProfile(c), c.req.param('name'), await c.req.json(), true)));
   app.get('/api/visual-templates', (c) => c.json(visualTemplates.list(ctx, templateProfile(c))));
   app.post('/api/visual-templates', async (c) => {
     const body = (await c.req.json()) as { name?: unknown; format?: unknown };

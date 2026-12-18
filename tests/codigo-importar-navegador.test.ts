@@ -36,7 +36,7 @@ async function inCanvas(page: Page, id: string) {
 }
 
 test(
-  'importar un post y un carrusel desde Templates, editar el código y un bloque HTML, y ver el lienzo al día',
+  'abrir un post y un carrusel desde Templates, editar el código y un bloque HTML, y ver el lienzo al día',
   { skip: shell ? false : 'no hay headless shell de playwright', timeout: 180_000 },
   async () => {
     const web = mkdtempSync(join(tmpdir(), 'ce-web-'));
@@ -58,6 +58,11 @@ test(
     const files = world.ctx.workspace.profile('squai');
     const originals = { post: files.read('templates', 'afirmacion.html'), carousel: files.read('templates', 'carrusel-squai.html') };
 
+    // Una conversión anterior no debe ocultar la plantilla que se usa en producción.
+    world.ctx.store.createVisualTemplate('squai', 'carrusel-squai-visual', starterDocument('carrusel'), {
+      template: 'carrusel-squai.html', html: originals.carousel!, imported_at: new Date().toISOString(),
+      report: { native: [], opaque: [], attention: ['Se omitió el script.'] },
+    });
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
     await once(server, 'listening');
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -164,20 +169,34 @@ test(
       await page.getByText(`Documento inválido: la capa ${id}: el bloque: src solo admite una imagen en línea (data:image) o un recurso del perfil.`).waitFor();
       assert.equal((await draft('afirmacion-visual')).revision, before);
 
-      // Un carrusel: queda como carrusel con sus medidas, y lo que hacían sus scripts se informa.
+      // La tarjeta y el lienzo usan el HTML activo. Se mantienen los scripts, los SVG y la posición.
       await page.getByRole('button', { name: 'Descartar' }).first().click();
       await page.getByRole('button', { name: 'Volver' }).click();
-      await importFrom('carrusel-squai.html');
-      const carousel = await draft('carrusel-squai-visual');
-      assert.deepEqual([carousel.document.formats[0].format, carousel.document.formats[0].width, carousel.document.formats[0].height], ['carrusel', 1080, 1350]);
-      const fields = carousel.document.formats[0].variants[0].slides[0].layers.flatMap((layer) => (layer.type === 'text' && 'field' in layer.content ? [layer.content.field] : []));
-      assert.deepEqual(fields.sort(), ['body', 'note', 'source', 'title']);
-      assert.ok(carousel.origin?.report.native.some((entry) => entry.type === 'svg'));
-      const notes = carousel.origin?.report.attention ?? [];
-      assert.ok(notes.includes('El script del original no se copia: lo que dibujaba o ajustaba al contenido no está en la copia.'), notes.join('\n'));
-      assert.ok(notes.some((note) => note.startsWith('La lámina cambia con {{position}}')), notes.join('\n'));
+      const card = page.locator('.template-card').filter({ has: page.locator('b', { hasText: /^carrusel-squai$/ }) });
+      await card.waitFor({ timeout: 5000 });
+      await card.frameLocator('iframe').locator('#background line').first().waitFor({ state: 'attached' });
+      await card.click();
+      const canvas = page.frameLocator('iframe[title="Lienzo del carrusel"]');
+      await canvas.locator('#background line').first().waitFor({ state: 'attached' });
+      assert.ok(await canvas.locator('h1').evaluate(el => parseFloat(getComputedStyle(el).fontSize)) >= 56);
+      await page.getByRole('button', { name: 'Lámina 2', exact: true }).click();
+      await canvas.locator('#stepper circle').first().waitFor({ state: 'attached' });
+      await canvas.locator('.sup').click();
+      await page.getByLabel('Tamaño de letra (px)').fill('48');
+      await page.getByRole('button', { name: 'Aplicar cambios' }).click();
+      await canvas.locator('.sup[style*="48px"]').waitFor();
+      assert.equal(await page.getByLabel('Tamaño de letra (px)').inputValue(), '48');
       await page.getByRole('tab', { name: 'Código' }).click();
-      assert.equal(await page.getByLabel('Original importado').textContent(), originals.carousel);
+      const htmlSource = page.getByRole('textbox', { name: 'HTML del carrusel' });
+      const edited = await htmlSource.inputValue();
+      assert.equal(edited.replace(/ style="[^"]*48px[^"]*"/, ''), originals.carousel!.replaceAll('\r\n', '\n'));
+      await page.getByRole('button', { name: 'Guardar borrador' }).click();
+      await saved();
+      await page.getByRole('button', { name: 'Volver' }).click();
+      await card.click();
+      await page.getByRole('tab', { name: 'Código' }).click();
+      assert.equal(await htmlSource.inputValue(), edited);
+      assert.equal((await draft('carrusel-squai-visual')).revision, 1);
 
       await page.getByRole('button', { name: 'Volver' }).click();
       await page.locator('.template-card').filter({ hasText: 'afirmacion' }).click();
