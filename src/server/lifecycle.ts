@@ -71,8 +71,8 @@ import * as sounds from './sounds.ts';
 import * as seleccion from './seleccion.ts';
 import { animationAllowed, animationZone, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
-import { storyPhotoHtml } from './render.ts';
-import { captureInsumos, perfilDePieza } from './insumos.ts';
+import { type CompositionJob, storyPhotoHtml } from './render.ts';
+import { captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 import type { ReadableStream } from 'node:stream/web';
 import { fpsNumber, outputRate, verifyOutput } from './video-output.ts';
@@ -1114,6 +1114,11 @@ export type Version = {
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
   render?: (files: Files) => Promise<string[]>;
+  /**
+   * Lo que dibujó la versión fuera de su plan, para reproducirla sin Claude: la composición final y la foto de fondo
+   * (por defecto, la de la pieza si es una story de foto).
+   */
+  replay?: { compose?: CompositionJob; backdrop?: string };
 };
 
 /** Guarda el copy y el primer comentario de cada canal de la respuesta. */
@@ -1151,7 +1156,11 @@ export async function recordVersion(
       // La versión queda con los insumos con que se produjo: los de la pieza o, al reproducir, los de la versión.
       insumos: item.insumos,
     });
-    ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id });
+    // Lo que el plan solo no reproduce queda copiado en los insumos: la composición final o la foto de la story.
+    const backdrop = version.replay?.backdrop ?? (composesOnPhoto(item) && item.footage ? media.path(item.footage) : undefined);
+    const compose = version.replay?.compose;
+    const replay = updated.insumos && (compose || backdrop) ? guardarReproduccion(ctx, item, { compose, backdrop }) : null;
+    ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id, replay });
     saveCopies(ctx, item.id, version.copies);
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.

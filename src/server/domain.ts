@@ -257,6 +257,7 @@ export type Item = {
   updated_at: string;
 };
 
+
 /**
  * Un recurso del perfil tal como quedó en los insumos: su versión, la huella de sus bytes y si estaba en la biblioteca
  * (`listed`) o solo lo nombraba una plantilla.
@@ -265,7 +266,7 @@ export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: 
 
 /**
  * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
- * huella SHA-256 en un almacén aparte que no rota con el historial de edición. Su huella es la de este documento, así
+ * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
  * que el mismo contenido da siempre los mismos insumos. Cada uno es de un solo perfil: no resuelve recursos ajenos.
  */
 export type Insumos = {
@@ -288,8 +289,19 @@ export type ItemVersion = {
   spec: Spec;
   insumos: string | null;
   music_id: string | null;
+  /**
+   * La huella de lo que vuelve a dibujar la versión sin Claude cuando su plan solo no alcanza: la composición final del
+   * reel grabado o la foto de fondo de la story, con sus archivos copiados en los insumos de la pieza.
+   */
+  replay: string | null;
   created_at: string;
 };
+
+/**
+ * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
+ * o la foto de fondo de la story (el texto, su caja y su tono van en el plan).
+ */
+export type Reproduccion = { compose?: unknown; frames?: number; backdrop?: string };
 
 /** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
 export const STORY_MATERIALS = ['foto', 'video'] as const;

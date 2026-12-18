@@ -160,11 +160,11 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
 import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
 import { guionCharacterViolations } from './characters.ts';
-import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
+import { type CompositionData, compositionData, CompositionErrors, type CompositionJob, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
 import { designsBrief } from './visual-templates.ts';
-import { adaptadoresCambiados, ausentes, documentoVisual, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
+import { adaptadoresCambiados, ausentes, documentoVisual, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -2852,7 +2852,45 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   const { spec } = version;
   const source: Item = { ...item, spec, insumos: version.insumos, music_id: version.music_id };
   warnInsumos(ctx, source);
-  if (spec.edit || composesOnPhoto(source)) throw new FinalError('Por ahora solo se reproducen las láminas y el motion de una versión.');
+  const saved = version.replay ? leerReproduccion(ctx, source, version.replay) : null;
+  const record = (render: (files: Files) => Promise<string[]>, replay?: lifecycle.Version['replay']) =>
+    lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render, replay }, run.signal);
+  let updated: Item;
+  if (saved?.compose) {
+    // El reel grabado (o su remezcla): la composición final con el corte, el encuadre y la ubicación que decidió Claude.
+    const job = saved.compose;
+    updated = await record(async (files) => {
+      const result = await ctx.compose({ ...job, signal: run.signal, path: files.path(files.video), frames: files.frames(saved.frames).map(files.path) });
+      if ('errors' in result) throw new CompositionErrors(result.errors);
+      return [files.video];
+    }, { compose: { ...job, path: '', frames: [] } });
+  } else if (spec.edit) {
+    throw new FinalError(`La versión ${iteration} no guardó su composición final: no se reproduce sin Claude.`);
+  } else if (composesOnPhoto(source)) {
+    // La story de foto: su foto de fondo con el texto en la caja y el tono que eligió Claude, guardados en el plan.
+    if (!saved?.backdrop) throw new FinalError(`La versión ${iteration} no guardó su foto de fondo: no se reproduce.`);
+    const backdrop = saved.backdrop;
+    const tokens = owner(ctx, source).tokens();
+    updated = await record(async (files) => {
+      const assets = files.images(1);
+      await ctx.renderer([{ html: storyPhotoHtml(readBackdrop(backdrop), tokens, spec.slides[0]), width: CANVAS.width, height: CANVAS.height, path: files.path(assets[0]) }]);
+      return assets;
+    }, { backdrop });
+  } else {
+    updated = await reproducePlan(run, source, iteration, record);
+  }
+  log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
+}
+
+/** Las láminas y el motion se reproducen de su plan con los insumos de la pieza: ninguna decisión queda fuera del plan. */
+async function reproducePlan(
+  run: Run,
+  source: Item,
+  iteration: number,
+  record: (render: (files: Files) => Promise<string[]>) => Promise<Item>,
+): Promise<Item> {
+  const { ctx } = run;
+  const spec = source.spec as Spec;
   if (spec.guion && !spec.composition) throw new FinalError(`La versión ${iteration} no guardó su composición: no se reproduce sin el animador.`);
   const template = withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
   const draw = spec.guion
@@ -2863,8 +2901,7 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
       }
     : async (files: Files) =>
         (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets;
-  const updated = await lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render: draw }, run.signal);
-  log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
+  return record(draw);
 }
 
 async function produce(run: Run): Promise<void> {
@@ -2959,16 +2996,17 @@ async function remix(run: Run, item: Item) {
   const effects = (plan.graphics ?? []).filter(g => clock(g.to, 'end') > 0 && clock(g.from) < duration)
     .map(g => ({ from: Math.max(0, clock(g.from)), sfx: g.sfx }));
   const mix = sounds.audioMix(ctx, item, effects, selection);
+  const job: CompositionJob = {
+    picture: media.path(item.assets[0]), footage, mix,
+    fps: outputRate(await ctx.media.frameRate(footage, signal)),
+    template: '', tokens: '', width: CANVAS.width, height: CANVAS.height,
+    path: '', frames: [],
+    data: { service: item.service, beats: [], duration, edit, footage: { src: '', start: plan.trim.start } },
+  };
   await lifecycle.recordVersion(ctx, item, {
-    copies: [], spec: item.spec, cta_word: item.cta_word, music_id: item.music_id,
+    copies: [], spec: item.spec, cta_word: item.cta_word, music_id: item.music_id, replay: { compose: job },
     async render(files) {
-      const result = await ctx.compose({
-        picture: media.path(item.assets[0]), footage, mix, signal,
-        fps: outputRate(await ctx.media.frameRate(footage, signal)),
-        template: '', tokens: '', width: CANVAS.width, height: CANVAS.height,
-        path: files.path(files.video), frames: [],
-        data: { service: item.service, beats: [], duration, edit, footage: { src: '', start: plan.trim.start } },
-      });
+      const result = await ctx.compose({ ...job, signal, path: files.path(files.video) });
       if ('errors' in result) throw new CompositionErrors(result.errors);
       return [files.video];
     },

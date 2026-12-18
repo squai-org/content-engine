@@ -325,6 +325,7 @@ CREATE TABLE IF NOT EXISTS item_versions (
   spec TEXT NOT NULL,
   insumos TEXT,
   music_id TEXT,
+  replay TEXT,
   created_at TEXT NOT NULL,
   PRIMARY KEY (item_id, iteration)
 );
@@ -561,6 +562,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'skill_overrides', "TEXT NOT NULL DEFAULT '{}'");
   // Los insumos aprobados de la pieza: las piezas de antes no los tienen y siguen leyendo el perfil actual.
   addColumn(db, 'items', 'insumos', 'TEXT');
+  addColumn(db, 'item_versions', 'replay', 'TEXT');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -932,19 +934,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Guarda el plan final de una versión con los insumos con que se produjo; la misma versión dos veces no se duplica. */
     addItemVersion(itemId: string, version: Omit<ItemVersion, 'created_at'>): void {
-      db.prepare('INSERT OR REPLACE INTO item_versions (item_id, iteration, spec, insumos, music_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      db.prepare('INSERT OR REPLACE INTO item_versions (item_id, iteration, spec, insumos, music_id, replay, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
         itemId,
         version.iteration,
         JSON.stringify(version.spec),
         version.insumos,
         version.music_id,
+        version.replay,
         now(),
       );
     },
 
     /** Las versiones guardadas de la pieza, de la primera a la última. */
     listItemVersions(itemId: string): ItemVersion[] {
-      return (db.prepare('SELECT iteration, spec, insumos, music_id, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
+      return (db.prepare('SELECT iteration, spec, insumos, music_id, replay, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
         .map((row) => ({ ...(row as unknown as ItemVersion), spec: JSON.parse(row.spec as string) as Spec }));
     },
 

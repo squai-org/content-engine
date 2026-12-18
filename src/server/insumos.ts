@@ -1,41 +1,94 @@
 // Los insumos de producción de cada pieza aprobada (ADR 0004): lo que la producción lee del perfil dueño queda fijado
-// por huella en un almacén propio, fuera del workspace y de su historial de edición, que rota. Producir, revisar y
-// reproducir una versión leen de ahí; una pieza aprobada antes de conservarlos sigue leyendo el perfil actual.
+// por huella en la carpeta de insumos de la pieza, fuera del workspace y de su historial de edición, que rota. Producir,
+// revisar y reproducir una versión leen de ahí; una pieza aprobada antes de conservarlos sigue leyendo el perfil actual.
+// Cada pieza tiene su carpeta: nada se comparte entre piezas, así que se borra entera al terminar su vida.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { Context } from './context.ts';
-import { InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type TemplateDocument } from './domain.ts';
+import { FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion, type TemplateDocument } from './domain.ts';
+import type { CompositionJob } from './render.ts';
 import { resourceRefs } from './resources.ts';
 import { activeDocument } from './visual-templates.ts';
 import type { Workspace } from './workspace.ts';
 
 const HASH = /^[\da-f]{64}$/;
+/** Un archivo guardado por huella, con la extensión del original cuando importa (una foto, un video). */
+const BLOB = /^[\da-f]{64}(?:\.[a-z\d]{1,5})?$/;
+const ID = /^[\w-]+$/;
 
 export const sha256 = (content: string | Uint8Array): string => createHash('sha256').update(content).digest('hex');
 
-/** El almacén de los insumos: cada contenido una sola vez, por su huella. Nada lo rota ni lo poda. */
-export function insumosFolder(config: { dataDir: string }) {
-  const root = join(config.dataDir, 'insumos');
-  const path = (hash: string) => join(root, hash);
+/** La huella de un archivo leyéndolo por partes: un video grabado no se carga entero en memoria. */
+function hashFile(path: string): string {
+  const hash = createHash('sha256');
+  const chunk = Buffer.alloc(1 << 20);
+  const fd = openSync(path, 'r');
+  try {
+    for (let read = readSync(fd, chunk); read > 0; read = readSync(fd, chunk)) hash.update(chunk.subarray(0, read));
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+/** Escribe sin dejar un archivo a medias: a un temporal y después lo renombra. */
+function atomic(target: string, write: (tmp: string) => void): void {
+  mkdirSync(dirname(target), { recursive: true });
+  const tmp = `${target}.${randomUUID()}.tmp`;
+  try {
+    write(tmp);
+    renameSync(tmp, target);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
+}
+
+/**
+ * La carpeta de insumos de una pieza, `<dataDir>/insumos/<id>`: su contenido por huella (`contenido/`) y las copias de
+ * los archivos comunes del workspace que usó (`compartidos/`). Nada la rota: se borra entera al terminar la pieza.
+ */
+export function insumosFolder(config: { dataDir: string }, id: string) {
+  if (!ID.test(id)) throw new Error(`Id de pieza inválido para sus insumos: ${id}.`);
+  const root = join(config.dataDir, 'insumos', id);
+  const path = (blob: string) => join(root, 'contenido', blob);
   return {
+    root,
     put(content: string | Uint8Array): string {
       const hash = sha256(content);
-      if (existsSync(path(hash))) return hash;
-      mkdirSync(root, { recursive: true });
-      const tmp = path(`${hash}.${randomUUID()}.tmp`);
-      try {
-        writeFileSync(tmp, content);
-        renameSync(tmp, path(hash));
-      } finally {
-        rmSync(tmp, { force: true });
-      }
+      if (!existsSync(path(hash))) atomic(path(hash), (tmp) => writeFileSync(tmp, content));
       return hash;
     },
     get(hash: string): Buffer<ArrayBuffer> | null {
       return HASH.test(hash) && existsSync(path(hash)) ? readFileSync(path(hash)) : null;
     },
+    /** Copia un archivo (nunca lo mueve ni lo toca) y devuelve su nombre: la huella con su extensión. */
+    putFile(source: string): string {
+      const blob = `${hashFile(source)}${extname(source).toLowerCase()}`;
+      if (!BLOB.test(blob)) throw new Error(`Extensión no admitida para un insumo: ${source}.`);
+      if (!existsSync(path(blob))) atomic(path(blob), (tmp) => copyFileSync(source, tmp, constants.COPYFILE_FICLONE));
+      return blob;
+    },
+    /** La ruta de un archivo guardado con `putFile`, o null si ya no está. */
+    file(blob: string): string | null {
+      return BLOB.test(blob) && existsSync(path(blob)) ? path(blob) : null;
+    },
+    /**
+     * Un archivo común del workspace (`rel`, relativo a `base`) tal como lo usó la pieza: la primera vez se copia desde
+     * el workspace, después se lee la copia. El original nunca se toca. null si no existe ni en la pieza ni en la base.
+     */
+    shared(base: string, rel: string): string | null {
+      const clean = normalize(rel);
+      if (isAbsolute(clean) || clean.split(sep).includes('..')) throw new Error(`Ruta común inválida: ${rel}.`);
+      const copy = join(root, 'compartidos', clean);
+      if (existsSync(copy)) return copy;
+      const source = join(base, clean);
+      if (!existsSync(source) || !statSync(source).isFile()) return null;
+      atomic(copy, (tmp) => copyFileSync(source, tmp, constants.COPYFILE_FICLONE));
+      return copy;
+    },
+    remove: () => rmSync(root, { recursive: true, force: true }),
   };
 }
 
@@ -85,7 +138,7 @@ function readInsumos(folder: Folder, hash: string): Insumos {
   };
 }
 
-type CaptureContext = Pick<Context, 'workspace' | 'store' | 'config' | 'capabilities'>;
+type CaptureContext = Pick<Context, 'workspace' | 'store' | 'capabilities'> & { config: { dataDir: string } };
 
 /**
  * Fija lo que leería ahora la producción de la pieza en su perfil dueño: archivos, documentos activos de las plantillas
@@ -93,8 +146,8 @@ type CaptureContext = Pick<Context, 'workspace' | 'store' | 'config' | 'capabili
  * Idempotente: el mismo contenido da la misma huella. `missing` son las versiones de recurso nombradas que el perfil
  * no tiene.
  */
-export function captureInsumos(ctx: CaptureContext, item: Pick<Item, 'profile_id' | 'spec'>): { hash: string; missing: string[] } {
-  const folder = insumosFolder(ctx.config);
+export function captureInsumos(ctx: CaptureContext, item: Pick<Item, 'id' | 'profile_id' | 'spec'>): { hash: string; missing: string[] } {
+  const folder = insumosFolder(ctx.config, item.id);
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);
   const { files, profile_skills } = live.snapshot(put);
@@ -129,20 +182,35 @@ export type PiezaContext = { workspace: Workspace; config: { dataDir?: string } 
 
 export type ProfileFiles = ReturnType<Workspace['profile']>;
 
-function frozen(ctx: PiezaContext, item: Pick<Item, 'profile_id' | 'insumos'> & { insumos: string }) {
-  if (!ctx.config.dataDir) throw new Error('La pieza tiene insumos aprobados pero no hay almacén donde leerlos.');
-  const folder = insumosFolder({ dataDir: ctx.config.dataDir });
+type PiezaRef = Pick<Item, 'id' | 'profile_id' | 'insumos'>;
+
+function folderOf(ctx: PiezaContext, item: Pick<Item, 'id'>) {
+  if (!ctx.config.dataDir) throw new Error('La pieza tiene insumos aprobados pero no hay carpeta donde leerlos.');
+  return insumosFolder({ dataDir: ctx.config.dataDir }, item.id);
+}
+
+function frozen(ctx: PiezaContext, item: PiezaRef & { insumos: string }) {
+  const folder = folderOf(ctx, item);
   const insumos = readInsumos(folder, item.insumos);
   // Unos insumos son de un solo perfil: nunca resuelven lo de otro.
   if (insumos.profile !== item.profile_id) throw new InputError('Los insumos aprobados son de otro perfil.', 409);
-  return { insumos, blob: folder.get };
+  return { insumos, blob: folder.get, shared: (rel: string) => folder.shared(ctx.workspace.root, rel) };
+}
+
+/**
+ * Un archivo común del workspace que usa la pieza (un efecto de sonido, un ícono, un personaje), por su ruta relativa
+ * al workspace: con insumos, la copia de la pieza, hecha la primera vez que lo usa; sin ellos, el del workspace.
+ */
+export function archivoComun(ctx: PiezaContext, item: Pick<Item, 'id' | 'insumos'>, rel: string): string {
+  if (!item.insumos) return join(ctx.workspace.root, rel);
+  return folderOf(ctx, item).shared(ctx.workspace.root, rel) ?? join(ctx.workspace.root, rel);
 }
 
 /**
  * Lo del perfil dueño que rige la pieza: los insumos con que se aprobó o, sin ellos (antes de aprobar, o aprobada antes
  * de conservarlos), el perfil actual. Toda lectura de producción, revisión y reproducción pasa por aquí.
  */
-export function perfilDePieza(ctx: PiezaContext, item: Pick<Item, 'profile_id' | 'insumos'>): ProfileFiles {
+export function perfilDePieza(ctx: PiezaContext, item: PiezaRef): ProfileFiles {
   return item.insumos
     ? ctx.workspace.profile(item.profile_id, frozen(ctx, { ...item, insumos: item.insumos }))
     : ctx.workspace.profile(item.profile_id);
@@ -153,7 +221,7 @@ type VisualStore = Partial<Pick<Context['store'], 'getVisualTemplate' | 'getVisu
 /** El documento activo de la plantilla visual `template` para la pieza: el de sus insumos o, sin ellos, el actual. */
 export function documentoVisual(
   ctx: PiezaContext & { store?: VisualStore },
-  item: Pick<Item, 'profile_id' | 'insumos'>,
+  item: PiezaRef,
   template: string,
 ): TemplateDocument | null {
   if (item.insumos) {
@@ -169,7 +237,7 @@ export function documentoVisual(
 }
 
 /** Lo que falta en el almacén de los insumos de la pieza, nombrado para avisarlo: nunca se sustituye por lo actual. */
-export function ausentes(ctx: PiezaContext, item: Pick<Item, 'profile_id' | 'insumos'>): string[] {
+export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {
   if (!item.insumos) return [];
   const { insumos, blob } = frozen(ctx, { ...item, insumos: item.insumos });
   const gone = (hash: string) => blob(hash) === null;
@@ -181,9 +249,72 @@ export function ausentes(ctx: PiezaContext, item: Pick<Item, 'profile_id' | 'ins
 }
 
 /** Los adaptadores de render que cambiaron o ya no están desde que se fijaron los insumos de la pieza. */
-export function adaptadoresCambiados(ctx: PiezaContext & Pick<Context, 'capabilities'>, item: Pick<Item, 'profile_id' | 'insumos'>): string[] {
+export function adaptadoresCambiados(ctx: PiezaContext & Pick<Context, 'capabilities'>, item: PiezaRef): string[] {
   if (!item.insumos) return [];
   const { insumos } = frozen(ctx, { ...item, insumos: item.insumos });
   const now = new Map(ctx.capabilities.map((adapter) => [adapter.id, sha256(JSON.stringify(adapter))]));
   return Object.entries(insumos.adapters).filter(([id, hash]) => now.get(id) !== hash).map(([id]) => id);
+}
+
+const INSUMO = 'insumo:';
+/** Lo que escribe la composición, no lo que lee: no se copia a los insumos. */
+const OUTPUTS = ['path', 'frames', 'signal'];
+
+const isFile = (value: string) => isAbsolute(value) && existsSync(value) && statSync(value).isFile();
+
+/**
+ * Guarda lo que reproduce una versión sin Claude: la composición final, con cada archivo que lee (el video, la música,
+ * los efectos, la imagen anterior) copiado en los insumos de la pieza, y la foto de fondo de una story. Devuelve su huella.
+ */
+export function guardarReproduccion(
+  ctx: { config: { dataDir: string } },
+  item: Pick<Item, 'id'>,
+  { compose, backdrop }: { compose?: CompositionJob; backdrop?: string },
+): string {
+  const folder = insumosFolder(ctx.config, item.id);
+  const copy = (value: unknown): unknown => {
+    if (typeof value === 'string') return isFile(value) ? INSUMO + folder.putFile(value) : value;
+    if (Array.isArray(value)) return value.map(copy);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, copy(entry)]));
+    return value;
+  };
+  const record: Reproduccion = {};
+  if (compose) {
+    record.compose = copy(Object.fromEntries(Object.entries(compose).filter(([key]) => !OUTPUTS.includes(key))));
+    record.frames = compose.frames.length;
+  }
+  if (backdrop) record.backdrop = folder.putFile(backdrop);
+  return folder.put(JSON.stringify(record));
+}
+
+/**
+ * Lo guardado para reproducir una versión, con las rutas de sus archivos en los insumos de la pieza. Lo que falta se
+ * nombra en el error: nunca se sustituye por el archivo actual.
+ */
+export function leerReproduccion(ctx: PiezaContext, item: Pick<Item, 'id'>, hash: string): { compose?: Omit<CompositionJob, 'path' | 'frames'>; frames: number; backdrop?: string } {
+  const folder = folderOf(ctx, item);
+  const bytes = folder.get(hash);
+  if (!bytes) throw new FinalError('Faltan en los insumos de la pieza los archivos de esta versión: ya no se reproduce.');
+  const record = JSON.parse(bytes.toString('utf8')) as Reproduccion;
+  const missing: string[] = [];
+  const resolve = (value: unknown): unknown => {
+    if (typeof value === 'string' && value.startsWith(INSUMO)) {
+      const blob = value.slice(INSUMO.length);
+      const path = folder.file(blob);
+      if (!path) missing.push(blob);
+      return path ?? value;
+    }
+    if (Array.isArray(value)) return value.map(resolve);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, resolve(entry)]));
+    return value;
+  };
+  const compose = record.compose === undefined ? undefined : (resolve(record.compose) as Omit<CompositionJob, 'path' | 'frames'>);
+  const backdrop = record.backdrop ? (folder.file(record.backdrop) ?? (missing.push(record.backdrop), undefined)) : undefined;
+  if (missing.length) throw new FinalError(`Faltan en los insumos de la pieza: ${missing.join(', ')}. No se sustituyen por los actuales.`);
+  return { compose, frames: record.frames ?? 0, ...(backdrop ? { backdrop } : {}) };
+}
+
+/** Borra la carpeta de insumos de la pieza. */
+export function borrarInsumos(ctx: { config: { dataDir: string } }, item: Pick<Item, 'id'>): void {
+  insumosFolder(ctx.config, item.id).remove();
 }

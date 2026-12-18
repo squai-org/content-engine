@@ -5,7 +5,7 @@ import { compositionCharacterViolations } from '../src/server/characters.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -2552,13 +2552,13 @@ async function recordedReel(
   return { ...env, app, headers, item, prompts, placements, looks, instants, zones };
 }
 
-test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte', async () => {
+test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte, copiado en los insumos de la pieza', async () => {
   const { ctx, item, compositions } = await recordedReel(() => placed);
   const mix = compositions[0].mix;
   assert.ok(mix);
   const track = ctx.store.getMusic(ctx.store.getItem(item.id)!.music_id!)!;
   assert.ok(mix.music?.endsWith(join(...track.file.split('/'))));
-  assert.deepEqual(mix.effects, [{ path: join(ctx.workspace.root, 'sonidos/efectos/pop.wav'), at: 0.5 }]);
+  assert.deepEqual(mix.effects, [{ path: join(ctx.config.dataDir, 'insumos', item.id, 'compartidos', 'sonidos/efectos/pop.wav'), at: 0.5 }]);
   assert.equal(mix.bed?.bedDb, -16.5);
 });
 
@@ -3362,4 +3362,39 @@ test('ubicación pendiente: si el CTA o el logo no tienen posición fija segura,
     `Gráficos omitidos: grafico-1 (lockup) y grafico-2 (cta «Escribe LISTA») no tienen una posición fija segura; el video queda sin el logo.`,
     'Ubicación pendiente: el agente no pudo ver los frames; los textos quedan en sus posiciones fijas.',
   ]);
+});
+
+/** La composición sin rutas de archivos: la reproducción lee las copias de la pieza, no los originales. */
+const withoutFiles = (job: object) =>
+  JSON.parse(JSON.stringify(job, (key, value) => (key === 'signal' || key === 'path' || key === 'frames' ? undefined : typeof value === 'string' && isAbsolute(value) ? 'ARCHIVO' : value)));
+
+test('reproducir una versión del reel grabado repite su composición sin Claude aunque cambien la marca y la biblioteca', async () => {
+  const { ctx, item, prompts, compositions } = await recordedReel(() => placed);
+  const produced = ctx.store.getItem(item.id) as Item;
+  assert.equal(produced.status, 'revision');
+  const [first] = compositions;
+  // El efecto es la copia de la pieza; el de la biblioteca sigue ahí, igual.
+  const base = join(ctx.workspace.root, 'sonidos/efectos/pop.wav');
+  const before = readFileSync(base);
+  const effect = first.mix?.effects[0]?.path ?? '';
+  assert.ok(effect.startsWith(join(ctx.config.dataDir, 'insumos', item.id)), effect);
+  assert.deepEqual(readFileSync(effect), before);
+
+  // Cambian la marca y el efecto de la biblioteca después de producir.
+  const files = ctx.workspace.profile(item.profile_id);
+  files.write('templates', 'tokens.css', `${files.read('templates', 'tokens.css')}\n:root { --color-marca: #123456; }\n`, 'archivos');
+  writeFileSync(base, Buffer.concat([before, Buffer.from('otro')]));
+  const calls = prompts.length;
+
+  lifecycle.reproduceVersion(ctx, item.id, 1);
+  await ctx.queue.work();
+  const reproduced = ctx.store.getItem(item.id) as Item;
+  assert.equal(reproduced.status, 'revision', reproduced.error ?? '');
+  assert.equal(reproduced.iteration, 2);
+  assert.equal(prompts.length, calls, 'sin llamadas a Claude');
+  const again = compositions.at(-1) as (typeof compositions)[number];
+  assert.notEqual(again, first);
+  assert.deepEqual(withoutFiles(again), withoutFiles(first), 'el mismo corte, encuadre, ubicación y mezcla');
+  assert.ok(!again.tokens.includes('#123456'));
+  assert.deepEqual(readFileSync(again.mix?.effects[0]?.path ?? ''), before, 'el efecto con que se produjo');
 });

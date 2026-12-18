@@ -267,3 +267,30 @@ test('la actualización 137 agrega al sistema de diseño el tamaño del texto de
   revertWorkspaceUpdate(ctx, 137);
   assert.equal(readFileSync(path, 'utf8'), without);
 });
+
+test('reproducir una versión de la story de foto repite la caja y el tono del texto sin Claude aunque cambien la marca y la foto', async () => {
+  const { ctx, upload, rendered, placements, prompts } = await storyWorld(() => ({ seen: true, box: GOOD_BOX, tone: 'oscuro', problems: '' }));
+  const story = await preproduced(ctx);
+  lifecycle.approve(ctx, story.id);
+  await upload(story.id);
+  await ctx.queue.work();
+  const produced = ctx.store.getItem(story.id) as Item;
+  assert.equal(produced.status, 'revision');
+  const final = rendered.at(-1)?.html ?? '';
+
+  // Después de producir cambian la marca y la foto de la pieza.
+  const files = ctx.workspace.profile(story.profile_id);
+  files.write('templates', 'tokens.css', `${files.read('templates', 'tokens.css')}\n:root { --color-marca: #123456; }\n`, 'archivos');
+  writeFileSync(join(ctx.config.dataDir, 'media', produced.footage), Buffer.concat([PNG, Buffer.from('otra')]));
+  const calls = placements.length + prompts.length;
+
+  lifecycle.reproduceVersion(ctx, story.id, 1);
+  await ctx.queue.work();
+  const reproduced = ctx.store.getItem(story.id) as Item;
+  assert.equal(reproduced.status, 'revision', reproduced.error ?? '');
+  assert.equal(reproduced.iteration, 2);
+  assert.equal(placements.length + prompts.length, calls, 'sin llamadas a Claude');
+  assert.equal(rendered.at(-1)?.html, final, 'la misma foto, el mismo texto, en la misma caja y con el mismo tono');
+  assert.deepEqual(reproduced.spec?.slides[0].box, GOOD_BOX);
+  assert.equal(reproduced.spec?.slides[0].tone, 'oscuro');
+});

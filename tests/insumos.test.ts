@@ -124,7 +124,7 @@ test('un recurso que falta en los insumos se avisa por su nombre y no se sustitu
 
   // La persona sustituye el logo (versión 2) y el contenido aprobado del logo desaparece del almacén.
   library.save([{ kind: 'logo', name: 'logo', mime: 'image/png', bytes: Buffer.concat([PNG, Buffer.from('v2')]) }], logo.id);
-  const store = join(ctx.config.dataDir, 'insumos');
+  const store = join(ctx.config.dataDir, 'insumos', item.id, 'contenido');
   const png = readdirSync(store).find((name) => readFileSync(join(store, name)).equals(PNG));
   assert.ok(png, 'el almacén guardó los bytes del logo aprobado');
   rmSync(join(store, png));

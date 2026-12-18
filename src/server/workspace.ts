@@ -249,7 +249,12 @@ const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 's
 const DRAWING = /^(?:icono|personaje)-/;
 
 /** Unos insumos aprobados y de dónde salen sus contenidos: lo que una pieza lee en lugar del perfil actual. */
-export type Congelado = { insumos: Insumos; blob: (hash: string) => Buffer<ArrayBuffer> | null };
+export type Congelado = {
+  insumos: Insumos;
+  blob: (hash: string) => Buffer<ArrayBuffer> | null;
+  /** Un archivo común del workspace (relativo a su raíz) en la copia de la pieza, copiado la primera vez que lo usa. */
+  shared: (rel: string) => string | null;
+};
 
 export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
@@ -654,6 +659,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     const { list, read } = own;
     const resources = frozen ? frozenLibrary(frozen.insumos.resources, frozen.blob) : resourceLibrary(join(root, profileDir(id), 'recursos'));
 
+    /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
+    const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
+
     function people() {
       const text = read('bases', BRAND_CHARACTERS_FILE);
       if (!text) return [];
@@ -833,9 +841,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         }
         if (path.startsWith('peeps/')) {
           const person = people().find(row => path === 'peeps/' + row.id + '.svg');
-          if (person) return Buffer.from(brandSvg(person, file => readFileSync(join(root, 'assets', file), 'utf8')));
+          if (person) return Buffer.from(brandSvg(person, file => readFileSync(common(`assets/${file}`) ?? join(root, 'assets', file), 'utf8')));
         }
-        const file = join(root, VIDEO_ASSETS, path);
+        const file = common(`${VIDEO_ASSETS}/${path}`) ?? join(root, VIDEO_ASSETS, path);
         return existsSync(file) ? readFileSync(file) : null;
       },
 
