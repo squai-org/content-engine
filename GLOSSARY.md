@@ -70,7 +70,7 @@ Quién habla: una empresa o una persona, con toda su configuración en `bases/pe
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **Plantilla**:
-Archivo editable en Templates que define un diseño, un marco o una biblioteca de componentes. En el reel grabado, la biblioteca declara y dibuja los gráficos que el productor combina en un plan por pieza.
+Diseño de post o carrusel editable en Templates. Para reel grabado, story de video y motion, el motor aporta la biblioteca de componentes y ejecuta el plan con las skills aprobadas.
 _Avoid_: template (en prosa), diseño, tema
 
 **Plantilla visual**:
@@ -96,7 +96,7 @@ Una capa de una plantilla visual con código propio, marcado y CSS, para lo que 
 _Avoid_: HTML personalizado, embed
 
 **Importación de una plantilla**:
-Crear una plantilla visual nueva, sin publicar, a partir de una plantilla HTML de post o carrusel del perfil, con sus medidas y su formato. El navegador la pinta con contenido de muestra y sin scripts; cada campo que es el único contenido de su elemento pasa a capa de texto nativa, los textos, SVG y fondos lisos también, y lo que no (texto con formato mixto, listas, degradados, bordes) queda como bloque HTML opaco con su aspecto en línea. El informe, que el editor muestra y que «Publicar versión» recuerda, lista las capas nativas, los bloques opacos y lo que requiere intervención (scripts, campos sin equivalente como `{{service}}` o `{{position}}`, hojas externas, lo que no se ve en la lámina de muestra). El archivo original no cambia y su HTML queda además junto a la copia.
+Al abrir por primera vez una plantilla HTML de post o carrusel del perfil, se crea un borrador visual con sus medidas y su formato. Al reabrir se recupera la misma copia. El navegador la pinta con contenido de muestra y sin scripts; cada campo que es el único contenido de su elemento pasa a capa de texto nativa, los textos, SVG y fondos lisos también, y lo que no (texto con formato mixto, listas, degradados, bordes) queda como bloque HTML opaco con su aspecto en línea. El informe, que el editor muestra y que «Publicar versión» recuerda, lista las capas nativas, los bloques opacos y lo que requiere intervención (scripts, campos sin equivalente como `{{service}}` o `{{position}}`, hojas externas, lo que no se ve en la lámina de muestra). El archivo original no cambia y su HTML queda además junto a la copia.
 _Avoid_: migración, conversión
 
 **Borrador de la plantilla**:
@@ -148,7 +148,7 @@ Un ejemplo nuevo que Claude escribe para cada lámina de una plantilla visual co
 _Avoid_: validación con IA, test generativo
 
 **Formato sin plantilla**:
-Un formato que requiere un diseño o marco y para el que no hay ninguno utilizable. El reel grabado, la story de video y la story de foto se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
@@ -198,7 +198,7 @@ Lo que escribe el productor para un motion, en lugar de láminas: una variante (
 _Avoid_: script, escenas, storyboard
 
 **Marco**:
-La plantilla de los motion anteriores a la biblioteca de componentes (lo que antes era el reel animado); desde la actualización 136 el motion ya no la usa, y se conserva solo para leer y previsualizar esas versiones. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; un perfil nuevo nace con el marco sin marca, salvo que copie la configuración de otro. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de video que no recibe composición no es un marco.
+La plantilla de los motion anteriores a la biblioteca de componentes (lo que antes era el reel animado); desde la actualización 136 el motion ya no la usa, y se conserva solo para leer y previsualizar esas versiones. Fija lo invariable: el lienzo de 1080×1920, los tokens de marca y los colores del servicio, las fuentes, el timeline que entrega a la composición, los helpers de movimiento, el tono (oscuro en los beats de tensión o de mito) y la escena de cierre (la marca del perfil si su marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre. El marco de Squai lleva su logo, `squai.io` y `@heysquai`; los perfiles nuevos ya no necesitan un marco. No lleva fondo decorativo, barra de progreso ni handle fijo. Una plantilla de video que no recibe composición no es un marco.
 _Avoid_: plantilla del reel (en prosa), template, layout
 
 **Composición**:
@@ -240,7 +240,7 @@ Lo que rindieron las piezas publicadas en los últimos días, cruzadas con las m
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
-Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video, personajes de marca y el marco del reel); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
+Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que nunca dice. Es `ficha.md` en la carpeta del perfil y nace con él, junto a los demás archivos mínimos (voz y tono, ICP, research, sistemas de diseño y de video y personajes de marca); la estrategia es opcional. Al crear un perfil se puede copiar de otro su configuración visual (templates con sus tokens, sistemas de diseño y de video, personajes de marca y skills de sus templates): cada copia es independiente y su historial empieza con la versión del original de la que salió.
 _Avoid_: biografía, perfil (para el archivo)
 
 **Ficha de servicio**:

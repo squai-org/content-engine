@@ -18,6 +18,9 @@ El borrador se recupera al reabrir. Publicar versión cambia la versión activa 
 
 ## Consecuencias
 
+- «Nuevo» abre el flujo visual para post y carrusel. Al abrir un diseño HTML por primera vez se crea un borrador visual independiente. La procedencia vincula la tarjeta con ese borrador en las aperturas siguientes. Código muestra el original y su historial, además del documento editable, los bloques aislados y la salida compilada.
+- Un manual HTML de Marca aporta texto y estilos al chat. El servidor extrae los datos sin navegador ni red y el turno no tiene herramientas. Aplicar la propuesta cambia el borrador con su procedencia. Publicar sigue siendo una decisión aparte.
+
 - La biblioteca visual se puede sustituir sin cambiar el formato persistido ni los contratos del productor. Seleccionar adaptador mediante prueba de fidelidad de ida y vuelta con texto, grupos, SVG, herencia y bloque personalizado.
 - Las plantillas HTML existentes siguen funcionando. La importación crea una copia y reporta elementos omitidos o tratados como bloque. Duplicar entre perfiles requiere revincular propiedades y recursos al destino y advertir los que falten.
 - Las comprobaciones locales de campos, versiones y límites no invocan a Claude. Los ejemplos generativos requieren acción expresa.

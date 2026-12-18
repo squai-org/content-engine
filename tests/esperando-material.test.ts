@@ -26,6 +26,7 @@ test('el motion se produce completo sin material: elegida la música, guion, ani
     prompts[input.agent] ??= input.prompt;
     return structuredClone(reelProposal);
   });
+  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.remove('templates', name);
   const motion = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion');
   await ctx.queue.work();
@@ -36,7 +37,7 @@ test('el motion se produce completo sin material: elegida la música, guion, ani
   const producido = ctx.store.getItem(motion.id) as Item;
   assert.equal(producido.status, 'revision');
   assert.equal(producido.iteration, 1);
-  assert.equal(producido.spec?.template, 'componentes.html');
+  assert.equal(producido.spec?.template, '');
   assert.ok(producido.spec?.guion?.beats.length);
   assert.deepEqual(producido.assets, [`${motion.id}/v1.mp4`]);
   assert.equal(compositions.length, 1);
@@ -44,6 +45,14 @@ test('el motion se produce completo sin material: elegida la música, guion, ani
   assert.match(prompts.productor, /<base nombre="sistema-de-video\.md">/);
   assert.match(prompts.animador, /<skill nombre="animador-reel">/);
   assert.ok(!events(ctx, motion.id).some((event) => event.includes('esperando-material')));
+  const first = compositions[0];
+  assert.match(first.template, /id="componentes"/);
+  ctx.workspace.write('templates', 'componentes.html', first.template + '<!-- posterior -->', 'archivos');
+  lifecycle.reproduceVersion(ctx, motion.id, 1);
+  await ctx.queue.work();
+  assert.equal(compositions.length, 2);
+  assert.equal(compositions[1].template, first.template);
+  assert.deepEqual(compositions[1].data.plan, first.data.plan);
 });
 
 test('la actualización 121 da al motion el contexto del reel animado en el manifiesto sin quitarle nada al reel, y se revierte', () => {
@@ -113,6 +122,7 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   // Este test mira el render final: el boceto se aprueba solo.
   automations.edit(ctx, 'aprobar-boceto', { enabled: true });
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
+  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.remove('templates', name);
   const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   // Sin video, crear el reel no encola nada: la automatización de producir no se dispara.
   assert.equal(ctx.store.getItem(reel.id)?.status, 'idea');

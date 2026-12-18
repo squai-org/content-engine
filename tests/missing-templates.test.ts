@@ -4,7 +4,7 @@ import { createApp } from '../src/server/app.ts';
 import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { activate, login, proposal, setup } from './support.ts';
+import { activate, login, oldFrame, proposal, setup } from './support.ts';
 
 const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
 
@@ -29,11 +29,10 @@ test('la API informa los formatos sin plantilla utilizable, sin exigir diseño f
   removeCarousel(ctx);
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [{ format: 'carrusel', footage: false }]);
 
-  // El motion se compone con la biblioteca de componentes: sin ella falta su plantilla; el reel grabado no se exige.
+  // Ni motion ni reel requieren una biblioteca en Templates.
   ctx.workspace.remove('templates', 'componentes.html');
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates')).missing, [
     { format: 'carrusel', footage: false },
-    { format: 'motion', footage: false },
   ]);
 });
 
@@ -114,7 +113,7 @@ test('el reel se preproduce sin plantilla de diseño aunque falte la biblioteca'
   assert.equal(ctx.store.listJobs().length, 1);
 });
 
-test('los formatos sin plantilla son los del perfil pedido: un perfil nuevo trae marco y biblioteca', async () => {
+test('los formatos sin plantilla son los del perfil pedido: el video no requiere plantilla', async () => {
   const { get, send, ctx } = await harness();
   profiles.create(ctx, { name: 'Acme', type: 'empresa' });
   assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=acme')).missing, [
@@ -138,8 +137,7 @@ test('la vista previa y la muestra de un template usan los tokens del perfil del
   const squai = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '' })).json()) as { slides: string[] };
   assert.doesNotMatch(squai.slides[0], /--acme-tinta/);
 
-  const marco = acme.read('templates', 'reel-marco.html') as string;
-  assert.equal((await send('POST', '/api/templates/sample', { content: marco, service: '', profile: 'acme' })).status, 200);
+  assert.equal((await send('POST', '/api/templates/sample', { content: oldFrame, service: '', profile: 'acme' })).status, 200);
   assert.match(compositions[0].tokens, /--acme-tinta/);
   assert.equal((await send('POST', '/api/templates/preview', { content: editorial, profile: 'nadie' })).status, 404);
 });

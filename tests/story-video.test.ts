@@ -60,6 +60,7 @@ function storyWorld() {
 
 test('la story de video sigue el flujo del reel grabado: guion, música, espera el video, plan con efectos y se publica como story', async () => {
   const { ctx, compositions, published, asked, prompts } = storyWorld();
+  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.remove('templates', name);
   const story = lifecycle.create(ctx, { title: 'Detrás de cámara', format: 'story', story_material: 'video', service: 'One' });
   // Como el reel, crearla no encola nada: se preproduce cuando la persona lo pide.
   assert.equal(ctx.store.getItem(story.id)?.status, 'idea');

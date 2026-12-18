@@ -197,6 +197,8 @@ test('automático solo toma opciones ejecutables; fijo conserva la elegida; una 
 test('una story de video a mano: la selección se ve en preproducción, la fija incompatible frena y al aprobar queda congelada para producir, bocetar y revisar', async () => {
   const { ctx, skillAsks, prompts } = world();
   // Una preferencia del reel no toca la story, aunque se produzca por la ruta del reel grabado.
+  ctx.workspace.remove('templates', 'componentes.html');
+  ctx.workspace.remove('templates', 'video-hyperframes.html');
   ctx.store.setSkillPreferences('squai', { formats: { reel: { subtitulos: 'desactivado', graficos: 'desactivado' } }, networks: {} });
   const story = await preproducedStory(ctx);
   assert.equal(story.status, 'preproduccion');

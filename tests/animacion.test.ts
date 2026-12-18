@@ -10,7 +10,7 @@ import { createApp } from '../src/server/app.ts';
 import { animationPage, prepareAnimation } from '../src/server/animacion.ts';
 import { CANVAS, normalizeGuion } from '../src/server/domain.ts';
 import { videoComposer } from '../src/server/engines.ts';
-import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { videoComponents } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { compositionData, verifyComposition, withBrowser } from '../src/server/render.ts';
 import { previewAnimation } from '../src/server/rendering.ts';
@@ -226,7 +226,7 @@ test('el MP4 reproduce la capa de la vista previa solo en su intervalo del segun
   const path = join(ctx.config.dataDir, 'motion.mp4');
   const frames = script.map((_, i) => join(ctx.config.dataDir, i + '.jpg'));
   const result = await videoComposer(ctx.config)({
-    ...CANVAS, path, frames, fps: '25', template: INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'], tokens: profile.tokens(),
+    ...CANVAS, path, frames, fps: '25', template: videoComponents('squai'), tokens: profile.tokens(),
     data: compositionData('', script, ''), animation: { ...proposal, accepted: true },
   });
   assert.deepEqual(result, { frames });

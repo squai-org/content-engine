@@ -1454,8 +1454,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Las plantillas visuales del perfil, por nombre, sin sus documentos. */
     listVisualTemplates(profile: string): VisualTemplateSummary[] {
       return db
-        .prepare('SELECT name, revision, active, updated_at FROM visual_templates WHERE profile_id = ? ORDER BY name')
-        .all(profile).map((row) => ({ ...row })) as VisualTemplateSummary[];
+        .prepare('SELECT name, revision, active, updated_at, json_extract(origin, \'$.template\') AS source FROM visual_templates WHERE profile_id = ? ORDER BY name')
+        .all(profile).map(({ source, ...row }) => source ? { ...row, source } : row) as VisualTemplateSummary[];
     },
 
     getVisualTemplate(profile: string, name: string): VisualTemplateDraft | null {

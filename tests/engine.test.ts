@@ -48,7 +48,7 @@ import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-bibliot
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace, ensureInitialFiles } from '../src/server/workspace.ts';
-import { activate, copies, animation, motionComposition, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, headlessShell, login, MP3, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
+import { activate, copies, animation, motionComposition, fixtureCaptionRules, fixtureDesignRules, fixtureGuionRules, guiones, headlessShell, login, MP3, oldFrame, PHOTO, produceNew, proposal, reach, reelProposal, setup, slide, transcript, words } from './support.ts';
 
 const design = fixtureDesignRules();
 
@@ -673,11 +673,11 @@ test('un motion pasa del guion al animador y se compone con la biblioteca', asyn
   const item = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   await produceNew(ctx, item.id);
   assert.deepEqual(inputs.map((input) => input.agent), ['productor', 'animador']);
-  assert.match(inputs[0].prompt, /para este formato: componentes\.html\./);
+  assert.doesNotMatch(inputs[0].prompt, /Templates disponibles/);
 
   const produced = ctx.store.getItem(item.id);
   assert.equal(produced?.status, 'revision');
-  assert.equal(produced?.spec?.template, 'componentes.html');
+  assert.equal(produced?.spec?.template, '');
   assert.equal(produced?.spec?.composition, composition);
   assert.deepEqual(produced?.assets, [`${item.id}/v1.mp4`]);
   assert.equal(rendered.length, 0);
@@ -708,7 +708,7 @@ test('un motion pasa del guion al animador y se compone con la biblioteca', asyn
   const html = buildCompositionHtml(job.template, '', job.data);
   assert.match(html, /aria-label="Squai"/);
   assert.doesNotMatch(html, /<video|id="closing"|\{\{\w+\}\}/);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map(template => template.name), ['componentes.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map(template => template.name), []);
 });
 
 test('api: la vista previa del reel es el marco con el reel de ejemplo, con controles y muestra en video', async () => {
@@ -718,7 +718,7 @@ test('api: la vista previa del reel es el marco con el reel de ejemplo, con cont
   const read = (name: string) => readFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/templates', name), 'utf8');
   const post = (path: string, content: string) =>
     app.request(path, { method: 'POST', headers, body: JSON.stringify({ content, service: 'One' }) });
-  const preview = (await (await post('/api/templates/preview', read('reel-marco.html'))).json()) as {
+  const preview = (await (await post('/api/templates/preview', oldFrame)).json()) as {
     engine: string;
     duration: number;
     slides: string[];
@@ -736,7 +736,7 @@ test('api: la vista previa del reel es el marco con el reel de ejemplo, con cont
   assert.match(page, /"cta_word":"AGENTE"/);
   assert.doesNotMatch(page, /Paso \d|kicker|\{\{\w+\}\}/);
 
-  const sample = await post('/api/templates/sample', read('reel-marco.html'));
+  const sample = await post('/api/templates/sample', oldFrame);
   const { url } = (await sample.json()) as { url: string };
   assert.match(url, /^\/media\/_muestras\/[0-9a-f]{16}\.mp4$/);
   assert.equal(compositions.length, 1);
@@ -857,7 +857,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.doesNotMatch(prompts[0], /Reglas de la edición/);
   assert.match(prompts[0], /Duración del video: 20\.0 s/);
   assert.match(prompts[0], /\n4\t5\.00\tagente\n/);
-  assert.match(prompts[0], /para video grabado: componentes\.html\./);
+  assert.doesNotMatch(prompts[0], /Templates disponibles/);
   assert.match(prompts[1], /«text» es un texto/);
   const [job] = compositions;
   assert.equal(job.footage, join(ctx.config.dataDir, 'media', item.id, 'material.mp4'));
@@ -865,7 +865,7 @@ test('un reel con video grabado se transcribe, se planifica y se compone', async
   assert.equal(job.data.duration, 14.5);
   assert.equal(job.data.plan?.elements[0].text, '¿Qué es un [[agente]]?');
   assert.match(job.data.edit?.words.map((word) => word.text).join(' ') ?? '', /el agente decide$/);
-  assert.equal(produced?.spec?.template, 'componentes.html');
+  assert.equal(produced?.spec?.template, '');
   assert.equal(produced?.spec?.edit?.graphics[1].text, 'IA');
   assert.equal(job.data.plan?.elements[1].from, 8.5);
   assert.deepEqual(produced?.spec?.rules, [{ base: 'bases/sistema-de-video.md', rule: 'Hook de máximo 9 palabras.' }]);
@@ -1967,17 +1967,18 @@ test('el planner puede proponer un reel animado sin voz en off y la estrategia p
   assert.match(planner?.prompt ?? '', /En la escena de cierre y en el cierre del copy/);
 });
 
-test('motion solo ofrece la biblioteca aunque quede un marco anterior', async () => {
+test('motion y reel no ofrecen plantillas aunque quede un marco anterior', async () => {
   const { ctx } = setup(async () => reelProposal);
   assert.equal(ctx.workspace.list('templates').includes('reel-hyperframes.html'), false);
-  const marco = ctx.workspace.read('templates', 'reel-marco.html') ?? '';
+  const marco = oldFrame;
+  ctx.workspace.write('templates', 'reel-marco.html', marco, 'archivos');
   assert.doesNotMatch(marco, /kicker|id="progress"|id="grid"|class="shape"|id="handle"|Gloria Hallelujah/);
   assert.match(marco, /Familjen\+Grotesk.*Atkinson\+Hyperlegible\+Next/);
 
   // Una plantilla de reel animado sin lugar para la composición no es un marco: no se ofrece.
   ctx.workspace.write('templates', 'reel-viejo.html', marco.replace('{{composition}}', ''), 'archivos');
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), ['componentes.html']);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'motion' }).map((template) => template.name), []);
+  assert.deepEqual(ctx.workspace.templatesFor({ format: 'reel', footage: true }).map((template) => template.name), []);
   assert.deepEqual(ctx.workspace.missingTemplates(), []);
 });
 
@@ -2427,7 +2428,7 @@ test('pase visual del reel: un error generalizable queda como aprendizaje pendie
   assert.ok(animations[2].includes(learning));
 });
 
-test('un workspace que ya existía recibe el marco y la skill del animador sin perder nada, y el animador tiene su contexto aunque el manifiesto no lo nombre', () => {
+test('un workspace que ya existía recibe la skill del animador sin perder nada, y el animador tiene su contexto aunque el manifiesto no lo nombre', () => {
   const root = mkdtempSync(join(tmpdir(), 'prod-'));
   // Así está producción: la plantilla vieja del reel, un manifiesto sin animador y bases propias.
   const old = '<!-- reel viejo -->\n<html><head><meta name="formats" content="reel"></head><body>{{data}}</body></html>';
@@ -2439,13 +2440,13 @@ test('un workspace que ya existía recibe el marco y la skill del animador sin p
   writeFileSync(join(root, 'contexto/manifiesto.md'), manifest);
   writeFileSync(join(root, 'bases/sistema-de-video.md'), '# Sistema de video\n\nReglas propias del video.\n');
   const workspace = createWorkspace(root);
-  assert.ok(existsSync(join(root, 'bases/perfiles/squai/templates/reel-marco.html')));
+  assert.ok(!existsSync(join(root, 'bases/perfiles/squai/templates/reel-marco.html')));
   assert.ok(existsSync(join(root, '.claude/skills/animador-reel/SKILL.md')));
   assert.equal(readFileSync(join(root, 'bases/perfiles/squai/templates/reel-hyperframes.html'), 'utf8'), old);
   assert.equal(readFileSync(join(root, 'contexto/manifiesto.md'), 'utf8'), manifest);
   assert.equal(readFileSync(join(root, 'bases/perfiles/squai/sistema-de-video.md'), 'utf8'), '# Sistema de video\n\nReglas propias del video.\n');
 
-  assert.ok(workspace.templatesFor({ format: 'motion' }).some((template) => template.name === 'componentes.html'));
+  assert.deepEqual(workspace.templatesFor({ format: 'motion' }), []);
   const context = workspace.agentContext('animador', 'motion', ['Un aprendizaje aprobado del reel.']);
   assert.deepEqual(context.skills.map((skill) => skill.name), ['animador-reel']);
   assert.deepEqual(context.bases.map((base) => base.name), ['sistema-de-video.md', 'aprendizajes.md']);

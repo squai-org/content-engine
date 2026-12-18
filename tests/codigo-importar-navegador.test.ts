@@ -72,8 +72,7 @@ test(
         // Las fuentes de Google y la foto de muestra de las tarjetas de Templates las pedía la app desde antes.
         if (!['127.0.0.1', 'fonts.googleapis.com', 'fonts.gstatic.com', 'images.pexels.com'].includes(hostname) && !request.url().startsWith('data:')) outside.push(request.url());
       });
-      let answer = '';
-      page.on('dialog', (dialog) => void dialog.accept(answer));
+      page.on('dialog', (dialog) => void dialog.dismiss());
       const saved = () => page.getByRole('status').filter({ hasText: 'Borrador guardado' }).waitFor();
 
       await page.goto(base);
@@ -81,16 +80,14 @@ test(
       await page.getByRole('button', { name: 'Entrar' }).click();
       await page.getByRole('button', { name: 'Calendario' }).first().waitFor();
 
-      const importFrom = async (template: string, name: string) => {
+      const importFrom = async (template: string) => {
         await page.getByRole('button', { name: 'Templates' }).first().click();
         await page.locator('.template-card').filter({ has: page.locator('b', { hasText: new RegExp(`^${template.replace('.html', '')}$`) }) }).click();
-        answer = name;
-        await page.getByRole('button', { name: 'Importar como plantilla visual' }).click();
-        await page.getByRole('region', { name: 'Importación' }).waitFor();
+        await page.getByRole('region', { name: 'Importación' }).waitFor({ timeout: 5000 });
       };
 
       // Un post: sus campos pasan a capas nativas y el informe se ve antes de activar.
-      await importFrom('afirmacion.html', 'afirmacion-visual');
+      await importFrom('afirmacion.html');
       const post = await draft('afirmacion-visual');
       assert.equal(post.active, null);
       assert.deepEqual(
@@ -170,8 +167,8 @@ test(
       // Un carrusel: queda como carrusel con sus medidas, y lo que hacían sus scripts se informa.
       await page.getByRole('button', { name: 'Descartar' }).first().click();
       await page.getByRole('button', { name: 'Volver' }).click();
-      await importFrom('carrusel-squai.html', 'carrusel-visual');
-      const carousel = await draft('carrusel-visual');
+      await importFrom('carrusel-squai.html');
+      const carousel = await draft('carrusel-squai-visual');
       assert.deepEqual([carousel.document.formats[0].format, carousel.document.formats[0].width, carousel.document.formats[0].height], ['carrusel', 1080, 1350]);
       const fields = carousel.document.formats[0].variants[0].slides[0].layers.flatMap((layer) => (layer.type === 'text' && 'field' in layer.content ? [layer.content.field] : []));
       assert.deepEqual(fields.sort(), ['body', 'note', 'source', 'title']);
@@ -181,6 +178,15 @@ test(
       assert.ok(notes.some((note) => note.startsWith('La lámina cambia con {{position}}')), notes.join('\n'));
       await page.getByRole('tab', { name: 'Código' }).click();
       assert.equal(await page.getByLabel('Original importado').textContent(), originals.carousel);
+
+      await page.getByRole('button', { name: 'Volver' }).click();
+      await page.locator('.template-card').filter({ hasText: 'afirmacion' }).click();
+      await page.getByRole('tab', { name: 'Código' }).click();
+      assert.equal(JSON.parse(await source.inputValue()).formats[0].variants[0].slides[0].layers[1].geometry.x, 0);
+      assert.equal((await draft('afirmacion-visual')).revision, before);
+      assert.equal(world.ctx.store.listVisualTemplates('squai').length, 2);
+      await page.getByRole('button', { name: 'Historial del original' }).click();
+      await page.getByRole('dialog').waitFor();
 
       // Los originales siguen en Templates, sin cambios.
       assert.equal(files.read('templates', 'afirmacion.html'), originals.post);

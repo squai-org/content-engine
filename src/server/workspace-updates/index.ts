@@ -18,6 +18,7 @@ import { paqueteSquai } from './139-paquete-squai.ts';
 import { estilosDeSubtitulos } from './140-estilos-de-subtitulos.ts';
 import { zoomDeCamara } from './141-zoom-de-camara.ts';
 import { skillsAbiertas } from './142-skills-abiertas.ts';
+import { videoSinPlantilla } from './143-video-sin-plantilla.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla];

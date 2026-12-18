@@ -24,6 +24,7 @@ test('la actualización conserva personalizaciones, se aplica una vez y revierte
   const read = (file: string) => readFileSync(file, 'utf8');
   const manifest = join(workspace.root, 'contexto/manifiesto.md');
   const squai = read(path('squai'));
+  workspace.profile('ana').write('templates', 'componentes.html', workspace.profile('ana').videoRenderer().html, 'archivos');
   const custom = read(path('ana')) + '\n<!-- estilo propio -->';
   const before = read(manifest);
   writeFileSync(path('ana'), custom);
@@ -47,6 +48,16 @@ test('la actualización conserva personalizaciones, se aplica una vez y revierte
   assert.equal(graphic()?.problem, null);
   store.setSkillPreferences('ana', { formats: { motion: { graficos: 'fijo:squai-cierre' } }, networks: {} });
   assert.match(graphic()?.problem ?? '', /Falta el logo/);
+  const profile = workspace.profile('ana');
+  profile.remove('templates', 'componentes.html');
+  const [logo] = profile.resources.save([{
+    kind: 'logo', name: 'marca', mime: 'image/svg+xml',
+    bytes: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0L2 2"/></svg>'),
+  }]);
+  assert.equal(graphic()?.problem, null);
+  assert.ok(profile.videoRenderer().html.includes('recurso:' + logo.id + '-v1'));
+  assert.doesNotMatch(profile.videoRenderer(false).html, /recurso:/);
+  profile.write('templates', 'componentes.html', custom, 'archivos');
   store.createProfile({ id: 'luz', name: 'Luz', type: 'persona' });
   workspace.createProfile('luz');
   const fresh = store.createItem({ title: 'Nuevo', profile_id: 'luz', format: 'motion' });
@@ -65,7 +76,9 @@ function withPackages() {
   const { ctx } = setup(async () => ({}));
   applyWorkspaceUpdates(ctx, [motionSinVideo, paqueteSquai]);
   const profile = ctx.workspace.profile('squai');
-  const template = profile.read('templates', 'componentes.html')!;
+  profile.remove('templates', 'componentes.html');
+  profile.remove('templates', 'video-hyperframes.html');
+  const template = profile.videoRenderer().html;
   const library = componentLibrary(template);
   const dir = join(ctx.workspace.root, 'catalogo', 'sobrio');
   mkdirSync(dir);

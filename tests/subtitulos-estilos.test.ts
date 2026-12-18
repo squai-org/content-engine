@@ -20,7 +20,7 @@ import {
   type Word,
 } from '../src/server/domain.ts';
 import { componentLibrary, graphicsData, graphicsRules } from '../src/server/graficos.ts';
-import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { videoComponents } from '../src/server/initial-files.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { buildCompositionHtml, type CompositionData, gsapPath, localGsap, withoutNetwork } from '../src/server/render.ts';
@@ -33,7 +33,7 @@ import { activate, copies, headlessShell, MP3, reelProposal, setup } from './sup
 import * as automations from '../src/server/automations.ts';
 
 const shell = headlessShell();
-const VIDEO = INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'];
+const VIDEO = videoComponents('squai');
 const PROFILE_VALUES = readValues(SISTEMA_DE_VIDEO, 'sistema-de-video.md', readFileSync('tests/fixtures/workspace/bases/sistema-de-video.md', 'utf8'));
 const updates = (...numbers: number[]) => WORKSPACE_UPDATES.filter((update) => numbers.includes(update.number));
 
@@ -264,7 +264,7 @@ test('la actualización 140 trae karaoke y editorial al catálogo, la biblioteca
   assert.equal(options.find((option) => option.id === 'subtitulos-editorial')?.parameters['subtitulos.franja'], '1400 a 1500');
   // La biblioteca dibuja el estilo que llega con la edición; la plantilla inicial de un perfil nuevo ya viene así.
   assert.match(at(template), /const EDITORIAL = EDIT\.style === "editorial";/);
-  assert.match(INITIAL_FILES['bases/perfiles/nuevo/templates/componentes.html'] ?? VIDEO, /const EDITORIAL = EDIT\.style === "editorial";/);
+  assert.match(videoComponents('nuevo'), /const EDITORIAL = EDIT\.style === "editorial";/);
   // La preferencia del reel se conserva; el motion, que no tenía subtítulos, sigue sin ellos hasta que la persona los active.
   assert.deepEqual(ctx.store.getSkillPreferences('squai').formats, { reel: { subtitulos: 'fijo:subtitulos-karaoke' }, motion: { subtitulos: 'desactivado' } });
   revertWorkspaceUpdate(ctx, 140);

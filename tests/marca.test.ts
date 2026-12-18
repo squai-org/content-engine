@@ -38,6 +38,27 @@ async function harness() {
   return { ...world, app, asked, next, call, settled, logo, upload };
 }
 
+test('el manual HTML aporta texto y estilos como datos y requiere aprobación para cambiar el borrador', async () => {
+  const { call, settled, next, asked, upload } = await harness();
+  const manual = await upload('marca.HTML', Buffer.from('<style>:root{--acento:#ff5a1f}</style><p>Paleta cálida</p><script>evil()</script><img src="https://tracker.test/">'));
+  assert.equal(manual.status, 201, manual.body.error);
+  const reference = manual.body.name;
+  assert.deepEqual((await call<BrandState>('GET', '/api/brand')).body.references, [reference]);
+  const chat = (await call<TemplateChat>('POST', '/api/brand/chats')).body.id;
+  next.current = async () => ({ message: 'Paleta', brand: { set: [{ id: 'acento', category: 'color', value: '#ff5a1f' }], remove: [] } });
+  await call('POST', `/api/brand/chats/${chat}/turns`, { request: 'Extrae el color', revision: 0, reference });
+  const proposed = await settled(chat);
+  assert.equal(proposed.status, 'proposed', proposed.error ?? '');
+  assert.equal(asked[0].noTools, true);
+  assert.equal(asked[0].dirs, undefined);
+  assert.match(asked[0].prompt, /#ff5a1f/);
+  assert.match(asked[0].prompt, /Paleta cálida/);
+  assert.doesNotMatch(asked[0].prompt, /evil\(\)|tracker\.test/);
+  assert.equal((await call<BrandState>('GET', '/api/brand')).body.revision, 0);
+  const applied = await call<BrandState>('POST', `/api/brand/turns/${proposed.id}/apply`, { revision: 0 });
+  assert.equal(applied.body.document.entries.find(entry => entry.id === 'acento')?.reference, reference);
+});
+
 const tokensOf = (ctx: ReturnType<typeof setup>['ctx'], profile = 'squai') => ctx.workspace.profile(profile).read('templates', 'tokens.css') ?? '';
 
 test('la marca parte del tokens.css del perfil, se crea a mano con todas sus categorías y publicar escribe tokens.css', async () => {

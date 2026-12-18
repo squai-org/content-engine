@@ -21,6 +21,7 @@ import {
   type SkillStamp,
   type Slide,
   type SlideDesign,
+  slug,
   slideLabel,
   slidesOf,
   slideValues,
@@ -191,12 +192,23 @@ export function create(ctx: Ctx, profile: string, name: unknown, format: unknown
  * que pasó como capa nativa, lo que quedó como bloque opaco y lo que requiere intervención.
  */
 export function importHtml(ctx: Ctx, profile: string, name: unknown, template: unknown, scan: unknown): VisualTemplateState {
-  const target = freeName(ctx, profile, name);
   const html = typeof template === 'string' && /^[\w.-]+\.html$/.test(template) ? ctx.workspace.profile(profile).read('templates', template) : null;
   if (html === null) throw new InputError('No existe esa plantilla HTML.', 404);
-  if (ctx.store.listVisualTemplates(profile).some((entry) => htmlName(entry.name) === template)) {
+  const existing = ctx.store.listVisualTemplates(profile);
+  if (existing.some((entry) => htmlName(entry.name) === template)) {
     throw new InputError('Esa plantilla ya es la salida de una plantilla visual: ábrela en su editor.');
   }
+  // Al abrir una tarjeta se reutiliza la copia incluso si otra pestaña acaba de crearla.
+  if (name === undefined) {
+    const copy = existing.find(entry => entry.source === template);
+    if (copy) return state(ctx, profile, copy.name);
+    const used = new Set([...existing.map(entry => htmlName(entry.name)), ...ctx.workspace.profile(profile).list('templates')]);
+    const base = (slug((template as string).replace(/\.html$/, '')) || 'plantilla').slice(0, 45) + '-visual';
+    let candidate = base;
+    for (let index = 2; used.has(htmlName(candidate)); index++) candidate = base + '-' + index;
+    name = candidate;
+  }
+  const target = freeName(ctx, profile, name);
   const { document, report } = importTemplate(html, scan);
   const origin: TemplateOrigin = { template: template as string, html, imported_at: new Date().toISOString(), report };
   ctx.store.createVisualTemplate(profile, target, document, origin);

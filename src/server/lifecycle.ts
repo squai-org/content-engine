@@ -164,7 +164,7 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
 /** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
 function missingTemplate(ctx: Pick<Context, 'workspace' | 'config'>, item: Item): string | null {
   // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-  if (!isVisual(item.format) || recordsVideo(item) || composesOnPhoto(item)) return null;
+  if (item.format !== 'post' && item.format !== 'carrusel') return null;
   const need = templateNeed(item);
   if (perfilDePieza(ctx, item).templatesFor(need).length) return null;
   return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;

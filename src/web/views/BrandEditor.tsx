@@ -211,7 +211,7 @@ export function BrandEditor({ profile, onClose }: { profile?: string; onClose: (
               <li key={name}>{name}</li>
             ))}
           </ul>
-          <input type="file" accept=".pdf,.md,.txt,image/png,image/jpeg,image/webp" aria-label="Subir manual o imagen de referencia" onChange={(event) => event.target.files?.[0] && void upload(event.target.files[0])} />
+          <input type="file" accept=".pdf,.md,.txt,.html,.htm,image/png,image/jpeg,image/webp" aria-label="Subir manual o imagen de referencia" onChange={(event) => event.target.files?.[0] && void upload(event.target.files[0])} />
           <h2>Versiones</h2>
           {state.versions.length === 0 && <p className="muted">Sin versiones publicadas.</p>}
           <ul>

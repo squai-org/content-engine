@@ -177,12 +177,12 @@ export const UNTRUSTED_READS = [
  * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`.
  */
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [] }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools'> &
     AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
-  const allowed = tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
+  const allowed = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
   return [
     '-p',
     prompt,

@@ -22,18 +22,18 @@ import {
 } from '../src/server/render.ts';
 import { chromium } from 'playwright-core';
 import { preview, render, renderSample, sampleTemplate, type Template } from '../src/server/rendering.ts';
-import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import { videoComponents } from '../src/server/initial-files.ts';
 import { templateMeta } from '../src/server/workspace.ts';
 import { compositionViolations } from '../src/server/domain.ts';
 import { compositionCharacterViolations, peepTags } from '../src/server/characters.ts';
 import { assembleCharacters } from '../src/server/peeps.ts';
-import { fixtureCaptionRules, fixtureGuionRules, guiones, headlessShell, slide, transcript } from './support.ts';
+import { fixtureCaptionRules, fixtureGuionRules, guiones, headlessShell, oldFrame, slide, transcript } from './support.ts';
 
 /** El marco de squai y la skill del animador con que nace el workspace. */
-const MARCO = INITIAL_FILES['bases/perfiles/squai/templates/reel-marco.html'];
+const MARCO = oldFrame;
 const ANIMATOR_SKILL_PATH = join(import.meta.dirname, 'fixtures', 'animador-anterior.md');
 
-const VIDEO = INITIAL_FILES['bases/perfiles/squai/templates/componentes.html'];
+const VIDEO = videoComponents('squai');
 const values = () => readValues(SISTEMA_DE_VIDEO, 'sistema-de-video.md', readFileSync('tests/fixtures/workspace/bases/sistema-de-video.md', 'utf8'));
 const graphics = (elements: TimedGraphic[] = []) => {
   const zone = videoZone(values(), { subtitulos: true, graficos: true });

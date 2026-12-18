@@ -42,7 +42,7 @@ test(
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      const answers = ['mi-carrusel', 'Sello'];
+      const answers = ['Sello'];
       page.on('dialog', (dialog) => void (dialog.type() === 'prompt' ? dialog.accept(answers.shift()) : dialog.accept()));
       const saved = () => page.getByRole('status').filter({ hasText: 'Borrador guardado' }).waitFor();
       const strip = () => page.getByRole('navigation', { name: 'Láminas' }).getByRole('button').allTextContents();
@@ -52,7 +52,11 @@ test(
       await page.getByRole('button', { name: 'Entrar' }).click();
       await page.getByRole('button', { name: 'Calendario' }).first().waitFor();
       await page.getByRole('button', { name: 'Templates' }).first().click();
-      await page.getByRole('button', { name: 'Nuevo carrusel visual' }).click();
+      assert.equal(await page.getByRole('button', { name: /Nueva plantilla visual|Nuevo carrusel visual/ }).count(), 0);
+      await page.getByRole('button', { name: 'Nuevo', exact: true }).click();
+      await page.getByRole('dialog').getByLabel('Nombre').fill('mi-carrusel');
+      await page.getByLabel('Formato').selectOption('carrusel');
+      await page.getByRole('button', { name: 'Crear plantilla' }).click();
       await page.locator('.canvas-page').waitFor();
       assert.deepEqual(await strip(), ['1. Portada', '2. Desarrollo', '3. Cierre']);
 

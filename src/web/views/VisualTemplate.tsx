@@ -1,3 +1,4 @@
+import { History } from './History.tsx';
 import { Fragment, type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
@@ -508,6 +509,7 @@ export function BlockPanel({ layer, onApply }: { layer: HtmlLayer; onApply: (cha
  * queda hasta aplicarlo; sin cambios por aplicar, muestra el documento que dejan el lienzo y el panel.
  */
 function CodeTab({
+  profile,
   document,
   html,
   origin,
@@ -518,10 +520,12 @@ function CodeTab({
   document: TemplateDocument;
   html: string;
   origin: TemplateOrigin | null;
+  profile?: string;
   onReplace: (next: TemplateDocument) => boolean;
   onBlock: (layer: HtmlLayer, changes: { html: BlockContent[]; css: string }) => boolean;
   onInvalid: (message: string) => void;
 }) {
+  const [originalHistory, setOriginalHistory] = useState(false);
   const [source, setSource] = useState(() => JSON.stringify(document, null, 2));
   const [dirty, setDirty] = useState(false);
   useEffect(() => {
@@ -593,6 +597,11 @@ function CodeTab({
         <>
           <h2>Original importado</h2>
           <p className="muted">{origin.template} tal como estaba al importarlo. El archivo sigue en Templates, sin cambios.</p>
+          <button type="button" onClick={() => setOriginalHistory(true)}>Historial del original</button>
+          {originalHistory && (
+            <History kind="templates" name={origin.template} profile={profile} dirty={false}
+              onClose={() => setOriginalHistory(false)} onRestored={() => setOriginalHistory(false)} />
+          )}
           <pre aria-label="Original importado">{origin.html}</pre>
         </>
       )}
@@ -1924,6 +1933,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
             </div>
           ) : (
             <CodeTab
+              profile={profile}
               document={document}
               html={html}
               origin={saved.origin}

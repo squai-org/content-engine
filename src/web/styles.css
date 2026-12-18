@@ -787,6 +787,12 @@ a:focus-visible {
   overflow-y: auto;
 }
 
+.template-create {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
 .sheet-body.columns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

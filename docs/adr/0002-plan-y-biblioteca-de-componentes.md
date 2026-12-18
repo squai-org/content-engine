@@ -1,5 +1,9 @@
 # Reel grabado y motion sin plantilla: plan del agente y biblioteca de componentes como plantilla del workspace
 
+**Actualización 143 · [#173](https://github.com/squai-org/content-engine/issues/173).** Se conserva el plan por pieza. El motor aporta la biblioteca de reel grabado, story de video y motion. Las skills y capacidades del ADR 0004 deciden qué se dibuja. La aprobación guarda el código resuelto junto a los recursos y la marca de la pieza. Las versiones anteriores conservan su biblioteca y sus insumos. Una personalización de la biblioteca anterior se sigue utilizando. La actualización retira únicamente la copia idéntica a la de fábrica y permite restaurarla.
+
+Las secciones siguientes documentan la decisión original.
+
 ## Contexto
 
 Un diseño fijo obligaba a repetir título, momentos y cierre en cada video. Cambiar un componente exigía desplegar el servidor.

@@ -131,13 +131,11 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     `${SQUAI}/research.md`,
     `${SQUAI}/sistema-de-diseno.md`,
     `${SQUAI}/sistema-de-video.md`,
-    `${SQUAI}/templates/componentes.html`,
-    `${SQUAI}/templates/reel-marco.html`,
     `${SQUAI}/voz-y-tono.md`,
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);
-  assert.deepEqual(workspace.templatesFor({ format: 'motion' }).map((template) => template.name), ['componentes.html']);
+  assert.deepEqual(workspace.templatesFor({ format: 'motion' }).map((template) => template.name), []);
 });
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {

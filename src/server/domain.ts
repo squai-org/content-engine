@@ -437,8 +437,7 @@ export const preproductionRequired = (item: MaterialOf): boolean =>
   materialNeed(item) !== null || carriesMusic(item);
 
 /**
- * La plantilla que necesita producir la pieza: el reel, la de video grabado aunque el video todavía no llegue. La
- * story de video comparte esa plantilla del reel: el mismo lienzo 9:16 con sus zonas seguras.
+ * Criterios del diseño para post o carrusel. Los demás formatos se componen sin elegir plantilla.
  */
 export const templateNeed = (item: MaterialOf): TemplateNeed => ({
   format: producedAs(item),
@@ -4542,7 +4541,7 @@ export type ImportReport = { native: ImportedLayer[]; opaque: ImportedLayer[]; a
 export type TemplateOrigin = { template: string; html: string; imported_at: string; report: ImportReport };
 
 /** Una plantilla visual del perfil: la revisión de su borrador y el número de su versión activa (null sin publicar). */
-export type VisualTemplateSummary = { name: string; revision: number; active: number | null; updated_at: string };
+export type VisualTemplateSummary = { name: string; source?: string; revision: number; active: number | null; updated_at: string };
 export type VisualTemplateDraft = VisualTemplateSummary & { document: TemplateDocument };
 /** Una versión publicada; `restored_from` es la versión de la que salió al restaurar. */
 export type VisualTemplateVersion = { number: number; restored_from: number | null; created_at: string };

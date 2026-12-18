@@ -36,6 +36,10 @@ import type { Composer, CompositionJob, MediaTools, Photos, RenderJob } from '..
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
+export const oldFrame = readFileSync('src/server/initial/reel-marco.html', 'utf8')
+  .replace('<!-- logo -->', readFileSync('src/server/initial/logo-squai.html', 'utf8').trim())
+  .replace('<!-- pie -->', '<div id="closing-foot"><span>squai.io</span><span>@heysquai</span></div>');
+
 /** Un workspace de ejemplo con agentes, skills, bases y templates reales, copiado a `root`. */
 export function fixtureWorkspace(root: string, versioning?: Versioning) {
   cpSync(resolve('tests/fixtures/workspace'), root, { recursive: true });

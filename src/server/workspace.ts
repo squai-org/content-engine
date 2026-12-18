@@ -11,18 +11,17 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
-import { INITIAL_FILES, profileFiles } from './initial-files.ts';
+import { INITIAL_FILES, profileFiles, videoComponents } from './initial-files.ts';
 
 /** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
   EFFORTS,
-  FORMATS,
-  isVisual,
-  isVideoFormat,
+  TEMPLATE_FORMATS,
   templateNeed,
-  composesOnPhoto,
+  brandFromTokens,
+  RESOURCE_REF,
   type FileVersion,
   type Format,
   InputError,
@@ -676,38 +675,50 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return meta ? { name, ...meta } : null;
     }
 
-    /**
-     * Las plantillas que sirven para `need`; con foto de fondo subida (`backdrop`) solo sirven las que llevan
-     * foto. El motion solo se hace con un marco (las de antes lo declaran como reel); el reel grabado, con una
-     * plantilla de video que no lo es.
-     */
+    /** Solo post y carrusel eligen diseño. Una foto de fondo requiere una plantilla con foto. */
     function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
-      const video = isVideoFormat(format);
+      if (format !== 'post' && format !== 'carrusel') return [];
       return list('templates')
         .map(templateInfo)
-        .filter(
-          (info): info is TemplateInfo =>
-            info !== null &&
-            (info.formats.includes(format) || (format === 'motion' && info.formats.includes('reel'))) &&
-            (format === 'motion' ? info.name === 'componentes.html' : info.footage === footage) &&
-            (format !== 'reel' || !footage || info.name === 'componentes.html') &&
-            (!info.photo || format === 'post') &&
-            (!backdrop || info.photo === true) &&
-            video === (info.engine === 'hyperframes') &&
-            (!video || !info.marco),
-        );
+        .filter((info): info is TemplateInfo =>
+          info !== null && info.engine === 'nativo' && info.formats.includes(format) &&
+          info.footage === footage && (!info.photo || format === 'post') && (!backdrop || info.photo));
     }
 
-    /**
-     * Los formatos visuales para los que no hay una plantilla utilizable, en el orden de FORMATS. El motion pide
-     * un marco. Texto, reel y story de foto se planifican sin plantilla de diseño.
-     */
     function missingTemplates(): MissingTemplate[] {
-      // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-      return FORMATS.filter((format) => isVisual(format) && format !== 'reel' && !composesOnPhoto({ format, footage: '' }))
-        .map((format) => templateNeed({ format, footage: '' }))
+      return TEMPLATE_FORMATS.map((format) => templateNeed({ format, footage: '' }))
         .filter((need) => templatesFor(need).length === 0)
         .map(({ format, footage = false }) => ({ format, footage }));
+    }
+
+    /** Las versiones antiguas guardaban el código personalizado en Templates. Las nuevas fijan el motor resuelto. */
+    function videoRenderer(graphics = true) {
+      const hash = frozen?.insumos.files['motor/video'];
+      let html = hash ? frozen?.blob(hash)?.toString('utf8') : undefined;
+      if (hash && !html) throw new InputError('Falta el motor de video aprobado.');
+      if (!html) {
+        const legacy = graphics || frozen ? read('templates', 'componentes.html') : null;
+        html = legacy?.includes('id="componentes"') && templateMeta(legacy)?.engine === 'hyperframes'
+          ? legacy : videoComponents(id);
+        if (!frozen && !html.includes('{{tokens}}')) {
+          html = html.replace('</head>', '<style>{{tokens}}\n:root { --head: var(--fuente, "Familjen Grotesk", sans-serif); --body: var(--fuente, "Atkinson Hyperlegible Next", sans-serif); }</style></head>');
+        }
+        if (!frozen && graphics) {
+          const logos = resources.list().filter(row => row.kind === 'logo');
+          const tokens = brandFromTokens(read('templates', 'tokens.css') ?? '');
+          const published = tokens.entries.find(entry => RESOURCE_REF.test(entry.value) &&
+            (entry.category === 'logo' || logos.some(row => entry.value === 'recurso:' + resourceKey(row))));
+          const logo = published?.value ?? (logos.length === 1 && !legacy?.includes('<svg id="logo"') ? 'recurso:' + resourceKey(logos[0]) : null);
+          if (logo) {
+            // El dibujo se incrusta como imagen, incluso si es un SVG. El cierre conserva sus dimensiones.
+            html = html.replace(/<template id="lockup">[\s\S]*?<\/template>/,
+              '<template id="lockup"><svg viewBox="0 0 240 100"><image width="240" height="100" href="' + logo + '"/></svg></template>');
+          }
+        }
+      }
+      const meta = templateMeta(html);
+      if (!meta || meta.engine !== 'hyperframes') throw new InputError('La biblioteca de video del perfil no es válida.');
+      return { ...meta, name: '', html };
     }
 
     /** El índice del histórico del perfil: apunta al último research y lista todos, del más nuevo al más viejo. */
@@ -741,6 +752,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return filesUnder(root, VIDEO_ASSETS).map(path => path.slice(VIDEO_ASSETS.length + 1)).filter(path => VIDEO_ASSET.test(path)).sort();
       },
       templatesFor,
+      videoRenderer,
       missingTemplates,
       writeResearchIndex,
 

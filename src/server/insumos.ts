@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { Context } from './context.ts';
-import { FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion, type TemplateDocument } from './domain.ts';
+import { durationKey, FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion, type TemplateDocument } from './domain.ts';
 import type { CompositionJob } from './render.ts';
 import { resourceRefs } from './resources.ts';
 import { activeDocument } from './visual-templates.ts';
@@ -146,11 +146,15 @@ type CaptureContext = Pick<Context, 'workspace' | 'store' | 'capabilities'> & { 
  * Idempotente: el mismo contenido da la misma huella. `missing` son las versiones de recurso nombradas que el perfil
  * no tiene.
  */
-export function captureInsumos(ctx: CaptureContext, item: Pick<Item, 'id' | 'profile_id' | 'spec'>): { hash: string; missing: string[] } {
+export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string; missing: string[] } {
   const folder = insumosFolder(ctx.config, item.id);
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);
   const { files, profile_skills } = live.snapshot(put);
+  if (durationKey(item)) {
+    const graphics = !item.spec?.skills || item.spec.skills.some(choice => choice.category === 'graficos' && choice.option);
+    files['motor/video'] = put(live.videoRenderer(graphics).html);
+  }
   const texts = [JSON.stringify(item.spec ?? {}), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
   const visual: Record<string, string> = {};
   for (const name of live.list('templates')) {

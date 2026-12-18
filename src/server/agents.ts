@@ -183,6 +183,7 @@ export type ExecutorInput = AgentSettings & {
   cwd: string;
   /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
   dirs?: string[];
+  noTools?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -285,10 +286,9 @@ const reelProperties = (rules: GuionRules) => ({
   copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
-  template: { type: 'string' },
   guion: guionSchema(rules),
 });
-const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'guion'];
+const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'guion'];
 
 const reelSchema = (rules: GuionRules) => ({
   type: 'object',
@@ -384,7 +384,6 @@ const EDIT_PROPERTIES = {
   copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
-  template: { type: 'string' },
   script: { type: 'string' },
   trim: {
     type: 'object',
@@ -402,7 +401,7 @@ const EDIT_PROPERTIES = {
     },
   },
 };
-const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'template', 'script', 'trim', 'fixes', 'graphics'];
+const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'script', 'trim', 'fixes', 'graphics'];
 const CAMERA_SCHEMA = {
   type: 'array',
   items: {
@@ -657,12 +656,13 @@ function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: Reg
  * Los templates del perfil dueño que sirven para `need`, con la carpeta donde están, y de cada plantilla visual sus
  * diseños de lámina con los campos que muestran. Un texto no lleva template.
  */
-function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed, what = 'para este formato'): string {
+function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed): string {
   if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
+  if (durationKey(item)) return 'El motor compone el video según las skills seleccionadas. No elijas una plantilla.';
   if (composesOnPhoto(item)) return STORY_PHOTO_BRIEF;
   const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
   return [
-    `Templates disponibles en ${profileDir(item.profile_id)}/templates/ ${what}: ${names.length ? names.join(', ') : 'ninguno'}.`,
+    `Templates disponibles en ${profileDir(item.profile_id)}/templates/ para este formato: ${names.length ? names.join(', ') : 'ninguno'}.`,
     ...names.flatMap((name) => {
       const document = visualDocument(ctx, item, name);
       return document ? [designsBrief(document, name)] : [];
@@ -743,7 +743,9 @@ function guionCharacterBrief(ctx: PromptContext, item: Item): string {
     takesVoice(item)
       ? 'Voz en off: la persona graba su voz leyendo el texto de cada beat y, en el cierre, el cta. Escríbelo para decirse en voz alta; la voz grabada define la duración final.'
       : '',
-    'En characters usa identificadores del catálogo o deja la lista vacía. Alterna personas humanas con ambos ojos visibles. Catálogo: ' + owner(ctx, item).videoCatalog().characters.join(', '),
+    pieceSelection(ctx, item).on('graficos')
+      ? 'En characters usa identificadores del catálogo o deja la lista vacía. Alterna personas humanas con ambos ojos visibles. Catálogo: ' + owner(ctx, item).videoCatalog().characters.join(', ')
+      : 'Sin gráficos, deja characters vacío.',
   ].join('\n\n');
 }
 
@@ -921,10 +923,10 @@ type FootagePlanning = {
   selection: VideoSelection;
 };
 
-function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.template ?? ''): FootagePlanning {
+function footagePlanning(ctx: PromptContext, item: Item): FootagePlanning {
   const profile = owner(ctx, item);
-  const template = withHtml(profile, profile.pickTemplate(preferred, { format: 'reel', footage: true }));
   const selection = pieceSelection(ctx, item);
+  const template = profile.videoRenderer(selection.on('graficos'));
   const { on, values } = selection;
   // La franja se reserva solo si la pieza lleva subtítulos, con la de la opción elegida.
   const captions = selectionCaptions(selection);
@@ -937,7 +939,7 @@ function footagePlanning(ctx: PromptContext, item: Item, preferred = item.spec?.
     rules: on('graficos') ? graphicsRules(values, item.service, zone) : null,
     zone,
     captions,
-    catalog: profile.videoCatalog(),
+    catalog: on('graficos') ? profile.videoCatalog() : { icons: [], characters: [] },
     // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
     characters: on('graficos') ? rotation(item, ctx.store?.listItems?.() ?? [], values) : { height: null, recent: [], window: 0 },
     camera: on('camara') && item.format !== 'motion' ? cameraRules(values) : null,
@@ -979,7 +981,7 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
     channelsBrief(ctx, item),
     transcriptBrief(transcript),
     approvedGuionBrief(item),
-    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item)),
     planningBrief(planning),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
@@ -1005,7 +1007,7 @@ function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: T
     transcriptBrief(transcript),
     `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}), ...(item.spec?.edit?.camera?.length ? { camera: item.spec.edit.camera } : {}) }, null, 2)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    templatesBrief(ctx, item, templateNeed(item), 'para video grabado'),
+    templatesBrief(ctx, item, templateNeed(item)),
     planningBrief(planning),
     graphicsOnly(item.annotations)
       ? 'Las anotaciones apuntan a gráficos del plan por número (el gráfico N es el elemento N de `graphics`, desde 1): rehaz solo esos gráficos y devuelve los demás, el corte y los subtítulos tal cual.'
@@ -1346,7 +1348,7 @@ function proposalProblems(
   design: DesignRules,
   requiresWord: boolean,
   guion: GuionRules | null,
-  characters: string[],
+  characters: string[] | null,
   photo?: { backdrop: boolean },
   visual?: TemplateDocument | null,
 ): string[] {
@@ -1359,7 +1361,7 @@ function proposalProblems(
     problems.push(
       ...guionViolations(beats, guion),
       ...visualEmojiViolations(beats.beats.map((beat) => `${beat.text} ${beat.cta}`).join(' '), design),
-      ...guionCharacterViolations(beats, characters),
+      ...(characters ? guionCharacterViolations(beats, characters) : []),
     );
   }
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord));
@@ -1505,7 +1507,7 @@ function proposalReview<T extends Proposal>(
         design,
         requiresWord,
         guion,
-        guion ? owner(ctx, item).videoCatalog().characters : [],
+        guion && pieceSelection(ctx, item).on('graficos') ? owner(ctx, item).videoCatalog().characters : null,
         photoRules(ctx, item, proposal),
         chosenVisual(ctx, item, proposal),
       );
@@ -1733,7 +1735,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
     : !approved && !revising && item.iteration === 0 && item.approved_at
     ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
     : plan;
-  const planning = footagePlanning(ctx, item, output.template ?? '');
+  const planning = footagePlanning(ctx, item);
   const { template, library, rules, captions, zone } = planning;
   // Las reglas, los SVG o la biblioteca pueden haber cambiado desde la preproducción.
   if (approved) {
@@ -1756,7 +1758,7 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   const placement = await placeTexts(run, item, video, transcript, framed, planning);
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
   const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
-  const read = (path: string) => owner(ctx, item).videoAsset(path);
+  const read = drawingReader(owner(ctx, item));
   const warned = new Set<string>();
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
   const draw = async (candidate: EditPlan) => {
@@ -2176,7 +2178,7 @@ function renderOptions(run: Run): RenderOptions {
 function rendered(run: Run, item: Item, template: Template, content: Content): (files: Files) => Promise<Rendered> {
   const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
   return (files) =>
-    logged(run, event, `No se renderizó con ${template.name}`, () =>
+    logged(run, event, `No se renderizó con ${template.name || 'el motor de video'}`, () =>
       render({ ...run.ctx, workspace: owner(run.ctx, item) }, template, content, files, renderOptions(run)),
     );
 }
@@ -2187,7 +2189,8 @@ function rendered(run: Run, item: Item, template: Template, content: Content): (
  */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
-  const template = !composesOnPhoto(item) && (proposal.slides.length || proposal.guion?.beats.length)
+  const planning = proposal.guion ? footagePlanning(ctx, item) : null;
+  const template = planning ? planning.template : !composesOnPhoto(item) && proposal.slides.length
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
   const ctaWord = wordFor(ctx, item, proposal);
@@ -2204,7 +2207,7 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
     ...(guion && item.spec?.animation && (!rerender || approvedAnimation(item)) && { animation: item.spec.animation }),
   };
-  const reel = guion && template ? { run, item, template, beats: guion.beats, ctaWord, voice, planning: footagePlanning(ctx, item) } : null;
+  const reel = guion && template && planning ? { run, item, template, beats: guion.beats, ctaWord, voice, planning } : null;
   const draw = template && rerender
     ? reel
       ? async (files: Files) => {
@@ -2374,11 +2377,20 @@ function approvedAnimation(item: Item) {
   return animation && 'artifact' in animation && animation.accepted ? animation : undefined;
 }
 
+/** Un dibujo del plan es obligatorio. Las fuentes del motor tienen alternativas locales. */
+function drawingReader(profile: ProfileFiles) {
+  return (path: string) => {
+    const bytes = profile.videoAsset(path);
+    if (!bytes && path.endsWith('.svg')) throw new FinalError(`Falta el recurso de video ${path}.`);
+    return bytes;
+  };
+}
+
 /** Renderiza la composición del reel dentro de su marco, en `files`. */
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
   const { planning, run, item } = reel;
   const { elements } = motionPlan(composition, reelData(reel), planning);
-  const graphics = graphicsData(planning.library, planning.rules, planning.zone, elements, owner(run.ctx, item).videoAsset);
+  const graphics = graphicsData(planning.library, planning.rules, planning.zone, elements, drawingReader(owner(run.ctx, item)));
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
     animation: approvedAnimation(item),
@@ -2780,7 +2792,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
     const chosen = { ...item, spec: { ...(item.spec ?? { template: '', slides: [], script: '' }), skill_proposals } };
     const output = await askEdit(run, chosen, transcript, false);
     const edit = normalizePlan(output, transcript);
-    const spec: Spec = { template: output.template ?? '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules), ...(skill_proposals ? { skill_proposals } : {}) };
+    const spec: Spec = { template: '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules), ...(skill_proposals ? { skill_proposals } : {}) };
     const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
     return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
   }
@@ -2798,7 +2810,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
   const output = await propose<Proposal & { animation?: unknown }>(run, item, prompt, schema);
   const { guion } = output;
   const spec = await proposeSkills(run, item, {
-    template: output.template ?? '',
+    template: durationKey(item) ? '' : output.template ?? '',
     slides: [...output.slides],
     script: output.script ?? '',
     rules: appliedRules(output.rules),
@@ -2892,11 +2904,12 @@ async function reproducePlan(
   const { ctx } = run;
   const spec = source.spec as Spec;
   if (spec.guion && !spec.composition) throw new FinalError(`La versión ${iteration} no guardó su composición: no se reproduce sin el animador.`);
-  const template = withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
-  const draw = spec.guion
+  const planning = spec.guion ? footagePlanning(ctx, source) : null;
+  const template = planning?.template ?? withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
+  const draw = spec.guion && planning
     ? async (files: Files) => {
         const voice = takesVoice(source) ? await prepareVoice(run, source) : undefined;
-        const reel = { run, item: source, template, beats: spec.guion!.beats, ctaWord: source.cta_word, voice, planning: footagePlanning(ctx, source) };
+        const reel = { run, item: source, template, beats: spec.guion!.beats, ctaWord: source.cta_word, voice, planning };
         return (await renderReel(reel, spec.composition!, files)).assets;
       }
     : async (files: Files) =>

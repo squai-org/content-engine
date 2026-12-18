@@ -314,7 +314,11 @@ export function createApp(ctx: Context): Hono {
   });
 
   /** Los templates del perfil de `?profile=` (squai si no viene). */
-  app.get('/api/templates', (c) => c.json({ missing: workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id).missingTemplates() }));
+  app.get('/api/templates', (c) => {
+    const files = workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id);
+    const designs = [...files.templatesFor({ format: 'post' }), ...files.templatesFor({ format: 'carrusel' })];
+    return c.json({ missing: files.missingTemplates(), designs: [...new Set(designs.map(entry => entry.name))].sort() });
+  });
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
   // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.

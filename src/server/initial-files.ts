@@ -1,7 +1,4 @@
-// Lo mínimo que el workspace necesita para funcionar. Se crea solo lo que falta: nunca se
-// sobrescribe ni se borra un archivo que ya existe. Lo demás (skills, templates, fichas y el
-// contenido de cada base) lo escribe cada quien desde Archivos. El marco del reel animado y la skill
-// del animador van aquí porque sin ellos el reel animado no se puede hacer; viven en `initial/`.
+// Solo se crea lo que falta. La composición de video vive en el motor y no requiere archivos en Templates.
 
 import { readFileSync } from 'node:fs';
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
@@ -57,18 +54,13 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
     [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
     [`${dir}/personajes.md`]: PERSONAJES,
-    [`${dir}/templates/componentes.html`]: motionControls(initialComponents(id)),
-    [`${dir}/templates/reel-marco.html`]: id === SQUAI.id ? SQUAI_MARCO : initial('reel-marco.html'),
   };
 }
 
-/**
- * El marco del reel animado de squai: el de todos con su marca en la escena de cierre. Un perfil nuevo nace
- * con el marco sin marca, para no publicar con la de otro; la suya la agrega quien lo edita.
- */
-const SQUAI_MARCO = initial('reel-marco.html')
-  .replace('<!-- logo -->', initial('logo-squai.html').trim())
-  .replace('<!-- pie -->', '<div id="closing-foot"><span>squai.io</span><span>@heysquai</span></div>');
+/** El motor aporta la biblioteca. Solo se usa la marca inicial de Squai en su propio perfil. */
+export function videoComponents(id: string): string {
+  return motionControls(initialComponents(id));
+}
 
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {

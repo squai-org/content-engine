@@ -2,7 +2,29 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { videoComponents } from '../src/server/initial-files.ts';
 import { setup } from './support.ts';
+
+test('143 retira solo el HTML de fábrica y conserva el motor personalizado y su historial', () => {
+  const { ctx } = setup(async () => ({}));
+  const { workspace, store } = ctx;
+  store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  workspace.createProfile('ana');
+  const ana = workspace.profile('ana');
+  const custom = videoComponents('ana') + '\n<!-- mi gráfico -->';
+  ana.write('templates', 'componentes.html', custom, 'archivos');
+  const history = ana.versions('templates', 'componentes.html');
+  const squai = workspace.profile('squai');
+  squai.write('templates', 'componentes.html', videoComponents('squai'), 'archivos');
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(update => update.number === 143));
+  assert.equal(squai.read('templates', 'componentes.html'), null);
+  assert.match(squai.videoRenderer().html, /aria-label="Squai"/);
+  assert.match(ana.videoRenderer().html, /mi gráfico/);
+  assert.deepEqual(ana.versions('templates', 'componentes.html'), history);
+  assert.deepEqual(ana.templatesFor({ format: 'reel', footage: true }), []);
+  revertWorkspaceUpdate(ctx, 143);
+  assert.equal(squai.read('templates', 'componentes.html'), videoComponents('squai'));
+});
 
 test('130 instala biblioteca, catálogo y skill, y restaura la edición anterior al revertir', () => {
   const { ctx } = setup(async () => ({}));
@@ -23,7 +45,7 @@ test('130 instala biblioteca, catálogo y skill, y restaura la edición anterior
   assert.ok(files.videoCatalog().characters.length >= 189);
   assert.ok(files.videoAsset('fonts/gloria-hallelujah-latin-400-normal.woff2'));
   ctx.workspace.createProfile('nuevo');
-  assert.ok(ctx.workspace.profile('nuevo').read('templates', 'componentes.html'));
+  assert.deepEqual(ctx.workspace.profile('nuevo').list('templates'), []);
   revertWorkspaceUpdate(ctx, 130);
   assert.equal(files.read('templates', 'video-hyperframes.html'), 'personalizada');
   assert.equal(files.read('skills', 'edicion-video'), 'anterior');

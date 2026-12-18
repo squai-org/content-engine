@@ -178,8 +178,7 @@ function hasResource(ctx: SelectionContext, item: Item, resource: SkillResource)
   if (resource === 'efectos') return effectFiles(ctx).size > 0;
   try {
     const profile = perfilDePieza(ctx, item);
-    const template = profile.pickTemplate(item.spec?.template ?? '', { format: 'reel', footage: true });
-    return LOCKUP.test(profile.read('templates', template.name) ?? '');
+    return LOCKUP.test(profile.resources.embed(profile.videoRenderer().html));
   } catch {
     return false;
   }
