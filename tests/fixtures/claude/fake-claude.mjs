@@ -5,10 +5,13 @@
 import { readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
-const prompt = args[args.indexOf('-p') + 1];
+const argument = args[args.indexOf('-p') + 1];
+const prompt = argument === '--agent' ? readFileSync(0, 'utf8') : argument;
 const echo = `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: JSON.stringify(args) }] } })}\n`;
 
-if (prompt === 'hang') {
+if (prompt === 'Diseño'.repeat(6000)) {
+  process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', structured_output: { received: true } }) + '\n');
+} else if (prompt === 'hang') {
   process.stdout.write(echo);
   setInterval(() => {}, 1000);
 } else {

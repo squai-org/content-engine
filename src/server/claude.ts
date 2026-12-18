@@ -223,7 +223,17 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const child = spawn(bin, claudeArgs(input, maxBudgetUsd), { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      const args = claudeArgs(input, maxBudgetUsd);
+      // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
+      // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
+      const pipePrompt = args.join(' ').replace(/"/g, '\\"').length > 30000;
+      if (pipePrompt) args.splice(args.indexOf('-p') + 1, 1);
+      const child = pipePrompt ? spawn(bin, args, { cwd }) : spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      // Si Claude sale antes de leer, el cierre del proceso conserva el diagnóstico de stderr.
+      child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'EPIPE') reject(error);
+      });
+      child.stdin?.end(input.prompt);
       const stream = claudeStream();
       const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
       let stderr = '';

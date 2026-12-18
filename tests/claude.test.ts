@@ -192,6 +192,10 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   await assert.rejects(fakeClaude('max-turns'), LimitReachedError);
 });
 
+test('claudeExecutor entrega un pedido largo íntegro por stdin', posixOnly, async () => {
+  assert.deepEqual(await fakeClaude('Diseño'.repeat(6000)), { received: true });
+});
+
 test('claudeExecutor: cancelar mata el proceso', posixOnly, async () => {
   const controller = new AbortController();
   const running = fakeClaude('hang', controller.signal, () => controller.abort());

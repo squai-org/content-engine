@@ -56,17 +56,18 @@ function target(operation: Operation, name: (id: string) => string): string {
   }
 }
 
+function staleReplacement(turn: TemplateTurn, revision: number) {
+  return turn.revision !== revision && turn.operations.some((operation) => operation.op === 'replace');
+}
+
 /** Lo que hace una propuesta, una línea por operación. */
 function summary(operations: Operation[], name: (id: string) => string): string[] {
   return operations.map((operation) => `${VERB[operation.op]} ${target(operation, name)}`);
 }
 
-/** Lo que el editor pone en un turno: sobre qué revisión y selección se pide, y avisa cuál turno salió de ahí. */
-export type TurnStart = { revision: number; selection: string[]; sent: (turn: number) => void };
-
 /**
  * El chat de la plantilla: reanuda la conversación más reciente, deja empezar otra y muestra cada turno con su
- * progreso y su resultado. Las propuestas las aplica el editor (`onProposal` al llegar, `onApply` al revisarlas),
+ * progreso y su resultado. El editor aplica las propuestas solo al aprobarlas con `onApply`,
  * así comparten el borrador y el deshacer con el lienzo. Abrirlo no llama a Claude.
  */
 export function TemplateChatPanel({
@@ -76,7 +77,6 @@ export function TemplateChatPanel({
   revision,
   name,
   begin,
-  onProposal,
   onApply,
   onClearSelection,
 }: {
@@ -88,8 +88,7 @@ export function TemplateChatPanel({
   /** La revisión guardada del borrador: si no es la de una propuesta, esta está en conflicto. */
   revision: number;
   name: (id: string) => string;
-  begin: () => TurnStart;
-  onProposal: (turn: TemplateTurn) => void;
+  begin: () => { revision: number; selection: string[] };
   onApply: (turn: TemplateTurn) => void;
   onClearSelection: () => void;
 }) {
@@ -100,20 +99,12 @@ export function TemplateChatPanel({
   const [error, setError] = useState('');
   const [offline, setOffline] = useState(false);
   const [sending, setSending] = useState(false);
-  /** Los turnos en curso que vio esta sesión: al terminar con una propuesta, el editor decide si la aplica. */
-  const watching = useRef(new Set<number>());
-  const proposal = useRef(onProposal);
-  proposal.current = onProposal;
   const end = useRef<HTMLDivElement>(null);
 
   const load = useCallback(
     async (id: string) => {
       const data = await api<TemplateConversation>(path(`/chats/${id}`));
       setTurns(data.turns);
-      for (const turn of data.turns) {
-        if (turn.status === 'running') watching.current.add(turn.id);
-        else if (watching.current.delete(turn.id) && turn.status === 'proposed') proposal.current(turn);
-      }
       return data.turns;
     },
     [path],
@@ -187,8 +178,6 @@ export function TemplateChatPanel({
         setChat(id);
       }
       const turn = await api<TemplateTurn>(path(`/chats/${id}/turns`), 'POST', { request, revision: start.revision, selection: start.selection });
-      start.sent(turn.id);
-      watching.current.add(turn.id);
       setTurns((list) => [...list, turn]);
       setDraft('');
       setError('');
@@ -202,7 +191,6 @@ export function TemplateChatPanel({
   const act = async (turn: TemplateTurn, action: 'cancel' | 'discard') => {
     try {
       await api<TemplateTurn>(path(`/turns/${turn.id}/${action}`), 'POST');
-      watching.current.delete(turn.id);
       if (chat) await load(chat);
     } catch (failure) {
       setError((failure as Error).message);
@@ -279,9 +267,11 @@ export function TemplateChatPanel({
                     <p className={turn.revision === revision ? 'muted' : 'banner warning'}>
                       {turn.revision === revision
                         ? 'Propuesta sin aplicar.'
-                        : 'El borrador cambió mientras Claude respondía: no se aplicó para no pisar tus cambios. Revísala y aplícala sobre el borrador actual o descártala.'}
+                        : staleReplacement(turn, revision)
+                          ? 'El borrador cambió. Descarta esta propuesta y vuelve a pedir el diseño sobre la revisión actual.'
+                          : 'El borrador cambió. Revisa la propuesta antes de aplicarla sobre el borrador actual o descártala.'}
                     </p>
-                    <button type="button" className="primary" disabled={!!blocked} onClick={() => onApply(turn)}>
+                    <button type="button" className="primary" disabled={!!blocked || staleReplacement(turn, revision)} onClick={() => onApply(turn)}>
                       Aplicar
                     </button>
                     <button type="button" onClick={() => void act(turn, 'discard')}>

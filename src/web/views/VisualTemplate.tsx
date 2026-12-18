@@ -1425,8 +1425,6 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
    * propuesta de Claude va por su turno, para que el servidor la deje registrada como aplicada.
    */
   const outbox = useRef<({ operations: Operation[] } | { turn: number })[]>([]);
-  /** El documento que se veía al pedirle algo a Claude, por turno: si sigue igual al llegar la propuesta, se aplica sola. */
-  const asked = useRef(new Map<number, TemplateDocument>());
   /** La intervención abierta por una ráfaga del panel, por capa. */
   const burst = useRef<Map<string, LayerChanges> | null>(null);
   const sending = useRef(false);
@@ -1568,10 +1566,6 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
   /** La propuesta de Claude como una intervención del editor: un paso de deshacer, con la vista al instante. */
   const applyTurn = (turn: TemplateTurn) => {
     if (intervene(turn.operations, false, turn.id)) setSelection((ids) => ids.filter((id) => current.current && findLayer(current.current, id)));
-  };
-  /** Llegó una propuesta pedida en esta sesión: se aplica sola si el borrador no cambió mientras Claude respondía. */
-  const proposed = (turn: TemplateTurn) => {
-    if (asked.current.get(turn.id) === current.current && revision.current === turn.revision) applyTurn(turn);
   };
   const undo = () => travel(past, future);
   const redo = () => travel(future, past);
@@ -1801,11 +1795,7 @@ export function VisualTemplateEditor({ name, profile, service, onClose }: { name
           blocked={conflict ? 'Recarga el borrador para seguir.' : saving ? 'Guardando el borrador…' : ''}
           revision={saved.revision}
           name={(id) => findLayer(document, id)?.layer.name ?? id}
-          begin={() => {
-            const from = current.current as TemplateDocument;
-            return { revision: revision.current, selection, sent: (turn) => asked.current.set(turn, from) };
-          }}
-          onProposal={proposed}
+          begin={() => ({ revision: revision.current, selection })}
           onApply={applyTurn}
           onClearSelection={() => setSelection([])}
         />

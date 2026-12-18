@@ -68,6 +68,49 @@ async function harness() {
 
 const title = (state: VisualTemplateState) => mainSlide(state.document).layers.find((layer) => layer.id === 'titulo') as TextLayer;
 
+test('el chat corrige el SVG de una referencia HTML antes de proponer la capa', async () => {
+  const { asked, next, chat, ask, settled, state, call } = await harness();
+  const id = await chat();
+  const request = 'Usa este HTML como referencia: <section><svg></svg></section>';
+  next.current = async () => ({
+    message: 'Añadí una cuadrícula.',
+    operations: [{ op: 'create', parent: 'lamina-1', layer: {
+      id: 'cuadricula', type: 'svg', name: 'Cuadrícula', geometry: fondo.geometry,
+      svg: asked.length === 1 ? '<svg/>' : { tag: 'svg', attributes: {} },
+    } }],
+  });
+  await ask(id, request, 2);
+  const turn = await settled(id);
+  assert.equal(turn.status, 'proposed', turn.error ?? '');
+  assert.equal(asked.length, 2);
+  assert.ok(asked[1].prompt.includes(request));
+  assert.match(asked[1].prompt, /cuadricula.*un nodo debe ser un objeto/);
+  assert.equal((await state()).revision, 2);
+  assert.equal((await call('POST', `${BASE}/turns/${turn.id}/apply?profile=squai`, { revision: 2 })).status, 200);
+});
+
+test('tras agrandar el título, el chat corrige el color del fondo sin perder la selección', async () => {
+  const { asked, next, chat, ask, settled, state, call } = await harness();
+  const id = await chat();
+  await ask(id, 'Agranda el título', 2, ['titulo']);
+  const first = await settled(id);
+  assert.equal((await call('POST', `${BASE}/turns/${first.id}/apply?profile=squai`, { revision: 2 })).status, 200);
+  next.current = async () => ({
+    message: 'Fondo blanco.',
+    operations: [{ op: 'update', layer: 'fondo', changes: { fill: asked.length === 2 ? '#fff' : '#ffffff' } }],
+  });
+  await ask(id, 'Pon fondo blanco', 3, ['fondo']);
+  const turn = await settled(id);
+  assert.equal(turn.status, 'proposed', turn.error ?? '');
+  assert.equal(asked.length, 3);
+  assert.match(asked[2].prompt, /Selección: fondo/);
+  assert.match(asked[2].prompt, /Documento en la revisión 3:/);
+  assert.match(asked[2].prompt, /fondo.*relleno.*#rrggbb/);
+  assert.equal((await state()).revision, 3);
+  assert.equal((await call('POST', `${BASE}/turns/${turn.id}/apply?profile=squai`, { revision: 3 })).status, 200);
+  assert.deepEqual(mainSlide((await state()).document).layers[0], { ...fondo, fill: '#ffffff' });
+});
+
 test('«Hazlo más grande» con el título seleccionado cambia solo el título, en una intervención que no activa la plantilla', async () => {
   const { asked, chat, ask, settled, state, call, ctx } = await harness();
   const id = await chat();
@@ -125,10 +168,12 @@ test('con selección, una propuesta que cambia otras capas no se acepta; sin sel
   assert.equal(applied.body.revision, 3);
 });
 
-test('si el borrador cambió mientras Claude respondía, la propuesta queda en conflicto sin pisar los cambios ni activar la plantilla', async () => {
-  const { next, chat, ask, settled, state, call, conversation } = await harness();
+test('si el borrador cambió durante la corrección, la propuesta queda en conflicto sin pisar los cambios ni activar la plantilla', async () => {
+  const { asked, next, chat, ask, settled, state, call, conversation } = await harness();
   let answer!: (value: unknown) => void;
-  next.current = () => new Promise((resolve) => (answer = resolve));
+  next.current = async () => asked.length === 1
+    ? { message: 'Título', operations: [{ op: 'update', layer: 'titulo', changes: { style: { size: -1 } } }] }
+    : new Promise((resolve) => (answer = resolve));
   const id = await chat();
   await ask(id, 'Hazlo más grande', 2, ['titulo']);
   // Mientras Claude responde, la persona mueve el fondo desde el lienzo.
@@ -139,6 +184,7 @@ test('si el borrador cambió mientras Claude respondía, la propuesta queda en c
   assert.equal(moved.body.revision, 3);
   // Un segundo pedido en la misma conversación espera al primero.
   assert.equal((await ask(id, 'Y en rojo', 3, ['titulo'])).status, 409);
+  assert.equal(asked.length, 2);
   answer(bigger);
   const turn = await settled(id);
   assert.equal(turn.status, 'proposed');
@@ -159,6 +205,62 @@ test('si el borrador cambió mientras Claude respondía, la propuesta queda en c
   assert.equal(title(merged.body).style.size, 120);
   assert.equal(mainSlide(merged.body.document).layers.find((layer) => layer.id === 'fondo')?.geometry.y, 40);
   assert.equal(merged.body.active, null);
+});
+
+test('un replace con SVG inseguro dentro de HTML agota las correcciones sin aplicar la primera operación', async () => {
+  const { asked, next, chat, ask, settled, state } = await harness();
+  const id = await chat();
+  const before = await state();
+  const document = starterDocument();
+  mainSlide(document).layers.push({
+    id: 'tarjeta', name: 'Tarjeta', type: 'html', geometry: fondo.geometry, css: '',
+    html: [{ tag: 'div', attributes: {}, children: [{ tag: 'svg', attributes: {}, children: [
+      { tag: 'path', attributes: { onload: 'alert(1)' } },
+    ] }] }],
+  });
+  next.current = async () => ({ message: 'Tarjeta', operations: [...bigger.operations, { op: 'replace', document }] });
+  await ask(id, 'Diseña una tarjeta con un icono', 2);
+  const turn = await settled(id);
+  assert.equal(turn.status, 'failed');
+  assert.equal(asked.length, 3);
+  assert.match(asked[1].prompt, /operations\[1\].*tarjeta.*onload/);
+  assert.match(turn.error ?? '', /onload.*Vuelve a intentarlo/);
+  assert.deepEqual(await state(), before);
+});
+
+test('corrige los hijos de un contenedor y no reemplaza una revisión posterior aunque se envíe su número', async () => {
+  const { asked, next, chat, ask, settled, state, call } = await harness();
+  const id = await chat();
+  const layer = { id: 'caja', type: 'container', name: 'Caja', geometry: fondo.geometry, fill: null, radius: 0 };
+  const document = starterDocument();
+  mainSlide(document).layers.push({ ...layer, type: 'container', children: [] });
+  next.current = async () => ({
+    message: 'Añadí la caja.',
+    operations: asked.length === 1 ? [{ op: 'create', parent: 'lamina-1', layer }] : [{ op: 'replace', document }],
+  });
+  await ask(id, 'Recompón el diseño con una caja', 2);
+  const turn = await settled(id);
+  assert.equal(turn.status, 'proposed', turn.error ?? '');
+  assert.match(asked[1].prompt, /operations\[0\].*caja.*lista/);
+  await call('POST', `${BASE}/draft?profile=squai`, { revision: 2, operations: bigger.operations });
+  assert.equal((await call('POST', `${BASE}/turns/${turn.id}/apply?profile=squai`, { revision: 3 })).status, 409);
+  assert.equal(title(await state()).style.size, 120);
+});
+
+test('cancelar durante una corrección corta el ejecutor y descarta una respuesta tardía', async () => {
+  const { asked, next, chat, ask, settled, state, call } = await harness();
+  const id = await chat();
+  let finish!: (value: unknown) => void;
+  next.current = async () => asked.length === 1
+    ? { message: 'Fondo', operations: [{ op: 'slide-update', slide: 'lamina-1', changes: { background: 'red' } }] }
+    : new Promise((resolve) => (finish = resolve));
+  const pending = await ask(id, 'Cambia el fondo de la lámina', 2);
+  assert.equal(asked.length, 2);
+  assert.equal((await call('POST', `${BASE}/turns/${pending.body.id}/cancel?profile=squai`)).status, 200);
+  assert.equal(asked[1].signal?.aborted, true);
+  finish(bigger);
+  assert.equal((await settled(id)).status, 'cancelled');
+  assert.equal((await state()).revision, 2);
 });
 
 test('cancelar, un error de Claude y una respuesta inválida dejan el último borrador válido', async () => {

@@ -3268,13 +3268,13 @@ function oneOf<T extends string>(value: unknown, where: string, options: readonl
   return value as T;
 }
 
-const TOKEN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+export const TOKEN_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** Una familia tipográfica sin nada que pueda cerrar la regla CSS: letras, números, espacios, comas, comillas simples y guiones. */
 export const FONT_FAMILY = /^[\p{L}\p{N} ,'-]{1,120}$/u;
 /** Una versión de un recurso del perfil: solo hexadecimales, guiones y dígitos, nada que cierre un atributo HTML. */
 export const RESOURCE_REF = /^recurso:[\da-f][\da-f-]{0,63}-v\d{1,9}$/;
 /** El id de un campo: es su marcador `{{id}}`, así que solo lleva lo que lee ese marcador. */
-const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
+export const FIELD_ID = /^[a-z][a-z0-9_]{0,39}$/;
 /**
  * Los marcadores que llena la producción por su cuenta (`buildSlideHtml`, `buildCompositionHtml`): un campo propio
  * no puede llamarse así. Los de `SLIDE_FIELDS` sí, porque son esos mismos campos.
@@ -3318,13 +3318,13 @@ function fontIn(value: unknown, where: string): Value<string> {
   });
 }
 
-const MAX_COORDINATE = 20000;
-const FORMAT_SIZE = { min: 100, max: 4000 };
+export const MAX_COORDINATE = 20000;
+export const FORMAT_SIZE = { min: 100, max: 4000 };
 /** Cuántas capas admite un documento y cuántos grupos o contenedores caben uno dentro de otro. */
 const LAYER_LIMITS = { count: 500, depth: 8 };
 /** Cuánto admite un SVG: nodos, anidamiento y largo de un atributo o texto (un trazo largo cabe). */
 const SVG_LIMITS = { nodes: 5000, depth: 16, value: 100_000 };
-const SVG_TEXT_TAGS: readonly SvgTag[] = ['text', 'tspan', 'title', 'desc'];
+export const SVG_TEXT_TAGS: readonly SvgTag[] = ['text', 'tspan', 'title', 'desc'];
 /** Los colores de un SVG: hexadecimales, nombres, rgb/hsl o una referencia a un degradado del mismo SVG. */
 const SVG_PAINT = /^(?:#[\da-f]{3,8}|[a-z]+|(?:rgb|hsl)a?\([\d., %+-]+\)|url\(#[\w-]+\))$/i;
 const SVG_PAINT_ATTRIBUTES = ['fill', 'stroke', 'clip-path', 'stop-color'];
@@ -4052,6 +4052,14 @@ function applyStructure(document: TemplateDocument, operation: Record<string, un
   }
 }
 
+export class OperationError extends InputError {
+  readonly index: number;
+  constructor(index: number, cause: InputError) {
+    super(cause.message, cause.code);
+    this.index = index;
+  }
+}
+
 /**
  * Aplica las operaciones de una intervención, en orden, y devuelve el documento resultante ya validado. No
  * modifica `document`. Una operación mal formada o un resultado inválido lanzan `InputError` con el motivo.
@@ -4061,21 +4069,29 @@ function applyStructure(document: TemplateDocument, operation: Record<string, un
 export function applyOperations(document: TemplateDocument, operations: unknown): TemplateDocument {
   const steps = Array.isArray(operations) ? operations : invalidDocument('las operaciones deben ser una lista.');
   if (!steps.length) invalidDocument('la intervención no trae operaciones.');
-  let next: unknown = structuredClone(document);
-  for (const entry of steps) {
-    const operation = recordIn(entry, 'La operación');
-    if (operation.op === 'replace') {
-      next = structuredClone(operation.document);
-      continue;
+  let next = parseDocument(document);
+  for (const [index, entry] of steps.entries()) {
+    try {
+      const operation = recordIn(entry, 'La operación');
+      if (operation.op === 'replace') {
+        next = parseDocument(operation.document);
+      } else {
+        apply(next, operation);
+        // Los árboles nuevos aún no son capas fiables. Valida sus hijos antes de recorrerlos para ajustar grupos.
+        if (operation.op === 'create' || operation.op === 'slide-create' || operation.op === 'component-create') next = parseDocument(next);
+        normalize(next);
+        next = parseDocument(next);
+      }
+      if (index === steps.length - 1) {
+        normalize(next);
+        next = parseDocument(next);
+      }
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error;
+      throw new OperationError(index, error);
     }
-    const current = parseDocument(next);
-    apply(current, operation);
-    normalize(current);
-    next = current;
   }
-  const result = parseDocument(next);
-  normalize(result);
-  return parseDocument(result);
+  return next;
 }
 
 // ---- Compilación a HTML/CSS ----
