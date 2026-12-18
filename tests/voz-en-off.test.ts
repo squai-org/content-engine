@@ -62,6 +62,11 @@ test('motion con voz espera la voz en off; al subirla se normaliza, se transcrib
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion');
 
+  // El pasa-altos y los niveles de la voz salen de la mezcla del sistema de video del perfil, tal como estaba al aprobar.
+  const files = ctx.workspace.profile(SQUAI.id);
+  const sistema = files.read('bases', 'sistema-de-video.md') ?? '';
+  files.write('bases', 'sistema-de-video.md', sistema.replace(/^mezcla\.voz-hz:.*$/m, 'mezcla.voz-hz: 95'), 'archivos');
+
   // Con voz, aprobar deja la pieza esperando el audio: no se produce todavía.
   assert.equal((await approveWithMusic(ctx, motion.id)).status, 'esperando-material');
   assert.equal(await ctx.queue.work(), false);
@@ -72,9 +77,8 @@ test('motion con voz espera la voz en off; al subirla se normaliza, se transcrib
   assert.equal((await voice('voz.mp3', 'no es audio')).status, 400);
   assert.equal(ctx.store.getItem(motion.id)?.footage, '');
 
-  // El pasa-altos y los niveles de la voz salen de la mezcla del sistema de video del perfil.
-  const files = ctx.workspace.profile(SQUAI.id);
-  files.write('bases', 'sistema-de-video.md', (files.read('bases', 'sistema-de-video.md') ?? '').replace(/^mezcla\.voz-hz:.*$/m, 'mezcla.voz-hz: 95'), 'archivos');
+  // Un cambio del perfil después de aprobar no llega a la producción pendiente: sigue la mezcla aprobada.
+  files.write('bases', 'sistema-de-video.md', sistema.replace(/^mezcla\.voz-hz:.*$/m, 'mezcla.voz-hz: 120'), 'archivos');
   const uploaded = await voice('voz.mp3', MP3);
   assert.equal(uploaded.status, 200);
   assert.equal(((await uploaded.json()) as ItemView).status, 'produciendo');

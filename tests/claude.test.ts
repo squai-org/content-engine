@@ -243,3 +243,9 @@ test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly
   );
   assert.deepEqual(used.map((usage) => usage.cost_usd), [0.04]);
 });
+
+test('argumentos de claude: la sesión no se guarda en disco, ningún agente la reanuda', () => {
+  const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'] }, 3);
+  assert.ok(args.includes('--no-session-persistence'));
+  assert.ok(!args.includes('--resume') && !args.includes('--continue'));
+});

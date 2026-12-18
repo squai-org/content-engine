@@ -24,7 +24,10 @@ export async function capture(ctx: Context, item: Item, job: CompositionJob, num
   return { sketch: { id, scenes, approved: false, notes: [] }, job, faces: result.faces ?? [] };
 }
 
-const folder = (ctx: Context, item: Item) => join(ctx.config.dataDir, 'bocetos', item.id);
+const folder = (ctx: Pick<Context, 'config'>, item: Pick<Item, 'id'>) => join(ctx.config.dataDir, 'bocetos', item.id);
+
+/** Borra las hojas de escenas que quedaron de la pieza. */
+export const discard = (ctx: Pick<Context, 'config'>, item: Pick<Item, 'id'>) => rmSync(folder(ctx, item), { recursive: true, force: true });
 
 /** La plantilla, los recursos, los tiempos y la mezcla quedan congelados fuera de /media. */
 export async function present(ctx: Context, item: Item, { sketch, job }: Sheet, version: Omit<lifecycle.Version, 'render'>): Promise<Item> {
@@ -58,6 +61,7 @@ export async function resume(ctx: Context, item: Item, signal?: AbortSignal): Pr
   const { job, version } = frozen(ctx, item);
   const updated = await lifecycle.recordVersion(ctx, item, {
     ...version,
+    replay: { compose: job },
     render: async files => {
       const result = await ctx.compose({ ...job, signal, path: files.path(files.video) });
       if ('errors' in result) throw new CompositionErrors(result.errors);

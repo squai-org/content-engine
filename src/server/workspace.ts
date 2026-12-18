@@ -26,6 +26,7 @@ import {
   type FileVersion,
   type Format,
   InputError,
+  type Insumos,
   type MissingTemplate,
   needLabel,
   type ProfileIdentity,
@@ -49,7 +50,7 @@ import { readValues, valueBlockProblems } from './valores.ts';
 import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
 import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
 import type { CatalogSource } from './catalogo.ts';
-import { resourceLibrary } from './resources.ts';
+import { frozenLibrary, resourceLibrary } from './resources.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
@@ -241,6 +242,19 @@ export function serviceSheetName(service: string): string | null {
 }
 
 export type Named = { name: string; text: string };
+
+/** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
+const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes'];
+/** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
+const DRAWING = /^(?:icono|personaje)-/;
+
+/** Unos insumos aprobados y de dónde salen sus contenidos: lo que una pieza lee en lugar del perfil actual. */
+export type Congelado = {
+  insumos: Insumos;
+  blob: (hash: string) => Buffer<ArrayBuffer> | null;
+  /** Un archivo común del workspace (relativo a su raíz) en la copia de la pieza, copiado la primera vez que lo usa. */
+  shared: (rel: string) => string | null;
+};
 
 export function isKind(value: string): value is Kind {
   return KINDS.includes(value as Kind);
@@ -580,6 +594,33 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   }
 
   /**
+   * Los archivos del perfil tal como quedaron en unos insumos: solo lectura, sin historial. Lo que no está en ellos (o
+   * cuyo contenido falta en el almacén) no existe.
+   */
+  function frozenFiles({ insumos, blob }: Congelado): ReturnType<typeof files> {
+    const frozen = (): never => {
+      throw new InputError('Los insumos aprobados de una pieza no se editan.', 409);
+    };
+    return {
+      profileSkill: (name) => insumos.profile_skills.includes(name),
+      list: (kind) =>
+        Object.keys(insumos.files)
+          .filter((key) => key.startsWith(`${kind}/`))
+          .map((key) => key.slice(kind.length + 1))
+          .sort(),
+      read(kind, name) {
+        const hash = insumos.files[`${kind}/${name}`];
+        return hash ? (blob(hash)?.toString('utf8') ?? null) : null;
+      },
+      write: frozen,
+      versions: () => [],
+      version: () => null,
+      restore: frozen,
+      remove: frozen,
+    };
+  }
+
+  /**
    * Crea la carpeta de un perfil con sus archivos mínimos. Con `copyFrom`, antes copia de ese perfil
    * su configuración visual (COPIED): copias independientes, cada una con historial propio que
    * empieza en la versión del original de la que salió.
@@ -611,12 +652,15 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   /**
    * Todo lo de un perfil: sus archivos, sus templates, sus fichas de servicio y lo que el manifiesto
    * le da a cada agente, con los nombres de base resueltos en su carpeta. El manifiesto, los agentes y
-   * las skills genéricas son compartidos.
+   * las skills genéricas son compartidos. Con `frozen`, lo mismo leído de los insumos aprobados de una pieza.
    */
-  function profile(id: string) {
-    const { profileSkill, ...own } = files(id);
+  function profile(id: string, frozen?: Congelado) {
+    const { profileSkill, ...own } = frozen ? frozenFiles(frozen) : files(id);
     const { list, read } = own;
-    const resources = resourceLibrary(join(root, profileDir(id), 'recursos'));
+    const resources = frozen ? frozenLibrary(frozen.insumos.resources, frozen.blob) : resourceLibrary(join(root, profileDir(id), 'recursos'));
+
+    /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
+    const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
 
     function people() {
       const text = read('bases', BRAND_CHARACTERS_FILE);
@@ -699,6 +743,18 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       templatesFor,
       missingTemplates,
       writeResearchIndex,
+
+      /** Guarda con `put` lo que lee la producción del perfil y devuelve sus huellas por `tipo/nombre`. */
+      snapshot(put: (content: string) => string): Pick<Insumos, 'files' | 'profile_skills'> {
+        const files: Record<string, string> = {};
+        for (const kind of PRODUCTION_KINDS) {
+          for (const name of list(kind)) {
+            const text = kind === 'skills' && DRAWING.test(name) ? null : read(kind, name);
+            if (text !== null) files[`${kind}/${name}`] = put(text);
+          }
+        }
+        return { files, profile_skills: list('skills').filter(profileSkill) };
+      },
 
       /** Los valores del bloque de valores de un documento del perfil, como `sistema-de-video.md`. */
       values(schema: ValueSchema): Values {
@@ -785,9 +841,9 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         }
         if (path.startsWith('peeps/')) {
           const person = people().find(row => path === 'peeps/' + row.id + '.svg');
-          if (person) return Buffer.from(brandSvg(person, file => readFileSync(join(root, 'assets', file), 'utf8')));
+          if (person) return Buffer.from(brandSvg(person, file => readFileSync(common(`assets/${file}`) ?? join(root, 'assets', file), 'utf8')));
         }
-        const file = join(root, VIDEO_ASSETS, path);
+        const file = common(`${VIDEO_ASSETS}/${path}`) ?? join(root, VIDEO_ASSETS, path);
         return existsSync(file) ? readFileSync(file) : null;
       },
 

@@ -101,7 +101,8 @@ test('la story de video sigue el flujo del reel grabado: guion, música, espera 
   assert.deepEqual(job.data.plan?.elements[0].box, { x: 160, y: 300, w: 760, h: 240 });
   const track = ctx.store.getMusic(producida.music_id as string)!;
   assert.ok(job.mix?.music?.endsWith(join(...track.file.split('/'))), 'la música elegida');
-  assert.deepEqual(job.mix?.effects, [{ path: join(ctx.workspace.root, 'sonidos/efectos/pop.wav'), at: 0.5 }]);
+  // El efecto es la copia de la pieza en sus insumos: la biblioteca no se toca.
+  assert.deepEqual(job.mix?.effects, [{ path: join(ctx.config.dataDir, 'insumos', story.id, 'compartidos', 'sonidos/efectos/pop.wav'), at: 0.5 }]);
   assert.ok(!events(ctx, story.id).some((event) => event.startsWith('error')));
 
   // Se publica en Instagram como story de video, con el MP4 de la salida estándar.

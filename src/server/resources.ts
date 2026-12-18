@@ -1,12 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { InputError, PHOTO_MAX_BYTES, RESOURCE_KINDS, resourceKey, type ResourcePack, type VisualResource } from './domain.ts';
+import { InputError, type Insumos, PHOTO_MAX_BYTES, RESOURCE_KINDS, resourceKey, type ResourcePack, type VisualResource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { withBrowser } from './render.ts';
 
 type Upload = Omit<VisualResource, 'id' | 'version'> & { bytes: Buffer };
 type Entry = VisualResource & { retired?: boolean };
+type Read = (key: string) => { resource: Entry; bytes: Buffer<ArrayBuffer> };
+
+export type ResourceLibrary = {
+  read: Read;
+  list(): VisualResource[];
+  save(uploads: Upload[], id?: string): VisualResource[];
+  retire(id: string): void;
+  embed(html: string): string;
+};
 
 /** Se ejecuta en una página vacía y sin red. Nunca montar el documento recibido en la página. */
 function staticSvg(source: string): string | null {
@@ -91,7 +100,7 @@ export async function validateResources(form: FormData, chromiumPath: string | u
 }
 
 /** El índice publica un lote de una vez. Los archivos inmutables sobreviven a la rotación del historial de edición. */
-export function resourceLibrary(folder: string) {
+export function resourceLibrary(folder: string): ResourceLibrary {
   const index = join(folder, 'indice.json');
   const entries = (): Entry[] => existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) : [];
   function publish(rows: Entry[]) {
@@ -146,11 +155,42 @@ export function resourceLibrary(folder: string) {
       active(rows, id).retired = true;
       publish(rows);
     },
-    embed(html: string): string {
-      return html.replace(/recurso:([\da-f-]+-v\d+)/g, (_, key: string) => {
-        const { resource, bytes } = read(key);
-        return `data:${resource.mime};base64,${bytes.toString('base64')}`;
-      });
-    },
+    embed: embedWith(read),
+  };
+}
+
+/** Las referencias `recurso:<id>-v<n>` de un texto, sin repetir. */
+export function resourceRefs(text: string): string[] {
+  return [...new Set([...text.matchAll(/recurso:([\da-f-]+-v\d+)/g)].map((match) => match[1]))];
+}
+
+function embedWith(read: Read) {
+  return (html: string): string =>
+    html.replace(/recurso:([\da-f-]+-v\d+)/g, (_, key: string) => {
+      const { resource, bytes } = read(key);
+      return `data:${resource.mime};base64,${bytes.toString('base64')}`;
+    });
+}
+
+/**
+ * La biblioteca tal como quedó en unos insumos: solo resuelve sus propias versiones, con los bytes del almacén. Una
+ * versión que falta no se cambia por otra: se rechaza como en la biblioteca viva.
+ */
+export function frozenLibrary(entries: Insumos['resources'], blob: (hash: string) => Buffer<ArrayBuffer> | null): ResourceLibrary {
+  const read: Read = (key) => {
+    const entry = entries[key];
+    const bytes = entry && blob(entry.sha256);
+    if (!entry || !bytes) throw new InputError(`Falta el recurso recurso:${key} en los insumos aprobados.`, 404);
+    return { resource: entry.resource, bytes };
+  };
+  const frozen = () => {
+    throw new InputError('Los insumos aprobados de una pieza no se editan.', 409);
+  };
+  return {
+    read,
+    list: () => Object.values(entries).filter((entry) => entry.listed).map((entry) => entry.resource),
+    save: frozen,
+    retire: frozen,
+    embed: embedWith(read),
   };
 }

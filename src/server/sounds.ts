@@ -3,6 +3,7 @@
  * workspace (llegan por actualización y se versionan); los temas de música, en medios con sus etiquetas
  * en la base.
  */
+import { archivoComun, perfilDePieza, type PiezaContext } from './insumos.ts';
 import { basename, extname, join } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Context } from './context.ts';
@@ -31,8 +32,8 @@ export function effectFiles({ workspace }: Pick<Context, 'workspace'>) {
 }
 
 /** El pasa-altos y los niveles de la voz: los de la mezcla del sistema de video del perfil de la pieza. */
-export function voiceLevels(ctx: Pick<Context, 'workspace'>, item: Item): VoiceLevels {
-  const values = ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO);
+export function voiceLevels(ctx: PiezaContext, item: Item): VoiceLevels {
+  const values = perfilDePieza(ctx, item).values(SISTEMA_DE_VIDEO);
   return { highpass: values.number('mezcla.voz-hz'), lufs: values.number('mezcla.lufs'), peakDb: values.number('mezcla.pico-db') };
 }
 
@@ -66,7 +67,8 @@ export function audioMix(ctx: SoundsContext, item: Item, elements: { from: numbe
       if (!sfx) return [];
       const file = files.get(String(sfx));
       if (!file) throw new Error(`No existe el efecto ${sfx} en la biblioteca de sonidos.`);
-      return [{ path: join(ctx.workspace.root, EFFECTS_DIR, file), at: from }];
+      // Con insumos, el efecto es la copia de la pieza: un cambio en la biblioteca no la altera.
+      return [{ path: archivoComun(ctx, item, `${EFFECTS_DIR}/${file}`), at: from }];
     }),
     effectDb: sound ? values.number('mezcla.efectos-db') : 0,
     ...voiceLevels(ctx, item),

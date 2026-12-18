@@ -193,6 +193,8 @@ export function claudeArgs(
     '--verbose',
     '--json-schema',
     JSON.stringify(schema),
+    // Cada ejecución arma su prompt completo y nunca reanuda una sesión: sin guardarla, no se juntan transcripts en disco.
+    '--no-session-persistence',
     '--max-budget-usd',
     String(maxBudgetUsd),
     ...(model ? ['--model', model] : []),

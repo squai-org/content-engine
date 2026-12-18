@@ -490,6 +490,16 @@ export function ItemModal({
               Cifras sin respaldo en la ficha del servicio ni en las bases: {figures}. Verifícalas antes de aprobar.
             </p>
           )}
+          {item?.cleaned_at && (
+            <p className="banner working">
+              Terminada: el {item.cleaned_at.slice(0, 10)} se borraron sus insumos y archivos intermedios. Queda el archivo publicado; sus versiones ya no se reproducen.
+            </p>
+          )}
+          {item?.perfil_actual && (
+            <p className="banner working">
+              Aprobada antes de conservar sus insumos: se produce y se ajusta con el perfil actual, y sus versiones no se reproducen igual.
+            </p>
+          )}
           {item?.missing_template && (
             <p className="banner working">
               Formato sin plantilla: la pieza no se produce hasta que haya una plantilla para este formato.

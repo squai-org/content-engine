@@ -248,9 +248,69 @@ export type Item = {
   keep_visible: string;
   /** Las excepciones de esta pieza a las preferencias de skills del perfil: no cambian otras piezas. */
   skill_overrides: SkillPreferences;
+  /**
+   * La huella de los insumos con que se aprobó la pieza: producir, revisar y reproducir leen de ellos y no del perfil
+   * actual. Null antes de aprobar y en las piezas aprobadas antes de conservarlos, que leen el perfil actual.
+   */
+  insumos: string | null;
+  /**
+   * Cuándo terminó la vida de la pieza: publicada en todos sus canales. Pasado `FIN_DE_VIDA_MS` se borran sus insumos y
+   * todo lo que generó salvo el archivo que usan sus publicaciones. Null mientras sigue viva.
+   */
+  finished_at: string | null;
+  /** Cuándo se borraron sus insumos y archivos intermedios: desde entonces sus versiones no se reproducen. */
+  cleaned_at: string | null;
   created_at: string;
   updated_at: string;
 };
+
+/** Lo que espera una pieza terminada antes de borrar sus insumos y archivos intermedios: reintentos y restauraciones. */
+export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * Un recurso del perfil tal como quedó en los insumos: su versión, la huella de sus bytes y si estaba en la biblioteca
+ * (`listed`) o solo lo nombraba una plantilla.
+ */
+export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
+
+/**
+ * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
+ * huella SHA-256 en la carpeta de insumos de la pieza, que no rota con el historial de edición. Su huella es la de este documento, así
+ * que el mismo contenido da siempre los mismos insumos. Cada uno es de un solo perfil: no resuelve recursos ajenos.
+ */
+export type Insumos = {
+  profile: string;
+  /** Cada archivo que lee la producción, por `tipo/nombre` (`templates/tokens.css`, `bases/sistema-de-video.md`). */
+  files: Record<string, string>;
+  /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
+  profile_skills: string[];
+  /** El documento de la versión activa de cada plantilla visual, por el nombre de su HTML. */
+  visual: Record<string, string>;
+  /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
+  resources: Record<string, InsumoRecurso>;
+  /** La declaración de cada adaptador de render del motor, por id. */
+  adapters: Record<string, string>;
+};
+
+/** Una versión de la pieza con su plan final y los insumos con que se produjo: lo que se reproduce sin Claude. */
+export type ItemVersion = {
+  iteration: number;
+  spec: Spec;
+  insumos: string | null;
+  music_id: string | null;
+  /**
+   * La huella de lo que vuelve a dibujar la versión sin Claude cuando su plan solo no alcanza: la composición final del
+   * reel grabado o la foto de fondo de la story, con sus archivos copiados en los insumos de la pieza.
+   */
+  replay: string | null;
+  created_at: string;
+};
+
+/**
+ * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
+ * o la foto de fondo de la story (el texto, su caja y su tono van en el plan).
+ */
+export type Reproduccion = { compose?: unknown; frames?: number; backdrop?: string };
 
 /** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
 export const STORY_MATERIALS = ['foto', 'video'] as const;
@@ -444,7 +504,10 @@ export type Job = Usage & {
   action: Action;
   agent: string;
   item_id: string | null;
-  /** En una regeneración, la parte que el revisor regenera; null en cualquier otra ejecución. */
+  /**
+   * En una regeneración (`revise`), la parte que el revisor regenera; en una producción, la versión guardada que se
+   * reproduce; null en cualquier otra ejecución.
+   */
   target: RegenerationTarget | null;
   status: JobStatus;
   attempts: number;
@@ -497,6 +560,13 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /**
+   * Las versiones guardadas con su plan y sus insumos, de la primera a la última: las que se reproducen sin Claude. Una
+   * pieza aprobada antes de conservar sus insumos no tiene; produce y ajusta con el perfil actual (`perfil_actual`).
+   */
+  versions: Pick<ItemVersion, 'iteration' | 'created_at'>[];
+  /** Aprobada sin insumos conservados: la producción lee el perfil actual y sus versiones no se reproducen igual. */
+  perfil_actual: boolean;
   /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
   duration_range: Range | null;
   /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
