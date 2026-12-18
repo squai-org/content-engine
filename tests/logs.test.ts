@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { squaiInstagram } from '../src/server/channels.ts';
@@ -278,4 +280,27 @@ test('al dispararse una automatización queda un info con la automatización y l
   assert.equal(weekly?.event, 'automatizacion.disparada');
   assert.equal(weekly?.item_id, null);
   assert.ok(weekly?.job_id);
+});
+
+test('el arranque vacía lo que quedó en cache de un render cortado y no toca nada más', () => {
+  const { ctx } = setup(async () => proposal);
+  const cache = join(ctx.config.dataDir, 'cache');
+  const left = join(cache, 'ubicacion', 'a1b2', 'frame.jpg');
+  mkdirSync(dirname(left), { recursive: true });
+  writeFileSync(left, 'x');
+  writeFileSync(join(cache, 'mezcla-suelta.wav'), 'x');
+  mkdirSync(join(cache, 'camara'), { recursive: true });
+  const media = join(ctx.config.dataDir, 'media', 'pieza', 'v1.jpg');
+  mkdirSync(dirname(media), { recursive: true });
+  writeFileSync(media, 'final');
+  const base = ctx.workspace.profile('squai').read('templates', 'tokens.css');
+  const stop = startPipeline(ctx);
+  stop();
+  assert.deepEqual(readdirSync(cache).sort(), ['camara', 'ubicacion'], 'quedan las carpetas por tipo');
+  assert.deepEqual(readdirSync(join(cache, 'ubicacion')), []);
+  assert.equal(readFileSync(media, 'utf8'), 'final', 'fuera de cache no se borra nada');
+  assert.equal(ctx.workspace.profile('squai').read('templates', 'tokens.css'), base);
+  // Sin cache, arrancar no falla.
+  rmSync(cache, { recursive: true });
+  startPipeline(ctx)();
 });
