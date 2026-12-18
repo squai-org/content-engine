@@ -98,6 +98,7 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     profile_id: SQUAI.id,
     status: revising ? 'ajustes' : 'produciendo',
     approved_at: null,
+    insumos: null,
     music_id: null,
     music_options: [],
     skill_overrides: {},

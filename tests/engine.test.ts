@@ -2562,7 +2562,7 @@ test('mezcla del reel recibe el tema elegido y el efecto en segundos del corte',
   assert.equal(mix.bed?.bedDb, -16.5);
 });
 
-test('anotación música cambia solo el tema y reutiliza la imagen de la versión', async () => {
+test('anotación música cambia solo el tema y reutiliza la imagen de la versión, con la mezcla de los insumos aprobados', async () => {
   const { ctx, app, headers, item, prompts, compositions } = await recordedReel(() => placed);
   const before = ctx.store.getItem(item.id)!;
   const count = prompts.length;
@@ -2584,7 +2584,8 @@ test('anotación música cambia solo el tema y reutiliza la imagen de la versió
   assert.deepEqual(after.spec, before.spec);
   assert.deepEqual(after.annotations, []);
   assert.equal(prompts.length, count);
-  assert.equal(compositions[1].mix?.lufs, -20);
+  // El volumen del perfil cambió después de aprobar: el ajuste sigue con el aprobado.
+  assert.equal(compositions[1].mix?.lufs, -14);
   assert.match(eventsOf(ctx, item.id, 'ajustes').join(' '), /Música: Otro/);
   assert.equal(compositions[1].picture, compositions[0].path);
   assert.notEqual(compositions[1].path, compositions[0].path);

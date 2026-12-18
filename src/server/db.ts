@@ -10,6 +10,7 @@ import {
   type Hook,
   type Item,
   type ItemEvent,
+  type ItemVersion,
   type MusicTrack,
   type MusicTags,
   type Job,
@@ -318,6 +319,15 @@ CREATE TABLE IF NOT EXISTS brand_turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS brand_turns_chat ON brand_turns (chat_id);
+CREATE TABLE IF NOT EXISTS item_versions (
+  item_id TEXT NOT NULL,
+  iteration INTEGER NOT NULL,
+  spec TEXT NOT NULL,
+  insumos TEXT,
+  music_id TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (item_id, iteration)
+);
 `;
 
 /** Marca de que los aprendizajes de la base de antes ya se importaron. */
@@ -388,6 +398,7 @@ const ITEM_COLUMNS = [
   'music_id',
   'music_options',
   'skill_overrides',
+  'insumos',
 ] as const;
 
 export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
@@ -548,6 +559,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'voiceover', 'INTEGER NOT NULL DEFAULT 0');
   // Las excepciones de skills de la pieza: las piezas de antes heredan todo de su perfil.
   addColumn(db, 'items', 'skill_overrides', "TEXT NOT NULL DEFAULT '{}'");
+  // Los insumos aprobados de la pieza: las piezas de antes no los tienen y siguen leyendo el perfil actual.
+  addColumn(db, 'items', 'insumos', 'TEXT');
   // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
   addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
@@ -870,6 +883,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     deleteItem(id: string): void {
       db.prepare('DELETE FROM items WHERE id = ?').run(id);
+      db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
@@ -914,6 +928,24 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
          WHERE item_id = ? AND profile_id = ? AND network = ?`,
       ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
       return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
+    },
+
+    /** Guarda el plan final de una versión con los insumos con que se produjo; la misma versión dos veces no se duplica. */
+    addItemVersion(itemId: string, version: Omit<ItemVersion, 'created_at'>): void {
+      db.prepare('INSERT OR REPLACE INTO item_versions (item_id, iteration, spec, insumos, music_id, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        itemId,
+        version.iteration,
+        JSON.stringify(version.spec),
+        version.insumos,
+        version.music_id,
+        now(),
+      );
+    },
+
+    /** Las versiones guardadas de la pieza, de la primera a la última. */
+    listItemVersions(itemId: string): ItemVersion[] {
+      return (db.prepare('SELECT iteration, spec, insumos, music_id, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
+        .map((row) => ({ ...(row as unknown as ItemVersion), spec: JSON.parse(row.spec as string) as Spec }));
     },
 
     listEvents(itemId: string): ItemEvent[] {

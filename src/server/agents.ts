@@ -163,7 +163,8 @@ import { guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
-import { activeDocument, designsBrief } from './visual-templates.ts';
+import { designsBrief } from './visual-templates.ts';
+import { adaptadoresCambiados, ausentes, documentoVisual, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -327,23 +328,23 @@ const reelRevisionSchema = (rules: GuionRules) => ({
 const animatesGuion = (item: Item) => item.format === 'motion' || (recordsVideo(item) && !hasRecordedVideo(item));
 
 /** Las reglas del guion de la pieza, con la duración de su formato: las del sistema de video de su perfil dueño. */
-function guionRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): GuionRules {
+function guionRulesOf(ctx: PiezaContext, item: Item): GuionRules {
   return withTargetSeconds(guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO), durationKey(item) ?? undefined), item.target_seconds);
 }
 
 /** Las reglas de copy y láminas de la pieza: las del sistema de diseño de su perfil dueño. */
-function designRulesOf(ctx: Pick<Context, 'workspace'>, item: Item): DesignRules {
+function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
   return designRules(owner(ctx, item).values(SISTEMA_DE_DISENO));
 }
 
 /** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
-function designBriefOf(ctx: Pick<Context, 'workspace'>, item: Item): string {
+function designBriefOf(ctx: PiezaContext, item: Item): string {
   const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
   return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
 }
 
 /** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
-function proposalSchema(ctx: Pick<Context, 'workspace'>, item: Item, revising = false): object {
+function proposalSchema(ctx: PiezaContext, item: Item, revising = false): object {
   if (animatesGuion(item)) return revising ? reelRevisionSchema(guionRulesOf(ctx, item)) : reelSchema(guionRulesOf(ctx, item));
   return revising ? REVISION_SCHEMA : PROPOSAL_SCHEMA;
 }
@@ -564,17 +565,15 @@ function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFile
 }
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
-function recentCtaWords(ctx: Pick<Context, 'store' | 'workspace'>, item: Item): string[] {
+function recentCtaWords(ctx: Pick<Context, 'store' | 'workspace' | 'config'>, item: Item): string[] {
   return ctx.store.recentCtaWords(item.id, designRulesOf(ctx, item).ctaWordWindow);
 }
 
-/** Lo de un perfil en el workspace: sus bases, fichas de servicio, templates y lo que el manifiesto le da a cada agente. */
-type ProfileFiles = ReturnType<Workspace['profile']>;
-
-/** El perfil dueño de la pieza: su estrategia, sus bases, sus fichas de servicio y sus templates rigen la pieza. */
-function owner(ctx: Pick<Context, 'workspace'>, item: Item): ProfileFiles {
-  return ctx.workspace.profile(item.profile_id);
-}
+/**
+ * El perfil dueño de la pieza: su estrategia, sus bases, sus fichas de servicio y sus templates rigen la pieza. Aprobada,
+ * los de sus insumos.
+ */
+const owner = perfilDePieza;
 
 /** Los canales activos de la pieza con su copy actual; sin publicaciones (el set de regresión), el Instagram del dueño. */
 function channelsOf(ctx: PromptContext, item: Item): ChannelCopy[] {
@@ -604,7 +603,8 @@ function channelsBrief(ctx: PromptContext, item: Item): string {
   const channels = channelsOf(ctx, item);
   const blocks = channels.map(({ channel, first_comment }) => {
     const [profile] = channel.split('/');
-    const sheet = ctx.workspace.profile(profile).read('bases', 'ficha.md');
+    // La ficha del perfil dueño es de los insumos de la pieza; la de otro perfil, la suya actual: nunca se mezclan.
+    const sheet = (profile === item.profile_id ? owner(ctx, item) : ctx.workspace.profile(profile)).read('bases', 'ficha.md');
     return [
       `<canal id="${channel}">`,
       sheet?.trim() ? `<base nombre="${profileDir(profile)}/ficha.md">\n${sheet.trim()}\n</base>` : '',
@@ -613,7 +613,7 @@ function channelsBrief(ctx: PromptContext, item: Item): string {
     ].filter(Boolean).join('\n');
   });
   const networks = [...new Set(channels.map(({ channel }) => channel.split('/')[1]))].map((network) => {
-    const rules = ctx.workspace.read('redes', `${network}.md`);
+    const rules = owner(ctx, item).read('redes', `${network}.md`);
     return rules?.trim() ? `<red nombre="redes/${network}.md">\n${rules.trim()}\n</red>` : '';
   });
   return [
@@ -671,12 +671,7 @@ function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed, what
 }
 
 /** El documento activo de la plantilla visual `template` del perfil dueño, si lo es y deja elegir diseños. */
-function visualDocument(ctx: PromptContext, item: Item, template: string): TemplateDocument | null {
-  const { store } = ctx;
-  if (!store?.getVisualTemplate || !store.getVisualVersion) return null;
-  const html = owner(ctx, item).read('templates', template);
-  return html === null ? null : activeDocument({ getVisualTemplate: store.getVisualTemplate, getVisualVersion: store.getVisualVersion }, item.profile_id, template, html);
-}
+const visualDocument = documentoVisual;
 
 /**
  * Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. Es el contrato de
@@ -2835,9 +2830,21 @@ function approvedEdit(ctx: PromptContext, item: Item, spec: Spec & { edit: EditP
   return { ...spec.edit, copies: channelsOf(ctx, item), rules: spec.rules ?? [], cta_word: item.cta_word, template: spec.template, script: spec.script };
 }
 
+/**
+ * Avisa lo que falta de los insumos aprobados de la pieza y los adaptadores de render que cambiaron desde que se
+ * fijaron: lo que falta no se sustituye por lo actual del perfil.
+ */
+function warnInsumos(ctx: Context, item: Item): void {
+  const missing = ausentes(ctx, item);
+  if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual.`);
+  const changed = adaptadoresCambiados(ctx, item);
+  if (changed.length) ctx.store.addEvent(item.id, 'aviso', `Cambiaron desde la aprobación los adaptadores de render: ${changed.join(', ')}.`);
+}
+
 async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
   let item = requireItem(ctx, job);
+  if (item.status === 'produciendo') warnInsumos(ctx, item);
   if (item.status === 'preproduccion') {
     item = await preproduce(run, item);
     if (item.status === 'preproduccion') return log(run, 'step', 'Preproducción lista', 'Espera la aprobación de la persona.');
@@ -2944,6 +2951,7 @@ async function revise(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
   if (item.status !== 'ajustes') return;
+  warnInsumos(ctx, item);
   if (job.target !== null) return regenerate(run, item, job.target);
   let proposed: ProposedLearning;
   if (hasRecordedVideo(item)) {

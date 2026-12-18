@@ -4,6 +4,7 @@
 // que no se ejecuta dice por qué y frena la aprobación. Al aprobar, la selección queda en el plan con la versión,
 // los parámetros y las instrucciones de cada opción: un cambio del catálogo no altera lo aprobado.
 
+import { perfilDePieza, type PiezaContext } from './insumos.ts';
 import { catalog, choiceProblems } from './catalogo.ts';
 import type { Context } from './context.ts';
 import { effectFiles } from './sounds.ts';
@@ -163,7 +164,7 @@ export function validProposals(answer: unknown, menu: Partial<Record<SkillCatego
 /** Las opciones del catálogo como el motor las ejecuta ahora. */
 export const catalogOptions = (ctx: Pick<Context, 'catalog' | 'capabilities'>): CatalogOption[] => catalog(ctx.catalog, ctx.capabilities);
 
-type SelectionContext = Pick<Context, 'store' | 'catalog' | 'capabilities' | 'workspace'>;
+type SelectionContext = Pick<Context, 'store' | 'catalog' | 'capabilities' | 'workspace' | 'config'>;
 
 const LOCKUP = /<template\b[^>]*\bid="lockup"[^>]*>(?:(?!<\/template>)[\s\S])*?<svg\b/i;
 
@@ -176,7 +177,7 @@ function hasResource(ctx: SelectionContext, item: Item, resource: SkillResource)
   if (resource === 'musica') return ctx.store.listMusic().length > 0;
   if (resource === 'efectos') return effectFiles(ctx).size > 0;
   try {
-    const profile = ctx.workspace.profile(item.profile_id);
+    const profile = perfilDePieza(ctx, item);
     const template = profile.pickTemplate(item.spec?.template ?? '', { format: 'reel', footage: true });
     return LOCKUP.test(profile.read('templates', template.name) ?? '');
   } catch {
@@ -346,7 +347,7 @@ export function selectionOf(choices: readonly SkillChoice[] | null, profile: Val
 export const selectionCaptions = ({ captions, values }: VideoSelection): CaptionRules | null =>
   captions ? captionRules(values, captions) : null;
 
-type PieceContext = Pick<Context, 'workspace'> & Partial<Pick<Context, 'catalog' | 'capabilities'>> & { store?: object };
+type PieceContext = PiezaContext & Partial<Pick<Context, 'catalog' | 'capabilities'>> & { store?: object };
 
 /**
  * Las skills con que se trabaja la pieza: las aprobadas si ya se aprobó; si no, como quedarían al aprobar. Una pieza
@@ -361,7 +362,7 @@ export function pieceChoices(ctx: PieceContext, item: Item): SkillChoice[] | nul
 /** La selección con que el motor trabaja la pieza, sobre el sistema de video de su perfil. */
 export function pieceSelection(ctx: PieceContext, item: Item): VideoSelection {
   const choices = pieceChoices(ctx, item);
-  const selection = selectionOf(choices, ctx.workspace.profile(item.profile_id).values(SISTEMA_DE_VIDEO));
+  const selection = selectionOf(choices, perfilDePieza(ctx, item).values(SISTEMA_DE_VIDEO));
   // Sin selección el motion sigue como antes de los estilos de subtítulos: sin ellos.
   return choices || item.format !== 'motion' ? selection : { ...selection, captions: null };
 }

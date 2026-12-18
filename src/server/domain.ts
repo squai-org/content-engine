@@ -248,8 +248,47 @@ export type Item = {
   keep_visible: string;
   /** Las excepciones de esta pieza a las preferencias de skills del perfil: no cambian otras piezas. */
   skill_overrides: SkillPreferences;
+  /**
+   * La huella de los insumos con que se aprobó la pieza: producir, revisar y reproducir leen de ellos y no del perfil
+   * actual. Null antes de aprobar y en las piezas aprobadas antes de conservarlos, que leen el perfil actual.
+   */
+  insumos: string | null;
   created_at: string;
   updated_at: string;
+};
+
+/**
+ * Un recurso del perfil tal como quedó en los insumos: su versión, la huella de sus bytes y si estaba en la biblioteca
+ * (`listed`) o solo lo nombraba una plantilla.
+ */
+export type InsumoRecurso = { resource: VisualResource; sha256: string; listed: boolean };
+
+/**
+ * Los insumos de producción de una pieza aprobada (ADR 0004): lo que lee la producción del perfil dueño, fijado por
+ * huella SHA-256 en un almacén aparte que no rota con el historial de edición. Su huella es la de este documento, así
+ * que el mismo contenido da siempre los mismos insumos. Cada uno es de un solo perfil: no resuelve recursos ajenos.
+ */
+export type Insumos = {
+  profile: string;
+  /** Cada archivo que lee la producción, por `tipo/nombre` (`templates/tokens.css`, `bases/sistema-de-video.md`). */
+  files: Record<string, string>;
+  /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
+  profile_skills: string[];
+  /** El documento de la versión activa de cada plantilla visual, por el nombre de su HTML. */
+  visual: Record<string, string>;
+  /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
+  resources: Record<string, InsumoRecurso>;
+  /** La declaración de cada adaptador de render del motor, por id. */
+  adapters: Record<string, string>;
+};
+
+/** Una versión de la pieza con su plan final y los insumos con que se produjo: lo que se reproduce sin Claude. */
+export type ItemVersion = {
+  iteration: number;
+  spec: Spec;
+  insumos: string | null;
+  music_id: string | null;
+  created_at: string;
 };
 
 /** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
