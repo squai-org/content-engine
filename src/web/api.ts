@@ -5,6 +5,7 @@ export type {
   VisualResource,
   Allowed,
   CatalogOption,
+  CarouselSource,
   AppView,
   Annotation,
   AnnotationTarget,

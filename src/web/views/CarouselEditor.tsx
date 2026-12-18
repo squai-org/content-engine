@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CarouselSource } from '../../server/carousel-source.ts';
-import { api, inProfile } from '../api.ts';
+import { api, inProfile, type CarouselSource } from '../api.ts';
 import { editLayer, layerSetting, mapCarousel, type CarouselLayer } from '../carousel-map.ts';
 import { Icon, Segmented } from '../ui.tsx';
 import { History } from './History.tsx';

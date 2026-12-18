@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import type { CarouselSource } from '../src/server/carousel-source.ts';
+import type { CarouselSource } from '../src/server/domain.ts';
 import { login, setup } from './support.ts';
 
 async function editor() {

@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { InputError } from './domain.ts';
+import { InputError, type CarouselSource } from './domain.ts';
 import { templateMeta } from './workspace.ts';
 
 type Ctx = Pick<Context, 'workspace' | 'store'>;
 const hash = (html: string) => createHash('sha256').update(html).digest('hex');
 
 /** El archivo publicado sigue siendo la fuente del productor. Abrirlo no crea ni modifica datos. */
-export function carouselSource(ctx: Ctx, profile: string, name: string) {
+export function carouselSource(ctx: Ctx, profile: string, name: string): CarouselSource {
   const files = ctx.workspace.profile(profile);
   if (!files.templatesFor({ format: 'carrusel' }).some(file => file.name === name) ||
       ctx.store.getVisualTemplate(profile, name.slice(0, -5))) {
@@ -21,8 +21,6 @@ export function carouselSource(ctx: Ctx, profile: string, name: string) {
     original: draft?.original ?? active, stale: !!draft && draft.base !== base,
   };
 }
-
-export type CarouselSource = ReturnType<typeof carouselSource>;
 
 export function changeCarousel(ctx: Ctx, profile: string, name: string, body: { revision?: number; base?: string; content?: string }, publish: boolean) {
   const state = carouselSource(ctx, profile, name);

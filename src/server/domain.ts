@@ -28,6 +28,16 @@ export const isVisual = (format: Format): boolean => format !== 'texto';
 /** Un formato para el que no hay plantilla utilizable; `footage` es la de video grabado (el reel). */
 export type MissingTemplate = { format: Format; footage: boolean };
 
+/** Fuentes del carrusel HTML. La base identifica el archivo activo y la revisión identifica el borrador. */
+export type CarouselSource = {
+  active: string;
+  base: string;
+  revision: number;
+  content: string;
+  original: string;
+  stale: boolean;
+};
+
 /**
  * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (el reel); con
  * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
