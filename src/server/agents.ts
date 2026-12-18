@@ -98,8 +98,6 @@ import {
   highlightViolations,
   visualEmojiViolations,
   photoViolations,
-  pieceDesignViolations,
-  type TemplateDocument,
   slideViolations,
   rankedLine,
   type RegenerationTarget,
@@ -163,8 +161,7 @@ import { guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type CompositionJob, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
-import { designsBrief } from './visual-templates.ts';
-import { adaptadoresCambiados, ausentes, documentoVisual, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
+import { adaptadoresCambiados, ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -209,8 +206,6 @@ const SLIDES_SCHEMA = {
       photo: { type: 'string' },
       align: { type: 'string', enum: [...SLIDE_ALIGNS] },
       position: { type: 'string' },
-      design: { type: 'string' },
-      fields: { type: 'object', additionalProperties: { type: 'string' } },
     },
     required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
@@ -515,7 +510,7 @@ export type PromptContext = Pick<Context, 'workspace'> & Partial<Pick<Context, '
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados y los canales de la pieza; el set de regresión no tiene canales. */
-  store?: Pick<Context['store'], 'listLearnings'> & Partial<Pick<Context['store'], 'listPublications' | 'listItems' | 'getVisualTemplate' | 'getVisualVersion'>>;
+  store?: Pick<Context['store'], 'listLearnings'> & Partial<Pick<Context['store'], 'listPublications' | 'listItems'>>;
 };
 
 /**
@@ -652,26 +647,13 @@ function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: Reg
     .join('\n');
 }
 
-/**
- * Los templates del perfil dueño que sirven para `need`, con la carpeta donde están, y de cada plantilla visual sus
- * diseños de lámina con los campos que muestran. Un texto no lleva template.
- */
 function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed): string {
   if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
   if (durationKey(item)) return 'El motor compone el video según las skills seleccionadas. No elijas una plantilla.';
   if (composesOnPhoto(item)) return STORY_PHOTO_BRIEF;
-  const names = owner(ctx, item).templatesFor(need).map((template) => template.name);
-  return [
-    `Templates disponibles en ${profileDir(item.profile_id)}/templates/ para este formato: ${names.length ? names.join(', ') : 'ninguno'}.`,
-    ...names.flatMap((name) => {
-      const document = visualDocument(ctx, item, name);
-      return document ? [designsBrief(document, name)] : [];
-    }),
-  ].join('\n\n');
+  const names = owner(ctx, item).templatesFor(need).map(template => template.name);
+  return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ para este formato: ${names.length ? names.join(', ') : 'ninguno'}.`;
 }
-
-/** El documento activo de la plantilla visual `template` del perfil dueño, si lo es y deja elegir diseños. */
-const visualDocument = documentoVisual;
 
 /**
  * Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. Es el contrato de
@@ -1229,17 +1211,9 @@ function normalizeSlides(slides: Slide[]): Slide[] {
     ...(slide.photo ? { photo: slide.photo } : {}),
     ...(slide.align ? { align: slide.align } : {}),
     ...(slide.position ? { position: slide.position } : {}),
-    ...(typeof slide.design === 'string' && slide.design ? { design: slide.design } : {}),
-    ...(ownFields(slide.fields) ? { fields: ownFields(slide.fields) } : {}),
   }));
 }
 
-/** Los campos propios de una lámina con texto: los de una plantilla visual, por id. */
-function ownFields(fields: unknown): Record<string, string> | undefined {
-  if (typeof fields !== 'object' || fields === null || Array.isArray(fields)) return undefined;
-  const entries = Object.entries(fields).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== '');
-  return entries.length ? Object.fromEntries(entries) : undefined;
-}
 
 type Run = { ctx: Context; job: Job; signal?: AbortSignal };
 
@@ -1350,12 +1324,10 @@ function proposalProblems(
   guion: GuionRules | null,
   characters: string[] | null,
   photo?: { backdrop: boolean },
-  visual?: TemplateDocument | null,
 ): string[] {
   const slides = slidesOf(output);
   const problems = [...copiesProblems(output.copies, design), ...slideViolations(format, slides, design)];
   if (photo) problems.push(...photoViolations(slides, photo.backdrop, design));
-  if (visual) problems.push(...pieceDesignViolations(visual, slides));
   if (guion) {
     const beats = normalizeGuion(output.guion, guion);
     problems.push(
@@ -1475,14 +1447,6 @@ function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdro
   return { backdrop };
 }
 
-/** La plantilla visual que eligió la propuesta, con sus diseños de lámina; null si no es una o la pieza no lleva láminas. */
-function chosenVisual(ctx: PromptContext, item: Item, output: Proposal): TemplateDocument | null {
-  if (!isVisual(item.format) || composesOnPhoto(item) || !slidesOf(output).length) return null;
-  const options = owner(ctx, item).templatesFor(templateNeed(item));
-  if (!options.length) return null;
-  return visualDocument(ctx, item, owner(ctx, item).pickTemplate(output.template ?? '', templateNeed(item)).name);
-}
-
 /**
  * `scope` recorta la respuesta a lo que se guarda. En una regeneración solo se revisan las cifras
  * de la parte pedida y la palabra de CTA solo se exige al regenerar el copy.
@@ -1509,7 +1473,6 @@ function proposalReview<T extends Proposal>(
         guion,
         guion && pieceSelection(ctx, item).on('graficos') ? owner(ctx, item).videoCatalog().characters : null,
         photoRules(ctx, item, proposal),
-        chosenVisual(ctx, item, proposal),
       );
     },
     figures: (output) => {

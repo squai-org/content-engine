@@ -89,13 +89,6 @@ export const INITIAL_FILES: Record<string, string> = {
     'Escribe el plan de gráficos del motion en segundos del guion con la biblioteca del perfil. Sigue la skill animador-reel. Incluye el cierre. Devuelve solo la respuesta pedida, sin escribir archivos.',
     { tools: 'Read, Glob, Grep, Skill', model: 'claude-opus-5-5' },
   ),
-  '.claude/agents/disenador.md': agent(
-    'disenador',
-    'Edita una plantilla visual del perfil desde el chat del editor con operaciones sobre su borrador.',
-    10,
-    'Eres el diseñador de las plantillas visuales del perfil.\n\nRecibes el documento de la plantilla, la revisión del borrador, las capas seleccionadas y la conversación. Respondes con un mensaje breve y las operaciones de edición que hacen lo pedido; quien edita decide si las aplica.\n\nCon capas seleccionadas cambias solo esas. Respetas la marca del perfil: usa sus variables en lugar de valores sueltos cuando corresponda. No escribes archivos.',
-    { tools: 'Read, Glob, Grep, Skill' },
-  ),
   '.claude/agents/editor-skills.md': agent(
     'editor-skills',
     'Edita o crea una skill del catálogo de video desde el chat de la sección Skills.',

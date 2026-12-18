@@ -73,81 +73,11 @@ _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 Diseño de post o carrusel editable en Templates. Para reel grabado, story de video y motion, el motor aporta la biblioteca de componentes y ejecuta el plan con las skills aprobadas.
 _Avoid_: template (en prosa), diseño, tema
 
-**Plantilla visual**:
-Una plantilla del perfil cuyo original es un documento JSON con versión de esquema ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): formato, variantes y láminas con capas de id estable, en orden de pintado, con su geometría y su contenido (un campo de la lámina que escribe el productor o un texto fijo). Cada propiedad tiene un valor propio o una referencia a la marca del perfil (una variable de `tokens.css`). La vista previa y la producción usan el mismo HTML/CSS compilado del documento. El esquema 1 admite un post con una lámina o un **carrusel** de varias, y capas de texto, imagen (un recurso del perfil, `recurso:<id>-v<n>`, o un campo de imagen), forma, SVG estático, **grupo**, **contenedor**, **instancia** y **bloque HTML**; un documento que solo tiene texto sigue siendo válido sin migrar. La página compilada no ejecuta scripts ni pide a la red más que las fuentes de Google.
-_Avoid_: plantilla nueva, diseño JSON
-
-**Campo dinámico**:
-Un contenido de la lámina que completa el productor en cada pieza: texto, CTA o imagen, con id estable (su marcador `{{id}}`), nombre y si es obligatorio. Sin lista propia, una plantilla visual usa los cinco que el productor ya escribe (antetítulo, título obligatorio, apoyo, nota y fuente). Los propios se declaran en el HTML compilado y el productor los escribe en `fields` de la lámina; salen vacíos, nunca como marcador, si la lámina no los trae. Un obligatorio que el diseño elegido muestra y quedó vacío no deja producir la pieza, y la vista previa lo avisa en cada lámina.
-_Avoid_: variable, placeholder
-
-**Tipo de lámina**:
-El papel de una lámina del carrusel: portada, desarrollo, comparación, estadísticas, cierre o uno propio con su nombre. Al producir, el productor recibe los diseños de lámina de la versión activa con los campos que muestra cada uno y elige el de cada lámina según su contenido (`design`, el id del diseño); el servidor rechaza un diseño que la plantilla no tiene. Sin elección, la primera lámina de la pieza usa la portada, la última el cierre y las del medio el desarrollo (sin esos tipos, la primera, la última y la segunda del diseño).
-
-**Componente maestro**:
-Un grupo de capas reutilizable de una plantilla visual, con su nombre y su tamaño. Sus **instancias** lo dibujan vinculado en las láminas: editar el maestro las cambia todas y cada una conserva sus ajustes locales (contenido, estilo de texto, relleno, recurso, visible). Un maestro no puede contenerse a sí mismo, directo o a través de otro, ni borrarse mientras tenga instancias.
-_Avoid_: símbolo, plantilla anidada
-
-**Contenido de muestra**:
-Los valores de cada campo con que se ve una lámina en el editor, guardados por lámina aparte del diseño: no se compilan ni llegan a la producción. Duplicar una lámina copia su muestra; borrarla la quita. La vista previa puede usar también textos cortos, extensos, ningún dato o una pieza del perfil ya producida, que solo se lee. Un texto que no cabe en su caja se avisa con lo que se pasa, para reformularlo o agrandar la caja: nunca se recorta en silencio.
-
-**Bloque HTML**:
-Una capa de una plantilla visual con código propio, marcado y CSS, para lo que las capas nativas no dibujan. Se mueve, redimensiona y gira como cualquier capa sin que cambie su código, y se edita en su panel o en la pestaña Código. Compila aislado en su propia raíz de sombra: su CSS no sale de la caja ni el de la página entra, aunque usa las variables de la marca. No lleva scripts, eventos, campos de la lámina (sus llaves salen como texto) ni nada que cargue de la red: solo imágenes en línea o recursos del perfil. El editor no lo descompone en capas.
-_Avoid_: HTML personalizado, embed
-
-**Importación de una plantilla**:
-Los carruseles HTML se editan sobre su código fuente. Abrirlos conserva el ajuste automático, los gráficos y los campos dinámicos. Guardar crea un borrador separado y solo publicar cambia la plantilla activa. Las copias visuales anteriores se muestran aparte.
-
-Al abrir por primera vez una plantilla HTML exclusiva de post del perfil, se crea un borrador visual con sus medidas y su formato. Al reabrir se recupera la misma copia. El navegador la pinta con contenido de muestra y sin scripts; cada campo que es el único contenido de su elemento pasa a capa de texto nativa, los textos, SVG y fondos lisos también, y lo que no (texto con formato mixto, listas, degradados, bordes) queda como bloque HTML opaco con su aspecto en línea. El informe, que el editor muestra y que «Publicar versión» recuerda, lista las capas nativas, los bloques opacos y lo que requiere intervención (scripts, campos sin equivalente como `{{service}}` o `{{position}}`, hojas externas, lo que no se ve en la lámina de muestra). El archivo original no cambia y su HTML queda además junto a la copia.
-_Avoid_: migración, conversión
-
-**Borrador de la plantilla**:
-El documento de una plantilla visual que se está editando, guardado en el servidor en cada cambio: se recupera al recargar o reabrir. Cada escritura dice sobre qué **revisión** se hizo; si el borrador ya cambió, se rechaza sin sobrescribir y el editor ofrece recargar. Un documento inválido se rechaza con su motivo. El productor no ve el borrador.
-_Avoid_: autoguardado, copia de trabajo
-
-**Operación de edición**:
-Un cambio al borrador de una plantilla visual expresado sobre sus capas o sobre el documento entero: `update` (propiedades de una capa, incluidas bloquear y ocultar, y el código de un bloque HTML), `create`, `delete`, `move` (orden de pintado o cambio de padre sin moverla en la lámina), `group`, `ungroup` y `replace`; sobre láminas (`slide-create`, `slide-delete`, `slide-move`, `slide-update`), campos (`fields`), muestra (`sample`) y componentes (`component-create`, `component-update`, `component-delete` y `override`, el ajuste local de una instancia). Las operaciones de una **intervención** llegan juntas contra una revisión y dejan una sola revisión nueva, para deshacerlas como unidad. El lienzo y Claude emiten las mismas operaciones y `applyOperations` las valida igual.
-_Avoid_: parche, comando
-
-**Intervención**:
-Lo que se deshace o rehace de una vez en una plantilla visual: un gesto del lienzo al soltarlo (mover, redimensionar, girar), una acción sobre las capas (crear, duplicar, borrar, agrupar, ordenar, alinear, bloquear, ocultar) o una ráfaga de ediciones del panel de propiedades. Deshacer guarda el documento anterior como otra intervención.
-_Avoid_: paso, transacción
+**Edición de una plantilla**:
+Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa usa los estilos del perfil y contenido de muestra. Guardar escribe una versión del archivo y el historial permite recuperar el contenido anterior. Abrir la plantilla deja intactos el archivo y las piezas ya generadas.
 
 **Marca del perfil**:
-Los valores visuales de un perfil, con borrador y versiones ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)): colores, tipografías, formas, logos, espaciado, bordes, sombras, degradados, texturas (variables CSS o recursos del perfil) y pautas de composición y estilo fotográfico. Cada valor dice su **procedencia**: manual, propuesto por Claude (con el manual o la imagen de la que salió) o leído del `tokens.css` anterior; la registra el servidor, y lo que el editor cambia es manual. Se edita en Templates › Marca, con su lámina de muestra y su propio chat, que propone cambios: los valores que agrega o reemplaza y los que borra por nombre, sin tocar lo demás. La persona los aplica, los modifica y publica. Publicar escribe el `tokens.css` del perfil: cambia los usos futuros de las propiedades vinculadas, no las piezas ya generadas ni las excepciones locales.
-_Avoid_: tema, estilo global
-
-**Herencia**:
-Una propiedad de una plantilla visual vinculada a una variable de la marca (`{"brand":"fuente"}`) la sigue cuando la marca cambia. Una **excepción local** (`{"brand":"texto","local":"#ff0000"}`) fija un valor propio sin perder el vínculo; «Restaurar herencia» quita solo esa excepción. Una propiedad con valor propio sin vínculo no sigue a la marca. Duplicar una plantilla a otro perfil crea una copia independiente sin publicar cuyas propiedades heredan de la marca del destino por nombre; los recursos se revinculan por tipo y nombre, y se advierte lo que el destino no tiene.
-_Avoid_: override, sobrescritura
-
-**Chat de la plantilla**:
-Las conversaciones con Claude de una plantilla visual de un perfil, en la columna izquierda del editor ([ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md)). Al abrir la plantilla se reanuda la más reciente; «Nueva conversación» empieza otra que no arrastra el historial de la anterior. Cada **turno** manda a Claude, por la conexión Claude Code del servidor, el documento en la revisión que ve la persona, la **selección**, las variables de marca del perfil y los últimos turnos de esa conversación. Claude devuelve un mensaje y **operaciones de edición**: con capas seleccionadas solo puede cambiar esas (y crear capas nuevas); sin selección, puede recomponer toda la plantilla. Si la propuesta es inválida o sale de la selección, el servidor pide hasta dos correcciones sobre la misma revisión. El editor muestra la propuesta válida para aprobarla o descartarla. Al aprobarla se aplica como una **intervención** si el borrador no cambió mientras Claude respondía; si cambió, la muestra en conflicto para aplicarla sobre el borrador actual o descartarla. Ningún turno publica la plantilla. Cancelar, un error o una respuesta inválida dejan el borrador como estaba. Abrir la plantilla o sus conversaciones no llama a Claude.
-_Avoid_: asistente, copiloto, sesión de Claude
-
-**Grupo y contenedor**:
-Capas que contienen capas. La geometría de sus hijas es relativa a su esquina y gira con ellas. Un grupo se mueve, gira y escala con todo lo que tiene: su caja siempre encierra a sus hijas y sin hijas desaparece. Un contenedor es una caja con fondo opcional que recorta a sus hijas; redimensionarlo no las escala.
-_Avoid_: frame, carpeta
-
-**Capa bloqueada / oculta**:
-Una capa bloqueada no se elige ni se mueve desde el lienzo, aunque sigue en el HTML; se edita desde la lista de capas. Una capa oculta no sale en el HTML de la vista previa ni de la producción.
-_Avoid_: capa fija, capa invisible
-
-**Lienzo**:
-La zona central del editor de una plantilla visual. Muestra la página compilada del borrador y, encima, una caja por capa; los gestos sobre esas cajas salen como operaciones de edición al soltar, sin compilar ni pedir nada al servidor mientras se mueven. El zoom de vista no cambia las coordenadas del diseño. La biblioteca que maneja las cajas (Moveable 0.53.0, licencia MIT) queda detrás de un adaptador (`src/web/views/TemplateCanvas.tsx`): sus objetos no se guardan. Se eligió porque las cajas coinciden con la página compilada en la prueba de fidelidad de `tests/lienzo.test.ts`. Ver ADR 0003.
-_Avoid_: canvas (en prosa), vista previa
-
-**Versión de la plantilla**:
-Una copia inmutable del borrador de una plantilla visual, numerada, que crea «Publicar versión». La última publicada o restaurada es la **versión activa**: su HTML compilado queda en `templates/<nombre>.html` del perfil, con origen `plantilla` en el historial del archivo, y el productor lo usa en las producciones siguientes. Restaurar una versión crea otra con su documento, la activa y la pone en el borrador; no cambia las versiones anteriores ni las piezas ya producidas. Cada versión registra la versión de las **skills de generación** con que se publicó: las del manifiesto de contexto del productor para su formato y la del perfil que se llama como la plantilla. Si una cambia, el editor lo avisa como cambio de versión, no como error comprobado, hasta publicar otra.
-_Avoid_: versión de un archivo (eso es el historial del workspace), release
-
-**Destino de una plantilla visual**:
-Una red donde sale el formato de la plantilla (post o carrusel en Instagram y LinkedIn), con la proporción que admite y su **zona segura**: el margen donde el contenido no queda tapado ni recortado. Son límites de cada red, en el código y separados de la marca. El lienzo dibuja la zona segura de cada destino y el editor avisa por separado la medida que un destino no admite y cada capa de primer nivel con contenido que sale de una zona segura; «Corregir» la mueve dentro de la de todos los destinos, en el borrador. Los campos que faltan y los textos que no caben se avisan en la vista previa; con una pieza, el texto que no cabe se puede reformular (regenerar esa lámina) sin tocar el diseño. Ninguno de estos avisos llama a Claude. Ver [ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md).
-_Avoid_: margen de la marca, área segura
-
-**Prueba con IA**:
-Un ejemplo nuevo que Claude escribe para cada lámina de una plantilla visual con las mismas bases y skills de generación del productor, y que queda como contenido de muestra del borrador. Es opcional por perfil, empieza desactivada y corre solo cuando la persona la pide («Ejemplo con Claude»): abrir, guardar, publicar o cambiar una skill nunca la disparan. Ver [ADR 0003](docs/adr/0003-edicion-de-plantillas-y-marca.md).
-_Avoid_: validación con IA, test generativo
+Los estilos compartidos se editan en `tokens.css`. Los recursos de video y la selección de skills se gestionan en el perfil.
 
 **Formato sin plantilla**:
 Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.

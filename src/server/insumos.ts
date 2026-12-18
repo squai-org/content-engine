@@ -7,10 +7,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, constants, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, normalize, sep } from 'node:path';
 import type { Context } from './context.ts';
-import { durationKey, FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion, type TemplateDocument } from './domain.ts';
+import { durationKey, FinalError, InputError, type Insumos, type InsumoRecurso, type Item, RESOURCE_KINDS, resourceKey, type Reproduccion } from './domain.ts';
 import type { CompositionJob } from './render.ts';
 import { resourceRefs } from './resources.ts';
-import { activeDocument } from './visual-templates.ts';
 import type { Workspace } from './workspace.ts';
 
 const HASH = /^[\da-f]{64}$/;
@@ -138,11 +137,10 @@ function readInsumos(folder: Folder, hash: string): Insumos {
   };
 }
 
-type CaptureContext = Pick<Context, 'workspace' | 'store' | 'capabilities'> & { config: { dataDir: string } };
+type CaptureContext = Pick<Context, 'workspace' | 'capabilities'> & { config: { dataDir: string } };
 
 /**
- * Fija lo que leería ahora la producción de la pieza en su perfil dueño: archivos, documentos activos de las plantillas
- * visuales, recursos de la biblioteca y los que nombran (con sus bytes) y la declaración de cada adaptador de render.
+ * Fija lo que leería ahora la producción de la pieza en su perfil dueño: archivos de plantilla, recursos de la biblioteca y los que nombran (con sus bytes) y la declaración de cada adaptador de render.
  * Idempotente: el mismo contenido da la misma huella. `missing` son las versiones de recurso nombradas que el perfil
  * no tiene.
  */
@@ -156,15 +154,8 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
     files['motor/video'] = put(live.videoRenderer(graphics).html);
   }
   const texts = [JSON.stringify(item.spec ?? {}), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
+  // Se conserva el campo para poder reproducir versiones anteriores a la vuelta al HTML.
   const visual: Record<string, string> = {};
-  for (const name of live.list('templates')) {
-    const html = live.read('templates', name);
-    const document = html === null ? null : activeDocument(ctx.store, item.profile_id, name, html);
-    if (!document) continue;
-    const json = JSON.stringify(document);
-    texts.push(json);
-    visual[name] = put(json);
-  }
   const library = new Set(live.resources.list().map(resourceKey));
   const resources: Record<string, InsumoRecurso> = {};
   const missing: string[] = [];
@@ -220,25 +211,6 @@ export function perfilDePieza(ctx: PiezaContext, item: PiezaRef): ProfileFiles {
     : ctx.workspace.profile(item.profile_id);
 }
 
-type VisualStore = Partial<Pick<Context['store'], 'getVisualTemplate' | 'getVisualVersion'>>;
-
-/** El documento activo de la plantilla visual `template` para la pieza: el de sus insumos o, sin ellos, el actual. */
-export function documentoVisual(
-  ctx: PiezaContext & { store?: VisualStore },
-  item: PiezaRef,
-  template: string,
-): TemplateDocument | null {
-  if (item.insumos) {
-    const { insumos, blob } = frozen(ctx, { ...item, insumos: item.insumos });
-    const hash = insumos.visual[template];
-    const bytes = hash ? blob(hash) : null;
-    return bytes ? (JSON.parse(bytes.toString('utf8')) as TemplateDocument) : null;
-  }
-  const { store } = ctx;
-  if (!store?.getVisualTemplate || !store.getVisualVersion) return null;
-  const html = ctx.workspace.profile(item.profile_id).read('templates', template);
-  return html === null ? null : activeDocument({ getVisualTemplate: store.getVisualTemplate, getVisualVersion: store.getVisualVersion }, item.profile_id, template, html);
-}
 
 /** Lo que falta en el almacén de los insumos de la pieza, nombrado para avisarlo: nunca se sustituye por lo actual. */
 export function ausentes(ctx: PiezaContext, item: PiezaRef): string[] {

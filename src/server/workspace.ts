@@ -20,8 +20,6 @@ import {
   EFFORTS,
   TEMPLATE_FORMATS,
   templateNeed,
-  brandFromTokens,
-  RESOURCE_REF,
   type FileVersion,
   type Format,
   InputError,
@@ -705,10 +703,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         }
         if (!frozen && graphics) {
           const logos = resources.list().filter(row => row.kind === 'logo');
-          const tokens = brandFromTokens(read('templates', 'tokens.css') ?? '');
-          const published = tokens.entries.find(entry => RESOURCE_REF.test(entry.value) &&
-            (entry.category === 'logo' || logos.some(row => entry.value === 'recurso:' + resourceKey(row))));
-          const logo = published?.value ?? (logos.length === 1 && !legacy?.includes('<svg id="logo"') ? 'recurso:' + resourceKey(logos[0]) : null);
+          // Conserva el logo de video de los perfiles que publicaron sus variables en tokens.css.
+          const tokens = read('templates', 'tokens.css') ?? '';
+          const published = [...tokens.matchAll(/--([a-z0-9][a-z0-9-]{0,39})\s*:\s*(?:url\()?(recurso:[\da-f][\da-f-]{0,63}-v\d{1,9})\)?\s*(?=[;}]|$)/g)]
+            .find(([, id, value]) => id.includes('logo') || logos.some(row => value === 'recurso:' + resourceKey(row)));
+          const logo = published?.[2] ?? (logos.length === 1 && !legacy?.includes('<svg id="logo"') ? 'recurso:' + resourceKey(logos[0]) : null);
           if (logo) {
             // El dibujo se incrusta como imagen, incluso si es un SVG. El cierre conserva sus dimensiones.
             html = html.replace(/<template id="lockup">[\s\S]*?<\/template>/,

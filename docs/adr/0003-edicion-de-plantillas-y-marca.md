@@ -1,6 +1,8 @@
 # Edición de plantillas y marca con un documento versionado por perfil
 
-Decisión aprobada para el [proyecto de edición y producción visual](https://github.com/squai-org/content-engine/issues/120). La implementación se sigue en sus subissues.
+**Retirada el 18 de diciembre de 2026.** La conversión del HTML de producción a capas omitía scripts, gráficos y ajustes de diseño. Templates vuelve a trabajar sobre el HTML y CSS del perfil con vista previa e historial. Los borradores, las conversaciones y las versiones del editor visual permanecen en la base de datos como archivo. Se mantiene la selección de skills de video del ADR 0004.
+
+El resto de este documento conserva la decisión original del [proyecto de edición y producción visual](https://github.com/squai-org/content-engine/issues/120).
 
 ## Contexto
 

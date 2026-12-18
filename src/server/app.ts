@@ -7,8 +7,6 @@ import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
-import * as brand from './brand.ts';
-import { carouselSource, changeCarousel } from './carousel-source.ts';
 import { catalog, catalogExample } from './catalogo.ts';
 import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
@@ -52,10 +50,7 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import * as templateChat from './template-chat.ts';
 import * as skills from './skill-editor.ts';
-import * as visualTemplates from './visual-templates.ts';
-import * as aiTests from './pruebas-ia.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
@@ -264,11 +259,6 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
-  /** Las pruebas con IA de las plantillas del perfil: apagadas hasta que la persona las activa. */
-  app.get('/api/profiles/:id/ai-tests', (c) => c.json({ enabled: store.getAiTests(profileOf(c).id) }));
-  app.put('/api/profiles/:id/ai-tests', async (c) =>
-    c.json(aiTests.setEnabled(ctx, profileOf(c).id, ((await c.req.json()) as { enabled?: unknown }).enabled)),
-  );
   // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
   app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
   app.put('/api/profiles/:id/skills', async (c) => {
@@ -317,9 +307,7 @@ export function createApp(ctx: Context): Hono {
   /** Los templates del perfil de `?profile=` (squai si no viene). */
   app.get('/api/templates', (c) => {
     const files = workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id);
-    const carousels = files.templatesFor({ format: 'carrusel' }).map(entry => entry.name);
-    const designs = new Set([...files.templatesFor({ format: 'post' }).map(entry => entry.name), ...carousels]);
-    return c.json({ missing: files.missingTemplates(), designs: [...designs].sort(), carousels });
+    return c.json({ missing: files.missingTemplates() });
   });
 
   /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
@@ -341,96 +329,6 @@ export function createApp(ctx: Context): Hono {
     }
     return c.json(result);
   });
-
-  /** Las plantillas visuales del perfil de `?profile=` (squai si no viene): borrador, versión activa e historial. */
-  const templateProfile = (c: Request) => existing(c.req.query('profile') ?? SQUAI.id).id;
-  app.get('/api/carousels/:name', (c) => c.json(carouselSource(ctx, templateProfile(c), c.req.param('name'))));
-  app.put('/api/carousels/:name/draft', async (c) =>
-    c.json(changeCarousel(ctx, templateProfile(c), c.req.param('name'), await c.req.json(), false)));
-  app.post('/api/carousels/:name/publish', async (c) =>
-    c.json(changeCarousel(ctx, templateProfile(c), c.req.param('name'), await c.req.json(), true)));
-  app.get('/api/visual-templates', (c) => c.json(visualTemplates.list(ctx, templateProfile(c))));
-  app.post('/api/visual-templates', async (c) => {
-    const body = (await c.req.json()) as { name?: unknown; format?: unknown };
-    return c.json(visualTemplates.create(ctx, templateProfile(c), body.name, body.format), 201);
-  });
-  app.post('/api/visual-templates/import', async (c) => {
-    const body = (await c.req.json()) as { name?: unknown; template?: unknown; scan?: unknown };
-    return c.json(visualTemplates.importHtml(ctx, templateProfile(c), body.name, body.template, body.scan), 201);
-  });
-  app.get('/api/visual-templates/:name', (c) => c.json(visualTemplates.state(ctx, templateProfile(c), c.req.param('name'))));
-  /** Llena el documento del editor con muestra, textos cortos, extensos, vacíos o una pieza del perfil, sin guardar nada. */
-  app.post('/api/visual-templates/:name/preview', async (c) =>
-    c.json(visualTemplates.preview(ctx, templateProfile(c), c.req.param('name'), (await c.req.json()) as Record<string, unknown>)),
-  );
-  app.post('/api/visual-templates/:name/draft', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown; operations?: unknown };
-    return c.json(visualTemplates.edit(ctx, templateProfile(c), c.req.param('name'), body.revision, body.operations));
-  });
-  app.post('/api/visual-templates/:name/publish', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown };
-    return c.json(visualTemplates.publish(ctx, templateProfile(c), c.req.param('name'), body.revision));
-  });
-  app.post('/api/visual-templates/:name/restore', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
-    return c.json(visualTemplates.restore(ctx, templateProfile(c), c.req.param('name'), body.revision, body.version));
-  });
-  /** El chat de la plantilla: conversaciones que se reanudan, turnos de Claude y sus propuestas. */
-  app.get('/api/visual-templates/:name/chats', (c) => c.json(templateChat.chats(ctx, templateProfile(c), c.req.param('name'))));
-  app.post('/api/visual-templates/:name/chats', (c) => c.json(templateChat.startChat(ctx, templateProfile(c), c.req.param('name')), 201));
-  app.get('/api/visual-templates/:name/chats/:chat', (c) =>
-    c.json(templateChat.conversation(ctx, templateProfile(c), c.req.param('name'), c.req.param('chat'))),
-  );
-  app.post('/api/visual-templates/:name/chats/:chat/turns', async (c) => {
-    const body = (await c.req.json()) as { request?: unknown; revision?: unknown; selection?: unknown };
-    return c.json(templateChat.ask(ctx, templateProfile(c), c.req.param('name'), c.req.param('chat'), body), 202);
-  });
-  app.post('/api/visual-templates/:name/turns/:turn/cancel', (c) =>
-    c.json(templateChat.cancel(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'))),
-  );
-  app.post('/api/visual-templates/:name/turns/:turn/discard', (c) =>
-    c.json(templateChat.discard(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'))),
-  );
-  app.post('/api/visual-templates/:name/turns/:turn/apply', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown };
-    return c.json(templateChat.apply(ctx, templateProfile(c), c.req.param('name'), c.req.param('turn'), body.revision));
-  });
-
-  /** Un ejemplo nuevo de Claude para el diseño del editor: solo si el perfil activó las pruebas con IA. */
-  app.post('/api/visual-templates/:name/ai-sample', async (c) =>
-    c.json(await aiTests.sample(ctx, templateProfile(c), c.req.param('name'), ((await c.req.json()) as { document?: unknown }).document)),
-  );
-
-  app.post('/api/visual-templates/:name/duplicate', async (c) => {
-    const body = (await c.req.json()) as { profile?: unknown; name?: unknown };
-    const to = existing(typeof body.profile === 'string' ? body.profile : '').id;
-    return c.json(visualTemplates.duplicate(ctx, templateProfile(c), c.req.param('name'), to, body.name), 201);
-  });
-
-  /** La marca del perfil de `?profile=`: borrador, versiones, referencias y su chat con Claude. */
-  app.get('/api/brand', (c) => c.json(brand.state(ctx, templateProfile(c))));
-  app.put('/api/brand/draft', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown; document?: unknown };
-    return c.json(brand.edit(ctx, templateProfile(c), body.revision, body.document));
-  });
-  app.post('/api/brand/publish', async (c) => c.json(brand.publish(ctx, templateProfile(c), ((await c.req.json()) as { revision?: unknown }).revision)));
-  app.post('/api/brand/restore', async (c) => {
-    const body = (await c.req.json()) as { revision?: unknown; version?: unknown };
-    return c.json(brand.restore(ctx, templateProfile(c), body.revision, body.version));
-  });
-  app.post('/api/brand/referencias', bodyLimit({
-    maxSize: 50 * 1024 * 1024,
-    onError: (c) => c.json({ error: 'La referencia supera los 50 MB.' }, 413),
-  }), async (c) => c.json({ name: brand.addReference(ctx, templateProfile(c), c.req.query('name') ?? '', new Uint8Array(await c.req.arrayBuffer())) }, 201));
-  app.get('/api/brand/chats', (c) => c.json(brand.chats(ctx, templateProfile(c))));
-  app.post('/api/brand/chats', (c) => c.json(brand.startChat(ctx, templateProfile(c)), 201));
-  app.get('/api/brand/chats/:chat', (c) => c.json(brand.conversation(ctx, templateProfile(c), c.req.param('chat'))));
-  app.post('/api/brand/chats/:chat/turns', async (c) => c.json(brand.ask(ctx, templateProfile(c), c.req.param('chat'), await c.req.json()), 202));
-  app.post('/api/brand/turns/:turn/cancel', (c) => c.json(brand.cancel(ctx, templateProfile(c), c.req.param('turn'))));
-  app.post('/api/brand/turns/:turn/discard', (c) => c.json(brand.discard(ctx, templateProfile(c), c.req.param('turn'))));
-  app.post('/api/brand/turns/:turn/apply', async (c) =>
-    c.json(brand.apply(ctx, templateProfile(c), c.req.param('turn'), ((await c.req.json()) as { revision?: unknown }).revision)),
-  );
 
   let sampling = false;
 
