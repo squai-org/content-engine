@@ -2841,9 +2841,37 @@ function warnInsumos(ctx: Context, item: Item): void {
   if (changed.length) ctx.store.addEvent(item.id, 'aviso', `Cambiaron desde la aprobación los adaptadores de render: ${changed.join(', ')}.`);
 }
 
+/**
+ * Reproduce una versión guardada: su plan final con sus insumos y sin Claude. Ni selección nueva de skills, ni
+ * propuesta, ni pase visual: el mismo plan sobre los mismos insumos da el mismo render. Queda como versión nueva.
+ */
+async function reproduce(run: Run, item: Item, iteration: number): Promise<void> {
+  const { ctx } = run;
+  const version = ctx.store.listItemVersions(item.id).find((entry) => entry.iteration === iteration);
+  if (!version) throw new FinalError(`La pieza no tiene guardada la versión ${iteration}.`);
+  const { spec } = version;
+  const source: Item = { ...item, spec, insumos: version.insumos, music_id: version.music_id };
+  warnInsumos(ctx, source);
+  if (spec.edit || composesOnPhoto(source)) throw new FinalError('Por ahora solo se reproducen las láminas y el motion de una versión.');
+  if (spec.guion && !spec.composition) throw new FinalError(`La versión ${iteration} no guardó su composición: no se reproduce sin el animador.`);
+  const template = withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
+  const draw = spec.guion
+    ? async (files: Files) => {
+        const voice = takesVoice(source) ? await prepareVoice(run, source) : undefined;
+        const reel = { run, item: source, template, beats: spec.guion!.beats, ctaWord: source.cta_word, voice, planning: footagePlanning(ctx, source) };
+        return (await renderReel(reel, spec.composition!, files)).assets;
+      }
+    : async (files: Files) =>
+        (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets;
+  const updated = await lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render: draw }, run.signal);
+  log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
+}
+
 async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
   let item = requireItem(ctx, job);
+  // Con destino, producir reproduce esa versión guardada.
+  if (job.target !== null) return item.status === 'produciendo' && typeof job.target === 'number' ? reproduce(run, item, job.target) : undefined;
   if (item.status === 'produciendo') warnInsumos(ctx, item);
   if (item.status === 'preproduccion') {
     item = await preproduce(run, item);

@@ -671,6 +671,8 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'cata
     ...item,
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
+    versions: ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
+    perfil_actual: item.approved_at !== null && item.insumos === null,
     duration_range: durationRange(ctx, item),
     music_choices: musicChoices(ctx, item),
     skills: seleccion.pieceSkills(ctx, item),
@@ -746,6 +748,21 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
   return job;
 }
 
+/**
+ * Encola la reproducción de una versión guardada de la pieza: su plan final con sus insumos, sin Claude ni selección
+ * nueva. Va como producción con destino, la versión: corre desde revisión o error como cualquier producción.
+ */
+export function reproduceVersion(ctx: Context, id: string, iteration: number): Job {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.status !== 'revision' && item.status !== 'error') throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
+  const version = ctx.store.listItemVersions(id).find((entry) => entry.iteration === iteration);
+  if (!version?.insumos) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
+  const job = queueRun(ctx, 'produce', item, iteration);
+  if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
+  return job;
+}
+
 export function requestRun(ctx: Context, action: Action, itemId: string | null): Job {
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.
@@ -768,7 +785,9 @@ export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
   // Una preproducción que terminó sin aprobarse sola queda esperando a la persona: ya dejó su registro.
   if (!item || item.spec?.sketch || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
-  if (job.action === 'produce') {
+  if (job.action === 'produce' && job.target !== null) {
+    ctx.store.addEvent(item.id, 'reproducida', `Versión ${item.iteration} desde la versión ${job.target}`);
+  } else if (job.action === 'produce') {
     ctx.store.addEvent(item.id, 'propuesta', `Versión ${item.iteration}`);
   } else if (job.target !== null) {
     // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.

@@ -976,6 +976,12 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, action, c.req.param('id')));
   });
 
+  app.post('/api/items/:id/versions/:iteration/reproduce', (c) => {
+    const iteration = Number(c.req.param('iteration'));
+    if (!Number.isInteger(iteration) || iteration < 1) return c.json({ error: 'Versión inválida.' }, 400);
+    return c.json(lifecycle.reproduceVersion(ctx, c.req.param('id'), iteration));
+  });
+
   app.post('/api/items/:id/regenerate', async (c) => {
     const { target } = (await c.req.json()) as { target?: unknown };
     if (!isRegenerationTarget(target)) return c.json({ error: 'Se regenera el copy o una lámina.' }, 400);
@@ -1007,6 +1013,7 @@ export function createApp(ctx: Context): Hono {
     if (job.status === 'queued' || job.status === 'running') {
       return c.json({ error: 'La ejecución sigue en curso.' }, 409);
     }
+    if (job.action === 'produce' && typeof job.target === 'number' && job.item_id) return c.json(lifecycle.reproduceVersion(ctx, job.item_id, job.target));
     if (job.target !== null && job.item_id) return c.json(lifecycle.regenerate(ctx, job.item_id, job.target));
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });

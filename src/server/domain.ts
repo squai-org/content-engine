@@ -483,7 +483,10 @@ export type Job = Usage & {
   action: Action;
   agent: string;
   item_id: string | null;
-  /** En una regeneración, la parte que el revisor regenera; null en cualquier otra ejecución. */
+  /**
+   * En una regeneración (`revise`), la parte que el revisor regenera; en una producción, la versión guardada que se
+   * reproduce; null en cualquier otra ejecución.
+   */
   target: RegenerationTarget | null;
   status: JobStatus;
   attempts: number;
@@ -536,6 +539,13 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /**
+   * Las versiones guardadas con su plan y sus insumos, de la primera a la última: las que se reproducen sin Claude. Una
+   * pieza aprobada antes de conservar sus insumos no tiene; produce y ajusta con el perfil actual (`perfil_actual`).
+   */
+  versions: Pick<ItemVersion, 'iteration' | 'created_at'>[];
+  /** Aprobada sin insumos conservados: la producción lee el perfil actual y sus versiones no se reproducen igual. */
+  perfil_actual: boolean;
   /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
   duration_range: Range | null;
   /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
