@@ -72,6 +72,7 @@ export function Sounds() {
               />
             ))}
           </div>
+          <Imported library={library} onImport={(url, kind) => run(() => api('/sonidos/importar', 'POST', { url, kind }))} />
           <div className="list-section">
             <h2>Efectos</h2>
             {library.effects.length === 0 && <p className="muted">No hay efectos en el workspace.</p>}
@@ -85,6 +86,51 @@ export function Sounds() {
         </div>
       )}
     </section>
+  );
+}
+
+/** Busca en toda la biblioteca e importa desde una fuente autorizada; lo importado se escucha sin otra descarga. */
+function Imported({ library, onImport }: { library: SoundLibrary; onImport: (url: string, kind: string) => void }) {
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState('');
+  const [url, setUrl] = useState('');
+  const [found, setFound] = useState<Music[]>([]);
+  useEffect(() => {
+    const params = new URLSearchParams({ q: query, tipo: kind });
+    api<Music[]>(`/sonidos/buscar?${params}`).then(setFound, () => setFound([]));
+  }, [query, kind, library]);
+  return (
+    <div className="list-section">
+      <h2>Buscar e importar</h2>
+      <div className="toolbar">
+        <input type="search" placeholder="Buscar sonidos" value={query} onChange={(event) => setQuery(event.target.value)} />
+        <select value={kind} onChange={(event) => setKind(event.target.value)}>
+          <option value="">Música y efectos</option>
+          <option value="musica">Música</option>
+          <option value="efecto">Efectos</option>
+        </select>
+      </div>
+      <form
+        className="toolbar"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (url.trim()) onImport(url.trim(), kind || 'musica');
+          setUrl('');
+        }}
+      >
+        <input type="url" placeholder="Enlace de una fuente autorizada" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <button type="submit" className="primary">
+          Importar
+        </button>
+      </form>
+      {found.map((sound) => (
+        <div key={sound.id} className="sound-row">
+          <strong>{sound.title}</strong>
+          <span className="muted">{[sound.kind === 'efecto' ? 'Efecto' : 'Música', sound.author, sound.license, sound.tags.join(', ')].filter(Boolean).join(' · ')}</span>
+          <audio controls preload="none" src={sound.url} />
+        </div>
+      ))}
+    </div>
   );
 }
 

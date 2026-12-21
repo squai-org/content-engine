@@ -33,7 +33,7 @@ test('un reel con música se detiene en preproducción y no pasa a producir sin 
 
 /** Sube un tema a la biblioteca con su ánimo y su duración. */
 async function track(ctx: Context, title: string, mood: string, duration: number) {
-  const added = await sounds.addMusic(ctx, `${title}.mp3`, new Response(MP3).body as ReadableStream);
+  const added = await sounds.addMusic(ctx, `${title}.mp3`, new Response(Buffer.concat([MP3, Buffer.from(title)])).body as ReadableStream);
   return sounds.tagMusic(ctx, added.id, { mood, duration });
 }
 

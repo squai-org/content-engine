@@ -20,6 +20,8 @@ export type Config = {
   transcribeLanguage: string;
   /** Cuántas versiones se conservan de cada base, skill, plantilla o agente. */
   versionsKept: number;
+  /** Las fuentes autorizadas para importar sonidos: el host y la licencia con la que publica. */
+  soundSources: Record<string, string>;
   /** Tope de aprendizajes aprobados a la vez: al llegar, hay que promover o archivar uno para aprobar otro. */
   learningsLimit: number;
   igUserId: string;
@@ -39,6 +41,15 @@ function gitHead(): string {
   } catch {
     return 'desconocido';
   }
+}
+
+/** FUENTES_DE_SONIDO: `host=licencia;host=licencia`. Por defecto, el CDN de Pixabay. */
+export function soundSources(value: string | undefined): Record<string, string> {
+  const entries = (value ?? 'cdn.pixabay.com=Pixabay Content License').split(';').map((part) => part.trim()).filter(Boolean);
+  return Object.fromEntries(entries.map((entry) => {
+    const [host, ...license] = entry.split('=');
+    return [host.trim().toLowerCase(), license.join('=').trim()];
+  }));
 }
 
 /** AGENT_MAX_BUDGET_USD, 3 dólares por defecto. Lo lee también el set de regresión. */
@@ -92,6 +103,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transcribeModel: env.TRANSCRIBE_MODEL || 'small',
     transcribeLanguage: env.TRANSCRIBE_LANGUAGE || 'es',
     versionsKept,
+    soundSources: soundSources(env.FUENTES_DE_SONIDO),
     learningsLimit,
     igUserId: env.IG_USER_ID ?? '',
     igAccessToken: env.IG_ACCESS_TOKEN ?? '',

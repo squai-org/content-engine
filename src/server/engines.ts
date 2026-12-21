@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
-import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG } from './domain.ts';
+import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { mp4Index } from './mp4.ts';
 import { animationScript } from './animacion.ts';
 import { framingFilter } from './camara.ts';
@@ -34,6 +34,15 @@ const PHOTO_TIMEOUT_MS = 25_000;
  * Baja la foto y la devuelve como data URI. Solo images.pexels.com, sin redirecciones, máximo 15 MB,
  * 25 s y content-type image/*; cualquier otra cosa lanza un error claro (no hay enlace remoto de respaldo).
  */
+const SOUND_TIMEOUT_MS = 30_000;
+
+/** Baja el audio de una fuente autorizada: https, sin redirecciones y en 30 s. El tamaño y el formato los comprueba quien lo guarda. */
+export const downloadSound: SoundSource = async (url) => {
+  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(SOUND_TIMEOUT_MS) });
+  if (!response.ok || !response.body) throw new Error(`La fuente respondió ${response.status}.`);
+  return response.body as import('node:stream/web').ReadableStream;
+};
+
 export const downloadPhoto: Photos = async (url) => {
   let address: URL | undefined;
   try {

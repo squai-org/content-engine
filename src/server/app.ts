@@ -641,6 +641,12 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.get('/api/sonidos/buscar', (c) => c.json(sounds.search(ctx, { q: c.req.query('q'), kind: c.req.query('tipo') })));
+  app.get('/api/sonidos/musica/:id/procedencia', (c) => c.json(sounds.provenance(ctx, c.req.param('id'))));
+  app.post('/api/sonidos/importar', async (c) => {
+    const { url, ...rest } = (await c.req.json()) as Record<string, unknown>;
+    return c.json(await sounds.importFromSource(ctx, url, rest as never), 201);
+  });
   app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
   app.get('/api/sonidos/efectos/:name', (c) => {
     const name = c.req.param('name');
@@ -648,7 +654,7 @@ export function createApp(ctx: Context): Hono {
     return response ?? c.notFound();
   });
   app.post('/api/sonidos/musica', async (c) =>
-    c.json(await sounds.addMusic(ctx, c.req.query('name') ?? '', c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
+    c.json(await sounds.importSound(ctx, { ...c.req.query(), name: c.req.query('name') ?? '' }, c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
   );
   app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
   app.delete('/api/sonidos/musica/:id', (c) => {

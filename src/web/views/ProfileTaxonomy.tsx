@@ -67,12 +67,12 @@ export function ProfileTaxonomy({ profile, onSaved }: Props) {
     persist(() => api<Planning>(`${base}/planning`, 'PUT', next).then(setPlanning), 'Planificación guardada');
   }
 
-  if (!taxonomy || !planning) return error ? <p className="error-text">{error}</p> : null;
+  if (!taxonomy || !planning) return error ? <p className="error-text note">{error}</p> : null;
   // Una persona no vende servicios: su taxonomía no los ofrece.
   const groups = TAXONOMY.filter((group) => group.key !== 'services' || profile.type === 'empresa');
 
   return (
-    <>
+    <div className="scroll">
       {(error || saved) && (
         <p className="note">
           {error && <span className="error-text">{error}</span>}
@@ -234,6 +234,6 @@ export function ProfileTaxonomy({ profile, onSaved }: Props) {
         </div>
         <p className="muted note">Se guarda sola. Los agentes y el formulario de piezas usan estas listas.</p>
       </div>
-    </>
+    </div>
   );
 }
