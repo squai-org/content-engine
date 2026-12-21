@@ -814,6 +814,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Cuántas publicaciones del canal están en el estado. */
     /** El permalink de cada publicación que ya salió: con él la analítica reconoce la pieza en la red. */
+    channelPosts(channel: ChannelKey) {
+      return db.prepare(`SELECT p.item_id, p.permalink, p.copy, p.updated_at, i.format
+        FROM publications p JOIN items i ON i.id = p.item_id
+        WHERE p.profile_id = ? AND p.network = ? AND p.permalink IS NOT NULL
+        ORDER BY p.updated_at DESC`).all(channel.profile_id, channel.network) as
+        (PublishedLink & Pick<Publication, 'copy' | 'updated_at'> & { format: string })[];
+    },
+
     listPermalinks(): PublishedLink[] {
       return db.prepare('SELECT item_id, permalink FROM publications WHERE permalink IS NOT NULL').all() as PublishedLink[];
     },

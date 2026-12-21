@@ -85,7 +85,6 @@ import {
   placementInstants,
   type Profile,
   planBoxes,
-  performanceOf,
   sameBoxes,
   planViolations,
   hasBackdrop,
@@ -1049,19 +1048,26 @@ function performanceText(performance: Performance): string {
 async function performanceBrief(ctx: Context, profile: Profile): Promise<string> {
   const none = (why: string) =>
     `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases y la taxonomía.`;
-  const channel = channels.connected(ctx, profile.id, 'instagram');
-  if (!channel) return none('la cuenta de Instagram no está conectada');
-  let insights: Insights;
-  try {
-    insights = await channels.insights(ctx, channel);
-  } catch (error) {
-    ctx.log.warn('planner.rendimiento', `No se leyó la analítica para el planner: ${message(error)}`);
-    return none(`no se pudo leer la analítica (${message(error)})`);
+  const connected = ctx.store.listChannels(profile.id).filter(channel => isConnected(channel, ctx.now()));
+  if (!connected.length) return none('la cuenta de Instagram no está conectada');
+  const blocks = [];
+  for (const channel of connected) {
+    let insights: Insights;
+    const label = channelId(channel);
+    try {
+      insights = await channels.insights(ctx, channel);
+    } catch (error) {
+      ctx.log.warn('planner.rendimiento', `No se leyó la analítica de ${label}: ${message(error)}`);
+      blocks.push(label, none(`no se pudo leer la analítica (${message(error)})`));
+      continue;
+    }
+    const performance = channels.performance(ctx, channel, insights);
+    blocks.push(label);
+    if (channel.network === 'linkedin') blocks.push('LinkedIn no informa guardados. La tasa usa solo compartidos / alcance.');
+    blocks.push(performance.pieces ? performanceText(performance)
+      : none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`));
   }
-  const owned = ctx.store.listItems().filter((item) => item.profile_id === profile.id);
-  const performance = performanceOf(owned, ctx.store.listPermalinks(), insights.media, ctx.now(), ctx.store.getPlanning(profile.id));
-  if (!performance.pieces) return none(`no hay piezas publicadas con métricas en los últimos ${performance.days} días`);
-  return performanceText(performance);
+  return blocks.join('\n\n');
 }
 
 /** El research de la semana anterior del perfil, marcado como contenido de la web: solo el planner lo recibe. */

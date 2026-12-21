@@ -3,8 +3,6 @@ import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
-  AWAITING_APPROVAL,
-  awaitingApproval,
   isVisual,
   type ChannelCopy,
   DAY_MS,

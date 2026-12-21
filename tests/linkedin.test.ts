@@ -95,7 +95,7 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   assert.equal(authorize.origin + authorize.pathname, 'https://www.linkedin.com/oauth/v2/authorization');
   assert.equal(authorize.searchParams.get('client_id'), 'li-app');
   assert.equal(authorize.searchParams.get('response_type'), 'code');
-  assert.equal(authorize.searchParams.get('scope'), 'openid profile w_member_social');
+  assert.equal(authorize.searchParams.get('scope'), 'openid profile w_member_social r_member_postAnalytics');
   assert.equal(authorize.searchParams.get('redirect_uri'), 'https://ce.test/api/connections/linkedin/callback');
   const state = authorize.searchParams.get('state') as string;
   const cookie = `${session}; ${(started.headers.get('set-cookie') ?? '').split(';')[0]}`;
@@ -146,36 +146,37 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
   );
 });
 
-test('linkedin: el canal de una empresa queda pendiente de aprobación y no se conecta ni se activa', async () => {
-  const { ctx } = linkedin(oauth);
+test('linkedin: un superadmin conecta su página y publica como empresa', async () => {
+  let admin = false;
+  const { ctx, calls } = linkedin((req) => {
+    if (req.url.includes('/organizationAcls?')) return Response.json({ elements: [
+      { role: 'ADMINISTRATOR', state: admin ? 'APPROVED' : 'REQUESTED', organization: 'urn:li:organization:42' },
+    ] });
+    if (req.url.endsWith('/organizations/42')) return Response.json({ localizedName: 'Acme' });
+    if (req.url.endsWith('/posts')) return new Response(null, { headers: { 'x-restli-id': 'urn:li:share:1' } });
+    return oauth(req);
+  });
   ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
-  const { call } = await client(ctx);
+  const { app, session, call } = await client(ctx);
   await call('/setup/apps/linkedin', 'PUT', { clientId: 'li-app', clientSecret: 'li-secreto' });
   await call('/setup/apps/linkedin-empresa', 'PUT', { clientId: 'li-org', clientSecret: 'li-org-secreto' });
-  const pending = async (profile: string) =>
-    ((await (await call(`/profiles/${profile}/channels`)).json()) as ChannelInfo[]).map(({ network, pending }) => [network, pending]);
-  assert.deepEqual(await pending('acme'), [
-    ['instagram', false],
-    ['linkedin', true],
-  ]);
-  assert.deepEqual(await pending('ana'), [
-    ['instagram', false],
-    ['linkedin', false],
-  ]);
-  const start = await call('/profiles/acme/channels/linkedin/start', 'POST');
-  assert.equal(start.status, 409);
-  assert.match(((await start.json()) as { error: string }).error, /pendiente de aprobación de LinkedIn/);
-
-  // Aunque la empresa tuviera la cuenta guardada, una pieza no sale en ese canal mientras siga pendiente.
-  ctx.store.saveChannel('acme', 'instagram', { accountId: '7', username: 'acme', avatar: '', token: 'tok', expiresAt: null });
-  ctx.store.saveChannel('acme', 'linkedin', { accountId: 'org', username: 'Acme', avatar: '', token: 'tok', expiresAt: null });
-  const created = await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'texto', channels: [{ profile_id: 'acme', network: 'linkedin' }] });
-  assert.equal(created.status, 400);
-  assert.match(((await created.json()) as { error: string }).error, /pendiente de aprobación de LinkedIn/);
-  const item = (await (await call('/items', 'POST', { profile_id: 'acme', title: 'Lanzamiento', format: 'carrusel' })).json()) as { id: string };
-  const activated = await call(`/items/${item.id}/publications/acme/linkedin`, 'PUT');
-  assert.equal(activated.status, 409);
-  assert.match(((await activated.json()) as { error: string }).error, /pendiente de aprobación de LinkedIn/);
+  async function authorize() {
+    const start = await call('/profiles/acme/channels/linkedin/start?organization=42', 'POST');
+    assert.equal(start.status, 200);
+    const params = new URL((await start.json()).url).searchParams;
+    assert.equal(params.get('client_id'), 'li-org');
+    assert.match(params.get('scope')!, /w_organization_social/);
+    const cookie = session + '; ' + start.headers.get('set-cookie')!.split(';')[0];
+    return app.request('/api/connections/linkedin/callback?code=c&state=' + params.get('state'), { headers: { cookie } });
+  }
+  assert.match((await authorize()).headers.get('location')!, /conexion=error/);
+  assert.equal(ctx.store.getChannel('acme', 'linkedin'), null);
+  admin = true;
+  assert.match((await authorize()).headers.get('location')!, /conexion=ok/);
+  const channel = ctx.store.getChannel('acme', 'linkedin')!;
+  assert.equal(channel.username, 'Acme');
+  await ctx.networks.linkedin.publish(channel, { format: 'texto', caption: 'Hola', files: [], mediaUrls: [] });
+  assert.equal(JSON.parse(calls.at(-1)!.body).author, 'urn:li:organization:42');
 
   // Las credenciales de la app de empresa van aparte de las de perfiles personales.
   const apps = (await (await call('/setup/apps')).json()) as { id: string; fields: { key: string; value?: string }[] }[];
@@ -668,5 +669,47 @@ test('linkedin: un video fuera de 3 s a 30 min deja la publicación en error con
       },
     ]);
     assert.deepEqual(calls, []);
+  }
+});
+
+test('linkedin: analítica por canal, con caché y cuota del miembro aun al actualizar', async () => {
+  const { ctx, calls } = linkedin(({ url }) => {
+    const query = new URL(url).searchParams;
+    if (query.get('shares') === 'List(urn:li:share:7)') return Response.json({ elements: [
+      { totalShareStatistics: { uniqueImpressionsCount: 90, impressionCount: 120, likeCount: 4, commentCount: 1, shareCount: 3 } },
+    ] });
+    assert.equal(query.get('entity'), '(ugcPost:urn:li:ugcPost:8)');
+    return Response.json({ elements: [{ count: query.get('queryType') === 'MEMBERS_REACHED' ? 60 : 2 }] });
+  });
+  const { call } = await client(ctx);
+  for (const [profile_id, accountId, post] of [['squai','urn:li:organization:42','share:7'], ['ana','abc','ugcPost:8']]) {
+    ctx.store.saveChannel(profile_id, 'linkedin', { ...linkedinAccount(ctx.now()), accountId });
+    const item = ctx.store.createItem({ title: profile_id, format: 'texto', profile_id }, [{ profile_id, network: 'linkedin' }]);
+    ctx.store.updatePublication(item.id, profile_id, 'linkedin', { status: 'publicada', permalink: 'https://www.linkedin.com/feed/update/urn:li:' + post + '/' });
+    const path = '/insights?network=linkedin&profile=' + profile_id;
+    const body = await (await call(path)).json();
+    assert.equal(body.media.length, 1);
+    assert.equal(body.media[0].reach, profile_id === 'ana' ? 60 : 90);
+    assert.equal(body.performance.best[0].title, profile_id);
+    const count = calls.length;
+    await call(path);
+    assert.equal(calls.length, count);
+  }
+  for (let i = 0; i < 22; i++) await call('/insights?network=linkedin&profile=ana&refresh=1');
+  assert.ok(calls.length > 6 && calls.length <= 101);
+});
+
+test('linkedin: imagen, documento y reel pertenecen a la página que publica', async () => {
+  const { ctx, calls } = linkedin(req => /documents|D1/.test(req.url) ? documents(req) : linkedinApi(req));
+  const accountId = 'urn:li:organization:42';
+  const channel = ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId });
+  const video = join(mkdtempSync(join(tmpdir(), 'linkedin-video-')), 'reel.mp4');
+  writeFileSync(video, mp4(31.5));
+  for (const format of ['post', 'carrusel', 'reel'] as const) {
+    const files = format === 'reel' ? [video] : slideFiles(format === 'post' ? SLIDES.slice(0, 1) : SLIDES);
+    const start = calls.length;
+    await ctx.networks.linkedin.publish(channel, { format, caption: 'Acme', mediaUrls: [], files });
+    assert.equal(JSON.parse(calls[start].body).initializeUploadRequest.owner, accountId);
+    assert.equal(JSON.parse(calls.at(-1)!.body).author, accountId);
   }
 });

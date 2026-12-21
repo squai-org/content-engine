@@ -1,14 +1,14 @@
 import type { Context } from './context.ts';
 import {
-  AWAITING_APPROVAL,
-  awaitingApproval,
   canActivate,
   type Channel,
+  channelId,
+  type MediaInsight,
   type ChannelInfo,
   type ChannelKey,
   type Format,
   formatFits,
-  InputError,
+  performanceOf,
   type Insights,
   isConnected,
   type Network,
@@ -34,15 +34,15 @@ export function infos(ctx: Deps, profile: string): ChannelInfo[] {
     const channel = ctx.store.getChannel(profile, network);
     return {
       network,
-      configured: client.configured(),
-      setup: client.configured() ? '' : client.setup,
+      configured: client.configured(owner?.type === 'empresa'),
+      setup: client.configured(owner?.type === 'empresa') ? '' : client.setup,
       redirectUri: client.redirectUri(),
       connected: channel ? isConnected(channel, ctx.now()) : false,
       username: channel ? channel.username : null,
       avatar: channel?.avatar ?? '',
       expiresAt: channel?.expiresAt ?? null,
       waiting: ctx.store.countPublications(profile, network, 'esperando-reconexion'),
-      pending: owner ? awaitingApproval(owner, network) : false,
+      pending: false,
     };
   });
 }
@@ -70,7 +70,6 @@ export function refusal(
   const target = ctx.store.getProfile(profile_id);
   if (!target) return 'No existe ese perfil.';
   if (!canActivate(owner, target)) return `${owner.name} no puede publicar en el canal de ${target.name}.`;
-  if (awaitingApproval(target, network)) return AWAITING_APPROVAL;
   if (format && !formatFits(format, network)) return `El formato ${format} no sale en ${NETWORK_LABEL[network]}.`;
   return connected(ctx, profile_id, network) ? null : NOT_CONNECTED;
 }
@@ -83,13 +82,14 @@ export function squaiInstagram(ctx: Deps): Channel | null {
 /** La URL de la red para conectar el canal del perfil; falla si el canal espera la aprobación de la red. */
 export function authorizeUrl(ctx: Deps, profile: string, network: Network, state: string): string {
   const owner = ctx.store.getProfile(profile);
-  if (owner && awaitingApproval(owner, network)) throw new InputError(AWAITING_APPROVAL, 409);
-  return ctx.networks[network].authorizeUrl(state);
+  return ctx.networks[network].authorizeUrl(state, owner?.type === 'empresa');
 }
 
 /** Completa la conexión con el código que devolvió la red: la cuenta queda como canal del perfil. */
-export async function connect(ctx: Deps, profile: string, network: Network, code: string): Promise<Channel> {
-  const account = await ctx.networks[network].connect(code);
+export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
+  const account = await ctx.networks[network].connect(code, ctx.store.getProfile(profile)?.type === 'empresa', organization);
+  const old = ctx.store.getChannel(profile, network);
+  if (old && old.accountId !== account.accountId) ctx.store.setSetting(insightsKey(old), null);
   return ctx.store.saveChannel(profile, network, account);
 }
 
@@ -105,7 +105,29 @@ export function disconnect(ctx: Deps, profile: string, network: Network): void {
 export async function insights(ctx: Deps, channel: Channel, refresh = false): Promise<Insights> {
   const cached = ctx.store.getSetting<Insights | null>(insightsKey(channel), null);
   if (cached && !refresh && ctx.now().getTime() - cached.fetchedAt < INSIGHTS_TTL_MS) return cached;
-  const fresh = await ctx.networks[channel.network].insights(channel);
+  const fresh = await ctx.networks[channel.network].insights(channel, cached);
   ctx.store.setSetting(insightsKey(channel), fresh);
   return fresh;
+}
+
+export function performance(ctx: Deps, channel: Channel, insights: Insights) {
+  const links = ctx.store.channelPosts(channel);
+  const ids = new Set(links.map(link => link.item_id));
+  return performanceOf(ctx.store.listItems().filter(item => ids.has(item.id)), links, insights.media,
+    ctx.now(), ctx.store.getPlanning(channel.profile_id));
+}
+
+/** Consultar los aprendizajes no consume llamadas de las redes. */
+export function savedMetrics(ctx: Deps, profile?: string) {
+  const byItem = new Map<string, Record<string, MediaInsight>>();
+  for (const channel of ctx.store.listChannels(profile)) {
+    const cached = ctx.store.getSetting<Insights | null>(insightsKey(channel), null);
+    if (!cached) continue;
+    const media = new Map(cached.media.map(entry => [entry.permalink, entry]));
+    for (const post of ctx.store.channelPosts(channel)) {
+      const entry = media.get(post.permalink);
+      if (entry) byItem.set(post.item_id, { ...byItem.get(post.item_id), [channelId(channel)]: entry });
+    }
+  }
+  return byItem;
 }
