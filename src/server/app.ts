@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
@@ -52,6 +52,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import * as skills from './skill-editor.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
 import { validateResources } from './resources.ts';
@@ -140,6 +141,7 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
 export function createApp(ctx: Context): Hono {
   const { config, store, workspace } = ctx;
   const media = mediaFolder(config);
+  const compositions = compositionFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
@@ -468,6 +470,34 @@ export function createApp(ctx: Context): Hono {
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
     } satisfies ItemView);
+  });
+
+  /**
+   * La entrega de una versión compuesta en carpeta (composicion.ts): los archivos de la carpeta autónoma, la revisión
+   * que escribió el productor y el MP4. Sin `version`, la actual. 404 si esa versión no se compuso en carpeta.
+   */
+  app.get('/api/items/:id/composicion', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = c.req.query('version') ? Number(c.req.query('version')) : item.iteration;
+    const delivery = Number.isInteger(iteration) ? compositions.delivery(item.id, iteration) : null;
+    if (!delivery) return c.json({ error: 'Esta versión no tiene una composición en carpeta.' }, 404);
+    const video = iteration === item.iteration ? item.assets.find((asset) => asset.endsWith('.mp4')) : undefined;
+    return c.json({ ...delivery, video: video ? media.url(video) : null });
+  });
+
+  /** Un archivo de la carpeta entregada, solo dentro de ella. */
+  app.get('/api/items/:id/composicion/archivo', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = c.req.query('version') ? Number(c.req.query('version')) : item.iteration;
+    const path = Number.isInteger(iteration) ? compositions.deliveredFile(item.id, iteration, c.req.query('path') ?? '') : null;
+    const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
+    if (!sent) return c.json({ error: 'No existe.' }, 404);
+    // El HTML lo escribió un agente: se ve como documento aislado, sin scripts ni acceso a la sesión de la app.
+    sent.headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+    sent.headers.set('X-Content-Type-Options', 'nosniff');
+    return sent;
   });
 
   /** La pieza con sus publicaciones y los canales que puede activar. */

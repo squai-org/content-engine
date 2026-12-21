@@ -1,6 +1,6 @@
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Executor } from '../src/server/agents.ts';
 import { ENGINE_CAPABILITIES } from '../src/server/capacidades.ts';
@@ -33,6 +33,7 @@ import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
 import { findHeadlessShell } from '../src/server/engines.ts';
 import type { Composer, CompositionJob, MediaTools, Photos, RenderJob } from '../src/server/render.ts';
+import { type FolderRender, RenderFailure } from '../src/server/composicion.ts';
 import { createWorkspace, type Versioning } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
 
@@ -211,6 +212,9 @@ export function setup(
   const rendered: RenderJob[] = [];
   const compositions: CompositionJob[] = [];
   const sheets: CompositionJob[] = [];
+  /** Cada render de la carpeta de un productor, con el HTML de entrada tal como lo entregó. */
+  const folderRenders: (FolderRender & { html: string })[] = [];
+  let renderFailure: (html: string) => string | null = () => null;
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
@@ -271,6 +275,16 @@ export function setup(
       (job.scenes ? sheets : compositions).push(job);
       return ports.compose ? ports.compose(job) : { frames: job.frames };
     },
+    // Por defecto la carpeta se renderiza bien; `failRender` decide un diagnóstico a partir del HTML entregado.
+    renderFolder: async (job) => {
+      const html = readFileSync(join(job.dir, 'index.html'), 'utf8');
+      folderRenders.push({ ...job, html });
+      job.onProgress?.(50, 'Capturando');
+      const failure = renderFailure(html);
+      if (failure) throw new RenderFailure(failure);
+      mkdirSync(dirname(job.output), { recursive: true });
+      writeFileSync(job.output, 'mp4');
+    },
     photos: ports.photos ?? (async () => PHOTO),
     media: {
       inspectVideo: async () => standardVideo,
@@ -290,7 +304,10 @@ export function setup(
     log: createLogger(store, (line) => output.push(line)),
   });
   ctx.monitor.stop();
-  return { ctx, clock, output, rendered, published: instagram.published, compositions, sheets, instagram, linkedin };
+  const failRender = (decide: (html: string) => string | null) => {
+    renderFailure = decide;
+  };
+  return { ctx, clock, output, rendered, published: instagram.published, compositions, sheets, instagram, linkedin, folderRenders, failRender };
 }
 
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {

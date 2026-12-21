@@ -176,13 +176,43 @@ export const UNTRUSTED_READS = [
  * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
  * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`.
  */
+/** Las herramientas que escriben archivos: solo existen con carpeta de escritura, y solo para esa carpeta. */
+const WRITE_TOOLS = ['Write', 'Edit'];
+/** Las que salen a la red: nunca con carpeta de escritura (la composición no tiene red). */
+const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
+
+/** Una carpeta absoluta como patrón de regla de permisos de Claude Code (`//c/ruta/**` en Windows, `//ruta/**` si no). */
+export function absoluteRule(dir: string): string {
+  const posix = dir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const drive = /^([a-z]):\//i.exec(posix);
+  return `/${drive ? `/${drive[1].toLowerCase()}${posix.slice(2)}` : posix}/**`;
+}
+
+/**
+ * Con `writable`, el agente compone en esa carpeta: Write y Edit solo ahí, lectura solo del workspace (cwd) y de esa
+ * carpeta, sin red ni consola, y `dontAsk` niega sin preguntar todo lo que las reglas no permiten.
+ */
+function writableArgs(tools: string[], writable: string): { available: string[]; rules: string[]; flags: string[] } {
+  const available = tools.filter((tool) => (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool));
+  const folder = absoluteRule(writable);
+  const rules = [
+    ...(available.some((tool) => ['Read', 'Glob', 'Grep'].includes(tool)) ? ['Read(./**)', `Read(${folder})`] : []),
+    ...(available.some((tool) => WRITE_TOOLS.includes(tool)) ? [`Edit(${folder})`] : []),
+    ...available.filter((tool) => !['Read', 'Glob', 'Grep', ...WRITE_TOOLS].includes(tool)),
+  ];
+  return { available, rules, flags: ['--permission-mode', 'dontAsk', '--add-dir', writable] };
+}
+
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable'> &
     AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
-  const allowed = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
+  const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
+  const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable) : null;
+  const available = scoped?.available ?? safe;
+  const allowed = scoped?.rules ?? safe;
   return [
     '-p',
     prompt,
@@ -201,9 +231,10 @@ export function claudeArgs(
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
     // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
+    ...(scoped?.flags ?? []),
     ...(dirs.length ? ['--add-dir', ...dirs] : []),
     '--tools',
-    allowed.join(','),
+    available.join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),

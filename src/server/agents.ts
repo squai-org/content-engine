@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
+import * as automations from './automations.ts';
 import * as channels from './channels.ts';
 import * as sketches from './sketch.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -155,6 +156,10 @@ import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblem
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { gsapPath } from './render.ts';
+import { EFFECTS_DIR } from './workspace.ts';
+import { VIDEO_ASSETS } from './graficos.ts';
+import { composeAndRender, compositionFolder, composesNatively, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
@@ -180,6 +185,11 @@ export type ExecutorInput = AgentSettings & {
   cwd: string;
   /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
   dirs?: string[];
+  /**
+   * La única carpeta donde el agente puede escribir (la de la composición de su pieza). Con ella el adapter
+   * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
+   */
+  writable?: string;
   noTools?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -1253,7 +1263,7 @@ function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools }: { agent?: string; dirs?: string[]; tools?: string[] } = {},
+  { agent = run.job.agent, dirs, tools, writable }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string } = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   return run.ctx.executor({
@@ -1264,6 +1274,7 @@ function ask<T>(
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
+    ...(writable ? { writable } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -2932,6 +2943,122 @@ async function reproducePlan(
   return record(draw);
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Composición nativa (composicion.ts): el productor escribe una carpeta HyperFrames y el servidor la renderiza.
+// Aquí solo se arma el encargo del productor y se coordina el ciclo; las reglas creativas están en sus skills.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Turnos del productor para dejar una carpeta que renderice, contando las correcciones por diagnóstico. */
+const NATIVE_ATTEMPTS = 3;
+/** Componer no da red ni consola: leer, buscar, cargar skills y escribir en la carpeta de la pieza. */
+const NATIVE_TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'];
+const NATIVE_SCHEMA = {
+  type: 'object',
+  properties: { copies: COPIES_SCHEMA, revision: { type: 'string' } },
+  required: ['copies', 'revision'],
+  additionalProperties: false,
+};
+type NativeAnswer = { copies: ChannelCopy[]; revision: string };
+
+/** Lo que el servidor deja preparado en la carpeta: GSAP, la música de Sonidos, los efectos y los recursos de video. */
+function stagingOf(ctx: Context, item: Item): Staging {
+  const media = mediaFolder(ctx.config);
+  return {
+    gsap: gsapPath(),
+    music: ctx.store.listMusic().map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file)),
+    effects: [...sounds.effectFiles(ctx).values()].map((file) => join(ctx.workspace.root, EFFECTS_DIR, file)),
+    resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: owner(ctx, item).commonResources() },
+  };
+}
+
+const STAGED_LABEL: Record<StagedResource['kind'], string> = { script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso' };
+
+function stagedBrief(staged: StagedResource[]): string {
+  const lines = staged.map(({ kind, path, title }) => `- ${STAGED_LABEL[kind]}: \`${path}\`${title ? ` (${title})` : ''}`);
+  return `Recursos locales ya copiados en la carpeta, por ruta relativa:\n${lines.join('\n')}`;
+}
+
+function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null): string {
+  const guion = item.spec ? guionText(item.spec).trim() : '';
+  return [
+    contextBrief(ctx, agent, item, item.profile_id, true),
+    todayBrief(ctx),
+    `Pieza:\n${itemBrief(item)}`,
+    guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
+    channelsBrief(ctx, item),
+    [
+      `Compón esta pieza como una composición nativa de HyperFrames en la carpeta \`${dir}\`.`,
+      'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
+      `La entrada es \`${dir}/index.html\`, de ${CANVAS.width}×${CANVAS.height}. Usa rutas relativas a la carpeta.`,
+      'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
+    ].join(' '),
+    stagedBrief(staged),
+    diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
+    'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
+function progressLog(run: Run): (percent: number, stage: string) => void {
+  let shown = -1;
+  return (percent, stage) => {
+    const step = Math.floor(percent / 10);
+    if (step <= shown) return;
+    shown = step;
+    log(run, 'step', `Render ${Math.round(percent)}%`, stage);
+  };
+}
+
+/**
+ * Produce la pieza en su carpeta: prepara los recursos, el productor compone, el servidor renderiza y guarda la
+ * versión con el MP4, el copy por canal y la carpeta entregada. Un render que no se corrige deja la pieza en error
+ * con el diagnóstico; la carpeta queda para que el reintento parta de ella.
+ */
+async function produceInFolder(run: Run, item: Item): Promise<Item> {
+  const { ctx } = run;
+  // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
+  const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
+  const folder = compositionFolder(ctx.config);
+  const dir = folder.work(item.id);
+  const staged = folder.stage(item.id, stagingOf(ctx, item));
+  let delivered: NativeAnswer | null = null;
+  // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
+  const copies: ChannelCopy[] = [];
+  const updated = await lifecycle.recordVersion(ctx, item, {
+    copies,
+    cta_word: item.cta_word,
+    spec: { ...(item.spec as Spec), template: '' },
+    render: async (files) => {
+      const output = files.path(files.video);
+      try {
+        const turn = await composeAndRender<NativeAnswer>({
+          folder,
+          item,
+          attempts: NATIVE_ATTEMPTS,
+          compose: async (diagnostic) => {
+            if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic), NATIVE_SCHEMA, { agent, tools: NATIVE_TOOLS, writable: dir });
+            return { answer, review: String(answer?.revision ?? '') };
+          },
+          render: (from) => ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) }),
+        });
+        delivered = turn.answer;
+        copies.push(...copiesFor(channelsOf(ctx, item), turn.answer.copies));
+      } catch (error) {
+        if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
+        throw error;
+      }
+      return [files.video];
+    },
+  }, run.signal);
+  const answer = delivered as NativeAnswer | null;
+  if (answer) folder.deliver(item.id, updated.iteration, answer.revision);
+  log(run, 'step', 'Composición lista', `Versión ${updated.iteration}`);
+  return updated;
+}
+
 async function produce(run: Run): Promise<void> {
   const { ctx, job } = run;
   let item = requireItem(ctx, job);
@@ -2951,6 +3078,10 @@ async function produce(run: Run): Promise<void> {
       const spec = { ...sketches.pendingSpec(ctx, item), sketch: item.spec.sketch, skills: item.spec.skills };
       await editFootage(run, { ...item, spec, annotations: notes }, true);
     }
+    return;
+  }
+  if (composesNatively(item, owner(ctx, item))) {
+    await produceInFolder(run, item);
     return;
   }
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
@@ -3047,6 +3178,11 @@ async function revise(run: Run): Promise<void> {
   if (item.status !== 'ajustes') return;
   warnInsumos(ctx, item);
   if (job.target !== null) return regenerate(run, item, job.target);
+  // Las anotaciones van al mismo productor, que corrige su carpeta. (Correcciones y aprendizajes: #190.)
+  if (composesNatively(item, owner(ctx, item))) {
+    await produceInFolder(run, item);
+    return;
+  }
   let proposed: ProposedLearning;
   if (hasRecordedVideo(item)) {
     const music = item.annotations.find(a => a.target === 'musica');

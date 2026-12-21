@@ -16,6 +16,10 @@ _Avoid_: status (en prosa), fase
 La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal, palabra de CTA y, con video grabado, el plan de edición; en una pieza de video, también la **selección de skills**; sin renderizar, y la persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria cuando la pieza necesita material o lleva música; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
+**Composición nativa**:
+La carpeta autónoma de HyperFrames que escribe el productor para una pieza: `index.html` de entrada con los recursos locales, la música y los efectos que dispuso, y la revisión que hizo antes de entregarla. Es la única carpeta donde escribe; el servidor solo prepara los recursos disponibles, la renderiza sin red ni credenciales tal como está (sin otra mezcla) y devuelve al productor el diagnóstico si el render falla. Cada versión guarda su carpeta entregada junto al MP4. Hoy se compone así el motion sin voz; los demás formatos de video migran después.
+_Avoid_: plan de gráficos, marco, plantilla de video (para esta vía)
+
 **Duración objetivo**:
 Los segundos que debería durar una pieza de video, dentro del rango de su formato en el bloque de valores del sistema de video del perfil (`duracion.motion`, `duracion.reel-grabado`, `duracion.story-video`). La propone el planner y la persona la cambia; al escribir el guion reemplaza al rango del formato (el del motion, o el del reel grabado o la story de video si el guion es para grabar). Sin duración objetivo manda el rango.
 _Avoid_: largo, duración (a secas, para la meta)
