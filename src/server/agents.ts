@@ -2422,8 +2422,15 @@ function correctionBrief(correction?: Correction): string {
 }
 
 /** En un ajuste, la composición actual y las anotaciones de la persona: el animador cambia lo que piden, no empieza de cero. */
-function adjustmentBrief(item: Item): string {
+function adjustmentBrief(item: Item, free = false): string {
   if (!item.annotations.length || !item.spec?.composition) return '';
+  // Un plan de componentes no se ajusta dentro del marco: se compone de nuevo con las anotaciones.
+  if (free && item.spec.composition.trim().startsWith('[')) {
+    return [
+      `Anotaciones de la persona, por beat o en general:\n${annotationList(item.annotations, 'Beat')}`,
+      'La versión anterior no se compuso en el marco: escribe la composición completa y atiende estas anotaciones de movimiento y de lo visual. Las de texto ya están en el guion de este mensaje.',
+    ].join('\n\n');
+  }
   return [
     `Composición actual:\n${item.spec.composition}`,
     `Anotaciones de la persona, por beat o en general:\n${annotationList(item.annotations, 'Beat')}`,
@@ -2453,7 +2460,7 @@ function framePrompt(reel: ReelJob, correction?: Correction): string {
     voiceBrief(reel.voice),
     MARCO_BRIEF,
     characterCatalog(),
-    adjustmentBrief(item),
+    adjustmentBrief(item, true),
     correctionBrief(correction),
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');

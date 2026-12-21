@@ -4,7 +4,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { revertWorkspaceUpdate, applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-biblioteca-de-sonidos.ts';
-import { oldFrame, produceNew, reelProposal, setup } from './support.ts';
+import { oldFrame, produceNew, reach, reelProposal, setup } from './support.ts';
 
 const closing = [
   { kind: 'lockup', x: 540, y: 900, from: 32, to: 39, sfx: 'pop' },
@@ -123,4 +123,32 @@ test('con el marco del perfil, el animador escribe la composición libre con su 
   assert.match(job.composition ?? "", /MARCO\.write/);
   assert.match(job.template, /\{\{composition\}\}/);
   assert.ok(job.mix?.music);
+});
+
+test('un motion compuesto con componentes se rehace entero en el marco al pedir un ajuste', async () => {
+  const prompts: string[] = [];
+  let free = false;
+  const { ctx } = setup(async input => {
+    if (input.agent !== 'animador') return input.agent === 'revisor' ? { ...reelProposal, learning: '', learning_scope: 'formato' } : reelProposal;
+    if (input.prompt.includes('Revisión visual del motion')) return { seen: true, composition: '', problems: '', learning: '' };
+    prompts.push(input.prompt);
+    return { composition: free ? '<div id="t"></div><script>MARCO.write(document.getElementById("t"), "Hola");</script>' : JSON.stringify(closing) };
+  });
+  applyWorkspaceUpdates(ctx, [bibliotecaDeSonidos]);
+  const item = await reach(ctx, 'revision', { title: 'Antes', format: 'motion', service: 'One' });
+  const before = ctx.store.getItem(item.id);
+  assert.match(before?.spec?.composition ?? '', /^\[/, before?.error ?? before?.status);
+  free = true;
+  ctx.workspace.write('templates', 'reel-marco.html', oldFrame, 'archivos');
+  // Como las piezas de producción aprobadas antes de fijar insumos: leen el workspace vivo.
+  ctx.store.updateItem(item.id, { insumos: null });
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Que se lea el texto' }], status: 'ajustes' });
+  await ctx.queue.work();
+  const adjusted = ctx.store.getItem(item.id);
+  assert.equal(adjusted?.error ?? null, null);
+  assert.match(adjusted?.spec?.composition ?? '', /MARCO\.write/);
+  const last = prompts.at(-1) ?? '';
+  assert.match(last, /MARCO\.timeline/);
+  assert.match(last, /Que se lea el texto/);
+  assert.doesNotMatch(last, /Composición actual/);
 });
