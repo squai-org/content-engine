@@ -54,7 +54,11 @@ export type VisualResource = {
   name: string;
   mime: string;
   pack?: ResourcePack;
+  /** Al listarlo: si es de la biblioteca General o del perfil. No se guarda. */
+  scope?: LibraryScope;
 };
+/** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
+export type LibraryScope = 'general' | 'perfil';
 export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 

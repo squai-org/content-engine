@@ -53,7 +53,7 @@ test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista d
     const key = resourceKey(drawing);
     const file = resourceKey(face);
     const listed = await (await request(library(id))).json();
-    assert.deepEqual(listed.resources, [drawing, face]);
+    assert.deepEqual(listed.resources, [{ ...drawing, scope: 'perfil' }, { ...face, scope: 'perfil' }]);
     assert.ok(profile.videoCatalog().icons.includes(key));
     assert.ok(!ctx.workspace.profile(other).videoCatalog().icons.includes(key));
     assert.equal((await request(`${library(other)}/${key}`)).status, 404);
@@ -101,7 +101,7 @@ test('un paquete conserva sus condiciones y cada versión sigue resolviendo tras
   assert.equal((await request(target, undefined, 'DELETE')).status, 409);
   assert.equal((await request(target + '?confirm=true', undefined, 'DELETE')).status, 200);
   const restarted = createWorkspace(ctx.workspace.root).profile('squai');
-  assert.deepEqual(restarted.resources.list(), [second]);
+  assert.deepEqual(restarted.resources.list(), [{ ...second, scope: 'perfil' }]);
   assert.equal(restarted.videoAsset(`peeps/${original}.svg`)?.toString(), bytes);
   assert.ok(restarted.resources.embed(html).includes(Buffer.from(bytes).toString('base64')));
   assert.equal(await (await request(`${path}/${original}`)).text(), bytes);
@@ -129,7 +129,7 @@ test('rechaza HTML, SVG activo, fuentes e imágenes dañadas sin publicar paquet
   }
   const replacement = await request(`${path}?replace=${first.id}`, upload('logo', [new File(['<html/>'], 'logo.svg')]));
   assert.equal(replacement.status, 400);
-  assert.deepEqual((await (await request(path)).json()).resources, [first]);
+  assert.deepEqual((await (await request(path)).json()).resources, [{ ...first, scope: 'perfil' }]);
 });
 
 test('admite fotos, SVG y copias independientes del catálogo común', browser, async t => {
