@@ -44,7 +44,11 @@ export function Channels({ profile, notice, onChanged }: Props) {
   async function connect(channel: ChannelInfo) {
     setError('');
     try {
-      const { url } = await api<{ url: string }>(`${base}/${channel.network}/start`, 'POST');
+      const page = channel.network === 'linkedin' && profile.type === 'empresa'
+        ? window.prompt('ID numérico de la página de LinkedIn. Si solo administras una, puedes dejarlo en blanco.', '')
+        : '';
+      if (page === null) return;
+      const { url } = await api<{ url: string }>(`${base}/${channel.network}/start?organization=${encodeURIComponent(page.trim())}`, 'POST');
       window.location.href = url;
     } catch (failure) {
       setError((failure as Error).message);
@@ -125,7 +129,8 @@ export function Channels({ profile, notice, onChanged }: Props) {
           <h2>URL de redirección para la app de LinkedIn</h2>
           <pre className="script">{linkedin.redirectUri}</pre>
           <p className="muted note">
-            Productos de la app: Share on LinkedIn y Sign In with LinkedIn using OpenID Connect. El token dura 60
+            La app requiere Community Management API y Sign In with LinkedIn using OpenID Connect.
+            {profile.type === 'empresa' ? ' Debe autorizar un superadministrador.' : ' Activa también Share on LinkedIn.'} El token dura 60
             días; al vencer hay que reconectar.
           </p>
         </div>

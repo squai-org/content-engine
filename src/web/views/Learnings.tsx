@@ -165,6 +165,7 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
                 value={draft(learning).profiles}
                 onChange={(chosen) => setDraft(learning, { profiles: chosen })}
               />
+              <LearningMetrics learning={learning} />
               <div className="learning-actions">
                 {learning.item_id && (
                   <button type="button" onClick={() => onOpen(learning.item_id as string)}>
@@ -235,6 +236,7 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
                 value={learning.profiles}
                 onChange={(chosen) => act(() => api(`/aprendizajes/${learning.id}`, 'PATCH', { profiles: chosen }))}
               />
+              <LearningMetrics learning={learning} />
               <div className="learning-actions">
                 <span className="pill">{scopeLabel(learning.scope)}</span>
                 <div className="spacer" />
@@ -300,4 +302,12 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
       </div>
     </section>
   );
+}
+
+function LearningMetrics({ learning }: { learning: Learning }) {
+  return Object.entries(learning.metrics ?? {}).map(([channel, entry]) => (
+    <p key={channel} className="muted">
+      {channel} · alcance {entry.reach ?? '—'} · {entry.shares ?? '—'} compartidos · {entry.comments} comentarios
+    </p>
+  ));
 }

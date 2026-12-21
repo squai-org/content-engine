@@ -1,9 +1,10 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
-import { type Account, type Channel, InputError, isVideoFormat } from './domain.ts';
+import { type Account, type Channel, type MediaInsight, InputError, isVideoFormat } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
@@ -15,10 +16,12 @@ const AUTHORIZE_URL = 'https://www.linkedin.com/oauth/v2/authorization';
 const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 const API_URL = 'https://api.linkedin.com';
 /** Share on LinkedIn para publicar y OpenID para saber quién es la cuenta (su `sub`, nombre y foto). */
-const SCOPE = 'openid profile w_member_social';
+const SCOPE = 'openid profile w_member_social r_member_postAnalytics';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
-const APP = 'linkedin';
+const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
+class MissingPost extends Error {}
+const appId = (company = false) => company ? 'linkedin-empresa' : 'linkedin';
 /** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
 const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
 const POLL_MS = 5000;
@@ -57,9 +60,26 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     if (!response.ok) {
       const text = String(body.message ?? body.error_description ?? body.error ?? `HTTP ${response.status}`);
       if (response.status === 401) throw new ChannelDisconnected(`LinkedIn: ${text}`);
+      if (response.status === 404) throw new MissingPost(`LinkedIn: ${text}`);
       throw new Error(`LinkedIn: ${text}`);
     }
     return { body, headers: response.headers };
+  }
+
+  // Varias páginas pueden tener al mismo administrador y ambas apps el mismo Client ID.
+  const memberKey = (token: string) => 'linkedin:member:' + createHash('sha256').update(token).digest('hex');
+  function reserve(company: boolean, member: string, analytics: boolean) {
+    const client = credentials.read(store, appId(company)).clientId ?? '';
+    const key = 'linkedin:requests:' + client;
+    const time = now().getTime();
+    const recent = store.getSetting<{ time: number; member: string }[]>(key, [])
+      .filter(entry => entry.time > time - 86400000);
+    // Reserva margen para conectar y publicar aun si se fuerza la actualización.
+    if (recent.length >= (analytics ? 450 : 500) ||
+        recent.filter(entry => entry.member === member).length >= (analytics ? 90 : 100)) {
+      throw new Error('LinkedIn: cuota de llamadas de Development agotada. Inténtalo más tarde.');
+    }
+    store.setSetting(key, [...recent, { time, member }]);
   }
 
   function rest(channel: Channel, path: string, body: Payload) {
@@ -70,11 +90,18 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     });
   }
 
-  const restHeaders = (channel: Channel) => ({
-    Authorization: `Bearer ${channel.token}`,
-    'LinkedIn-Version': VERSION,
-    'X-Restli-Protocol-Version': '2.0.0',
-  });
+  function restHeaders(channel: Channel | { token: string; admin: string }, analytics = false) {
+    if ('admin' in channel) reserve(true, channel.admin, analytics);
+    else {
+      const company = isPage(channel);
+      reserve(company, company ? store.getSetting(memberKey(channel.token), channel.accountId) : channel.accountId, analytics);
+    }
+    return {
+      Authorization: `Bearer ${channel.token}`,
+      'LinkedIn-Version': VERSION,
+      'X-Restli-Protocol-Version': '2.0.0',
+    };
+  }
 
   /** Sube los bytes de un archivo, o de una parte, a la URL que entregó LinkedIn. */
   function put(channel: Channel, url: string, bytes: Uint8Array) {
@@ -161,7 +188,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     throw new Error(`LinkedIn todavía no publica ${publication.format}.`);
   }
 
-  const configured = () => credentials.complete(store, APP);
+  const configured = (company = false) => credentials.complete(store, appId(company));
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
   /**
@@ -186,7 +213,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   }
 
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
-    const author = `urn:li:person:${channel.accountId}`;
+    const author = isPage(channel) ? channel.accountId : `urn:li:person:${channel.accountId}`;
     const attached = await media(channel, author, publication);
     const created = await rest(channel, 'posts', {
       author,
@@ -218,20 +245,20 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     setup: SETUP,
     redirectUri: callbackUrl,
 
-    authorizeUrl(state) {
-      if (!configured()) throw new InputError(SETUP);
+    authorizeUrl(state, company = false) {
+      if (!configured(company)) throw new InputError(SETUP);
       const query = new URLSearchParams({
         response_type: 'code',
-        client_id: credentials.read(store, APP).clientId,
+        client_id: credentials.read(store, appId(company)).clientId,
         redirect_uri: callbackUrl(),
         state,
-        scope: SCOPE,
+        scope: company ? 'openid profile rw_organization_admin w_organization_social r_organization_social' : SCOPE,
       });
       return `${AUTHORIZE_URL}?${query}`;
     },
 
-    async connect(code): Promise<Account> {
-      const app = credentials.read(store, APP);
+    async connect(code, company = false, organization = ''): Promise<Account> {
+      const app = credentials.read(store, appId(company));
       const exchange = await call(TOKEN_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -248,6 +275,28 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const expiresIn = Number(exchange.body.expires_in ?? 0);
       const { body: member } = await call(`${API_URL}/v2/userinfo`, { headers: { Authorization: `Bearer ${token}` } });
       if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
+      if (company) {
+        store.setSetting(memberKey(token), String(member.sub));
+        const admin = { token, admin: String(member.sub) };
+        const pages: string[] = [];
+        for (let start = 0; ; start += 100) {
+          const path = `organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100&start=${start}`;
+          const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(admin) });
+          const entries = (body.elements ?? []) as Payload[];
+          for (const entry of entries) {
+            const urn = String(entry.organization);
+            if (entry.role === 'ADMINISTRATOR' && entry.state === 'APPROVED' && /^urn:li:organization:\d+$/.test(urn)
+              && (!organization || urn === `urn:li:organization:${organization}`)) pages.push(urn);
+          }
+          if (entries.length < 100 || (organization && pages.length)) break;
+        }
+        if (!pages.length) throw new InputError('Se requiere un superadministrador de la página de LinkedIn.');
+        if (pages.length > 1) throw new InputError('Administras varias páginas. Indica el ID de la página al conectar.');
+        const id = pages[0].split(':').pop();
+        const { body } = await call(`${API_URL}/rest/organizations/${id}`, { headers: restHeaders(admin) });
+        return { accountId: pages[0], username: String(body.localizedName ?? pages[0]), avatar: '', token,
+          expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null };
+      }
       return {
         accountId: String(member.sub),
         username: String(member.name ?? ''),
@@ -260,8 +309,65 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
 
     publish,
 
-    async insights() {
-      throw new Error('LinkedIn no entrega métricas de perfiles personales.');
+    async insights(channel, previous) {
+      const company = isPage(channel);
+      const posts = store.channelPosts(channel);
+      const media = new Map(previous?.media.map(entry => [entry.permalink, entry]));
+      const get = async (path: string) => {
+        const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(channel, true) });
+        return (body.elements as Payload[])?.[0];
+      };
+      let warning = '';
+      let measured = false;
+      // Primero las publicaciones sin medir. Las ya medidas rotan al final de la cola.
+      const order = [...media.keys()];
+      const queue = [...posts].sort((a, b) => order.indexOf(a.permalink) - order.indexOf(b.permalink));
+      for (const post of queue) {
+        const id = post.permalink.match(/\/(urn:li:(share|ugcPost):\d+)\/?$/);
+        if (!id) continue;
+        const urn = encodeURIComponent(id[1]);
+        const entry: MediaInsight = { id: id[1], caption: post.copy, type: post.format, permalink: post.permalink,
+          timestamp: post.updated_at, thumbnail: '', saved: null, views: null, reach: null, shares: null, likes: 0, comments: 0 };
+        try {
+          if (company) {
+            const path = 'organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity='
+              + encodeURIComponent(channel.accountId) + `&${id[2]}s=List(${urn})`;
+            const stats = (await get(path))?.totalShareStatistics as Record<string, number> | undefined;
+            if (!stats) throw new MissingPost();
+            entry.likes = stats.likeCount ?? 0;
+            entry.comments = stats.commentCount ?? 0;
+            entry.shares = stats.shareCount ?? null;
+            entry.reach = stats.uniqueImpressionsCount ?? null;
+            entry.views = stats.impressionCount ?? null;
+          } else {
+            const path = `memberCreatorPostAnalytics?q=entity&entity=(${id[2]}:${urn})&aggregation=TOTAL&queryType=`;
+            const count = async (metric: string) => {
+              const value = (await get(path + metric))?.count;
+              if (typeof value !== 'number') throw new MissingPost();
+              return value;
+            };
+            entry.reach = await count('MEMBERS_REACHED');
+            entry.views = await count('IMPRESSION');
+            entry.likes = await count('REACTION');
+            entry.comments = await count('COMMENT');
+            entry.shares = await count('RESHARE');
+          }
+          measured = true;
+          media.delete(post.permalink);
+          media.set(post.permalink, entry);
+        } catch (error) {
+          if (error instanceof ChannelDisconnected) throw error;
+          if (error instanceof MissingPost) {
+            warning = 'LinkedIn no devolvió todas las métricas. Se conservan las últimas disponibles.';
+            continue;
+          }
+          warning = (error as Error).message;
+          break;
+        }
+      }
+      const links = new Set(posts.map(post => post.permalink));
+      return { fetchedAt: !measured && warning && previous ? previous.fetchedAt : now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
+        media: [...media.values()].filter(entry => links.has(entry.permalink)), warning };
     },
   };
 }

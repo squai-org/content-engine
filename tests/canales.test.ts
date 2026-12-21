@@ -18,7 +18,7 @@ const SQUAI_LINKEDIN: ChannelInfo = {
   avatar: '',
   expiresAt: null,
   waiting: 0,
-  pending: true,
+  pending: false,
 };
 
 const META = { IG_APP_ID: 'app1', IG_APP_SECRET: 'sec1', IG_CONFIG_ID: 'cfg1', IG_GRAPH_URL: 'https://graph.test' };
