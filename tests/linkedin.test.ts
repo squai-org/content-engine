@@ -713,3 +713,23 @@ test('linkedin: imagen, documento y reel pertenecen a la página que publica', a
     assert.equal(JSON.parse(calls.at(-1)!.body).author, accountId);
   }
 });
+
+test('linkedin: una publicación eliminada no bloquea otra y cambiar de página aísla el historial', async () => {
+  const { ctx, calls } = linkedin(({ url }) => {
+    if (url.includes('share%3A1')) return new Response(null, { status: 404 });
+    return Response.json({ elements: [{ totalShareStatistics: { uniqueImpressionsCount: 25 } }] });
+  });
+  const page = (id: number) => ctx.store.saveChannel('squai', 'linkedin', {
+    ...linkedinAccount(ctx.now()), accountId: 'urn:li:organization:' + id,
+  });
+  const original = page(42);
+  for (const id of [1, 2]) {
+    const item = ctx.store.createItem({ title: 'Post ' + id, format: 'texto' }, [{ profile_id: 'squai', network: 'linkedin' }]);
+    ctx.store.updatePublication(item.id, 'squai', 'linkedin', { permalink: 'https://www.linkedin.com/feed/update/urn:li:share:' + id + '/' });
+  }
+  const data = await ctx.networks.linkedin.insights(original);
+  assert.equal(data.media[0].reach, 25);
+  assert.ok(data.warning);
+  assert.equal((await ctx.networks.linkedin.insights(page(99))).media.length, 0);
+  assert.equal(calls.length, 2);
+});

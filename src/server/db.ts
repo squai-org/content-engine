@@ -523,6 +523,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'publications', 'published_account', 'TEXT', () => {
+    db.exec(`UPDATE publications SET published_account = (
+      SELECT account_id FROM channels WHERE channels.profile_id = publications.profile_id
+        AND channels.network = publications.network
+    ) WHERE network = 'linkedin' AND permalink IS NOT NULL`);
+  });
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
   addColumn(db, 'visual_templates', 'origin', 'TEXT');
@@ -814,11 +820,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Cuántas publicaciones del canal están en el estado. */
     /** El permalink de cada publicación que ya salió: con él la analítica reconoce la pieza en la red. */
-    channelPosts(channel: ChannelKey) {
+    channelPosts(channel: Channel) {
       return db.prepare(`SELECT p.item_id, p.permalink, p.copy, p.updated_at, i.format
         FROM publications p JOIN items i ON i.id = p.item_id
         WHERE p.profile_id = ? AND p.network = ? AND p.permalink IS NOT NULL
-        ORDER BY p.updated_at DESC`).all(channel.profile_id, channel.network) as
+          AND (p.network != 'linkedin' OR p.published_account = ?)
+        ORDER BY p.updated_at DESC`).all(channel.profile_id, channel.network, channel.accountId) as
         (PublishedLink & Pick<Publication, 'copy' | 'updated_at'> & { format: string })[];
     },
 
@@ -848,11 +855,16 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
-      const columns = PUBLICATION_COLUMNS.filter((column) => column in patch);
+      const columns: string[] = PUBLICATION_COLUMNS.filter((column) => column in patch);
+      const values: (string | number | null)[] = columns.map(column => patch[column as keyof PublicationPatch] ?? null);
+      if (network === 'linkedin' && patch.permalink) {
+        columns.push('published_account');
+        values.push(listChannels(profile).find(channel => channel.network === network)?.accountId ?? null);
+      }
       db.prepare(
         `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
          WHERE item_id = ? AND profile_id = ? AND network = ?`,
-      ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
+      ).run(...values, now(), itemId, profile, network);
       return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 

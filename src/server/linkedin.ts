@@ -19,6 +19,8 @@ const API_URL = 'https://api.linkedin.com';
 const SCOPE = 'openid profile w_member_social r_member_postAnalytics';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
+const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
+class MissingPost extends Error {}
 const appId = (company = false) => company ? 'linkedin-empresa' : 'linkedin';
 /** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
 const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
@@ -58,6 +60,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     if (!response.ok) {
       const text = String(body.message ?? body.error_description ?? body.error ?? `HTTP ${response.status}`);
       if (response.status === 401) throw new ChannelDisconnected(`LinkedIn: ${text}`);
+      if (response.status === 404) throw new MissingPost(`LinkedIn: ${text}`);
       throw new Error(`LinkedIn: ${text}`);
     }
     return { body, headers: response.headers };
@@ -65,10 +68,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
 
   // Varias páginas pueden tener al mismo administrador y ambas apps el mismo Client ID.
   const memberKey = (token: string) => 'linkedin:member:' + createHash('sha256').update(token).digest('hex');
-  function reserve(channel: Pick<Channel, 'accountId' | 'token'>, analytics: boolean) {
-    const company = channel.accountId.startsWith('urn:li:organization:');
+  function reserve(company: boolean, member: string, analytics: boolean) {
     const client = credentials.read(store, appId(company)).clientId ?? '';
-    const member = company ? store.getSetting(memberKey(channel.token), channel.accountId) : channel.accountId;
     const key = 'linkedin:requests:' + client;
     const time = now().getTime();
     const recent = store.getSetting<{ time: number; member: string }[]>(key, [])
@@ -89,8 +90,12 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     });
   }
 
-  function restHeaders(channel: Pick<Channel, 'token' | 'accountId'>, analytics = false) {
-    reserve(channel, analytics);
+  function restHeaders(channel: Channel | { token: string; admin: string }, analytics = false) {
+    if ('admin' in channel) reserve(true, channel.admin, analytics);
+    else {
+      const company = isPage(channel);
+      reserve(company, company ? store.getSetting(memberKey(channel.token), channel.accountId) : channel.accountId, analytics);
+    }
     return {
       Authorization: `Bearer ${channel.token}`,
       'LinkedIn-Version': VERSION,
@@ -208,7 +213,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   }
 
   async function publish(channel: Channel, publication: PublishRequest): Promise<Published> {
-    const author = channel.accountId.startsWith('urn:li:organization:') ? channel.accountId : `urn:li:person:${channel.accountId}`;
+    const author = isPage(channel) ? channel.accountId : `urn:li:person:${channel.accountId}`;
     const attached = await media(channel, author, publication);
     const created = await rest(channel, 'posts', {
       author,
@@ -272,7 +277,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
       if (company) {
         store.setSetting(memberKey(token), String(member.sub));
-        const admin = { token, accountId: 'urn:li:organization:' };
+        const admin = { token, admin: String(member.sub) };
         const pages: string[] = [];
         for (let start = 0; ; start += 100) {
           const path = `organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100&start=${start}`;
@@ -305,7 +310,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     publish,
 
     async insights(channel, previous) {
-      const company = channel.accountId.startsWith('urn:li:organization:');
+      const company = isPage(channel);
       const posts = store.channelPosts(channel);
       const media = new Map(previous?.media.map(entry => [entry.permalink, entry]));
       const get = async (path: string) => {
@@ -313,6 +318,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         return (body.elements as Payload[])?.[0];
       };
       let warning = '';
+      let measured = false;
       // Primero las publicaciones sin medir. Las ya medidas rotan al final de la cola.
       const order = [...media.keys()];
       const queue = [...posts].sort((a, b) => order.indexOf(a.permalink) - order.indexOf(b.permalink));
@@ -327,7 +333,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
             const path = 'organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity='
               + encodeURIComponent(channel.accountId) + `&${id[2]}s=List(${urn})`;
             const stats = (await get(path))?.totalShareStatistics as Record<string, number> | undefined;
-            if (!stats) continue;
+            if (!stats) throw new MissingPost();
             entry.likes = stats.likeCount ?? 0;
             entry.comments = stats.commentCount ?? 0;
             entry.shares = stats.shareCount ?? null;
@@ -335,23 +341,32 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
             entry.views = stats.impressionCount ?? null;
           } else {
             const path = `memberCreatorPostAnalytics?q=entity&entity=(${id[2]}:${urn})&aggregation=TOTAL&queryType=`;
-            const count = async (metric: string) => Number((await get(path + metric))?.count ?? 0);
+            const count = async (metric: string) => {
+              const value = (await get(path + metric))?.count;
+              if (typeof value !== 'number') throw new MissingPost();
+              return value;
+            };
             entry.reach = await count('MEMBERS_REACHED');
             entry.views = await count('IMPRESSION');
             entry.likes = await count('REACTION');
             entry.comments = await count('COMMENT');
             entry.shares = await count('RESHARE');
           }
+          measured = true;
           media.delete(post.permalink);
           media.set(post.permalink, entry);
         } catch (error) {
           if (error instanceof ChannelDisconnected) throw error;
+          if (error instanceof MissingPost) {
+            warning = 'LinkedIn no devolvió todas las métricas. Se conservan las últimas disponibles.';
+            continue;
+          }
           warning = (error as Error).message;
           break;
         }
       }
       const links = new Set(posts.map(post => post.permalink));
-      return { fetchedAt: now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
+      return { fetchedAt: !measured && warning && previous ? previous.fetchedAt : now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
         media: [...media.values()].filter(entry => links.has(entry.permalink)), warning };
     },
   };
