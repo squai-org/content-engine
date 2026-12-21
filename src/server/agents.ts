@@ -156,6 +156,7 @@ import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblem
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
 import { gsapPath } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 import { VIDEO_ASSETS } from './graficos.ts';
@@ -2990,7 +2991,7 @@ function nativeVoiceBrief(voice?: Voice): string {
   ].join('\n');
 }
 
-function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null, voice?: Voice): string {
+function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null, references: PreparedReferences | null = null, voice?: Voice): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   return [
     contextBrief(ctx, agent, item, item.profile_id, true),
@@ -3007,6 +3008,7 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
     ].join(' '),
     stagedBrief(staged),
     nativeVoiceBrief(voice),
+    references ? referencesBrief(references) : '',
     diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
   ].filter(Boolean).join('\n\n');
@@ -3046,6 +3048,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
     spec: { ...(item.spec as Spec), template: '' },
     render: async (files) => {
       const output = files.path(files.video);
+      const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
       try {
         const turn = await composeAndRender<NativeAnswer>({
           folder,
@@ -3053,7 +3056,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
           attempts: NATIVE_ATTEMPTS,
           compose: async (diagnostic) => {
             if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
-            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, voice), NATIVE_SCHEMA, { agent, tools: NATIVE_TOOLS, writable: dir });
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), NATIVE_SCHEMA, { agent, tools: NATIVE_TOOLS, writable: dir, ...(references?.references.length ? { dirs: [references.dir] } : {}) });
             return { answer, review: String(answer?.revision ?? '') };
           },
           render: (from) => ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) }),
@@ -3063,6 +3066,8 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
       } catch (error) {
         if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
         throw error;
+      } finally {
+        references?.cleanup();
       }
       return [files.video];
     },
