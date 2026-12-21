@@ -99,8 +99,12 @@ _Avoid_: imagen de fondo, fondo, background
 Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el Instagram de un fundador). Un perfil tiene a lo sumo un canal por red y cada red admite varias cuentas, una por perfil. Se conecta, se ve su estado (conectado, vence en N días, reconectar) y se desconecta desde la pestaña Canales del perfil. Está conectado mientras tenga token y no haya vencido; desconectado conserva la cuenta para saber a quién reconectar. El LinkedIn personal se conecta con OAuth (Share on LinkedIn) usando las credenciales de la app cargadas en Ajustes; su token dura 60 días y no se refresca. El LinkedIn de un perfil de empresa queda pendiente de aprobación de LinkedIn: no se conecta ni se activa. Un perfil está activo si tiene al menos un canal conectado, y su foto es el avatar de su primer canal conectado. La analítica sale del Instagram de Squai.
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
+**Biblioteca**:
+El menú que reúne Documentos, Fichas, Research, Templates, Skills, Catálogo de skills, Agentes, Manifiesto, Reglas de las redes, Sonidos, Íconos, Ilustraciones, Formas, Fuentes y Logos e imágenes. Arriba se elige el ámbito: **General** (lo que comparten todos los perfiles: skills genéricas, agentes, manifiesto, reglas de las redes, sonidos y recursos visuales generales) o un perfil (sus documentos, fichas, research, templates, skills propias y recursos). Desde un perfil, lo general se ve marcado como tal y en solo lectura; se gestiona desde General. Lo que se crea o sube queda en el ámbito elegido, que se indica antes de guardar, y no cambia el de otro perfil.
+_Avoid_: archivos, recursos (para el menú)
+
 **Recurso visual**:
-Fuente, logo, imagen, SVG, icono o ilustración de un perfil. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
+Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
 
 **Paquete de recursos**:
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.

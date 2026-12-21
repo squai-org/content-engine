@@ -268,7 +268,7 @@ export function Profiles({ taxonomy, sampling, onSample, onOpenItem, onTaxonomyS
             }}
           />
         )}
-        {tab === 'recursos' && <Resources key={current.id} profile={current.id} />}
+        {tab === 'recursos' && <Resources key={current.id} path={`/profiles/${current.id}/resources`} owner={current.name} />}
         {tab === 'templates' && (
           <Templates
             key={current.id}

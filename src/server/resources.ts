@@ -173,6 +173,31 @@ function embedWith(read: Read) {
 }
 
 /**
+ * La biblioteca vista desde un perfil: la suya, que es la única que gestiona, y la general, que solo lee. Cada
+ * recurso dice su ámbito; una clave que no es del perfil se busca en la general.
+ */
+export function layeredLibrary(own: ResourceLibrary, general: ResourceLibrary): ResourceLibrary {
+  const read: Read = (key) => {
+    try {
+      return own.read(key);
+    } catch (error) {
+      if (error instanceof InputError && error.code === 404) return general.read(key);
+      throw error;
+    }
+  };
+  return {
+    read,
+    list: () => [
+      ...own.list().map((row) => ({ ...row, scope: 'perfil' as const })),
+      ...general.list().map((row) => ({ ...row, scope: 'general' as const })),
+    ],
+    save: (uploads, id) => own.save(uploads, id),
+    retire: (id) => own.retire(id),
+    embed: embedWith(read),
+  };
+}
+
+/**
  * La biblioteca tal como quedó en unos insumos: solo resuelve sus propias versiones, con los bytes del almacén. Una
  * versión que falta no se cambia por otra: se rechaza como en la biblioteca viva.
  */
