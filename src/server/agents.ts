@@ -157,7 +157,7 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { weeklyReport } from './reports.ts';
 import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
-import { guionCharacterViolations } from './characters.ts';
+import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
 import { type CompositionData, compositionData, CompositionErrors, type CompositionJob, type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { TemplateInfo, Workspace } from './workspace.ts';
@@ -519,12 +519,13 @@ export type PromptContext = Pick<Context, 'workspace'> & Partial<Pick<Context, '
  * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. Van al
  * principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id): string {
+function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id, free = false): string {
   const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
   const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
   // Las skills del catálogo llegan solo elegidas: las aprobadas o, antes de aprobar, las que quedarían al aprobar.
-  const choices = item && pieceChoices(ctx, item);
+  // La composición libre del motion sigue la skill del animador y el sistema de video, no los componentes del catálogo.
+  const choices = item && !free ? pieceChoices(ctx, item) : null;
   const chosen = choices ? skillsBrief(choices) : '';
   if (!bases.length && !skills.length && !chosen) return '';
   return [
@@ -908,7 +909,7 @@ type FootagePlanning = {
 function footagePlanning(ctx: PromptContext, item: Item): FootagePlanning {
   const profile = owner(ctx, item);
   const selection = pieceSelection(ctx, item);
-  const template = profile.videoRenderer(selection.on('graficos'));
+  const template = profile.videoRenderer(selection.on('graficos'), item.format === 'motion');
   const { on, values } = selection;
   // La franja se reserva solo si la pieza lleva subtítulos, con la de la opción elegida.
   const captions = selectionCaptions(selection);
@@ -917,7 +918,7 @@ function footagePlanning(ctx: PromptContext, item: Item): FootagePlanning {
     template,
     effects: on('sonido') ? [...sounds.effectFiles(ctx).keys()] : [],
     sound: on('sonido'),
-    library: componentLibrary(template.html),
+    library: isFrame(template) ? { common: {}, kinds: {}, fonts: [], sample: [] } : componentLibrary(template.html),
     rules: on('graficos') ? graphicsRules(values, item.service, zone) : null,
     zone,
     captions,
@@ -2327,10 +2328,19 @@ class UnrenderedComposition extends FinalError {
   }
 }
 
-/** Las reglas de una composición del animador: las del HTML y, si las cumple, que sus personajes y logos existan. */
+/**
+ * Un marco de motion recibe la composición libre del animador (HTML, SVG y GSAP) en `{{composition}}`; la biblioteca
+ * de componentes recibe un plan JSON de gráficos.
+ */
+const isFrame = (template: Template) => template.html.includes('{{composition}}');
+
+/** Las reglas de una composición del animador: las del HTML y, si las cumple, que sus personajes y logos existan o que su plan sirva. */
 function animatorViolations(reel: ReelJob, composition: unknown): string[] {
   const problems = compositionViolations(composition);
-  return problems.length ? problems : motionPlan(composition as string, reelData(reel), reel.planning).problems;
+  if (problems.length) return problems;
+  return isFrame(reel.template)
+    ? compositionCharacterViolations(composition as string)
+    : motionPlan(composition as string, reelData(reel), reel.planning).problems;
 }
 
 const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.service, reel.beats, reel.ctaWord);
@@ -2352,8 +2362,9 @@ function drawingReader(profile: ProfileFiles) {
 /** Renderiza la composición del reel dentro de su marco, en `files`. */
 async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
   const { planning, run, item } = reel;
-  const { elements } = motionPlan(composition, reelData(reel), planning);
-  const graphics = graphicsData(planning.library, planning.rules, planning.zone, elements, drawingReader(owner(run.ctx, item)));
+  const free = isFrame(reel.template);
+  const { elements } = free ? { elements: [] } : motionPlan(composition, reelData(reel), planning);
+  const graphics = free ? undefined : graphicsData(planning.library, planning.rules, planning.zone, elements, drawingReader(owner(run.ctx, item)));
   const content = {
     service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
     animation: approvedAnimation(item),
@@ -2385,6 +2396,21 @@ type Correction = { composition: string; errors: string[] };
 /** Las correcciones técnicas automáticas que tiene el animador antes de que el reel quede en error. */
 const MAX_CORRECTIONS = 2;
 
+const MARCO_BRIEF = [
+  'Cómo funciona el marco:',
+  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (la marca del perfil si el marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
+  '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
+  '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
+  '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
+  '- Personajes: declara cada uno con `<peep character="sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" id="sofi"></peep>` (también `accessory`, `class`, `style`); el servidor lo reemplaza por un SVG en línea. Sus poses son todas del mismo tipo (pie, sentado o busto); la primera pose y la primera cara son las visibles al empezar. Grupos: `.peep-shape`, `.peep-body`, `.peep-pose[data-pose]`, `.peep-head`, `.peep-face[data-face]`, `.peep-accessory`.',
+  '- Muévelos con `MARCO.peep`: `tilt(el, grados, t)` inclina la cabeza en el cuello (±8° como máximo), `face(el, cara, t)` cambia la cara, `pose(el, pose, t, { fade })` cambia la pose con corte o fundido, `enter(el, t, "bounce" | "mask")` lo hace entrar. Las extremidades no se animan.',
+  '- Logos de herramientas: `<tool-logo name="claude"></tool-logo>` (solo referencia nominal, sin alterarlo).',
+  '- Helpers de movimiento sobre el timeline, como dice tu skill: `MARCO.reveal`, `MARCO.swap`, `MARCO.morph`, `MARCO.circle`, `MARCO.push`, `MARCO.count` y `MARCO.draw`.',
+  '- El tono es del marco: oscuro en los beats de tensión o de mito y claro en los demás. Pinta el fondo de cada beat con `var(--bg)` y su texto con `var(--fg)`.',
+  '- Sin scripts externos, sin URLs, sin `fetch` ni `import`.',
+  '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
+].join('\n');
+
 function correctionBrief(correction?: Correction): string {
   if (!correction) return '';
   return [
@@ -2415,7 +2441,26 @@ function voiceBrief(voice?: Voice): string {
   ].join('\n');
 }
 
+/** La composición libre dentro del marco del perfil, como la escribía el animador antes de la biblioteca de componentes. */
+function framePrompt(reel: ReelJob, correction?: Correction): string {
+  const { item, run: { ctx } } = reel;
+  const data = reelData(reel);
+  return [
+    contextBrief(ctx, ANIMATOR, item, undefined, true),
+    'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
+    `Pieza:\n${itemBrief(item)}`,
+    `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
+    voiceBrief(reel.voice),
+    MARCO_BRIEF,
+    characterCatalog(),
+    adjustmentBrief(item),
+    correctionBrief(correction),
+    'Devuelve solo el JSON pedido.',
+  ].filter(Boolean).join('\n\n');
+}
+
 function animatePrompt(reel: ReelJob, correction?: Correction): string {
+  if (isFrame(reel.template)) return framePrompt(reel, correction);
   const { item, run: { ctx }, planning } = reel;
   const { library, rules, catalog, zone } = planning;
   const data = reelData(reel);
@@ -2447,7 +2492,7 @@ function animatePrompt(reel: ReelJob, correction?: Correction): string {
  */
 async function animate(reel: ReelJob, correction?: Correction): Promise<string> {
   // Sin gráficos la biblioteca muestra el guion directamente.
-  if (!reel.planning.rules) return '[]';
+  if (!reel.planning.rules && !isFrame(reel.template)) return '[]';
   const failure = 'La composición incumple reglas';
   const { answers, problems } = await askChecked<CompositionAnswer>(reel.run, {
     agent: ANIMATOR,
@@ -2499,7 +2544,7 @@ async function animatedRender(reel: ReelJob, files: Files): Promise<ComposedReel
 function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): string {
   const { beats } = reelData(reel);
   return [
-    contextBrief(reel.run.ctx, ANIMATOR, reel.item),
+    contextBrief(reel.run.ctx, ANIMATOR, reel.item, undefined, isFrame(reel.template)),
     `Revisión visual del motion. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
     `Composición actual:\n${composition}`,
     'Repasa sobre lo que ves el checklist del pase visual del motion de tus skills.',

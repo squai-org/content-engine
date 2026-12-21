@@ -690,10 +690,13 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
 
     /** Las versiones antiguas guardaban el código personalizado en Templates. Las nuevas fijan el motor resuelto. */
-    function videoRenderer(graphics = true) {
+    function videoRenderer(graphics = true, motion = false) {
       const hash = frozen?.insumos.files['motor/video'];
       let html = hash ? frozen?.blob(hash)?.toString('utf8') : undefined;
       if (hash && !html) throw new InputError('Falta el motor de video aprobado.');
+      // Un motion con el marco del perfil lo compone el animador libremente, con su skill.
+      const frame = !html && motion ? read('templates', 'reel-marco.html') : null;
+      if (frame?.includes('{{composition}}') && templateMeta(frame)?.engine === 'hyperframes') html = frame;
       if (!html) {
         const legacy = graphics || frozen ? read('templates', 'componentes.html') : null;
         html = legacy?.includes('id="componentes"') && templateMeta(legacy)?.engine === 'hyperframes'

@@ -4,7 +4,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { revertWorkspaceUpdate, applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { bibliotecaDeSonidos } from '../src/server/workspace-updates/122-biblioteca-de-sonidos.ts';
-import { produceNew, reelProposal, setup } from './support.ts';
+import { oldFrame, produceNew, reelProposal, setup } from './support.ts';
 
 const closing = [
   { kind: 'lockup', x: 540, y: 900, from: 32, to: 39, sfx: 'pop' },
@@ -100,4 +100,27 @@ test('personajes.md mal formado o con partes inexistentes no se guarda y queda l
   assert.equal(files.read('bases', 'personajes.md'), before);
   files.write('bases', 'personajes.md', JSON.stringify([{ id: 'ana', head: 'afro', face: 'sonrisa', pose: 'busto-laptop' }]), 'archivos');
   assert.ok(ctx.workspace.profile('squai').videoCatalog().characters.includes('ana'));
+});
+
+test('con el marco del perfil, el animador escribe la composición libre con su skill y el servidor la renderiza en el marco', async () => {
+  const prompts: string[] = [];
+  const composition = '<section class="beat"><h1 id="t"></h1></section><script>MARCO.write(document.getElementById("t"), "Hola");</script>';
+  const { ctx, compositions } = setup(async input => {
+    if (input.agent !== 'animador') return reelProposal;
+    if (!input.prompt.includes('Revisión visual del motion')) prompts.push(input.prompt);
+    return input.prompt.includes('Revisión visual del motion') ? { seen: true, composition: '', problems: '', learning: '' } : { composition };
+  });
+  applyWorkspaceUpdates(ctx, [bibliotecaDeSonidos]);
+  ctx.workspace.write('templates', 'reel-marco.html', oldFrame, 'archivos');
+  const item = lifecycle.create(ctx, { title: 'Libre', format: 'motion', service: 'One' });
+  await produceNew(ctx, item.id);
+  assert.equal(ctx.store.getItem(item.id)?.error ?? null, null);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /MARCO\.timeline/);
+  assert.match(prompts[0], /<skill nombre="animador-reel">/);
+  const [job] = compositions;
+  assert.equal(job.data.plan, undefined);
+  assert.match(job.composition ?? "", /MARCO\.write/);
+  assert.match(job.template, /\{\{composition\}\}/);
+  assert.ok(job.mix?.music);
 });

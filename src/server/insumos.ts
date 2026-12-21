@@ -151,7 +151,7 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
   const { files, profile_skills } = live.snapshot(put);
   if (durationKey(item)) {
     const graphics = !item.spec?.skills || item.spec.skills.some(choice => choice.category === 'graficos' && choice.option);
-    files['motor/video'] = put(live.videoRenderer(graphics).html);
+    files['motor/video'] = put(live.videoRenderer(graphics, item.format === 'motion').html);
   }
   const texts = [JSON.stringify(item.spec ?? {}), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
   // Se conserva el campo para poder reproducir versiones anteriores a la vuelta al HTML.
