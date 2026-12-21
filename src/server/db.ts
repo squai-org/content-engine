@@ -364,7 +364,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -574,6 +574,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   });
   // Con las publicaciones ya completas, la pieza suelta lo que ahora vive en ellas.
   if (legacy) dropColumns(db, 'items', LEGACY_ITEM_COLUMNS);
+  // Las publicaciones de antes no tienen salida propia: la toman de la pieza al enviarse.
+  addColumn(db, 'publications', 'assets', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -606,7 +608,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   function listPublications(itemId: string): Publication[] {
     return db
       .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
-      .all(itemId) as unknown as Publication[];
+      .all(itemId)
+      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null }) as unknown as Publication);
   }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
@@ -844,7 +847,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare(
         `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
          WHERE item_id = ? AND profile_id = ? AND network = ?`,
-      ).run(...columns.map((column) => patch[column] as string | number | null), now(), itemId, profile, network);
+      ).run(...columns.map((column) => (column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : patch[column]) as string | number | null), now(), itemId, profile, network);
       return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 

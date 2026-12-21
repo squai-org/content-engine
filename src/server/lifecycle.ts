@@ -38,7 +38,6 @@ import {
   type Job,
   hasRecordedVideo,
   type Music,
-  isVideo,
   isNetwork,
   NETWORK_LABEL,
   type Network,
@@ -77,7 +76,6 @@ import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } fro
 import * as sketches from './sketch.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 import type { ReadableStream } from 'node:stream/web';
-import { fpsNumber, outputRate, verifyOutput } from './video-output.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'preproduccion', 'revision', 'error'],
@@ -619,11 +617,15 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  // Aprobar de nuevo vuelve a programar las publicaciones que fallaron; las que salieron no se repiten.
+  // Aprobar vincula cada publicación pendiente a la salida aprobada y vuelve a programar las que fallaron;
+  // las que salieron conservan su archivo y no se repiten.
   if (moved === 'aprobada') {
     for (const publication of ctx.store.listPublications(id)) {
-      if (publication.status !== 'error') continue;
-      ctx.store.updatePublication(id, publication.profile_id, publication.network, { status: 'programada', error: null });
+      if (publication.status === 'publicada') continue;
+      ctx.store.updatePublication(id, publication.profile_id, publication.network, {
+        assets: updated.assets,
+        ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
+      });
     }
   }
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
@@ -920,35 +922,27 @@ export async function publishDue(ctx: Context): Promise<void> {
     if (!due.length) continue;
     const stale = now.getTime() - new Date(item.scheduled_at).getTime() > STALE_MS;
     const publishing = stale ? item : enter(ctx, item, 'publicando');
-    const files = publishing.assets.map(media.path);
-    const verify = async () => {
-      for (const path of files) {
-        if (!isVideo(path)) continue;
-        if (!/\.mp4$/i.test(path)) throw new Error('La salida estándar de video requiere un archivo MP4.');
-        const source = hasRecordedVideo(publishing) ? await ctx.media.frameRate(media.path(publishing.footage)) : undefined;
-        verifyOutput(await ctx.media.inspectVideo(path), fpsNumber(outputRate(source)));
-      }
-    };
-    let verified: Promise<void> | undefined;
     for (const { publication, channel } of due) {
       if (stale) {
         publicationFailed(ctx, item, publication, 'La fecha venció hace más de 24 horas. Reprograma y aprueba de nuevo.');
         continue;
       }
+      // La salida queda fijada en la publicación: los reintentos y la reconexión envían ese mismo archivo.
+      const assets = publication.assets ?? publishing.assets;
       ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
         status: 'publicando',
         attempts: publication.attempts + 1,
+        assets,
       });
       try {
-        await (verified ??= verify());
         if (!ctx.store.getItem(item.id)) break;
         const result = await ctx.networks[publication.network].publish(channel, {
           format: publishing.format,
           title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
-          mediaUrls: publishing.assets.map(media.publicUrl),
-          files,
+          mediaUrls: assets.map(media.publicUrl),
+          files: assets.map(media.path),
         });
         publicationDone(ctx, publishing, publication, result);
       } catch (error) {
@@ -1038,6 +1032,8 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, item.format);
   if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
+  // Una amplificación de una pieza ya aprobada envía la misma salida que sus demás destinos.
+  if (item.status === 'aprobada') ctx.store.updatePublication(id, profile, network, { assets: item.assets });
   ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
   return item;
 }
@@ -1121,7 +1117,7 @@ export function purgeFinished(ctx: Context): string[] {
     if (ctx.store.listPublications(item.id).some((publication) => publication.status !== 'publicada')) continue;
     borrarInsumos(ctx, item);
     sketches.discard(ctx, item);
-    mediaFolder(ctx.config).keepOnly(item.id, item.assets);
+    mediaFolder(ctx.config).keepOnly(item.id, [...item.assets, ...publicationAssets(ctx, item.id)]);
     // Sin carpeta, la pieza ya no tiene insumos: lo que aún la mira (la vista) lee el perfil actual.
     ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString(), insumos: null });
     ctx.store.addEvent(item.id, 'limpieza', 'Se borraron sus insumos y archivos intermedios; queda el archivo publicado.');
@@ -1162,6 +1158,11 @@ function saveCopies(ctx: Context, id: string, copies: ChannelCopy[]): void {
   }
 }
 
+/** Las salidas aprobadas que tienen vinculadas las publicaciones de la pieza. */
+function publicationAssets(ctx: Context, id: string): string[] {
+  return ctx.store.listPublications(id).flatMap((publication) => publication.assets ?? []);
+}
+
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
  * se canceló, guarda, y solo entonces borra los medios de la versión anterior. Si algo falla
@@ -1197,10 +1198,11 @@ export async function recordVersion(
     saveCopies(ctx, item.id, version.copies);
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
-    if (version.render) media.prune(item.id, item.assets);
+    if (version.render) media.prune(item.id, [...item.assets, ...publicationAssets(ctx, item.id)]);
     throw error;
   }
-  if (version.render) media.prune(item.id, assets);
+  // Los archivos vinculados a una publicación quedan: lo publicado y lo pendiente de reintento siguen enviando su salida.
+  if (version.render) media.prune(item.id, [...assets, ...publicationAssets(ctx, item.id)]);
   return updated;
 }
 
