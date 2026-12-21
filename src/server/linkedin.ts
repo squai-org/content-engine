@@ -17,6 +17,7 @@ const TOKEN_URL = 'https://www.linkedin.com/oauth/v2/accessToken';
 const API_URL = 'https://api.linkedin.com';
 /** Share on LinkedIn para publicar y OpenID para saber quién es la cuenta (su `sub`, nombre y foto). */
 const SCOPE = 'openid profile w_member_social r_member_postAnalytics';
+const COMPANY_SCOPE = 'r_basicprofile rw_organization_admin w_organization_social r_organization_social';
 /** La versión de la API de LinkedIn: cada una dura al menos un año desde su mes. Revisar antes de 2027-11. */
 const VERSION = '202611';
 const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
@@ -252,7 +253,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         client_id: credentials.read(store, appId(company)).clientId,
         redirect_uri: callbackUrl(),
         state,
-        scope: company ? 'openid profile rw_organization_admin w_organization_social r_organization_social' : SCOPE,
+        scope: company ? COMPANY_SCOPE : SCOPE,
       });
       return `${AUTHORIZE_URL}?${query}`;
     },
@@ -273,18 +274,21 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const token = String(exchange.body.access_token ?? '');
       if (!token) throw new Error('LinkedIn no entregó un token.');
       const expiresIn = Number(exchange.body.expires_in ?? 0);
-      const { body: member } = await call(`${API_URL}/v2/userinfo`, { headers: { Authorization: `Bearer ${token}` } });
-      if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
+      const headers = { Authorization: `Bearer ${token}` };
       if (company) {
-        store.setSetting(memberKey(token), String(member.sub));
-        const admin = { token, admin: String(member.sub) };
+        // Community Management permite identificar al administrador para la cuota sin pedir OpenID.
+        const { body: member } = await call(`${API_URL}/v2/me?projection=(id)`, {
+          headers: { ...headers, 'X-Restli-Protocol-Version': '2.0.0' },
+        });
+        if (typeof member.id !== 'string' || !member.id) throw new Error('LinkedIn no entregó el ID del administrador.');
+        const admin = { token, admin: member.id };
         const pages: string[] = [];
         for (let start = 0; ; start += 100) {
           const path = `organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=100&start=${start}`;
           const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(admin) });
           const entries = (body.elements ?? []) as Payload[];
           for (const entry of entries) {
-            const urn = String(entry.organization);
+            const urn = String(entry.organization ?? entry.organizationTarget);
             if (entry.role === 'ADMINISTRATOR' && entry.state === 'APPROVED' && /^urn:li:organization:\d+$/.test(urn)
               && (!organization || urn === `urn:li:organization:${organization}`)) pages.push(urn);
           }
@@ -294,9 +298,12 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         if (pages.length > 1) throw new InputError('Administras varias páginas. Indica el ID de la página al conectar.');
         const id = pages[0].split(':').pop();
         const { body } = await call(`${API_URL}/rest/organizations/${id}`, { headers: restHeaders(admin) });
+        store.setSetting(memberKey(token), member.id);
         return { accountId: pages[0], username: String(body.localizedName ?? pages[0]), avatar: '', token,
           expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null };
       }
+      const { body: member } = await call(`${API_URL}/v2/userinfo`, { headers });
+      if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
       return {
         accountId: String(member.sub),
         username: String(member.name ?? ''),

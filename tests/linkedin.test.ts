@@ -149,12 +149,14 @@ test('linkedin: credenciales en ajustes y conexión oauth desde la pestaña cana
 test('linkedin: un superadmin conecta su página y publica como empresa', async () => {
   let admin = false;
   const { ctx, calls } = linkedin((req) => {
+    if (req.url.endsWith('/accessToken')) return Response.json({ access_token: 'org-tok', expires_in: 5184000 });
+    if (req.url === 'https://api.linkedin.com/v2/me?projection=(id)') return Response.json({ id: 'admin42' });
     if (req.url.includes('/organizationAcls?')) return Response.json({ elements: [
-      { role: 'ADMINISTRATOR', state: admin ? 'APPROVED' : 'REQUESTED', organization: 'urn:li:organization:42' },
+      { role: 'ADMINISTRATOR', state: admin ? 'APPROVED' : 'REQUESTED', organizationTarget: 'urn:li:organization:42' },
     ] });
     if (req.url.endsWith('/organizations/42')) return Response.json({ localizedName: 'Acme' });
     if (req.url.endsWith('/posts')) return new Response(null, { headers: { 'x-restli-id': 'urn:li:share:1' } });
-    return oauth(req);
+    throw new Error('Petición inesperada: ' + req.url);
   });
   ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
   const { app, session, call } = await client(ctx);
@@ -165,18 +167,21 @@ test('linkedin: un superadmin conecta su página y publica como empresa', async 
     assert.equal(start.status, 200);
     const params = new URL((await start.json()).url).searchParams;
     assert.equal(params.get('client_id'), 'li-org');
-    assert.match(params.get('scope')!, /w_organization_social/);
+    assert.equal(params.get('scope'), 'r_basicprofile rw_organization_admin w_organization_social r_organization_social');
     const cookie = session + '; ' + start.headers.get('set-cookie')!.split(';')[0];
     return app.request('/api/connections/linkedin/callback?code=c&state=' + params.get('state'), { headers: { cookie } });
   }
-  assert.match((await authorize()).headers.get('location')!, /conexion=error/);
+  assert.match((await authorize()).headers.get('location')!, /superadministrador/);
   assert.equal(ctx.store.getChannel('acme', 'linkedin'), null);
   admin = true;
   assert.match((await authorize()).headers.get('location')!, /conexion=ok/);
   const channel = ctx.store.getChannel('acme', 'linkedin')!;
   assert.equal(channel.username, 'Acme');
+  assert.equal(calls.find(req => req.url.includes('/v2/me?'))?.headers.authorization, 'Bearer org-tok');
+  assert.ok(!calls.some(req => req.url.endsWith('/userinfo')));
   await ctx.networks.linkedin.publish(channel, { format: 'texto', caption: 'Hola', files: [], mediaUrls: [] });
   assert.equal(JSON.parse(calls.at(-1)!.body).author, 'urn:li:organization:42');
+  assert.equal(ctx.store.getSetting<{ member: string }[]>('linkedin:requests:li-org', []).at(-1)?.member, 'admin42');
 
   // Las credenciales de la app de empresa van aparte de las de perfiles personales.
   const apps = (await (await call('/setup/apps')).json()) as { id: string; fields: { key: string; value?: string }[] }[];

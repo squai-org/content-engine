@@ -129,9 +129,10 @@ export function Channels({ profile, notice, onChanged }: Props) {
           <h2>URL de redirección para la app de LinkedIn</h2>
           <pre className="script">{linkedin.redirectUri}</pre>
           <p className="muted note">
-            La app requiere Community Management API y Sign In with LinkedIn using OpenID Connect.
-            {profile.type === 'empresa' ? ' Debe autorizar un superadministrador.' : ' Activa también Share on LinkedIn.'} El token dura 60
-            días; al vencer hay que reconectar.
+            {profile.type === 'empresa'
+              ? 'La app requiere Community Management API con r_basicprofile, rw_organization_admin, w_organization_social y r_organization_social. Debe autorizar un superadministrador de la página.'
+              : 'La app requiere Community Management API, Sign In with LinkedIn using OpenID Connect y Share on LinkedIn.'}{' '}
+            El token dura 60 días. Al vencer hay que reconectar.
           </p>
         </div>
       )}
