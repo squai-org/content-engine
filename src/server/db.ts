@@ -12,6 +12,8 @@ import {
   type ItemEvent,
   type ItemVersion,
   type MusicTrack,
+  type SoundDetails,
+  type SoundImport,
   type MusicTags,
   type Job,
   type JobEvent,
@@ -195,6 +197,16 @@ CREATE TABLE IF NOT EXISTS music (
   bpm INTEGER,
   duration REAL,
   source TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sound_imports (
+  id TEXT PRIMARY KEY,
+  sound_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  author TEXT NOT NULL DEFAULT '',
+  license TEXT NOT NULL DEFAULT '',
+  attribution TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS carousel_drafts (
@@ -445,6 +457,13 @@ function toMusic(row: Row): MusicTrack {
     bpm: row.bpm === null ? null : Number(row.bpm),
     duration: row.duration === null ? null : Number(row.duration),
     source: String(row.source),
+    kind: row.kind === 'efecto' ? 'efecto' : 'musica',
+    description: String(row.description),
+    tags: JSON.parse(String(row.tags)) as string[],
+    author: String(row.author),
+    license: String(row.license),
+    attribution: String(row.attribution),
+    hash: String(row.hash),
     created_at: String(row.created_at),
   };
 }
@@ -546,6 +565,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La música de la pieza y sus propuestas: columnas nuevas, vacías en las piezas de antes.
   addColumn(db, 'items', 'music_id', 'TEXT');
   addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
+  // La biblioteca de sonidos guarda también efectos y la procedencia: columnas nuevas, con los temas de antes como música.
+  addColumn(db, 'music', 'kind', "TEXT NOT NULL DEFAULT 'musica'");
+  addColumn(db, 'music', 'description', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'tags', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(db, 'music', 'author', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'license', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'attribution', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'hash', "TEXT NOT NULL DEFAULT ''");
   // El selector de la story: foto o video. Las stories de antes quedan como story de foto.
   addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
   // La voz en off del motion: los motion de antes quedan sin voz.
@@ -1260,9 +1287,32 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('UPDATE workspace_updates SET reverted = ? WHERE number = ?').run(now(), number);
     },
 
-    /** Los temas de la biblioteca de sonidos, del más nuevo al más viejo. */
+    /** Los temas de música de la biblioteca de sonidos, del más nuevo al más viejo. */
     listMusic(): MusicTrack[] {
+      return this.listSounds().filter((sound) => sound.kind === 'musica');
+    },
+
+    /** Todos los sonidos importados, música y efectos, del más nuevo al más viejo. */
+    listSounds(): MusicTrack[] {
       return (db.prepare('SELECT * FROM music ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toMusic);
+    },
+
+    setSoundHash(id: string, hash: string): void {
+      db.prepare('UPDATE music SET hash = ? WHERE id = ?').run(hash, id);
+    },
+
+    /** Anota de dónde llegó una importación; el mismo contenido importado dos veces suma dos anotaciones. */
+    addSoundImport(soundId: string, origin: Omit<SoundImport, 'id' | 'sound_id' | 'created_at'>): void {
+      db.prepare('INSERT INTO sound_imports (id, sound_id, name, source, author, license, attribution, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), soundId, origin.name, origin.source, origin.author, origin.license, origin.attribution, now());
+    },
+
+    soundImports(soundId: string): SoundImport[] {
+      return (db.prepare('SELECT * FROM sound_imports WHERE sound_id = ? ORDER BY created_at, rowid').all(soundId) as Row[])
+        .map((row) => ({
+          id: String(row.id), sound_id: String(row.sound_id), name: String(row.name), source: String(row.source), author: String(row.author),
+          license: String(row.license), attribution: String(row.attribution), created_at: String(row.created_at),
+        }));
     },
 
     getMusic(id: string): MusicTrack | null {
@@ -1270,20 +1320,28 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row ? toMusic(row) : null;
     },
 
-    addMusic(file: string, title: string): MusicTrack {
+    addMusic(file: string, title: string, details: Partial<MusicTags & SoundDetails & { hash: string }> = {}): MusicTrack {
       const id = randomUUID();
-      db.prepare('INSERT INTO music (id, file, title, created_at) VALUES (?, ?, ?, ?)').run(id, file, title, now());
+      db.prepare(
+        `INSERT INTO music (id, file, title, mood, bpm, duration, source, kind, description, tags, author, license, attribution, hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id, file, title, details.mood ?? '', details.bpm ?? null, details.duration ?? null, details.source ?? '', details.kind ?? 'musica',
+        details.description ?? '', JSON.stringify(details.tags ?? []), details.author ?? '', details.license ?? '', details.attribution ?? '',
+        details.hash ?? '', now(),
+      );
       return toMusic(db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row);
     },
 
-    tagMusic(id: string, tags: Partial<MusicTags>): void {
-      const fields = Object.keys(tags) as (keyof MusicTags)[];
+    tagMusic(id: string, tags: Partial<MusicTags & SoundDetails>): void {
+      const fields = Object.keys(tags) as (keyof (MusicTags & SoundDetails))[];
       if (!fields.length) return;
       db.prepare(`UPDATE music SET ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ?`)
-        .run(...fields.map((field) => tags[field] ?? null), id);
+        .run(...fields.map((field) => (field === 'tags' ? JSON.stringify(tags.tags ?? []) : tags[field] ?? null)), id);
     },
 
     removeMusic(id: string): void {
+      db.prepare('DELETE FROM sound_imports WHERE sound_id = ?').run(id);
       db.prepare('DELETE FROM music WHERE id = ?').run(id);
     },
 
