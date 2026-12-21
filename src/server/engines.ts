@@ -189,7 +189,6 @@ export function mediaTools(config: Config): MediaTools {
 
     async inspectVideo(path) {
       const { size: bytes } = await stat(path);
-      if (bytes > MAX_VIDEO_BYTES) throw new Error('El video debe pesar hasta 300 MB.');
       const { faststart, audioBitrate, videoMaxBitrate } = await mp4Index(path, bytes);
       const data = await probe(config, path, [
         '-show_entries', 'stream=codec_type,codec_name,profile,width,height,pix_fmt,avg_frame_rate,bit_rate,sample_rate',

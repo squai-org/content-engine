@@ -978,6 +978,8 @@ export type Publication = {
   permalink: string | null;
   error: string | null;
   attempts: number;
+  /** La salida aprobada que envía: se fija al aprobar y se conserva en reintentos y reconexiones. `null` hasta entonces. */
+  assets: string[] | null;
   created_at: string;
   updated_at: string;
 };
