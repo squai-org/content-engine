@@ -1,15 +1,16 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { mp4Index } from './mp4.ts';
+import { ENTRY, type FolderRenderer, RenderFailure } from './composicion.ts';
 import { animationScript } from './animacion.ts';
 import { framingFilter } from './camara.ts';
 import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
@@ -92,7 +93,7 @@ const require = createRequire(import.meta.url);
 
 type Outcome = { code: number | null; output: string };
 
-function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}) {
+function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; onOutput?: (text: string) => void } = {}) {
   return new Promise<Outcome>((done, fail) => {
     options.signal?.throwIfAborted();
     const child = spawn(command, args, {
@@ -103,6 +104,7 @@ function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv
     let output = '';
     const collect = (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-4000);
+      options.onOutput?.(chunk.toString());
     };
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
@@ -521,5 +523,69 @@ export function videoComposer(config: Config): Composer {
       throw error;
     }
     return { frames: verify ? job.frames : [] };
+  };
+}
+
+/**
+ * El navegador del render de una carpeta solo carga lo que está en ella: ni red, ni formularios, ni otra base.
+ * HyperFrames sirve la carpeta en local, así que `'self'` es la carpeta y nada más.
+ */
+const FOLDER_POLICY = [
+  "default-src 'self' data: blob:",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+/** El porcentaje que imprime HyperFrames al avanzar (`  45%  Capturando frames`). */
+const PROGRESS = /(\d{1,3})%\s+([^\r\n█░]*)/g;
+
+/**
+ * Renderiza la carpeta autónoma de un productor con la versión exacta de HyperFrames del proyecto y el FFmpeg local.
+ * Trabaja sobre una copia en la caché (la carpeta del productor no cambia) con la política sin red, un entorno sin
+ * credenciales y sin telemetría. El MP4 sale tal cual lo arma HyperFrames: el audio es el que dispuso la composición,
+ * sin otra mezcla. Un fallo de la composición lanza `RenderFailure` con el final de la salida como diagnóstico.
+ */
+export function folderRenderer(config: Config): FolderRenderer {
+  const cache = join(config.dataDir, 'cache');
+  const shell = headlessShell(config);
+  return async ({ dir, output, signal, onProgress }) => {
+    const project = join(cache, 'hyperframes', randomUUID());
+    mkdirSync(dirname(output), { recursive: true });
+    try {
+      cpSync(dir, project, { recursive: true, filter: (from) => !/^\.(diagnostico-render\.txt|revision\.md)$/.test(basename(from)) });
+      const entry = join(project, ENTRY);
+      if (!existsSync(entry)) throw new RenderFailure(`Falta ${ENTRY} en la carpeta de la pieza.`);
+      const html = readFileSync(entry, 'utf8');
+      const policy = `<meta http-equiv="Content-Security-Policy" content="${FOLDER_POLICY}">`;
+      writeFileSync(entry, /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + policy) : policy + html);
+      const rendered = join(project, 'salida.mp4');
+      const result = await run(
+        process.execPath,
+        [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(WORKERS)],
+        {
+          signal,
+          env: {
+            ...renderEnvironment(),
+            ...HYPERFRAMES_ENV,
+            // Un nombre suelto (`ffmpeg`) se busca en PATH; HyperFrames solo acepta aquí una ruta.
+            ...(/[\\/]/.test(config.ffmpegPath) ? { HYPERFRAMES_FFMPEG_PATH: config.ffmpegPath } : {}),
+            ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}),
+          },
+          onOutput: (text) => {
+            for (const [, percent, stage] of text.matchAll(PROGRESS)) onProgress?.(Math.min(100, Number(percent)), stage.trim());
+          },
+        },
+      );
+      if (result.code !== 0 || !existsSync(rendered)) {
+        throw new RenderFailure(`HyperFrames no pudo renderizar: ${result.output.trim().slice(-1200) || result.code}`);
+      }
+      copyFileSync(rendered, output);
+      onProgress?.(100, 'MP4 guardado');
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
   };
 }

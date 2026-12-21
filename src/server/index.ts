@@ -10,7 +10,7 @@ import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
 import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
-import { downloadPhoto, downloadSound, mediaTools, videoComposer } from './engines.ts';
+import { downloadPhoto, downloadSound, mediaTools, videoComposer, folderRenderer } from './engines.ts';
 import { mediaFolder } from './media.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
@@ -37,6 +37,7 @@ const ctx = createContext({
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
   compose: videoComposer(config),
+  renderFolder: folderRenderer(config),
   photos: downloadPhoto,
   soundSource: downloadSound,
   media: mediaTools(config),

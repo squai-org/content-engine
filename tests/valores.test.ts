@@ -165,7 +165,8 @@ test('la actualización 115 escribe los valores iniciales en el sistema de video
   for (const id of [SQUAI.id, 'ana']) writeFileSync(videoOf(id), OLD_VIDEO);
   writeFileSync(skill, OLD_SKILL);
 
-  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  // Sin la 144: este motion sigue el motor por beats, que es el que usa los valores del guion.
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number !== 144));
 
   for (const id of [SQUAI.id, 'ana']) {
     const text = readFileSync(videoOf(id), 'utf8');

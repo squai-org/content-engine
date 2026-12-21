@@ -157,6 +157,22 @@ test('argumentos de claude: solo herramientas seguras y nunca leer el research',
   assert.deepEqual(none.slice(none.indexOf('--allowedTools')), ['--allowedTools', ...SAFE_TOOLS]);
 });
 
+test('argumentos de claude: con carpeta de escritura solo escribe y lee ahí y en el workspace, sin red ni consola, y niega lo demás sin preguntar', () => {
+  const dir = process.platform === 'win32' ? 'C:\\data\\composiciones\\abc\\trabajo' : '/data/composiciones/abc/trabajo';
+  const rule = process.platform === 'win32' ? '//c/data/composiciones/abc/trabajo/**' : '//data/composiciones/abc/trabajo/**';
+  const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Glob', 'Write', 'Edit', 'Bash', 'WebFetch', 'Skill'], writable: dir }, 3);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Glob,Write,Edit,Skill');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(args[args.indexOf('--add-dir') + 1], dir);
+  const allowed = args.slice(args.indexOf('--allowedTools') + 1);
+  assert.deepEqual(allowed, ['Read(./**)', `Read(${rule})`, `Edit(${rule})`, 'Skill']);
+  for (const tool of ['Bash', 'WebFetch', 'WebSearch', 'Read', 'Write', 'Edit']) assert.ok(!allowed.includes(tool), tool);
+  // Sin carpeta de escritura, Write y Edit siguen fuera aunque se pidan.
+  const plain = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Write'] }, 3);
+  assert.equal(plain[plain.indexOf('--tools') + 1], 'Read');
+  assert.ok(!plain.includes('--permission-mode'));
+});
+
 test('el presupuesto por ejecución se configura en el server', () => {
   const env = { ADMIN_PASSWORD: 'x', SESSION_SECRET: 'y' };
   assert.equal(loadConfig(env).agentMaxBudgetUsd, 3);

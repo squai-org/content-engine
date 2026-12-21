@@ -7,6 +7,7 @@ import type { Logger } from './logger.ts';
 import type { Monitor } from './monitor.ts';
 import type { NetworkClient } from './networks.ts';
 import type { Queue } from './queue.ts';
+import type { FolderRenderer } from './composicion.ts';
 import type { SoundSource } from './domain.ts';
 import type { Composer, MediaTools, Photos, Renderer } from './render.ts';
 import type { Workspace } from './workspace.ts';
@@ -21,6 +22,8 @@ export type Context = {
   executor: Executor;
   renderer: Renderer;
   compose: Composer;
+  /** Renderiza la carpeta autónoma que compuso el productor (composicion.ts): sin red, con el audio que dispuso. */
+  renderFolder: FolderRenderer;
   photos: Photos;
   /** Baja el audio de una fuente de sonidos autorizada; quien llama ya comprobó el host. */
   soundSource: SoundSource;

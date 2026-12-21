@@ -74,6 +74,7 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { type CompositionJob, storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
 import * as sketches from './sketch.ts';
+import { composesNatively } from './composicion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 import type { ReadableStream } from 'node:stream/web';
 
@@ -174,9 +175,12 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
-/** Si la pieza lleva música: es de video y su selección de skills no la deja fuera. */
+/**
+ * Si la persona elige la música de la pieza: es de video y su selección de skills no la deja fuera. Una pieza que
+ * se compone en carpeta no: el productor dispone el audio con lo que haya en Sonidos.
+ */
 const withMusic = (ctx: Pick<Context, 'workspace' | 'store' | 'catalog' | 'capabilities' | 'config'>, item: Item): boolean =>
-  carriesMusic(item) && seleccion.pieceSelection(ctx, item).on('musica');
+  carriesMusic(item) && !composesNatively(item, perfilDePieza(ctx, item)) && seleccion.pieceSelection(ctx, item).on('musica');
 
 function requireMusic(ctx: Context, item: Item, action: PieceAction) {
   if (!withMusic(ctx, item) || (action === 'produce' && preproducing(item))) return;
