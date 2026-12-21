@@ -3,8 +3,9 @@ import { api, RESOURCE_KINDS, resourceKey, type ResourceKind, type VisualResourc
 import { FileList } from './Files.tsx';
 
 const labels: Record<ResourceKind, string> = {
-  fuente: 'Fuente', logo: 'Logo', imagen: 'Imagen', svg: 'SVG', icono: 'Icono', ilustracion: 'Ilustración',
+  fuente: 'Fuente', logo: 'Logo', imagen: 'Imagen', svg: 'Forma', icono: 'Icono', ilustracion: 'Ilustración',
 };
+const SCOPE_LABEL = { general: 'General', perfil: 'Perfil' } as const;
 type Library = { resources: VisualResource[]; common: string[] };
 
 function Preview({ resource, path }: { resource: VisualResource; path: string }) {
@@ -42,9 +43,24 @@ function Preview({ resource, path }: { resource: VisualResource; path: string })
   );
 }
 
-export function Resources({ profile }: { profile: string }) {
-  const path = `/profiles/${profile}/resources`;
-  const [library, setLibrary] = useState<Library>({ resources: [], common: [] });
+type Props = {
+  /** La ruta de la biblioteca en la API: la General (`/resources`) o la de un perfil. */
+  path: string;
+  /** Dónde se guarda lo que se sube aquí: «General» o el nombre del perfil. */
+  owner: string;
+  title?: string;
+  /** Los tipos que muestra y admite esta vista; todos si no se indica. */
+  kinds?: readonly ResourceKind[];
+};
+
+/**
+ * Los recursos visuales de una biblioteca. Desde un perfil también se ven los generales, marcados, pero solo se
+ * sustituye y retira lo propio.
+ */
+export function Resources({ path, owner, title = 'Recursos visuales', kinds = RESOURCE_KINDS }: Props) {
+  const [all, setLibrary] = useState<Library>({ resources: [], common: [] });
+  const library = { ...all, resources: all.resources.filter(row => kinds.includes(row.kind)) };
+  const general = path === '/resources';
   const [id, setId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [pack, setPack] = useState(false);
@@ -55,9 +71,10 @@ export function Resources({ profile }: { profile: string }) {
   useEffect(() => {
     api<Library>(path).then(data => {
       setLibrary(data);
-      setId(data.resources[0]?.id ?? null);
+      setId(data.resources.find(row => kinds.includes(row.kind))?.id ?? null);
     }).catch(reason => setError(reason.message));
-  }, [path]);
+  }, [path, kinds]);
+  const mine = (resource: VisualResource) => general || resource.scope !== 'general';
 
   function open(next: string | null, replace = false) {
     setError('');
@@ -73,7 +90,7 @@ export function Resources({ profile }: { profile: string }) {
       const next = await action();
       const data = await api<Library>(path);
       setLibrary(data);
-      open(next ?? data.resources[0]?.id ?? null);
+      open(next ?? data.resources.find(row => kinds.includes(row.kind))?.id ?? null);
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
@@ -104,28 +121,34 @@ export function Resources({ profile }: { profile: string }) {
   return (
     <section className="view">
       <header className="toolbar">
-        <h2>Recursos visuales</h2>
+        <h2>{title}</h2>
         <div className="spacer" />
-        {current && !editing && <>
+        {current && !editing && mine(current) && <>
           <button disabled={busy} className="destructive" onClick={() => retire(current)}>Retirar</button>
           <button disabled={busy} onClick={() => open(current.id, true)}>Sustituir</button>
         </>}
         <button className="primary" disabled={busy} onClick={() => open(null)}>Añadir recursos</button>
       </header>
       <div className="split">
-        <FileList entries={library.resources} current={id} onOpen={next => { if (!busy) open(next); }} />
+        <FileList
+          entries={library.resources.map(row => ({ id: row.id, name: row.name, scope: SCOPE_LABEL[row.scope ?? 'perfil'] }))}
+          current={id}
+          onOpen={next => { if (!busy) open(next); }}
+        />
         <div className="reader">
           <article className="resource-detail">
             {error && <p className="error-text" role="alert">{error}</p>}
-            {current && <h2>{current.name} · {labels[current.kind]} · v{current.version}</h2>}
+            {library.resources.length === 0 && !current && !editing && <p className="muted">Todavía no hay recursos de este tipo.</p>}
+            {current && <h2>{current.name} · {labels[current.kind]} · v{current.version} · {SCOPE_LABEL[current.scope ?? 'perfil']}</h2>}
+            {current && !mine(current) && <p className="muted">Es un recurso general: lo usan todos los perfiles y se gestiona desde General.</p>}
             {current && !editing ? <Preview resource={current} path={path} /> : (
               <>
                 <form className="panel" key={id} onSubmit={upload}>
                   <h2>{current ? 'Sustituir archivo' : 'Subir un recurso o paquete'}</h2>
                   {current ? <input type="hidden" name="kind" value={current.kind} /> : (
                     <label className="field"><span>Tipo de recurso</span>
-                      <select name="kind" defaultValue="imagen">
-                        {RESOURCE_KINDS.map(kind => <option key={kind} value={kind}>{labels[kind]}</option>)}
+                      <select name="kind" defaultValue={kinds[0]}>
+                        {kinds.map(kind => <option key={kind} value={kind}>{labels[kind]}</option>)}
                       </select>
                     </label>
                   )}
@@ -140,10 +163,11 @@ export function Resources({ profile }: { profile: string }) {
                     <label className="field"><span>Procedencia</span><input name="source" required defaultValue={current?.pack?.source} /></label>
                     <label className="field"><span>Condiciones de uso</span><input name="terms" required defaultValue={current?.pack?.terms} /></label>
                   </>}
+                  <p className="scope-note">Se guardará en <strong>{owner}</strong>{general ? ' y lo verán todos los perfiles.' : ', sin cambiar otros perfiles.'}</p>
                   <button className="primary" disabled={busy}>{busy ? 'Validando…' : 'Guardar recursos'}</button>
                   {current && <button type="button" disabled={busy} onClick={() => open(current.id)}>Cancelar</button>}
                 </form>
-                {!current && library.common.length > 0 && (
+                {!current && !general && library.common.length > 0 && (
                   <form className="panel" onSubmit={upload}>
                     <label className="field"><span>Recursos comunes de video</span>
                       <select name="common">{library.common.map(name => <option key={name}>{name}</option>)}</select>

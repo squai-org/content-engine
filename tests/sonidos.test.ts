@@ -42,8 +42,8 @@ test('Archivos rechaza tiempos y ganancias incompatibles con la mezcla', () => {
   }
 });
 
-async function soundsApp() {
-  const made = setup(async () => ({}));
+async function soundsApp(ports: Parameters<typeof setup>[2] = {}) {
+  const made = setup(async () => ({}), {}, ports);
   if (SOUNDS) applyWorkspaceUpdates(made.ctx, [SOUNDS]);
   const app = createApp(made.ctx);
   const headers = { cookie: await login(app) };
@@ -135,4 +135,83 @@ test('borrar un tema lo quita de la biblioteca y borra su audio', async () => {
   assert.equal((await app.request(track.url, { headers })).status, 404);
   assert.equal((await app.request(`/api/sonidos/musica/${track.id}`, { method: 'DELETE', headers })).status, 404);
   assert.throws(() => readFileSync(join(ctx.config.dataDir, 'media', track.url.slice('/media/'.length))));
+});
+
+const json = (headers: Record<string, string>, body: object) => ({
+  method: 'POST',
+  headers: { ...headers, 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+test('un efecto se importa con su procedencia, se busca y se escucha', async () => {
+  const { app, headers, upload, library } = await soundsApp();
+  const query = new URLSearchParams({
+    name: 'whoosh.mp3', kind: 'efecto', title: 'Whoosh', description: 'Barrido corto', tags: 'transición, aire',
+    author: 'Ana', license: 'CC0', attribution: 'Ana (CC0)', source: 'https://example.com/whoosh', duration: '1.2',
+  });
+  const response = await app.request(`/api/sonidos/musica?${query}`, { method: 'POST', headers, body: MP3 });
+  assert.equal(response.status, 201);
+  const effect = (await response.json()) as Track & { kind: string; tags: string[]; license: string; author: string };
+  assert.deepEqual([effect.kind, effect.tags, effect.license, effect.author], ['efecto', ['transición', 'aire'], 'CC0', 'Ana']);
+  await upload('tema.mp3', Buffer.concat([MP3, Buffer.from('otro')]));
+  const lib = await library();
+  assert.deepEqual(lib.music.map((track) => track.title), ['tema']);
+  assert.deepEqual(((lib as unknown) as { imported: Track[] }).imported.map((track) => track.title), ['Whoosh']);
+  const found = async (q: string, tipo = '') => (await (await app.request(`/api/sonidos/buscar?q=${encodeURIComponent(q)}&tipo=${tipo}`, { headers })).json()) as Track[];
+  assert.deepEqual((await found('barrido AIRE')).map((track) => track.title), ['Whoosh']);
+  assert.deepEqual(await found('whoosh', 'musica'), []);
+  assert.equal((await app.request(`/api/sonidos/buscar?tipo=raro`, { headers })).status, 400);
+  assert.equal((await app.request(effect.url, { headers })).status, 200);
+});
+
+test('el mismo contenido con otro nombre reutiliza el archivo y conserva cada procedencia', async () => {
+  const { app, headers, library, upload } = await soundsApp();
+  const first = (await (await upload('uno.mp3')).json()) as Track;
+  const second = await app.request(`/api/sonidos/musica?name=dos.mp3&source=${encodeURIComponent('https://example.com/dos')}&author=Beto`, { method: 'POST', headers, body: MP3 });
+  const again = (await second.json()) as Track;
+  assert.equal(again.id, first.id);
+  assert.equal(again.url, first.url);
+  assert.equal((await library()).music.length, 1);
+  const origins = (await (await app.request(`/api/sonidos/musica/${first.id}/procedencia`, { headers })).json()) as { name: string; source: string; author: string }[];
+  assert.deepEqual(origins.map((origin) => origin.name), ['uno.mp3', 'dos.mp3']);
+  assert.equal(origins[1].source, 'https://example.com/dos');
+  assert.equal(origins[1].author, 'Beto');
+});
+
+test('los temas anteriores a la huella siguen accesibles y se reconocen como duplicados', async () => {
+  const { ctx, app, headers, library, upload } = await soundsApp();
+  const first = (await (await upload('viejo.mp3')).json()) as Track;
+  (ctx.store as unknown as { setSoundHash(id: string, hash: string): void }).setSoundHash(first.id, '');
+  assert.equal((await library()).music.length, 1);
+  const again = (await (await upload('nuevo.mp3')).json()) as Track;
+  assert.equal(again.id, first.id);
+});
+
+test('importar desde una fuente autorizada anota licencia y origen; falla sin dejar nada y se reintenta', async () => {
+  let attempts = 0;
+  const { app, headers, library } = await soundsApp({
+    soundSource: async (url) => {
+      attempts += 1;
+      if (url.endsWith('/caido.mp3')) throw new Error('sin red');
+      return new Response(url.endsWith('/falso.mp3') ? PNG : MP3).body as never;
+    },
+  });
+  const post = (body: object) => app.request('/api/sonidos/importar', json(headers, body));
+  assert.equal((await post({ url: 'https://example.com/a.mp3' })).status, 400);
+  assert.equal((await post({ url: 'http://cdn.pixabay.com/a.mp3' })).status, 400);
+  assert.equal(attempts, 0);
+  assert.equal((await post({ url: 'https://cdn.pixabay.com/falso.mp3' })).status, 400);
+  assert.equal((await post({ url: 'https://cdn.pixabay.com/caido.mp3' })).status, 409);
+  assert.deepEqual((await library()).music, []);
+  const url = 'https://cdn.pixabay.com/audio/tema.mp3';
+  const ok = await post({ url, kind: 'musica', author: 'Cleo' });
+  assert.equal(ok.status, 201);
+  const track = (await ok.json()) as Track & { license: string };
+  assert.equal(track.license, 'Pixabay Content License');
+  assert.equal(track.source, url);
+  const retry = (await (await post({ url: `${url}?again=1` })).json()) as Track;
+  assert.equal(retry.id, track.id);
+  const origins = (await (await app.request(`/api/sonidos/musica/${track.id}/procedencia`, { headers })).json()) as { license: string }[];
+  assert.equal(origins.length, 2);
+  assert.equal(origins[0].license, 'Pixabay Content License');
 });

@@ -55,7 +55,7 @@ import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from '
 import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
-import { validateResources } from './resources.ts';
+import { type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -671,6 +671,12 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.get('/api/sonidos/buscar', (c) => c.json(sounds.search(ctx, { q: c.req.query('q'), kind: c.req.query('tipo') })));
+  app.get('/api/sonidos/musica/:id/procedencia', (c) => c.json(sounds.provenance(ctx, c.req.param('id'))));
+  app.post('/api/sonidos/importar', async (c) => {
+    const { url, ...rest } = (await c.req.json()) as Record<string, unknown>;
+    return c.json(await sounds.importFromSource(ctx, url, rest as never), 201);
+  });
   app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
   app.get('/api/sonidos/efectos/:name', (c) => {
     const name = c.req.param('name');
@@ -678,7 +684,7 @@ export function createApp(ctx: Context): Hono {
     return response ?? c.notFound();
   });
   app.post('/api/sonidos/musica', async (c) =>
-    c.json(await sounds.addMusic(ctx, c.req.query('name') ?? '', c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
+    c.json(await sounds.importSound(ctx, { ...c.req.query(), name: c.req.query('name') ?? '' }, c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
   );
   app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
   app.delete('/api/sonidos/musica/:id', (c) => {
@@ -735,48 +741,75 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
 
-  const library = '/api/profiles/:id/resources';
-  app.get(library, c => {
-    const profile = workspace.profile(profileOf(c).id);
-    return c.json({ resources: profile.resources.list(), common: profile.commonResources() });
-  });
-  app.get(`${library}/:key`, c => {
-    const { resource, bytes } = workspace.profile(profileOf(c).id).resources.read(c.req.param('key'));
-    return c.body(bytes, 200, {
-      'Content-Type': resource.mime,
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'Cache-Control': 'private, immutable, max-age=31536000',
+  /**
+   * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una
+   * sustituye y retira solo lo suyo; la del perfil también lista y lee lo general, marcado con su ámbito.
+   */
+  type Scoped = { resources: ResourceLibrary; common: () => string[]; asset: (path: string) => Buffer | null; references: (id: string) => string[] };
+  function resourceRoutes(library: string, scoped: (c: Request) => Scoped) {
+    app.get(library, c => {
+      const { resources, common } = scoped(c);
+      return c.json({ resources: resources.list().map(row => ({ scope: 'general', ...row })), common: common() });
     });
-  });
-  app.post(library, bodyLimit({
-    maxSize: 50 * 1024 * 1024,
-    onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
-  }), async c => {
-    const profile = workspace.profile(profileOf(c).id);
-    const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
-    const common = form.get('common');
-    if (typeof common === 'string' && common) {
-      if (!profile.commonResources().includes(common)) throw new InputError('Recurso común desconocido.');
-      const bytes = profile.videoAsset(common);
-      if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
-      form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
-      form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
-    }
-    const uploads = await validateResources(form, config.chromiumPath);
-    return c.json(profile.resources.save(uploads, c.req.query('replace')), 201);
-  });
-  function references(c: Request) {
-    const profile = profileOf(c).id;
-    const id = c.req.param('resource')!;
-    const items = store.listItems().filter(item => item.profile_id === profile && JSON.stringify(item.spec).includes(id));
-    return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)];
+    app.get(`${library}/:key`, c => {
+      const { resource, bytes } = scoped(c).resources.read(c.req.param('key'));
+      return c.body(bytes, 200, {
+        'Content-Type': resource.mime,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': 'private, immutable, max-age=31536000',
+      });
+    });
+    app.post(library, bodyLimit({
+      maxSize: 50 * 1024 * 1024,
+      onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
+    }), async c => {
+      const { resources, common: commons, asset } = scoped(c);
+      const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
+      const common = form.get('common');
+      if (typeof common === 'string' && common) {
+        if (!commons().includes(common)) throw new InputError('Recurso común desconocido.');
+        const bytes = asset(common);
+        if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
+        form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
+        form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
+      }
+      const uploads = await validateResources(form, config.chromiumPath);
+      return c.json(resources.save(uploads, c.req.query('replace')), 201);
+    });
+    app.get(`${library}/:resource/references`, c => c.json(scoped(c).references(c.req.param('resource'))));
+    app.delete(`${library}/:resource`, c => {
+      const { resources, references } = scoped(c);
+      const id = c.req.param('resource');
+      if (references(id).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
+      resources.retire(id);
+      return c.json({ ok: true });
+    });
   }
-  app.get(`${library}/:resource/references`, c => c.json(references(c)));
-  app.delete(`${library}/:resource`, c => {
-    if (references(c).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
-    workspace.profile(profileOf(c).id).resources.retire(c.req.param('resource'));
-    return c.json({ ok: true });
+  /** Dónde se usa un recurso: templates de los perfiles indicados y sus piezas. */
+  function resourceUses(id: string, profiles: string[]): string[] {
+    const many = profiles.length > 1;
+    return profiles.flatMap(profile => {
+      const label = many ? `${store.getProfile(profile)?.name ?? profile} · ` : '';
+      const items = store.listItems().filter(item => item.profile_id === profile && JSON.stringify(item.spec).includes(id));
+      return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)].map(use => label + use);
+    });
+  }
+  resourceRoutes('/api/resources', () => ({
+    resources: workspace.generalResources,
+    common: () => [],
+    asset: () => null,
+    references: id => resourceUses(id, store.listProfiles().map(profile => profile.id)),
+  }));
+  resourceRoutes('/api/profiles/:id/resources', c => {
+    const id = profileOf(c).id;
+    const profile = workspace.profile(id);
+    return {
+      resources: profile.resources,
+      common: () => profile.commonResources(),
+      asset: path => profile.videoAsset(path),
+      references: resource => resourceUses(resource, [id]),
+    };
   });
 
   /**
@@ -786,10 +819,19 @@ export function createApp(ctx: Context): Hono {
   const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
     const kind = c.req.param('kind') ?? '';
     if (!isKind(kind)) return null;
-    const profile = existing(c.req.query('profile') ?? SQUAI.id);
+    // `general` es la Biblioteca General; un perfil indicado crea sus skills nuevas en el perfil.
+    const asked = c.req.query('profile');
+    if (asked === 'general') return { kind, files: workspace.files(null) };
+    const profile = existing(asked ?? SQUAI.id);
     if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
-    return { kind, files: workspace.files(profile.id) };
+    return { kind, files: workspace.files(profile.id, asked !== undefined) };
   };
+  /** El ámbito de cada archivo de un tipo, para distinguir lo general de lo del perfil. */
+  app.get('/api/file-scopes/:kind', (c) => {
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(Object.fromEntries(scope.files.list(scope.kind).map(name => [name, scope.files.scope(scope.kind, name)])));
+  });
   const NO_KIND = { error: 'Tipo inválido.' };
 
   app.get('/api/workspace-updates', (c) => c.json(store.listWorkspaceUpdates()));

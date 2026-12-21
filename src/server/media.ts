@@ -233,6 +233,11 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
       return asset;
     },
 
+    /** La huella del contenido de un asset, para reconocer el mismo archivo con otro nombre. */
+    digest(asset: string): string {
+      return createHash('sha256').update(readFileSync(path(asset))).digest('hex');
+    },
+
     footage,
     /** La voz en off normalizada de un motion. */
     voice,

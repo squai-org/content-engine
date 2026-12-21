@@ -18,6 +18,7 @@ import {
   captionRules,
   guionRules,
   InputError,
+  type SoundSource,
   type Insights,
   isConnected,
   type Item,
@@ -199,6 +200,7 @@ export function setup(
   env: Record<string, string> = {},
   ports: {
     photos?: Photos;
+    soundSource?: SoundSource;
     compose?: Composer;
     frames?: MediaTools['frames'];
     voice?: MediaTools['normalizeVoice'];
@@ -286,6 +288,7 @@ export function setup(
       writeFileSync(job.output, 'mp4');
     },
     photos: ports.photos ?? (async () => PHOTO),
+    soundSource: ports.soundSource ?? (async () => { throw new Error('Sin fuente de sonidos.'); }),
     media: {
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',

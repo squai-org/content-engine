@@ -15,3 +15,7 @@ test('los fps promedio de la salida admiten el redondeo de las marcas de tiempo 
   assert.throws(() => verifyOutput({ ...standard, fps: 30 }, 25), /25 fps/);
   assert.throws(() => verifyOutput({ ...standard, fps: 25.1 }, 25), /25 fps/);
 });
+
+test('el render no se bloquea por el peso ni la tasa que admita cada red: los tramita la API del destino', () => {
+  assert.doesNotThrow(() => verifyOutput({ ...standard, bytes: 900_000_000, bitrate: 60_000_000 }, 25));
+});

@@ -132,6 +132,7 @@ function publicationOf(fixture: Fixture): Publication {
     permalink: null,
     error: null,
     attempts: 0,
+    assets: null,
     created_at: AT,
     updated_at: AT,
   };

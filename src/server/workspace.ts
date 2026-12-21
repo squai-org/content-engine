@@ -39,6 +39,7 @@ import {
   slug,
   type VersionOrigin,
   type VersionSource,
+  type LibraryScope,
   VALUE_SCHEMAS,
   type Values,
   type ValueSchema,
@@ -47,7 +48,7 @@ import { readValues, valueBlockProblems } from './valores.ts';
 import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
 import { type Catalog, VIDEO_ASSETS } from './graficos.ts';
 import type { CatalogSource } from './catalogo.ts';
-import { frozenLibrary, resourceLibrary } from './resources.ts';
+import { frozenLibrary, layeredLibrary, resourceLibrary } from './resources.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
@@ -241,6 +242,8 @@ export function serviceSheetName(service: string): string | null {
 export type Named = { name: string; text: string };
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
+/** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
+const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'templates'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(?:icono|personaje)-/;
@@ -258,6 +261,9 @@ export function isKind(value: string): value is Kind {
 }
 
 /** Carpeta oculta del workspace con el historial de cada archivo: `<ruta>.json`. */
+/** La carpeta de los recursos visuales de la Biblioteca General. */
+const GENERAL_RESOURCES = 'recursos';
+
 export const VERSIONS_DIR = '.versiones';
 /** La biblioteca de sonidos, compartida entre perfiles: sus efectos y la lista de ánimos de los temas. */
 export const EFFECTS_DIR = 'sonidos/efectos';
@@ -477,23 +483,39 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
    * Los archivos vistos desde un perfil: bases, fichas, research y templates en su carpeta; las skills
    * juntan las genéricas de la raíz y las de sus templates; lo demás es compartido.
    */
-  function files(profile: string) {
-    const specs = specsFor(profile);
-    const profileSkills = `${profileDir(profile)}/skills`;
+  /**
+   * Los archivos de un perfil, o los de la Biblioteca General con `null`: ahí no hay documentos, fichas, research ni
+   * templates, y las skills son solo las genéricas. Con `ownNewSkills`, una skill que todavía no existe se crea en el
+   * perfil y no entre las genéricas.
+   */
+  function files(profile: string | null, ownNewSkills = false) {
+    const specs = specsFor(profile ?? SQUAI.id);
+    const profileSkills = profile ? `${profileDir(profile)}/skills` : null;
 
     /** Si la skill es de un template del perfil, no una genérica de formato. */
     function profileSkill(name: string): boolean {
-      return existsSync(join(root, profileSkills, name, 'SKILL.md'));
+      return !!profileSkills && existsSync(join(root, profileSkills, name, 'SKILL.md'));
+    }
+
+    function scoped(kind: Kind): KindSpec {
+      if (!profile && PROFILE_KINDS.includes(kind)) throw new InputError('Ese tipo de archivo es de cada perfil: elige un perfil.');
+      return specs[kind];
+    }
+
+    /** Dónde vive una skill: la del perfil si existe, o si es nueva y se crea en el perfil; si no, la genérica. */
+    function skillDir(name: string): string {
+      const generic = existsSync(join(root, SKILLS, name, 'SKILL.md'));
+      return profileSkills && (profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
     }
 
     function pathFor(kind: Kind, name: string): string {
-      const spec = specs[kind];
+      const spec = scoped(kind);
       const drawing = kind === 'skills' && /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/.exec(name);
       if (drawing) return join(root, VIDEO_ASSETS, drawing[1] === 'icono' ? 'icons' : 'peeps', drawing[2]);
       if (!NAME.test(name)) throw new InputError('Nombre inválido.');
       if (spec.nested) {
         if (name.includes('.')) throw new InputError('Nombre inválido.');
-        return join(root, kind === 'skills' && profileSkill(name) ? profileSkills : spec.dir, name, spec.nested);
+        return join(root, kind === 'skills' ? skillDir(name) : spec.dir, name, spec.nested);
       }
       if (!spec.extensions.some((extension) => name.endsWith(extension))) {
         throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
@@ -542,8 +564,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** Los archivos de un tipo; las skills juntan las genéricas y las de los templates del perfil. */
     function list(kind: Kind): string[] {
-      const spec = specs[kind];
-      const folders = kind === 'skills' ? [spec.dir, profileSkills] : [spec.dir];
+      const spec = scoped(kind);
+      const folders = kind === 'skills' && profileSkills ? [spec.dir, profileSkills] : [spec.dir];
       const names = folders.flatMap((folder) => listDir(spec, folder));
       if (kind === 'skills') {
         const svg = { extensions: ['.svg'], dir: VIDEO_ASSETS };
@@ -563,6 +585,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       list,
       read,
       write,
+
+      /** De quién es un archivo: del perfil (documentos, fichas, research, templates y sus skills) o General. */
+      scope(kind: Kind, name: string): LibraryScope {
+        return PROFILE_KINDS.includes(kind) || (kind === 'skills' && profileSkill(name)) ? 'perfil' : 'general';
+      },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */
       versions(kind: Kind, name: string): FileVersion[] {
@@ -600,6 +627,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
+      scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
         Object.keys(insumos.files)
           .filter((key) => key.startsWith(`${kind}/`))
@@ -651,10 +679,15 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
    * le da a cada agente, con los nombres de base resueltos en su carpeta. El manifiesto, los agentes y
    * las skills genéricas son compartidos. Con `frozen`, lo mismo leído de los insumos aprobados de una pieza.
    */
+  /** Los recursos visuales de la Biblioteca General: los ven todos los perfiles y se gestionan solo desde General. */
+  const generalResources = resourceLibrary(join(root, GENERAL_RESOURCES));
+
   function profile(id: string, frozen?: Congelado) {
     const { profileSkill, ...own } = frozen ? frozenFiles(frozen) : files(id);
     const { list, read } = own;
-    const resources = frozen ? frozenLibrary(frozen.insumos.resources, frozen.blob) : resourceLibrary(join(root, profileDir(id), 'recursos'));
+    const resources = frozen
+      ? frozenLibrary(frozen.insumos.resources, frozen.blob)
+      : layeredLibrary(resourceLibrary(join(root, profileDir(id), 'recursos')), generalResources);
 
     /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
     const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
@@ -705,7 +738,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           html = html.replace('</head>', '<style>{{tokens}}\n:root { --head: var(--fuente, "Familjen Grotesk", sans-serif); --body: var(--fuente, "Atkinson Hyperlegible Next", sans-serif); }</style></head>');
         }
         if (!frozen && graphics) {
-          const logos = resources.list().filter(row => row.kind === 'logo');
+          // Un logo general no es la marca del perfil.
+          const logos = resources.list().filter(row => row.kind === 'logo' && row.scope !== 'general');
           // Conserva el logo de video de los perfiles que publicaron sus variables en tokens.css.
           const tokens = read('templates', 'tokens.css') ?? '';
           const published = [...tokens.matchAll(/--([a-z0-9][a-z0-9-]{0,39})\s*:\s*(?:url\()?(recurso:[\da-f][\da-f-]{0,63}-v\d{1,9})\)?\s*(?=[;}]|$)/g)]
@@ -907,6 +941,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     files,
     profile,
     createProfile,
+    generalResources,
 
     writeUpdate(file: string, content: string | Uint8Array | null, number: number, origin: 'actualizacion' | 'restauracion'): boolean {
       return writeVersioned(root, file, content, origin, versioning, undefined, number);
