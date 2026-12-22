@@ -10,7 +10,7 @@ import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { mp4Index } from './mp4.ts';
-import { ENTRY, type FolderRenderer, RenderFailure } from './composicion.ts';
+import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { animationScript } from './animacion.ts';
 import { framingFilter } from './camara.ts';
 import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
@@ -91,7 +91,8 @@ const WORKERS = 2;
 const SHELL_NAMES = ['chrome-headless-shell', 'headless_shell'];
 const require = createRequire(import.meta.url);
 
-type Outcome = { code: number | null; output: string };
+/** `output` es el final mezclado de stdout y stderr; `stdout`, la salida estándar completa (los informes en JSON). */
+type Outcome = { code: number | null; output: string; stdout: string };
 
 function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; onOutput?: (text: string) => void } = {}) {
   return new Promise<Outcome>((done, fail) => {
@@ -102,6 +103,10 @@ function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv
       detached: true,
     });
     let output = '';
+    let stdout = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
     const collect = (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-4000);
       options.onOutput?.(chunk.toString());
@@ -123,7 +128,7 @@ function run(command: string, args: string[], options: { env?: NodeJS.ProcessEnv
     child.on('close', (code) => {
       options.signal?.removeEventListener('abort', stop);
       if (options.signal?.aborted) fail(new Error('Ejecución cancelada.'));
-      else done({ code, output });
+      else done({ code, output, stdout });
     });
   });
 }
@@ -154,7 +159,7 @@ function hyperframesCli(): string {
 const HYPERFRAMES_ENV = { HYPERFRAMES_NO_TELEMETRY: '1', HYPERFRAMES_SKIP_SKILLS: '1' };
 
 /** El Chromium sin interfaz que usan HyperFrames y las marcas de los frames: el de la config o el de Playwright. */
-function headlessShell(config: Config): string | undefined {
+function headlessShell(config: Pick<Config, 'headlessShellPath'>): string | undefined {
   return (
     config.headlessShellPath ??
     findHeadlessShell([process.env.PLAYWRIGHT_BROWSERS_PATH ?? '', join(homedir(), '.cache', 'ms-playwright')].filter(Boolean))
@@ -542,38 +547,58 @@ const FOLDER_POLICY = [
 /** El porcentaje que imprime HyperFrames al avanzar (`  45%  Capturando frames`). */
 const PROGRESS = /(\d{1,3})%\s+([^\r\n█░]*)/g;
 
+/** Lo que necesitan el render y la revisión de una carpeta: la caché, el FFmpeg y el navegador. */
+export type FolderConfig = Pick<Config, 'dataDir' | 'ffmpegPath' | 'headlessShellPath'>;
+
+/** El entorno de HyperFrames: sin credenciales ni telemetría, con el FFmpeg y el navegador de la config. */
+function hyperframesEnvironment(config: FolderConfig): NodeJS.ProcessEnv {
+  const shell = headlessShell(config);
+  return {
+    ...renderEnvironment(),
+    ...HYPERFRAMES_ENV,
+    // Un nombre suelto (`ffmpeg`) se busca en PATH; HyperFrames solo acepta aquí una ruta.
+    ...(/[\\/]/.test(config.ffmpegPath) ? { HYPERFRAMES_FFMPEG_PATH: config.ffmpegPath } : {}),
+    ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}),
+  };
+}
+
+/**
+ * Copia la carpeta de la pieza a un proyecto de la caché con la política sin red en la entrada, para que el navegador
+ * de HyperFrames solo cargue lo que está en ella. Lo que no es de la composición (diagnóstico, revisión, capturas)
+ * no viaja. Devuelve la carpeta del proyecto; quien la pide la borra.
+ */
+function isolatedProject(config: FolderConfig, dir: string): string {
+  const project = join(config.dataDir, 'cache', 'hyperframes', randomUUID());
+  cpSync(dir, project, { recursive: true, filter: (from) => from === dir || !NOT_COMPOSITION.includes(basename(from)) });
+  const entry = join(project, ENTRY);
+  if (!existsSync(entry)) {
+    rmSync(project, { recursive: true, force: true });
+    throw new RenderFailure(`Falta ${ENTRY} en la carpeta de la pieza.`);
+  }
+  const html = readFileSync(entry, 'utf8');
+  const policy = `<meta http-equiv="Content-Security-Policy" content="${FOLDER_POLICY}">`;
+  writeFileSync(entry, /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + policy) : policy + html);
+  return project;
+}
+
 /**
  * Renderiza la carpeta autónoma de un productor con la versión exacta de HyperFrames del proyecto y el FFmpeg local.
- * Trabaja sobre una copia en la caché (la carpeta del productor no cambia) con la política sin red, un entorno sin
- * credenciales y sin telemetría. El MP4 sale tal cual lo arma HyperFrames: el audio es el que dispuso la composición,
- * sin otra mezcla. Un fallo de la composición lanza `RenderFailure` con el final de la salida como diagnóstico.
+ * Trabaja sobre una copia aislada (`isolatedProject`): la carpeta del productor no cambia. El MP4 sale tal cual lo
+ * arma HyperFrames: el audio es el que dispuso la composición, sin otra mezcla. Un fallo de la composición lanza
+ * `RenderFailure` con el final de la salida como diagnóstico.
  */
-export function folderRenderer(config: Config): FolderRenderer {
-  const cache = join(config.dataDir, 'cache');
-  const shell = headlessShell(config);
+export function folderRenderer(config: FolderConfig): FolderRenderer {
   return async ({ dir, output, signal, onProgress }) => {
-    const project = join(cache, 'hyperframes', randomUUID());
     mkdirSync(dirname(output), { recursive: true });
+    const project = isolatedProject(config, dir);
     try {
-      cpSync(dir, project, { recursive: true, filter: (from) => !/^\.(diagnostico-render\.txt|revision\.md)$/.test(basename(from)) });
-      const entry = join(project, ENTRY);
-      if (!existsSync(entry)) throw new RenderFailure(`Falta ${ENTRY} en la carpeta de la pieza.`);
-      const html = readFileSync(entry, 'utf8');
-      const policy = `<meta http-equiv="Content-Security-Policy" content="${FOLDER_POLICY}">`;
-      writeFileSync(entry, /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + policy) : policy + html);
       const rendered = join(project, 'salida.mp4');
       const result = await run(
         process.execPath,
         [hyperframesCli(), 'render', project, '-o', rendered, '--workers', String(WORKERS)],
         {
           signal,
-          env: {
-            ...renderEnvironment(),
-            ...HYPERFRAMES_ENV,
-            // Un nombre suelto (`ffmpeg`) se busca en PATH; HyperFrames solo acepta aquí una ruta.
-            ...(/[\\/]/.test(config.ffmpegPath) ? { HYPERFRAMES_FFMPEG_PATH: config.ffmpegPath } : {}),
-            ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}),
-          },
+          env: hyperframesEnvironment(config),
           onOutput: (text) => {
             for (const [, percent, stage] of text.matchAll(PROGRESS)) onProgress?.(Math.min(100, Number(percent)), stage.trim());
           },
@@ -587,5 +612,78 @@ export function folderRenderer(config: Config): FolderRenderer {
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
+  };
+}
+
+/** Las ráfagas de muestras de `hyperframes audio`: miles de números que no le dicen nada al productor. */
+function withoutEnvelopes(report: unknown): unknown {
+  if (Array.isArray(report)) return report.map(withoutEnvelopes);
+  if (!report || typeof report !== 'object') return report;
+  return Object.fromEntries(Object.entries(report).filter(([key]) => key !== 'envelope').map(([key, value]) => [key, withoutEnvelopes(value)]));
+}
+
+/**
+ * Las operaciones de revisión de HyperFrames sobre la carpeta de una pieza, con la misma versión, el mismo aislamiento
+ * y el mismo entorno que el render: cada una corre sobre una copia sin red y sin credenciales, y solo escribe sus
+ * capturas en `.capturas/` de la carpeta. Los argumentos son siempre los del servidor: quien las pide elige instantes,
+ * nunca rutas ni opciones de la consola. Una entrada que pide red o archivos de fuera no se revisa. El informe es el JSON de HyperFrames con las rutas de la copia devueltas a la
+ * carpeta de la pieza.
+ */
+export function folderReviewer(config: FolderConfig): FolderReviewer {
+  const env = hyperframesEnvironment(config);
+  const cli = async (dir: string, args: (project: string) => string[], signal?: AbortSignal): Promise<ReviewReport> => {
+    // HyperFrames sondea con FFmpeg, fuera del navegador y de su política, los medios que nombra el HTML: una URL de red
+    // o un archivo fuera de la carpeta se leerían. Con esos problemas no corre nada y el productor recibe el motivo.
+    const problems = deliveryProblems(dir);
+    if (problems.length) return { ok: false, report: { error: problems.join(' ') } };
+    let project: string;
+    try {
+      project = isolatedProject(config, dir);
+    } catch (error) {
+      if (error instanceof RenderFailure) return { ok: false, report: { error: error.message } };
+      throw error;
+    }
+    try {
+      const result = await run(process.execPath, [hyperframesCli(), ...args(project)], { env, signal });
+      const escaped = (path: string) => JSON.stringify(path).slice(1, -1);
+      const text = result.stdout.split(project).join(dir).split(escaped(project)).join(escaped(dir));
+      try {
+        const report = JSON.parse(text.slice(text.indexOf('{'))) as { ok?: unknown };
+        return { ok: result.code === 0 && report.ok !== false, report };
+      } catch {
+        return { ok: false, report: { error: result.output.trim().slice(-1500) || `HyperFrames terminó con ${result.code}` } };
+      }
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  };
+  const captures = (dir: string, name: string) => join(dir, CAPTURES, name);
+  const times = (at: number[]) => at.map((time) => String(Math.round(time * 1000) / 1000)).join(',');
+  return {
+    lint: (dir, signal) => cli(dir, (project) => ['lint', project, '--json'], signal),
+    check: (dir, { at = [], transitions = false } = {}, signal) =>
+      cli(dir, (project) => ['check', project, '--json', '--no-cache', '--budget', '4m', ...(at.length ? ['--at', times(at)] : []), ...(transitions ? ['--at-transitions'] : [])], signal),
+    snapshot: (dir, { at = [] } = {}, signal) => {
+      const output = captures(dir, at.length ? 'instantes' : 'revision');
+      mkdirSync(output, { recursive: true });
+      return cli(dir, (project) => ['snapshot', project, '--json', '-o', output, ...(at.length ? ['--at', times(at), '--no-end', '--keep'] : ['--review'])], signal);
+    },
+    audio: async (dir, signal) => {
+      const problems = deliveryProblems(dir);
+      if (problems.length) return { ok: false, report: { error: problems.join(' ') } };
+      const draft = captures(dir, 'borrador.mp4');
+      try {
+        await folderRenderer(config)({ dir, output: draft, signal });
+      } catch (error) {
+        if (error instanceof RenderFailure) return { ok: false, report: { error: error.message } };
+        throw error;
+      }
+      const result = await run(process.execPath, [hyperframesCli(), 'audio', draft, '--json'], { env, signal });
+      try {
+        return { ok: result.code === 0, report: { video: draft, ...(withoutEnvelopes(JSON.parse(result.stdout)) as object) } };
+      } catch {
+        return { ok: false, report: { video: draft, error: result.output.trim().slice(-1500) } };
+      }
+    },
   };
 }

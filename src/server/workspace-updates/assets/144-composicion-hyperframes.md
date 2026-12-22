@@ -35,9 +35,31 @@ puedes escribir. El servidor la renderiza tal cual la dejes: no agrega textos, t
 - Ajusta `data-volume` para que la música acompañe sin tapar los efectos ni el texto que se lee.
 - Si no hay música en la carpeta, dilo en tu revisión: no inventes archivos que no existen.
 
-## Antes de entregar
+## Antes de entregar: revisa lo que verá la persona
 
-- Repasa escena por escena: que cada texto quepa, que nada se salga del cuadro y que los efectos caigan en su
-  movimiento. Corrige lo que encuentres y vuelve a mirar lo que cambiaste.
-- Si el render anterior falló, el encargo trae su diagnóstico: corrige la causa en la carpeta.
-- En `revision` cuenta en pocas líneas qué revisaste y qué corregiste.
+La persona recibe el MP4 directamente, sin boceto que aprobar: lo que no veas tú, lo verá ella. Revisas tú mismo,
+con las herramientas `hyperframes` sobre tu carpeta. Generar capturas no es revisar: tienes que abrirlas y mirarlas.
+
+1. `lint` y `check`. Corrige todo error. Un `text_box_overflow`, un texto fuera del cuadro o un solapamiento es un
+   texto que la persona no podrá leer. Si hay transiciones, pide `check` con `transiciones` para ver sus bordes.
+2. `snapshot` sin instantes: deja el juego de revisión en `.capturas/revision/`. Abre con `Read` las tres hojas:
+   `review-beats.jpg` (cada escena al empezar y a la mitad), `review-seam-NN.jpg` (la tira alrededor de cada corte) y
+   `review-phone.jpg` (los mismos momentos a ancho de teléfono).
+3. Muestrea con `snapshot` y `at` los instantes que las hojas no cubren: el movimiento principal, el remate, el
+   momento exacto de un efecto. Abre esas capturas también.
+4. Pregúntate en cada captura:
+   - Legibilidad: ¿cada texto se lee completo a ancho de teléfono, con tamaño y contraste suficientes, el tiempo
+     necesario?
+   - Encuadre: ¿nada se corta en el borde, queda bajo la interfaz de la red o choca con otro elemento en un corte?
+   - Sincronización: ¿cada efecto cae en su movimiento y cada escena entra cuando el guion lo pide?
+5. Corrige en la carpeta y vuelve a pasar `check` y `snapshot` sobre lo que cambiaste. Repite hasta que no
+   encuentres nada que corregir.
+6. `audio`: renderiza un borrador y mide su sonido. Comprueba que hay música en todo el video, que los golpes de los
+   efectos caen en los instantes de sus movimientos y que nada satura. No puedes oírlo: dilo y apóyate en los números.
+
+Si el render anterior falló, el encargo trae su diagnóstico: corrige la causa en la carpeta y repite la revisión de lo
+que cambiaste.
+
+En `revision` deja constancia, en pocas líneas: qué comprobaste (hojas e instantes que abriste), qué encontraste con
+su instante (`t=4.2s · dónde · problema → cambio`), qué corregiste y qué volviste a mirar, y lo que dice la medida
+del audio.

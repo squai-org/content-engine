@@ -159,6 +159,7 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { gsapPath } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 import { VIDEO_ASSETS } from './graficos.ts';
+import { REVIEW_SERVER, reviewServer, type McpServer } from './revision.ts';
 import { composeAndRender, compositionFolder, composesNatively, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
@@ -190,6 +191,8 @@ export type ExecutorInput = AgentSettings & {
    * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
    */
   writable?: string;
+  /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
+  servers?: McpServer[];
   noTools?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -1263,7 +1266,7 @@ function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string } = {},
+  { agent = run.job.agent, dirs, tools, writable, servers }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string; servers?: McpServer[] } = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   return run.ctx.executor({
@@ -1275,6 +1278,7 @@ function ask<T>(
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
+    ...(servers ? { servers } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -2951,7 +2955,10 @@ async function reproducePlan(
 
 /** Turnos del productor para dejar una carpeta que renderice, contando las correcciones por diagnóstico. */
 const NATIVE_ATTEMPTS = 3;
-/** Componer no da red ni consola: leer, buscar, cargar skills y escribir en la carpeta de la pieza. */
+/**
+ * Componer no da red ni consola: leer, buscar, cargar skills y escribir en la carpeta de la pieza, más las operaciones
+ * de revisión de HyperFrames sobre esa carpeta (revision.ts), que llegan como servidor MCP.
+ */
 const NATIVE_TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'];
 const NATIVE_SCHEMA = {
   type: 'object',
@@ -2993,6 +3000,7 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
       'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
       `La entrada es \`${dir}/index.html\`, de ${CANVAS.width}×${CANVAS.height}. Usa rutas relativas a la carpeta.`,
       'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
+      `Antes de entregar revisa tu composición con las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio), como indica tu skill de composición.`,
     ].join(' '),
     stagedBrief(staged),
     diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
@@ -3039,7 +3047,12 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
           attempts: NATIVE_ATTEMPTS,
           compose: async (diagnostic) => {
             if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
-            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic), NATIVE_SCHEMA, { agent, tools: NATIVE_TOOLS, writable: dir });
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic), NATIVE_SCHEMA, {
+              agent,
+              tools: NATIVE_TOOLS,
+              writable: dir,
+              servers: [reviewServer(ctx.config, dir)],
+            });
             return { answer, review: String(answer?.revision ?? '') };
           },
           render: (from) => ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) }),

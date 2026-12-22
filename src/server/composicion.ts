@@ -39,6 +39,10 @@ export const ENTRY = 'index.html';
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** Donde las operaciones de revisión dejan capturas y el borrador de audio: el productor las abre, no se entregan. */
+export const CAPTURES = '.capturas';
+/** Lo que vive en la carpeta sin ser parte de la composición: ni se renderiza ni se entrega. */
+export const NOT_COMPOSITION = [DIAGNOSTIC, REVIEW, CAPTURES, '.hyperframes'];
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
 export type FolderRender = {
@@ -49,6 +53,24 @@ export type FolderRender = {
 };
 /** Renderiza la carpeta a MP4 sin red. Un fallo de la composición lanza `RenderFailure`. */
 export type FolderRenderer = (job: FolderRender) => Promise<void>;
+
+/** El informe de una operación de revisión: el JSON de HyperFrames, o `{ error }` si no se pudo obtener. */
+export type ReviewReport = { ok: boolean; report: unknown };
+
+/**
+ * Las operaciones de revisión visual que el productor pide sobre su carpeta antes de entregar (revision.ts las expone
+ * como herramientas). Ven la composición como el render: misma versión de HyperFrames, sin red ni credenciales. Solo
+ * reciben instantes; la carpeta la fija el servidor. Las capturas quedan en `CAPTURES` dentro de la carpeta.
+ */
+export type FolderReviewer = {
+  lint(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Lint, runtime, layout y contraste; `at` añade instantes y `transitions` muestrea cada borde de animación. */
+  check(dir: string, options?: { at?: number[]; transitions?: boolean }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Sin `at`, el juego de revisión (escenas, cortes y tamaño móvil); con `at`, esos instantes. */
+  snapshot(dir: string, options?: { at?: number[] }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Renderiza un borrador y mide su audio: dónde caen los sonidos, su sonoridad y los silencios. */
+  audio(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+};
 
 /** El render no pudo terminar por algo de la composición: `message` es el diagnóstico para el productor. */
 export class RenderFailure extends Error {}
@@ -159,7 +181,7 @@ export function compositionFolder(config: { dataDir: string }) {
     deliver(id: string, iteration: number, review: string): void {
       const target = snapshot(id, iteration);
       rmSync(target, { recursive: true, force: true });
-      cpSync(work(id), target, { recursive: true, filter: (from) => basename(from) !== DIAGNOSTIC });
+      cpSync(work(id), target, { recursive: true, filter: (from) => from === work(id) || !NOT_COMPOSITION.includes(basename(from)) });
       writeFileSync(join(target, REVIEW), review);
     },
 

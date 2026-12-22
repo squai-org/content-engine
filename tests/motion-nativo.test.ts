@@ -8,6 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as sounds from '../src/server/sounds.ts';
+import { compositionFolder } from '../src/server/composicion.ts';
 import { revertWorkspaceUpdate, applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { copies, login, MP3, reelProposal, setup } from './support.ts';
@@ -191,4 +192,62 @@ test('un ajuste lo hace el mismo productor sobre su carpeta y deja otra versión
   assert.equal(productor[1].agent, productor[0].agent);
   assert.equal(productor[1].writable, productor[0].writable);
   assert.match(productor[1].prompt, /Más lento el cierre/);
+});
+
+test('el productor revisa su carpeta con las operaciones de HyperFrames de esa carpeta y su revisión queda en la entrega, sin las capturas', async () => {
+  const { ctx, productor, folderRenders } = nativeSetup((input) => {
+    writeComposition(input);
+    // Lo que dejan las operaciones de revisión en la carpeta: capturas y un borrador para medir el audio.
+    mkdirSync(join(input.writable as string, '.capturas', 'revision'), { recursive: true });
+    writeFileSync(join(input.writable as string, '.capturas', 'revision', 'review-phone.jpg'), 'jpg');
+    writeFileSync(join(input.writable as string, '.capturas', 'borrador.mp4'), 'mp4');
+    return { copies: copies('Copy'), revision: 't=1.2s · título · se cortaba → 96px · revisado de nuevo en móvil' };
+  });
+  const item = await approvedMotion(ctx);
+  assert.equal(item.status, 'revision', item.error ?? '');
+  const [input] = productor;
+  // Un solo productor y ningún otro agente: el servidor no mira la estética, solo le da las herramientas.
+  assert.equal(productor.length, 1);
+  assert.equal(input.servers?.length, 1);
+  const [server] = input.servers!;
+  assert.equal(server.name, 'hyperframes');
+  assert.equal(JSON.parse(server.args.at(-1) as string).dir, input.writable);
+  assert.match(input.prompt, /`hyperframes` \(lint, check, snapshot, audio\)/);
+  // La skill instalada le dice qué mirar: escenas, cortes, móvil, instantes extra y audio del render.
+  const skill = readFileSync(join(ctx.workspace.root, '.claude', 'skills', 'composicion-hyperframes', 'SKILL.md'), 'utf8');
+  for (const part of ['review-beats.jpg', 'review-seam-NN.jpg', 'review-phone.jpg', '`at`', 'Legibilidad', 'Encuadre', 'Sincronización', 'vuelve a pasar', '`audio`']) assert.ok(skill.includes(part), part);
+  // Ni el render ni la entrega llevan las capturas; la revisión del productor sí queda.
+  assert.equal(folderRenders.length, 1);
+  const delivery = compositionFolder(ctx.config).delivery(item.id, 1)!;
+  assert.ok(!delivery.files.some((file) => file.startsWith('.capturas')), delivery.files.join(','));
+  assert.match(delivery.review, /se cortaba/);
+});
+
+test('un render averiado se reanuda desde la API: la persona reintenta y el productor corrige con el diagnóstico', async () => {
+  let broken = true;
+  const prompts: string[] = [];
+  const { ctx, failRender } = nativeSetup((input) => {
+    prompts.push(input.prompt);
+    writeComposition(input, broken ? HTML.replace('root', 'roto') : HTML);
+    return { copies: copies('Copy'), revision: 'ok' };
+  });
+  failRender((html) => (html.includes('roto') ? 'Error: HyperFrames no encontró el timeline root' : null));
+  const item = await approvedMotion(ctx);
+  assert.equal(item.status, 'error');
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  broken = false;
+  const before = prompts.length;
+  const response = await app.request(`/api/items/${item.id}/run`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'produce' }),
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+  await ctx.queue.work();
+  const resumed = ctx.store.getItem(item.id) as Item;
+  assert.equal(resumed.status, 'revision', resumed.error ?? '');
+  assert.match(prompts[before], /no encontró el timeline root/);
+  const delivery = await app.request(`/api/items/${item.id}/composicion`, { headers: { cookie } });
+  assert.equal(delivery.status, 200);
 });

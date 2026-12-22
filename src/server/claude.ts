@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
 import { RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
+import type { McpServer } from './revision.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -203,8 +204,13 @@ function writableArgs(tools: string[], writable: string): { available: string[];
   return { available, rules, flags: ['--permission-mode', 'dontAsk', '--add-dir', writable] };
 }
 
+/** `--mcp-config` en línea: cada servidor por stdio con su comando fijo. */
+function mcpConfig(servers: McpServer[]) {
+  return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
+}
+
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [] }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers'> &
     AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
@@ -212,7 +218,8 @@ export function claudeArgs(
   const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
   const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable) : null;
   const available = scoped?.available ?? safe;
-  const allowed = scoped?.rules ?? safe;
+  const mcp = noTools ? [] : servers;
+  const allowed = [...(scoped?.rules ?? safe), ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
     prompt,
@@ -233,6 +240,8 @@ export function claudeArgs(
     // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
     ...(scoped?.flags ?? []),
     ...(dirs.length ? ['--add-dir', ...dirs] : []),
+    // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
+    ...(mcp.length ? ['--strict-mcp-config', '--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
     '--tools',
     available.join(','),
     '--disallowedTools',
