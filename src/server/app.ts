@@ -38,7 +38,7 @@ import {
   isRegenerationTarget,
   normalizeAnnotations,
   normalizeNewItem,
-  performanceOf,
+  isConnected,
   type Planning,
   PLANNING_NUMBERS,
   type Publication,
@@ -293,11 +293,17 @@ export function createApp(ctx: Context): Hono {
     return c.json(ctx.store.listLogs(query));
   });
 
+  app.get('/api/insights/channels', (c) => c.json(store.listChannels()
+    .filter(channel => isConnected(channel, ctx.now()))
+    .map(({ profile_id, network, username }) => ({ profile_id, network, username }))));
+
   app.get('/api/insights', async (c) => {
-    const channel = channels.squaiInstagram(ctx);
-    if (!channel) return c.json({ error: 'Conecta Instagram para ver la analítica.' }, 409);
+    const network = c.req.query('network') ?? 'instagram';
+    if (!isNetwork(network)) throw new InputError('Red no válida.');
+    const channel = channels.connected(ctx, c.req.query('profile') ?? SQUAI.id, network);
+    if (!channel) return c.json({ error: `Conecta ${NETWORK_LABEL[network]} para ver la analítica.` }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
-    const performance = performanceOf(store.listItems(), store.listPermalinks(), insights.media, ctx.now(), store.getPlanning(SQUAI.id));
+    const performance = channels.performance(ctx, channel, insights);
     return c.json({ ...insights, performance });
   });
 
@@ -347,8 +353,10 @@ export function createApp(ctx: Context): Hono {
     const profile = profileOf(c).id;
     const network = networkOf(c);
     const state = randomBytes(24).toString('hex');
+    const organization = c.req.query('organization') ?? '';
+    if (organization && !/^\d+$/.test(organization)) throw new InputError('El ID de la página debe ser numérico.');
     const url = channels.authorizeUrl(ctx, profile, network, state);
-    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}`, config.sessionSecret, {
+    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}:${organization}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
@@ -363,7 +371,7 @@ export function createApp(ctx: Context): Hono {
     const network = networkOf(c);
     const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const [expected, profile = '', started = ''] = signed ? signed.split(':') : [];
+    const [expected, profile = '', started = '', organization = ''] = signed ? signed.split(':') : [];
     const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
@@ -373,7 +381,7 @@ export function createApp(ctx: Context): Hono {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
-      await channels.connect(ctx, profile, network, code);
+      await channels.connect(ctx, profile, network, code, organization);
     } catch (error) {
       ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${(error as Error).message}`);
       return fail((error as Error).message);
@@ -835,7 +843,11 @@ export function createApp(ctx: Context): Hono {
     if (profile !== undefined) existing(profile);
     const all = store.listLearnings();
     const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
-    return c.json({ learnings: listed, limit: config.learningsLimit });
+    const saved = channels.savedMetrics(ctx, profile);
+    return c.json({ learnings: listed.map(learning => {
+      const metrics = learning.item_id && saved.get(learning.item_id);
+      return metrics ? { ...learning, metrics } : learning;
+    }), limit: config.learningsLimit });
   });
 
   app.patch('/api/aprendizajes/:id', async (c) =>

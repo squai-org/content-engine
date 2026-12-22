@@ -238,7 +238,7 @@ export function App() {
         )}
         {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
         {view === 'aprendizajes' && <Learnings taxonomy={status.taxonomy} onOpen={open} />}
-        {view === 'analitica' && <Analytics connected={status.instagram} />}
+        {view === 'analitica' && <Analytics />}
         {view === 'perfiles' && (
           <Profiles
             taxonomy={status.taxonomy}

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { type InsightsView, type Item, type MediaInsight, performanceOf, type PublishedLink } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
-import { login, proposal, setup } from './support.ts';
+import { linkedinAccount, login, proposal, setup } from './support.ts';
 
 const NOW = new Date('2026-11-30T12:00:00Z');
 
@@ -202,4 +202,21 @@ test('si Instagram falla o no hay piezas medidas, el bloque lo explica y el plan
   empty.ctx.store.enqueue('plan', 'planner', null);
   await empty.ctx.queue.work();
   assert.match(empty.prompts[0], /Rendimiento reciente: no hay datos porque no hay piezas publicadas con métricas en los últimos 28 días\./);
+});
+
+test('planner y aprendizajes distinguen el rendimiento de LinkedIn de empresa', async () => {
+  const { ctx, prompts } = planner();
+  ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(NOW), accountId: 'urn:li:organization:42' });
+  const item = ctx.store.createItem({ title: 'Prueba de alcance', format: 'texto' }, [{ profile_id: 'squai', network: 'linkedin' }]);
+  const permalink = 'https://www.linkedin.com/feed/update/urn:li:share:7/';
+  ctx.store.updatePublication(item.id, 'squai', 'linkedin', { permalink });
+  ctx.networks.linkedin.insights = async () => ({ fetchedAt: NOW.getTime(), username: 'Squai', warning: '',
+    followers: 0, mediaCount: 1, media: [metrics(permalink, { shares: 7 })] });
+  ctx.store.addLearning({ text: 'Mostrar el ejemplo primero', scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: item.id });
+  ctx.store.enqueue('plan', 'planner', null);
+  await ctx.queue.work();
+  assert.match(prompts[0], /squai\/linkedin[\s\S]*7,0 % · texto · Prueba de alcance/);
+  const app = createApp(ctx);
+  const result = await app.request('/api/aprendizajes', { headers: { cookie: await login(app) } });
+  assert.equal((await result.json()).learnings[0].metrics['squai/linkedin'].shares, 7);
 });

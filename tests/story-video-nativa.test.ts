@@ -107,6 +107,8 @@ async function assertPublishedAsStory(env: Awaited<ReturnType<typeof world>>, id
 
 test('story desde un video: se confirma sin volver a subirlo, el productor compone sobre la grabación y sale como story de Instagram', async () => {
   const env = await world();
+  // Con LinkedIn conectado el video saldría también ahí y la story no cabe en LinkedIn: aquí solo Instagram.
+  env.ctx.store.disconnectChannel(SQUAI.id, 'linkedin');
   const created = await env.request('/api/items/from-video?name=clip.mov&profile=squai', video());
   assert.equal(created.status, 201);
   const { id } = (await created.json()) as ItemView;

@@ -20,7 +20,7 @@ const SQUAI_LINKEDIN: ChannelInfo = {
   avatar: '',
   expiresAt: null,
   waiting: 0,
-  pending: true,
+  pending: false,
 };
 
 const ENV = { IG_USER_ID: '99', IG_ACCESS_TOKEN: 'tok', IG_GRAPH_URL: 'https://graph.test' };

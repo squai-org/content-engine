@@ -19,17 +19,17 @@ export type Published = { id: string; permalink: string | null; warning?: string
  */
 export type NetworkClient = {
   /** El servidor tiene la app de la red: se pueden conectar cuentas. */
-  configured(): boolean;
+  configured(company?: boolean): boolean;
   /** Qué configurar para que el servidor pueda conectar cuentas de la red: lo que se muestra mientras no lo esté. */
   setup: string;
   /** A dónde vuelve la red después de autorizar. */
   redirectUri(): string;
   /** URL de la red para conectar una cuenta. Falla si el servidor no tiene la app de la red. */
-  authorizeUrl(state: string): string;
+  authorizeUrl(state: string, company?: boolean): string;
   /** Completa la autorización con el código que devolvió la red y entrega la cuenta conectada. */
-  connect(code: string): Promise<Account>;
+  connect(code: string, company?: boolean, organization?: string): Promise<Account>;
   publish(channel: Channel, publication: PublishRequest): Promise<Published>;
-  insights(channel: Channel): Promise<Insights>;
+  insights(channel: Channel, previous?: Insights | null): Promise<Insights>;
 };
 
 /** La red rechazó el token del canal (vencido o revocado): hay que reconectarlo para seguir publicando. */

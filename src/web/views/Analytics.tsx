@@ -11,7 +11,8 @@ import {
 } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
-type Props = { connected: boolean };
+type Source = { profile_id: string; network: string; username: string };
+const query = (source: Source) => new URLSearchParams({ profile: source.profile_id, network: source.network }).toString();
 
 const number = new Intl.NumberFormat('es');
 const HOUR_BLOCKS = ['Madrugada', 'Mañana', 'Tarde', 'Noche'];
@@ -109,7 +110,18 @@ function Reports() {
   );
 }
 
-export function Analytics({ connected }: Props) {
+export function Analytics() {
+  const [sources, setSources] = useState<Source[] | null>(null);
+  const [selected, setSelected] = useState('');
+  const connected = !!selected;
+  const linkedin = sources?.find(source => query(source) === selected)?.network === 'linkedin';
+  useEffect(() => {
+    api<Source[]>('/insights/channels').then(list => {
+      setSources(list);
+      const first = list.find(source => source.profile_id === 'squai' && source.network === 'instagram') ?? list[0];
+      if (first) setSelected(query(first));
+    }).catch(error => setError(error.message));
+  }, []);
   const [data, setData] = useState<InsightsView | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -118,13 +130,13 @@ export function Analytics({ connected }: Props) {
     setLoading(true);
     setError('');
     try {
-      setData(await api<InsightsView>(`/insights${refresh ? '?refresh=1' : ''}`));
+      setData(await api<InsightsView>(`/insights?${selected}${refresh ? '&refresh=1' : ''}`));
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selected]);
 
   useEffect(() => {
     if (connected) load(false);
@@ -140,6 +152,16 @@ export function Analytics({ connected }: Props) {
     <section className="view">
       <header className="toolbar">
         <h1 className="title">Analítica</h1>
+        {connected && (
+          <select aria-label="Canal" value={selected} disabled={loading} onChange={event => {
+            setData(null);
+            setSelected(event.target.value);
+          }}>
+            {sources?.map(source => (
+              <option key={query(source)} value={query(source)}>{source.profile_id} · {source.network} · {source.username}</option>
+            ))}
+          </select>
+        )}
         <div className="spacer" />
         {data && (
           <span className="muted">
@@ -153,17 +175,17 @@ export function Analytics({ connected }: Props) {
       </header>
       <div className="scroll">
         <Reports />
-        {!connected && <p className="empty">Conecta el Instagram de Squai en la pestaña Canales de su perfil para ver cómo rinden las publicaciones.</p>}
+        {sources?.length === 0 && <p className="empty">Conecta una cuenta en la pestaña Canales de su perfil para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}
-        {loading && !data && <p className="empty">Consultando Instagram…</p>}
+        {loading && !data && <p className="empty">Consultando métricas…</p>}
         {data && (
           <>
             <div className="tiles">
               <div className="tile" style={{ '--tone': 'var(--pink)' } as React.CSSProperties}>
                 <Icon name="users" size={18} />
-                <b>{number.format(data.followers)}</b>
-                <span>Seguidores de @{data.username}</span>
+                <b>{number.format(linkedin ? data.mediaCount : data.followers)}</b>
+                <span>{linkedin ? 'Publicaciones de ' : 'Seguidores de @'}{data.username}</span>
               </div>
               <div className="tile" style={{ '--tone': 'var(--blue)' } as React.CSSProperties}>
                 <Icon name="eye" size={18} />
@@ -185,7 +207,7 @@ export function Analytics({ connected }: Props) {
               <h2>Rendimiento reciente</h2>
               <p className="muted">
                 Lo mismo que lee el planner: piezas publicadas en los últimos {data.performance.days} días
-                ({data.performance.pieces}), ordenadas por (guardados + compartidos) / alcance.{' '}
+                ({data.performance.pieces}), ordenadas por {linkedin ? 'compartidos' : '(guardados + compartidos)'} / alcance.{' '}
                 {conversionsSummary(data.performance)}
               </p>
               {data.performance.warning && <p className="banner">{data.performance.warning}</p>}
@@ -236,7 +258,7 @@ export function Analytics({ connected }: Props) {
                       <b>{entry.caption.split('\n')[0] || 'Sin texto'}</b>
                       <span className="muted">
                         {new Date(entry.timestamp).toLocaleDateString('es', { day: 'numeric', month: 'short' })} ·{' '}
-                        {entry.likes} me gusta · {entry.comments} comentarios
+                        {linkedin && entry.views !== null && `${entry.views} impresiones · `}{entry.likes} {linkedin ? 'reacciones' : 'me gusta'} · {entry.comments} comentarios
                         {entry.saved !== null && ` · ${entry.saved} guardados`}
                         {entry.shares !== null && ` · ${entry.shares} compartidos`}
                         {entry.reach !== null && ` · alcance ${number.format(entry.reach)}`}

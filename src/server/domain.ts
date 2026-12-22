@@ -960,20 +960,10 @@ export type ChannelInfo = {
   pending: boolean;
 };
 
-/**
- * El LinkedIn de una empresa espera que LinkedIn apruebe la Community Management API: mientras tanto no se
- * conecta ni una pieza sale en él.
- */
-export function awaitingApproval(profile: Pick<ProfileIdentity, 'type'>, network: Network): boolean {
-  return network === 'linkedin' && profile.type === 'empresa';
-}
-
 /** Un dato de la app de una red que el admin carga en Ajustes: el secret se guarda pero nunca sale por la API. */
 export type AppField = { key: string; label: string; secret: boolean };
 /** Una app de una red como la ve Ajustes: de cada dato, el valor solo si no es secreto y si está cargado. */
 export type AppView = { id: string; label: string; fields: (AppField & { value?: string; configured: boolean })[] };
-
-export const AWAITING_APPROVAL = 'El LinkedIn de una empresa está pendiente de aprobación de LinkedIn.';
 
 /**
  * Estados de un aprendizaje: lo propone el revisor (pendiente) y una persona lo aprueba, lo
@@ -986,6 +976,7 @@ export type LearningStatus = (typeof LEARNING_STATUSES)[number];
 export const LEARNING_SCOPES = ['global', 'formato', 'servicio'] as const;
 export type LearningScope = { kind: (typeof LEARNING_SCOPES)[number]; value: string };
 export type Learning = {
+  metrics?: Record<string, MediaInsight>;
   id: number;
   text: string;
   scope: LearningScope;
