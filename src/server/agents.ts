@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
@@ -74,6 +74,7 @@ import {
   normalizeNewItem,
   normalizePlan,
   onlyRecompose,
+  onlyCopy,
   NETWORK_LABEL,
   type Performance,
   PERFORMANCE_DIMENSIONS,
@@ -2900,7 +2901,25 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   const record = (render: (files: Files) => Promise<string[]>, replay?: lifecycle.Version['replay']) =>
     lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render, replay }, run.signal);
   let updated: Item;
-  if (saved?.compose) {
+  const folder = compositionFolder(ctx.config);
+  const delivered = folder.delivery(item.id, iteration);
+  const savedVideo = folder.deliveredVideo(item.id, iteration);
+  if (delivered && savedVideo) {
+    // Composición en carpeta: se recupera tal cual se entregó (composición, recursos, textos y MP4), sin componer ni
+    // renderizar otra vez y aunque Biblioteca haya cambiado después.
+    folder.restore(item.id, iteration);
+    updated = await lifecycle.recordVersion(ctx, source, {
+      copies: delivered.copies,
+      cta_word: source.cta_word,
+      spec,
+      music_id: version.music_id,
+      render: async (files) => {
+        copyFileSync(savedVideo, files.path(files.video));
+        return [files.video];
+      },
+    }, run.signal);
+    folder.deliver(item.id, updated.iteration, { review: delivered.review, copies: delivered.copies, video: savedVideo, from: iteration });
+  } else if (saved?.compose) {
     // El reel grabado (o su remezcla): la composición final con el corte, el encuadre y la ubicación que decidió Claude.
     const job = saved.compose;
     updated = await record(async (files) => {
@@ -2968,7 +2987,13 @@ const NATIVE_SCHEMA = {
   required: ['copies', 'revision'],
   additionalProperties: false,
 };
-type NativeAnswer = { copies: ChannelCopy[]; revision: string };
+/** Al corregir, el productor también propone el aprendizaje de la corrección, si lo hay. */
+const NATIVE_REVISION_SCHEMA = {
+  ...NATIVE_SCHEMA,
+  properties: { ...NATIVE_SCHEMA.properties, learning: { type: 'string' }, learning_scope: { type: 'string', enum: ['global', 'formato', 'servicio'] } },
+  required: [...NATIVE_SCHEMA.required, 'learning', 'learning_scope'],
+};
+type NativeAnswer = { copies: ChannelCopy[]; revision: string } & ProposedLearning;
 
 /**
  * Lo que el servidor deja preparado en la carpeta: GSAP, la música, los efectos y los recursos de video. Sin búsqueda
@@ -3156,7 +3181,40 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
     references ? referencesBrief(references) : '',
     diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
+    item.annotations.length ? `${currentCopiesBrief(ctx, item)}\n\n${NATIVE_LEARNING}` : '',
   ].filter(Boolean).join('\n\n');
+}
+
+const NATIVE_LEARNING =
+  'En `learning`, lo generalizable de esta corrección que convendría aplicar en otros encargos, o vacío si no hay; en `learning_scope`, a qué piezas aplicaría: global, formato o servicio. Queda pendiente hasta que la persona lo apruebe.';
+
+function currentCopiesBrief(ctx: Context, item: Item): string {
+  const lines = channelsOf(ctx, item).map(({ channel, copy }) => `<copy canal="${channel}">\n${copy}\n</copy>`);
+  return `Copy actual de cada canal. El de un canal sin anotación de copy se conserva tal cual:\n${lines.join('\n')}`;
+}
+
+/** Una corrección solo de copy: el mismo productor reescribe los textos anotados sin tocar la composición ni el MP4. */
+function nativeCopyPrompt(ctx: Context, agent: string, item: Item): string {
+  return [
+    contextBrief(ctx, agent, item, item.profile_id, true),
+    todayBrief(ctx),
+    `Pieza:\n${itemBrief(item)}`,
+    `Anotaciones de la persona sobre el copy:\n${annotationList(item.annotations, 'Escena')}`,
+    channelsBrief(ctx, item),
+    currentCopiesBrief(ctx, item),
+    'Corrige solo el copy anotado, sin tocar la composición ni el video: el MP4 aprobado se conserva.',
+    'Responde el copy de cada canal y, en `revision`, qué cambiaste.',
+    NATIVE_LEARNING,
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Los copies de una corrección: cambia el de los canales con anotación de copy o de guion; los demás destinos
+ * conservan el suyo. Una anotación general sobre el video no reescribe textos ya revisados.
+ */
+function correctedCopies(item: Item, current: ChannelCopy[], answered: ChannelCopy[]): ChannelCopy[] {
+  const asked = (channel: string) => item.annotations.some((annotation) => annotation.target === 'guion' || annotation.target === 'copy' || annotation.target === channel);
+  return answered.map((copy) => (asked(copy.channel) ? copy : (current.find((before) => before.channel === copy.channel) ?? copy)));
 }
 
 /** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
@@ -3180,6 +3238,22 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
   // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
+  const correcting = item.status === 'ajustes' && item.annotations.length > 0;
+  const previous = correcting ? folder.delivery(item.id, item.iteration) : null;
+  const current = channelsOf(ctx, item);
+  const schema = correcting ? NATIVE_REVISION_SCHEMA : NATIVE_SCHEMA;
+  // Solo copy sobre una versión con MP4, también de una pieza de antes: se conservan la composición y el video.
+  if (correcting && onlyCopy(item.annotations) && item.assets.some((asset) => asset.endsWith('.mp4'))) {
+    const answer = await ask<NativeAnswer>(run, nativeCopyPrompt(ctx, agent, item), schema, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'] });
+    const copies = correctedCopies(item, current, copiesFor(current, answer.copies));
+    const updated = await lifecycle.recordVersion(ctx, item, { copies, cta_word: item.cta_word, spec: item.spec as Spec }, run.signal);
+    const video = updated.assets.find((asset) => asset.endsWith('.mp4'));
+    // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
+    if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
+    proposeLearning(run, item, answer);
+    log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
+    return updated;
+  }
   const dir = folder.work(item.id);
   // Con voz en off, la voz nivelada y su transcripción local van a la carpeta; el productor decide tiempos y mezcla.
   const voice = takesVoice(item) ? await prepareVoice(run, item) : undefined;
@@ -3204,7 +3278,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
           attempts: NATIVE_ATTEMPTS,
           compose: async (diagnostic) => {
             if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
-            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), NATIVE_SCHEMA, {
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), schema, {
               agent,
               tools: NATIVE_TOOLS,
               writable: dir,
@@ -3219,7 +3293,8 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
           },
         });
         delivered = turn.answer;
-        copies.push(...copiesFor(channelsOf(ctx, item), turn.answer.copies));
+        const answered = copiesFor(current, turn.answer.copies);
+        copies.push(...(correcting ? correctedCopies(item, current, answered) : answered));
       } catch (error) {
         if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
         throw error;
@@ -3230,9 +3305,22 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
     },
   }, run.signal);
   const answer = delivered as NativeAnswer | null;
-  if (answer) folder.deliver(item.id, updated.iteration, heard ? `${answer.revision}\n\nAudio del MP4: ${heard}` : answer.revision);
+  if (answer) {
+    const video = updated.assets.find((asset) => asset.endsWith('.mp4'));
+    const review = heard ? `${answer.revision}
+
+Audio del MP4: ${heard}` : answer.revision;
+    folder.deliver(item.id, updated.iteration, { review, copies, video: video ? mediaFolder(ctx.config).path(video) : null });
+    if (correcting) proposeLearning(run, item, answer);
+  }
   log(run, 'step', 'Composición lista', `Versión ${updated.iteration}`);
   return updated;
+}
+
+/** El aprendizaje que propuso el productor al corregir queda pendiente: no cambia ninguna instrucción activa. */
+function proposeLearning(run: Run, item: Item, answer: ProposedLearning): void {
+  const learning = learnings.propose(run.ctx, item, answer.learning ?? '', answer.learning_scope);
+  if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
 }
 
 async function produce(run: Run): Promise<void> {

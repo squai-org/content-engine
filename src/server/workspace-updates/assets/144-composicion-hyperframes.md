@@ -78,3 +78,14 @@ que cambiaste.
 En `revision` deja constancia, en pocas líneas: qué comprobaste (hojas e instantes que abriste), qué encontraste con
 su instante (`t=4.2s · dónde · problema → cambio`), qué corregiste y qué volviste a mirar, y lo que dice la medida
 del audio.
+
+## Correcciones
+
+- Una corrección parte de la carpeta entregada: cambia solo lo anotado y conserva lo que ya funciona.
+- Una anotación "en m:ss.s" se refiere a ese instante del MP4: ubica la escena y los elementos visibles en ese
+  momento, corrígelos y vuelve a mirar ese instante y sus cortes vecinos antes de entregar.
+- Si la anotación es del copy de un canal, cambia solo ese copy; el de los demás destinos queda como está.
+- Si la carpeta está vacía en un ajuste (una pieza anterior a la composición nativa), compón de nuevo desde el guion
+  aprobado y el material disponible.
+- En `learning` propone una regla breve solo si el problema se repetiría en otros encargos (no lo particular de esta
+  pieza) y en `learning_scope` a qué piezas aplicaría. No cambies documentos ni skills: la persona decide si se aprueba.
