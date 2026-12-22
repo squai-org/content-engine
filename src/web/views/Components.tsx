@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, inProfile } from '../api.ts';
 import { Icon, Player } from '../ui.tsx';
+import { componentMatches, splitComponent as split } from './component-search.ts';
 import { FileList, useFiles } from './Files.tsx';
 import { History } from './History.tsx';
 
@@ -24,12 +25,6 @@ Describe aquí qué es y cómo se monta.
 </template>
 `;
 
-/** La descripción es el comentario con que abre el archivo; el resto es el código. */
-function split(content: string): { description: string; code: string } {
-  const match = /^<!--\n?([\s\S]*?)\n?-->\n?/.exec(content);
-  return match ? { description: match[1], code: content.slice(match[0].length) } : { description: '', code: content };
-}
-
 const join = (description: string, code: string) => (description.trim() ? `<!--\n${description.trim()}\n-->\n${code}` : code);
 
 /**
@@ -39,6 +34,7 @@ const join = (description: string, code: string) => (description.trim() ? `<!--\
 export function Components({ profile, owner }: { profile: string; owner: string }) {
   const files = useFiles('componentes', profile);
   const [scopes, setScopes] = useState<Record<string, string>>({});
+  const [descriptions, setDescriptions] = useState<Record<string, string>>({});
   const [query, setQuery] = useState('');
   const [history, setHistory] = useState(false);
   const [preview, setPreview] = useState<{ html: string; duration: number } | null>(null);
@@ -51,6 +47,8 @@ export function Components({ profile, owner }: { profile: string; owner: string 
     close();
     const list = await loadList();
     setScopes(await api<Record<string, string>>(inProfile('/file-scopes/componentes', profile)).catch(() => ({})));
+    const read = (name: string) => api<{ content: string }>(inProfile(`/files/componentes/${name}`, profile)).then(({ content }) => [name, split(content).description]).catch(() => [name, '']);
+    setDescriptions(Object.fromEntries(await Promise.all(list.map(read))));
     const first = preferred && list.includes(preferred) ? preferred : list[0];
     if (first) await open(first);
   }
@@ -85,7 +83,8 @@ export function Components({ profile, owner }: { profile: string; owner: string 
     }
   }
 
-  const shown = files.names.filter((name) => name.includes(query.trim().toLowerCase()));
+  const describe = (name: string) => (name === files.current ? description : descriptions[name] ?? '');
+  const shown = files.names.filter((name) => componentMatches(name, describe(name), query));
 
   return (
     <section className="view">

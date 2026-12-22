@@ -6,6 +6,7 @@ import { createApp } from '../src/server/app.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { componentMatches, splitComponent } from '../src/web/views/component-search.ts';
 import { copies, login, reelProposal, setup } from './support.ts';
 
 /** Un componente mínimo: comentario con su descripción y una subcomposición de HyperFrames. */
@@ -31,6 +32,16 @@ async function instance(t: TestContext) {
   };
   return { ctx, app, json };
 }
+
+test('la búsqueda de componentes encuentra por nombre o por descripción, sin distinguir mayúsculas', () => {
+  const { description } = splitComponent('<!--\nChip con el Personaje de marca.\n-->\n<template></template>');
+  assert.equal(description, 'Chip con el Personaje de marca.');
+  assert.ok(componentMatches('squai-chip.html', description, 'CHIP'));
+  assert.ok(componentMatches('squai-chip.html', description, '  personaje '));
+  assert.ok(componentMatches('squai-chip.html', description, ''));
+  assert.ok(!componentMatches('squai-chip.html', description, 'burbuja'));
+  assert.ok(componentMatches('Squai-Cierre.html', '', 'cierre'));
+});
 
 test('Componentes separa General de cada perfil y guarda historial, restaura y retira', async t => {
   const { json } = await instance(t);
