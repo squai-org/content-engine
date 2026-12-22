@@ -27,13 +27,26 @@ puedes escribir. El servidor la renderiza tal cual la dejes: no agrega textos, t
 
 ## Audio
 
-- Todo video lleva música de fondo y efectos, también el motion sin voz. Nunca entregues un video en silencio.
+- Todo video lleva música de fondo y efectos, con o sin voz. Nunca entregues un video en silencio.
 - Elige la música entre las pistas de `audio/musica/` según el ánimo y el ritmo de la pieza. Ponla con
   `<audio src="audio/musica/…" data-start="0" data-duration="…" data-volume="…">` y recórtala a la duración.
 - Sincroniza los efectos de `audio/efectos/` con las animaciones y transiciones que acompañan: un `<audio>` por
   golpe, con su `data-start` en el instante del movimiento.
 - Ajusta `data-volume` para que la música acompañe sin tapar los efectos ni el texto que se lee.
 - Si no hay música en la carpeta, dilo en tu revisión: no inventes archivos que no existen.
+
+## Voz en off
+
+- Si el encargo trae una voz en off, está en `audio/voz/` y su transcripción, con el segundo en que empieza y termina
+  cada palabra, en `audio/voz/transcripcion.json`. La duración real de la voz es la duración del motion.
+- Incorpora la voz completa, sin recortarla: `<audio src="audio/voz/…" data-start="0" data-duration="…" data-volume="1">`.
+- Los tiempos son tuyos: decide cuándo aparece cada texto y cada movimiento mirando la transcripción. Muestra las
+  ideas clave cuando la voz las dice; no copies la transcripción literal.
+- La música y los efectos acompañan a la voz, no compiten con ella: durante los tramos con narración baja su
+  `data-volume` bien por debajo de la voz y súbelo en los tramos sin ella (inicio, pausas y cierre). Los efectos caen
+  en el movimiento sin tapar una palabra. Nada recalcula tu mezcla: lo que pongas en el HTML es lo que se escucha.
+- Revisa que la composición dure lo que la voz y que ningún texto aparezca antes de que se diga ni después de que
+  deje de importar.
 
 ## Antes de entregar: revisa lo que verá la persona
 
@@ -56,6 +69,8 @@ con las herramientas `hyperframes` sobre tu carpeta. Generar capturas no es revi
    encuentres nada que corregir.
 6. `audio`: renderiza un borrador y mide su sonido. Comprueba que hay música en todo el video, que los golpes de los
    efectos caen en los instantes de sus movimientos y que nada satura. No puedes oírlo: dilo y apóyate en los números.
+   Con voz en off, comprueba además que la música queda claramente por debajo durante la narración y que ningún
+   efecto cae sobre una palabra.
 
 Si el render anterior falló, el encargo trae su diagnóstico: corrige la causa en la carpeta y repite la revisión de lo
 que cambiaste.
