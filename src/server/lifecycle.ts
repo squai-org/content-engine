@@ -1170,11 +1170,17 @@ export type Version = {
   replay?: { compose?: CompositionJob; backdrop?: string };
 };
 
-/** Guarda el copy y el primer comentario de cada canal de la respuesta. */
+/**
+ * Guarda el copy y el primer comentario de cada canal de la respuesta. Un destino ya publicado (o publicándose)
+ * conserva el texto con que salió: una versión nueva no cambia lo que ya está en la red.
+ */
 function saveCopies(ctx: Context, id: string, copies: ChannelCopy[]): void {
+  const sent = new Set(
+    ctx.store.listPublications(id).filter(({ status }) => status === 'publicada' || status === 'publicando').map((publication) => `${publication.profile_id}/${publication.network}`),
+  );
   for (const { channel, copy, first_comment } of copies) {
     const [profile, network] = channel.split('/');
-    if (isNetwork(network)) ctx.store.updatePublication(id, profile, network, { copy, first_comment });
+    if (isNetwork(network) && !sent.has(channel)) ctx.store.updatePublication(id, profile, network, { copy, first_comment });
   }
 }
 

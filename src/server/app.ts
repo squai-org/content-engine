@@ -486,7 +486,8 @@ export function createApp(ctx: Context): Hono {
 
   /**
    * La entrega de una versión compuesta en carpeta (composicion.ts): los archivos de la carpeta autónoma, la revisión
-   * que escribió el productor y el MP4. Sin `version`, la actual. 404 si esa versión no se compuso en carpeta.
+   * que escribió el productor, los textos por canal y el MP4 de esa versión. Sin `version`, la actual. 404 si esa
+   * versión no se compuso en carpeta.
    */
   app.get('/api/items/:id/composicion', (c) => {
     const item = store.getItem(c.req.param('id'));
@@ -494,8 +495,21 @@ export function createApp(ctx: Context): Hono {
     const iteration = c.req.query('version') ? Number(c.req.query('version')) : item.iteration;
     const delivery = Number.isInteger(iteration) ? compositions.delivery(item.id, iteration) : null;
     if (!delivery) return c.json({ error: 'Esta versión no tiene una composición en carpeta.' }, 404);
-    const video = iteration === item.iteration ? item.assets.find((asset) => asset.endsWith('.mp4')) : undefined;
-    return c.json({ ...delivery, video: video ? media.url(video) : null });
+    const current = iteration === item.iteration ? item.assets.find((asset) => asset.endsWith('.mp4')) : undefined;
+    const video = current ? media.url(current) : delivery.video ? `/api/items/${item.id}/composicion/video?version=${iteration}` : null;
+    return c.json({ ...delivery, video });
+  });
+
+  /** El MP4 guardado de una versión compuesta en carpeta, para compararla con otras. */
+  app.get('/api/items/:id/composicion/video', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = Number(c.req.query('version'));
+    const path = Number.isInteger(iteration) ? compositions.deliveredVideo(item.id, iteration) : null;
+    const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
+    if (!sent) return c.json({ error: 'No existe.' }, 404);
+    sent.headers.set('Content-Type', 'video/mp4');
+    return sent;
   });
 
   /** Un archivo de la carpeta entregada, solo dentro de ella. */
@@ -863,7 +877,9 @@ export function createApp(ctx: Context): Hono {
     if (!scope) return c.json(NO_KIND, 404);
     const content = scope.files.read(scope.kind, c.req.param('name'));
     if (content === null) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ name: c.req.param('name'), content });
+    // Una skill oficial muestra su origen y versión, y se lee sin poder editarla.
+    const official = scope.files.official(scope.kind, c.req.param('name'));
+    return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
   /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */

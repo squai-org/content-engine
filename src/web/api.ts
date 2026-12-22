@@ -89,6 +89,7 @@ export {
   takesBackdrop,
   takesVoice,
   inGrid,
+  instant,
   interactionsOf,
   isVideo,
   isVideoFormat,

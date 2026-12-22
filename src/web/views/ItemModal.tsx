@@ -23,6 +23,7 @@ import {
   takesBackdrop,
   takesVoice,
   isBusy,
+  instant,
   isVideo,
   isVideoFormat,
   missingMaterial,
@@ -96,13 +97,18 @@ type Fields = {
   beats: string[];
 };
 
-/** El texto de cada anotación por destino: 'general', 'copy', 'guion' o el número de lámina (o de beat, en un reel animado). */
+/**
+ * El texto de cada anotación por destino: 'general', 'copy', 'guion', `perfil/red`, el número de lámina (o de beat,
+ * en un reel animado) o `@segundos` para un instante del video.
+ */
 type Notes = Record<string, string>;
+
+const AT = /^@(\d+(?:\.\d+)?)$/;
 
 function notesOf(annotations: Annotation[]): Notes {
   const notes: Notes = {};
-  for (const { target, text } of annotations) {
-    const key = String(target);
+  for (const { target, text, at } of annotations) {
+    const key = at === undefined ? String(target) : `@${at}`;
     notes[key] = notes[key] ? `${notes[key]}
 ${text}` : text;
   }
@@ -112,7 +118,11 @@ ${text}` : text;
 function annotationsOf(notes: Notes): Annotation[] {
   return Object.entries(notes)
     .filter(([, text]) => text.trim())
-    .map(([key, text]) => ({ target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text }));
+    .map(([key, text]): Annotation => {
+      const at = AT.exec(key);
+      if (at) return { target: 'general', at: Number(at[1]), text };
+      return { target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text };
+    });
 }
 
 /** El copy y el primer comentario de cada canal activo, por `perfil/red`. */
@@ -190,6 +200,7 @@ export function ItemModal({
   const [owner, setOwner] = useState<OwnerChoice | null>(null);
   const offered = (itemId ? item?.taxonomy : owner?.taxonomy) ?? taxonomy;
   const fileInput = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
   const musicInput = useRef<HTMLInputElement>(null);
   const [savingMusic, setSavingMusic] = useState(false);
@@ -390,6 +401,12 @@ export function ItemModal({
   const targets: [AnnotationTarget, string, string][] = [
     ['general', 'General', 'Qué debe cambiar en toda la pieza'],
     ['copy', 'Copy', 'Qué cambiar en el copy'],
+    // El copy de un solo destino: los demás conservan el suyo.
+    ...(item?.publications ?? []).map((publication): [AnnotationTarget, string, string] => [
+      channelId(publication),
+      `Copy · ${publication.profile_id} en ${NETWORK_LABEL[publication.network]}`,
+      'Qué cambiar solo en este destino',
+    ]),
     ...(item?.spec?.guion?.beats ?? []).map(
       (beat, index): [AnnotationTarget, string, string] => [index + 1, `Beat ${index + 1}`, beat.text],
     ),
@@ -452,7 +469,7 @@ export function ItemModal({
               <div className="assets">
                 {item.assets.map((asset) =>
                   isVideo(asset) ? (
-                    <video key={asset} src={`/media/${asset}`} controls playsInline />
+                    <video key={asset} ref={videoRef} src={`/media/${asset}`} controls playsInline />
                   ) : (
                     <a key={asset} href={`/media/${asset}`} target="_blank" rel="noreferrer">
                       <img src={`/media/${asset}`} alt="" />
@@ -1129,6 +1146,29 @@ export function ItemModal({
                     {fields.notes.musica && <audio controls preload="none" src={item.music_choices.find(track => track.id === fields.notes.musica)?.url} />}
                   </label>
                 )}
+                {item?.assets.some(isVideo) && (
+                  <button
+                    type="button"
+                    title="Anotar el instante en que está detenido el video"
+                    onClick={() => {
+                      const at = Math.round((videoRef.current?.currentTime ?? 0) * 10) / 10;
+                      if (!(`@${at}` in fields.notes)) set('notes', { ...fields.notes, [`@${at}`]: '' });
+                    }}
+                  >
+                    Anotar este instante del video
+                  </button>
+                )}
+                {Object.keys(fields.notes).filter((key) => AT.test(key)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((key) => (
+                  <label key={key} className="row">
+                    <span>En {instant(Number(key.slice(1)))}</span>
+                    <textarea
+                      rows={1}
+                      placeholder="Qué cambiar en este momento del video"
+                      value={fields.notes[key]}
+                      onChange={(event) => set('notes', { ...fields.notes, [key]: event.target.value })}
+                    />
+                  </label>
+                ))}
                 {targets.map(([target, label, placeholder]) => (
                   <label key={target} className="row">
                     <span>{label}</span>

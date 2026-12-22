@@ -211,7 +211,15 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   return { settings, problems };
 }
 
-const NAME = /^[a-z0-9][a-z0-9-]*(\.[a-z]+)?$/;
+/** `DESIGN.md` conserva el nombre que usa HyperFrames para la especificación de marca de un proyecto. */
+const NAME = /^(?:[a-z0-9][a-z0-9-]*(\.[a-z]+)?|DESIGN\.md)$/;
+
+/**
+ * La procedencia de una skill oficial instalada por una actualización del workspace (`PROCEDENCIA.json` en su
+ * carpeta): una skill con ella es de solo lectura en Biblioteca.
+ */
+export const OFFICIAL_SKILL_FILE = 'PROCEDENCIA.json';
+export type OfficialSkill = { origin: string; version: string; revision: string; license: string };
 
 /** La base de antes de los aprendizajes; en el manifiesto marca dónde van los aprobados que aplican. */
 const LEARNINGS = 'aprendizajes.md';
@@ -528,7 +536,19 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return relative(root, pathFor(kind, name)).split(sep).join('/');
     }
 
+    /** La procedencia de una skill oficial (general, nunca del perfil); null si es propia. */
+    function official(kind: Kind, name: string): OfficialSkill | null {
+      if (kind !== 'skills' || !NAME.test(name) || name.includes('.') || profileSkill(name)) return null;
+      const path = join(root, SKILLS, name, OFFICIAL_SKILL_FILE);
+      return existsSync(path) ? readJson<OfficialSkill | null>(path, null) : null;
+    }
+
+    function editable(kind: Kind, name: string): void {
+      if (official(kind, name)) throw new InputError('Las skills oficiales de HyperFrames son de solo lectura: se actualizan con el workspace.', 403);
+    }
+
     function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+      editable(kind, name);
       if (kind === 'agents') {
         const { problems } = agentSettings(content);
         if (problems.length) throw new InputError(problems.join(' '));
@@ -585,6 +605,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       list,
       read,
       write,
+      official,
 
       /** De quién es un archivo: del perfil (documentos, fichas, research, templates y sus skills) o General. */
       scope(kind: Kind, name: string): LibraryScope {
@@ -611,6 +632,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       },
 
       remove(kind: Kind, name: string): void {
+        editable(kind, name);
         const path = pathFor(kind, name);
         rmSync(specs[kind].nested ? dirname(path) : path, { recursive: true, force: true });
       },
@@ -627,6 +649,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     };
     return {
       profileSkill: (name) => insumos.profile_skills.includes(name),
+      official: () => null,
       scope: (kind, name) => PROFILE_KINDS.includes(kind) || (kind === 'skills' && insumos.profile_skills.includes(name)) ? 'perfil' : 'general',
       list: (kind) =>
         Object.keys(insumos.files)
