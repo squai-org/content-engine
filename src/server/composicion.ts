@@ -6,7 +6,7 @@
  * - **Productor** (agents.ts): recibe la carpeta de trabajo (`work`) como única carpeta donde puede escribir. Deja en
  *   ella `index.html` (la entrada de HyperFrames) junto con los recursos locales que use. El servidor prepara antes,
  *   en la misma carpeta, los recursos disponibles (`stage`): GSAP, la música de Sonidos, los efectos y los recursos
- *   de video del workspace. Todo lo creativo (escenas, tiempos, transiciones, volúmenes) es del productor y sus skills.
+ *   de video del workspace y, en un reel, la grabación con su transcripción por palabra. Todo lo creativo (escenas, tiempos, transiciones, volúmenes) es del productor y sus skills.
  * - **Render** (`FolderRenderer`, engines.ts): toma la carpeta tal cual, sin red ni credenciales, y escribe el MP4 con
  *   el audio que dispuso el productor. Si falla lanza `RenderFailure` con un diagnóstico legible, que vuelve al
  *   productor para corregir sobre el mismo trabajo.
@@ -15,22 +15,31 @@
  * pida nada fuera de la carpeta. Nunca juzga la estética.
  *
  * Disposición: `<dataDir>/composiciones/<pieza>/trabajo/` (lo que escribe el productor) y
- * `<dataDir>/composiciones/<pieza>/v<N>/` (la carpeta tal como se entregó en la versión N, de solo lectura).
+ * `<dataDir>/composiciones/<pieza>/v<N>/` (la carpeta tal como se entregó en la versión N, de solo lectura). Cada
+ * versión guarda, además de su composición y sus recursos, la revisión, los textos por canal y el MP4: se compara y se
+ * recupera aunque después cambien Biblioteca o los medios de la pieza.
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
-import type { Item, Transcript } from './domain.ts';
+import type { ChannelCopy, Item, Transcript } from './domain.ts';
 
 /** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
 export const NATIVE_SKILL = 'composicion-hyperframes';
 
+/** La skill genérica que guía la composición sobre una grabación (cortes, encuadre, subtítulos, voz); la instala la 146. */
+export const RECORDED_SKILL = 'edicion-hyperframes';
+
 /**
- * Si la pieza se compone en carpeta: un motion, con o sin voz en off, de un perfil que tiene la skill de composición
- * nativa. Sin la skill (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no
- * migrados (reel #185, story de video #186): migrarlos es ampliar esta condición.
+ * Si la pieza se compone en carpeta, según las skills de composición nativa que tenga su perfil:
+ * - un motion, con o sin voz en off, con la skill de composición nativa;
+ * - un reel, que siempre se graba, con esa skill y la de composición sobre la grabación.
+ * Sin las skills (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no migrados
+ * (story de video #186): migrarlos es ampliar esta condición.
  */
 export function composesNatively(item: Pick<Item, 'format'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
-  return item.format === 'motion' && profile.read('skills', NATIVE_SKILL) !== null;
+  if (profile.read('skills', NATIVE_SKILL) === null) return false;
+  if (item.format === 'motion') return true;
+  return item.format === 'reel' && profile.read('skills', RECORDED_SKILL) !== null;
 }
 
 /** La skill con la que el productor consigue el audio de la pieza y comprueba el del MP4 (actualización 145). */
@@ -47,10 +56,22 @@ export const ENTRY = 'index.html';
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** Donde las operaciones de revisión dejan capturas y el borrador de audio: el productor las abre, no se entregan. */
+export const CAPTURES = '.capturas';
 /** Las notas de búsqueda de audio, junto a la carpeta de trabajo y no dentro: no viajan al render ni a la entrega. */
 const SEARCH_NOTES = 'busqueda-de-audio.txt';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
 const TRANSCRIPT = 'audio/voz/transcripcion.json';
+/** Los textos por canal de la versión. */
+const TEXTS = '.textos.json';
+/** El MP4 de la versión. */
+const VIDEO = '.video.mp4';
+/**
+ * Lo que vive en la carpeta sin ser parte de la composición: lo que el servidor guarda junto a la entrega y lo que
+ * dejan las operaciones de revisión. Ni se renderiza ni se entrega como parte de la carpeta del productor.
+ */
+export const NOT_COMPOSITION = [DIAGNOSTIC, REVIEW, TEXTS, VIDEO, CAPTURES, '.hyperframes'];
+const META = new Set(NOT_COMPOSITION);
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
 export type FolderRender = {
@@ -62,11 +83,29 @@ export type FolderRender = {
 /** Renderiza la carpeta a MP4 sin red. Un fallo de la composición lanza `RenderFailure`. */
 export type FolderRenderer = (job: FolderRender) => Promise<void>;
 
+/** El informe de una operación de revisión: el JSON de HyperFrames, o `{ error }` si no se pudo obtener. */
+export type ReviewReport = { ok: boolean; report: unknown };
+
+/**
+ * Las operaciones de revisión visual que el productor pide sobre su carpeta antes de entregar (revision.ts las expone
+ * como herramientas). Ven la composición como el render: misma versión de HyperFrames, sin red ni credenciales. Solo
+ * reciben instantes; la carpeta la fija el servidor. Las capturas quedan en `CAPTURES` dentro de la carpeta.
+ */
+export type FolderReviewer = {
+  lint(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Lint, runtime, layout y contraste; `at` añade instantes y `transitions` muestrea cada borde de animación. */
+  check(dir: string, options?: { at?: number[]; transitions?: boolean }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Sin `at`, el juego de revisión (escenas, cortes y tamaño móvil); con `at`, esos instantes. */
+  snapshot(dir: string, options?: { at?: number[] }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Renderiza un borrador y mide su audio: dónde caen los sonidos, su sonoridad y los silencios. */
+  audio(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+};
+
 /** El render no pudo terminar por algo de la composición: `message` es el diagnóstico para el productor. */
 export class RenderFailure extends Error {}
 
 /** Un recurso local preparado en la carpeta, con su ruta relativa a ella. */
-export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'transcripcion'; path: string; title?: string };
+export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'grabacion' | 'transcripcion'; path: string; title?: string };
 
 /** Lo que el servidor deja preparado antes de que componga el productor. */
 export type Staging = {
@@ -78,10 +117,26 @@ export type Staging = {
   resources: { root: string; files: string[] };
   /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
   voice?: { file: string; transcript: Transcript };
+  /** La grabación normalizada de la persona y su transcripción, si la pieza se compone sobre una. */
+  recording?: { video: string; transcript: Transcript };
 };
 
-/** La entrega de una versión: la carpeta autónoma, su revisión y el MP4. */
-export type Delivery = { iteration: number; files: string[]; review: string };
+/** Dónde queda la grabación en la carpeta: el servidor la renueva si la persona sube otra. */
+export const RECORDING = 'grabacion/video.mp4';
+export const RECORDING_TRANSCRIPT = 'grabacion/transcripcion.json';
+
+/** La entrega de una versión: la carpeta autónoma, su revisión, los textos por canal y si guarda su MP4. */
+export type Delivery = { iteration: number; files: string[]; review: string; copies: ChannelCopy[]; video: boolean };
+
+/** Lo que se guarda de una versión junto a su composición. */
+export type Delivered = {
+  review: string;
+  copies: ChannelCopy[];
+  /** El MP4 de la versión, para copiarlo junto a la composición. */
+  video: string | null;
+  /** La versión cuya composición se conserva tal cual (una corrección solo de copy); si no, la carpeta de trabajo. */
+  from?: number;
+};
 
 const slug = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tema';
@@ -104,6 +159,16 @@ function inside(dir: string, rel: string): string | null {
 
 const copyMissing = (from: string, to: string) => {
   if (existsSync(to)) return;
+  mkdirSync(join(to, '..'), { recursive: true });
+  copyFileSync(from, to);
+};
+
+/** Copia `from` sobre `to` si falta o si `from` cambió después (otro tamaño o más reciente). */
+const copyChanged = (from: string, to: string) => {
+  if (existsSync(to)) {
+    const [source, target] = [statSync(from), statSync(to)];
+    if (source.size === target.size && source.mtimeMs <= target.mtimeMs) return;
+  }
   mkdirSync(join(to, '..'), { recursive: true });
   copyFileSync(from, to);
 };
@@ -164,6 +229,12 @@ export function compositionFolder(config: { dataDir: string }) {
         copyMissing(join(staging.resources.root, file), join(dir, path));
         staged.push({ kind: 'recurso', path });
       }
+      if (staging.recording) {
+        // La grabación y su transcripción son del servidor: si la persona subió otra, se renuevan.
+        copyChanged(staging.recording.video, join(dir, RECORDING));
+        writeFileSync(join(dir, RECORDING_TRANSCRIPT), `${JSON.stringify(staging.recording.transcript, null, 2)}\n`);
+        staged.push({ kind: 'grabacion', path: RECORDING }, { kind: 'transcripcion', path: RECORDING_TRANSCRIPT });
+      }
       return staged;
     },
 
@@ -200,20 +271,48 @@ export function compositionFolder(config: { dataDir: string }) {
       }
     },
 
-    /** Congela la carpeta de trabajo como la entrega de la versión `iteration`, con la revisión del productor. */
-    deliver(id: string, iteration: number, review: string): void {
+    /**
+     * Congela la entrega de la versión `iteration`: la carpeta de trabajo (o la composición de la versión `from`), con
+     * la revisión del productor, los textos por canal y una copia del MP4.
+     */
+    deliver(id: string, iteration: number, delivered: Delivered): void {
       const target = snapshot(id, iteration);
+      const source = delivered.from === undefined ? work(id) : snapshot(id, delivered.from);
       rmSync(target, { recursive: true, force: true });
-      cpSync(work(id), target, { recursive: true, filter: (from) => basename(from) !== DIAGNOSTIC });
-      writeFileSync(join(target, REVIEW), review);
+      cpSync(source, target, { recursive: true, filter: (from) => !META.has(basename(from)) });
+      writeFileSync(join(target, REVIEW), delivered.review);
+      writeFileSync(join(target, TEXTS), JSON.stringify(delivered.copies));
+      if (delivered.video && existsSync(delivered.video)) copyFileSync(delivered.video, join(target, VIDEO));
     },
 
     /** La entrega de la versión `iteration`, o null si esa versión no se compuso en una carpeta. */
     delivery(id: string, iteration: number): Delivery | null {
       const dir = snapshot(id, iteration);
       if (!existsSync(join(dir, ENTRY))) return null;
-      const review = existsSync(join(dir, REVIEW)) ? readFileSync(join(dir, REVIEW), 'utf8') : '';
-      return { iteration, files: filesUnder(dir).filter((file) => file !== REVIEW).sort(), review };
+      const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
+      return {
+        iteration,
+        files: filesUnder(dir).filter((file) => !META.has(file)).sort(),
+        review: read(REVIEW),
+        copies: read(TEXTS) ? (JSON.parse(read(TEXTS)) as ChannelCopy[]) : [],
+        video: existsSync(join(dir, VIDEO)),
+      };
+    },
+
+    /** El MP4 guardado de la versión, o null si no lo tiene. */
+    deliveredVideo(id: string, iteration: number): string | null {
+      const path = join(snapshot(id, iteration), VIDEO);
+      return existsSync(path) ? path : null;
+    },
+
+    /**
+     * Recupera la versión `iteration` como trabajo actual: la carpeta de trabajo vuelve a ser su composición con sus
+     * recursos, tal como se entregó. Lo que el productor escribió después se descarta.
+     */
+    restore(id: string, iteration: number): void {
+      const dir = work(id);
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(snapshot(id, iteration), dir, { recursive: true, filter: (from) => !META.has(basename(from)) });
     },
 
     /** Un archivo de la entrega de la versión, solo si está dentro de su carpeta. */

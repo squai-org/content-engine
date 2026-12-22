@@ -26,7 +26,7 @@ const PROVENANCE: OfficialSkill = {
   license: 'Apache-2.0',
 };
 
-const VENDORED = fileURLToPath(new URL('./assets/146-hyperframes/', import.meta.url));
+const VENDORED = fileURLToPath(new URL('./assets/147-hyperframes/', import.meta.url));
 
 /** Los archivos de una skill oficial, relativos a su carpeta y con '/'. */
 function vendoredFiles(skill: string): string[] {
@@ -39,7 +39,7 @@ function vendoredFiles(skill: string): string[] {
 
 /** El DESIGN.md inicial de un perfil: el de Squai traslada su marca; los demás parten de uno genérico. */
 export function initialDesign(profile: string): string {
-  return assetText(profile === SQUAI.id ? '146-design-squai.md' : '146-design.md');
+  return assetText(profile === SQUAI.id ? '147-design-squai.md' : '147-design.md');
 }
 
 /** La prosa del sistema de video que la persona cambió respecto del inicial; null si no lo cambió. */
@@ -52,9 +52,12 @@ function customVideoRules(profile: string, current: string | null): string | nul
 }
 
 /**
- * Quita el sistema de video del motion del productor y le da DESIGN.md, `marca-video` y las oficiales, en ese orden.
- * Las demás líneas y agentes quedan igual.
+ * Quita el sistema de video del motion y del reel grabado del productor (los formatos que se componen con HyperFrames)
+ * y les da DESIGN.md, `marca-video` y las oficiales, en ese orden. Las demás líneas y agentes quedan igual.
  */
+/** Las claves del manifiesto de los formatos que el productor compone con HyperFrames. */
+const NATIVE_KEYS = ['motion', 'reel-grabado'];
+
 function productorManifest(text: string): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
@@ -64,15 +67,16 @@ function productorManifest(text: string): string {
   let end = lines.findIndex((line, index) => index > start && heading(line) !== null);
   if (end < 0) end = lines.length;
   const section = lines.slice(start + 1, end).map((line) => {
-    const entry = /^([-*]\s+motion\s*:)(.*)$/i.exec(line.trim());
+    const entry = /^[-*]\s+(motion|reel-grabado)\s*:(.*)$/i.exec(line.trim());
     if (!entry) return line;
     const names = entry[2].split(',').map((name) => name.trim()).filter((name) => name && name !== 'sistema-de-video.md');
-    return names.length ? `- motion: ${names.join(', ')}` : null;
+    return names.length ? `- ${entry[1].toLowerCase()}: ${names.join(', ')}` : null;
   }).filter((line): line is string => line !== null);
   while (section.length && !section.at(-1)?.trim()) section.pop();
-  const added = `- motion: ${[DESIGN_DOCUMENT, BRAND_SKILL, ...OFFICIAL_SKILLS].join(', ')}`;
+  const brand = [DESIGN_DOCUMENT, BRAND_SKILL, ...OFFICIAL_SKILLS].join(', ');
+  const added = NATIVE_KEYS.map((key) => `- ${key}: ${brand}`);
   const rest = lines.slice(end);
-  return [...lines.slice(0, start + 1), ...section, added, ...(rest.length ? [''] : []), ...rest].join(eol);
+  return [...lines.slice(0, start + 1), ...section, ...added, ...(rest.length ? [''] : []), ...rest].join(eol);
 }
 
 /**
@@ -80,7 +84,7 @@ function productorManifest(text: string): string {
  * DESIGN.md por perfil. Conserva lo que cada perfil personalizó y deja aparte el sistema de diseño de las estáticas.
  */
 export const marcaDeVideo: WorkspaceUpdate = {
-  number: 146,
+  number: 147,
   title: 'Marca de video por perfil: DESIGN.md, marca-video y las skills oficiales de HyperFrames',
   apply({ profiles, read, write }) {
     const license = readFileSync(join(VENDORED, 'LICENSE'));
@@ -91,7 +95,7 @@ export const marcaDeVideo: WorkspaceUpdate = {
       write(`${dir}/${OFFICIAL_SKILL_FILE}`, `${JSON.stringify(PROVENANCE, null, 2)}\n`);
     }
     const brand = `.claude/skills/${BRAND_SKILL}/SKILL.md`;
-    if (read(brand) === null) write(brand, assetText('146-marca-video.md'));
+    if (read(brand) === null) write(brand, assetText('147-marca-video.md'));
 
     for (const { id } of profiles) {
       // Un DESIGN.md que la persona ya cambió se respeta; el inicial recibe lo que el perfil personalizó antes.

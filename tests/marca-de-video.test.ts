@@ -42,7 +42,7 @@ async function brandSetup() {
 
 test('la actualización instala las skills oficiales de HyperFrames con procedencia y licencia, en solo lectura, y se revierte', async () => {
   const { ctx, call } = await brandSetup();
-  applyWorkspaceUpdates(ctx, updates(144, 146));
+  applyWorkspaceUpdates(ctx, updates(144, 147));
   const skills = join(ctx.workspace.root, '.claude', 'skills');
 
   for (const name of OFFICIAL) {
@@ -69,7 +69,7 @@ test('la actualización instala las skills oficiales de HyperFrames con proceden
   assert.equal((await call('/api/files/skills/marca-video')).data.official, undefined);
   assert.equal((await call('/api/files/skills/marca-video?profile=general', 'PUT', { content: '# Marca\n\nPropia.\n' })).status, 200);
 
-  revertWorkspaceUpdate(ctx, 146);
+  revertWorkspaceUpdate(ctx, 147);
   for (const name of OFFICIAL) assert.ok(!existsSync(join(skills, name, 'SKILL.md')), name);
   assert.ok(!existsSync(join(skills, 'marca-video', 'SKILL.md')));
 });
@@ -82,10 +82,10 @@ test('la migración lleva el sistema de video de cada perfil a su DESIGN.md, con
   assert.equal((await call(video, 'PUT', { content: custom })).status, 200);
   const staticDesign = (await call('/api/files/bases/sistema-de-diseno.md?profile=squai')).data.content;
   const manifest = () => readFileSync(join(ctx.workspace.root, 'contexto', 'manifiesto.md'), 'utf8');
-  applyWorkspaceUpdates(ctx, updates(144));
+  applyWorkspaceUpdates(ctx, updates(144, 145, 146));
   const manifestBefore = manifest();
 
-  applyWorkspaceUpdates(ctx, updates(146));
+  applyWorkspaceUpdates(ctx, updates(147));
 
   // Ana conserva su personalización y no recibe reglas de Squai.
   const anaDesign = await design(ana);
@@ -101,16 +101,18 @@ test('la migración lleva el sistema de video de cada perfil a su DESIGN.md, con
   assert.doesNotMatch(frontmatter, /Gloria Hallelujah/);
   // El sistema de diseño de las piezas estáticas sigue aparte e igual.
   assert.equal((await call('/api/files/bases/sistema-de-diseno.md?profile=squai')).data.content, staticDesign);
-  // El productor del motion recibe DESIGN.md y marca-video antes de las oficiales.
+  // El productor del motion y del reel grabado recibe DESIGN.md y marca-video antes de las oficiales.
   const productorSection = manifest().split(/^## /m).find((section) => section.startsWith('productor')) ?? '';
-  const motion = productorSection.split(/\r?\n/).filter((line) => line.startsWith('- motion:')).join('\n');
-  assert.ok(motion.includes('DESIGN.md') && !motion.includes('sistema-de-video.md'), motion);
-  const names = motion.split(/\n|- motion:|,/).map((name) => name.trim()).filter(Boolean);
-  const order = ['marca-video', ...OFFICIAL].map((name) => names.indexOf(name));
-  assert.deepEqual([...order].sort((a, b) => a - b), order);
-  assert.ok(order[0] >= 0);
+  for (const key of ['motion', 'reel-grabado']) {
+    const lines = productorSection.split(/\r?\n/).filter((line) => line.startsWith(`- ${key}:`)).join('\n');
+    assert.ok(lines.includes('DESIGN.md') && !lines.includes('sistema-de-video.md'), lines);
+    const names = lines.split(new RegExp(`\\n|- ${key}:|,`)).map((name) => name.trim()).filter(Boolean);
+    const order = ['marca-video', ...OFFICIAL].map((name) => names.indexOf(name));
+    assert.deepEqual([...order].sort((a, b) => a - b), order);
+    assert.ok(order[0] >= 0, key);
+  }
 
-  revertWorkspaceUpdate(ctx, 146);
+  revertWorkspaceUpdate(ctx, 147);
   assert.equal(manifest(), manifestBefore);
   assert.doesNotMatch(await design(ana), /El logo de Ana/);
   assert.equal((await call(video)).data.content, custom);
@@ -118,7 +120,7 @@ test('la migración lleva el sistema de video de cada perfil a su DESIGN.md, con
 
 test('un perfil nuevo nace con un DESIGN.md genérico, sin reglas de Squai', async () => {
   const { ctx, createProfile, design } = await brandSetup();
-  applyWorkspaceUpdates(ctx, updates(144, 146));
+  applyWorkspaceUpdates(ctx, updates(144, 147));
   const nuevo = await createProfile('Nueva Marca');
   const text = await design(nuevo);
   assert.match(text, /^---/);
@@ -127,7 +129,7 @@ test('un perfil nuevo nace con un DESIGN.md genérico, sin reglas de Squai', asy
 
 test('editar DESIGN.md desde Biblioteca cambia el contexto de la pieza nueva, no el de la ya aprobada ni el de otro perfil', async () => {
   const { ctx, call, productor } = await brandSetup();
-  applyWorkspaceUpdates(ctx, updates(144, 146));
+  applyWorkspaceUpdates(ctx, updates(144, 147));
   const create = async (profile = 'squai') => {
     const item = lifecycle.create(ctx, { title: 'Una idea', format: 'motion', service: 'One', cta: 'Diagnóstico', profile_id: profile });
     await ctx.queue.work();
