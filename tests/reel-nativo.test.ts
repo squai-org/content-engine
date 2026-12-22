@@ -36,7 +36,7 @@ const pieza = {
 };
 
 /**
- * Un perfil con la composición nativa del reel grabado (actualizaciones 144 y 145), un productor falso que escribe en
+ * Un perfil con la composición nativa del reel grabado (actualizaciones 144 y 146), un productor falso que escribe en
  * su carpeta y una API autenticada. Normalizar el video lo copia, como haría FFmpeg.
  */
 async function world(write: (input: ExecutorInput, turn: number) => Answer = (input) => {
@@ -62,7 +62,7 @@ async function world(write: (input: ExecutorInput, turn: number) => Answer = (in
     return 12;
   };
   activate(env.ctx);
-  applyWorkspaceUpdates(env.ctx, WORKSPACE_UPDATES.filter((update) => update.number === 144 || update.number === 145));
+  applyWorkspaceUpdates(env.ctx, WORKSPACE_UPDATES.filter((update) => update.number === 144 || update.number === 146));
   const app = createApp(env.ctx);
   const cookie = await login(app);
   const request = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { cookie, ...(init.headers ?? {}) } });
@@ -177,9 +177,9 @@ test('un ajuste sobre el reel lo hace el mismo productor en su carpeta, con la g
   assert.equal(env.compositions.length, 0);
 });
 
-test('sin la actualización 145 el reel grabado sigue el camino anterior', async () => {
+test('sin la actualización 146 el reel grabado sigue el camino anterior', async () => {
   const env = await world();
-  revertWorkspaceUpdate(env.ctx, 145);
+  revertWorkspaceUpdate(env.ctx, 146);
   const item = lifecycle.create(env.ctx, { title: 'Una idea', format: 'reel', service: 'One', cta: 'Diagnóstico' });
   lifecycle.requestRun(env.ctx, 'produce', item.id);
   await env.ctx.queue.work();

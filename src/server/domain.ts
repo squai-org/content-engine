@@ -198,6 +198,8 @@ export type Spec = {
   skill_proposals?: Partial<Record<SkillCategory, SkillProposal>>;
   /** La selección de skills aprobada, una por función: revisión, boceto y producción parten de ella. */
   skills?: SkillChoice[];
+  /** Los sonidos de Sonidos que el productor eligió para esta versión: su procedencia queda en la biblioteca. */
+  sounds?: string[];
 };
 
 /**
