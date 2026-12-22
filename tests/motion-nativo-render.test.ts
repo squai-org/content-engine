@@ -147,7 +147,7 @@ test('la música y el efecto elegidos, preparados en la carpeta, suenan en el MP
   execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=0.3:a=0.9', '-ar', '48000', '-ac', '2', hit]);
   const folder = compositionFolder(cfg);
   const dir = folder.work('pieza');
-  const staged = folder.stage('pieza', { gsap, music: [{ title: 'Pulso suave', file: music }], effects: [{ title: 'Golpe', file: hit }], resources: { root: sources, files: [] } });
+  const staged = folder.stage('pieza', { gsap, music: [{ title: 'Pulso suave', file: music }], effects: [{ title: 'Golpe', file: hit }], resources: { root: sources, files: [] }, components: [] });
   const track = staged.find((resource) => resource.kind === 'musica')?.path;
   const effect = staged.find((resource) => resource.kind === 'efecto')?.path;
   assert.equal(track, 'audio/musica/pulso-suave.wav');

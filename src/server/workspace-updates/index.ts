@@ -1,5 +1,6 @@
 import { bibliotecaDeGraficos } from './130-biblioteca-de-graficos.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
+import { componentesDeMarca } from './150-componentes.ts';
 import { valoresDelGuion } from './115-valores-del-guion.ts';
 import { valoresDelDiseno } from './116-valores-del-diseno.ts';
 import { reglasEnSkills } from './117-reglas-en-skills.ts';
@@ -25,4 +26,4 @@ import { reelNativo } from './146-reel-nativo.ts';
 import { marcaDeVideo } from './147-marca-de-video.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, componentesDeMarca];

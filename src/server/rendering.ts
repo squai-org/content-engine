@@ -17,6 +17,7 @@ import {
   type MediaTools,
   type Photos,
   type Renderer,
+  withoutNetwork,
 } from './render.ts';
 import { templateMeta, type TemplateInfo } from './workspace.ts';
 import { outputRate } from './video-output.ts';
@@ -234,6 +235,37 @@ export function previewAnimation(animation: CustomAnimation) {
     hash: animation.hash,
     html: animationPage(animation, player(true)),
   };
+}
+
+/** Los segundos que muestra la vista previa de un componente: sus entradas caben de sobra. */
+const COMPONENT_PREVIEW_SECONDS = 4;
+
+/**
+ * La vista previa aislada de un componente de Biblioteca: su subcomposición sola sobre el lienzo de 1080×1920, con
+ * los tokens del perfil, GSAP y los recursos de `recursos/` en línea, sin red. Su timeline corre con el reproductor.
+ */
+export function previewComponent(code: string, workspace: { tokens(): string; videoAsset: AssetReader }) {
+  const inner = /<template>([\s\S]*)<\/template>/i.exec(code)?.[1] ?? code;
+  const body = inner.replace(/recursos\/((?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2))/gi, (whole, path: string) => {
+    const bytes = workspace.videoAsset(path);
+    const mime = path.endsWith('.svg') ? 'image/svg+xml' : 'font/woff2';
+    return bytes ? `data:${mime};base64,${bytes.toString('base64')}` : whole;
+  });
+  const gsap = readFileSync(gsapPath(), 'utf8');
+  const start = `
+(() => {
+  const key = Object.keys(window.__timelines).find((name) => name !== 'main');
+  const main = gsap.timeline({ paused: true });
+  if (key) main.add(window.__timelines[key].paused(false), 0);
+  main.set({}, {}, ${COMPONENT_PREVIEW_SECONDS});
+  window.__timelines.main = main;
+})();`;
+  const html = withoutNetwork(`<!doctype html><html><head><meta charset="utf-8"><style>${workspace.tokens()}
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#fff}</style>
+<script>${gsap}</script><script>window.__timelines = {};</script></head>
+<body><div style="position:relative;width:1080px;height:1920px;overflow:hidden">${body}</div>
+<script>${start}</script><script>${player(true)}</script></body></html>`, true);
+  return { html, duration: COMPONENT_PREVIEW_SECONDS };
 }
 
 const SAMPLE_WORDS =

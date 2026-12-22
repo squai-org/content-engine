@@ -1,0 +1,27 @@
+<!--
+Burbuja: globo de diálogo en tinta sobre papel, radio de 26px y cola hacia el personaje que habla.
+Montaje: <div id="burbuja" data-composition-id="burbuja" data-composition-src="componentes/burbuja.html" data-start="1.5" data-duration="3" data-track-index="3" data-width="1080" data-height="1920" data-variable-values='{"texto":"¿Y si lo hace la IA?","x":"160px","y":"560px"}'></div>
+Ponla junto a una forma con personaje: la cola apunta hacia abajo a la izquierda.
+-->
+<template>
+  <style>
+    #burbuja { position: absolute; inset: 0; }
+    #burbuja .burbuja {
+      position: absolute; left: var(--x, 160px); top: var(--y, 560px); max-width: 700px; padding: 40px 50px; border-radius: 26px;
+      background: #F4F6FF; color: #0A0C1A; border: 6px solid #0A0C1A; font: 700 58px/1.2 "Atkinson Hyperlegible Next", sans-serif;
+    }
+    #burbuja .burbuja::after {
+      content: ""; position: absolute; left: 70px; bottom: -44px; width: 0; height: 0;
+      border-left: 22px solid transparent; border-right: 22px solid transparent; border-top: 44px solid #0A0C1A;
+    }
+  </style>
+  <div id="burbuja" data-composition-id="burbuja" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"texto","type":"string","label":"Texto","default":"¿Y si lo hace la IA?","maxLength":60},{"id":"x","type":"string","label":"Izquierda","default":"160px"},{"id":"y","type":"string","label":"Altura","default":"560px"}]'>
+    <div class="burbuja" data-var-text="texto">¿Y si lo hace la IA?</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#burbuja .burbuja', { scale: 0.3, opacity: 0, transformOrigin: '70px 100%' }, { scale: 1, opacity: 1, duration: 0.45, ease: 'back.out(1.6)' }, 0.1);
+    window.__timelines["burbuja"] = tl;
+  </script>
+</template>

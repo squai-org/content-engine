@@ -1,0 +1,26 @@
+<!--
+Resaltado: una frase en Familjen Grotesk con una barra del color del servicio que entra detrás de la palabra clave.
+Montaje: <div id="resaltado" data-composition-id="resaltado" data-composition-src="componentes/resaltado.html" data-start="0.5" data-duration="3" data-track-index="2" data-width="1080" data-height="1920" data-variable-values='{"antes":"La IA no es","clave":"magia","color":"#F9C24D"}'></div>
+-->
+<template>
+  <style>
+    #resaltado { position: absolute; inset: 0; }
+    #resaltado .frase {
+      position: absolute; left: 90px; right: 90px; top: 700px; text-align: center; color: #0A0C1A;
+      font: 700 110px/1.1 "Familjen Grotesk", sans-serif;
+    }
+    #resaltado .clave { position: relative; display: inline-block; padding: 0 16px; }
+    #resaltado .barra { position: absolute; left: 0; right: 0; bottom: 6px; height: 56%; border-radius: 12px; background: var(--color, #8A8EF9); z-index: -1; }
+    #resaltado .clave span { position: relative; }
+  </style>
+  <div id="resaltado" data-composition-id="resaltado" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"antes","type":"string","label":"Texto antes","default":"La IA no es","maxLength":40},{"id":"clave","type":"string","label":"Palabra clave","default":"magia","maxLength":18},{"id":"color","type":"color","label":"Color del servicio","default":"#8A8EF9"}]'>
+    <div class="frase"><span data-var-text="antes">La IA no es</span> <span class="clave"><i class="barra"></i><span data-var-text="clave">magia</span></span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#resaltado .frase', { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }, 0.1);
+    tl.fromTo('#resaltado .barra', { scaleX: 0, transformOrigin: 'left center' }, { scaleX: 1, duration: 0.45, ease: 'power2.inOut' }, 0.6);
+    window.__timelines["resaltado"] = tl;
+  </script>
+</template>
