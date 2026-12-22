@@ -21,18 +21,18 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
-import type { ChannelCopy, Item } from './domain.ts';
+import type { ChannelCopy, Item, Transcript } from './domain.ts';
 
 /** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
 export const NATIVE_SKILL = 'composicion-hyperframes';
 
 /**
- * Si la pieza se compone en carpeta: un motion sin narración de un perfil que tiene la skill de composición nativa.
- * Sin la skill (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no migrados
- * (motion con voz #184, reel #185, story de video #186): migrarlos es ampliar esta condición.
+ * Si la pieza se compone en carpeta: un motion, con o sin voz en off, de un perfil que tiene la skill de composición
+ * nativa. Sin la skill (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no
+ * migrados (reel #185, story de video #186): migrarlos es ampliar esta condición.
  */
-export function composesNatively(item: Pick<Item, 'format' | 'voiceover'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
-  return item.format === 'motion' && item.voiceover !== true && profile.read('skills', NATIVE_SKILL) !== null;
+export function composesNatively(item: Pick<Item, 'format'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
+  return item.format === 'motion' && profile.read('skills', NATIVE_SKILL) !== null;
 }
 
 /** El archivo de entrada que HyperFrames renderiza en la carpeta. */
@@ -41,6 +41,8 @@ export const ENTRY = 'index.html';
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
+const TRANSCRIPT = 'audio/voz/transcripcion.json';
 /** Los textos por canal de la versión. */
 const TEXTS = '.textos.json';
 /** El MP4 de la versión. */
@@ -62,7 +64,7 @@ export type FolderRenderer = (job: FolderRender) => Promise<void>;
 export class RenderFailure extends Error {}
 
 /** Un recurso local preparado en la carpeta, con su ruta relativa a ella. */
-export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script'; path: string; title?: string };
+export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'transcripcion'; path: string; title?: string };
 
 /** Lo que el servidor deja preparado antes de que componga el productor. */
 export type Staging = {
@@ -71,6 +73,8 @@ export type Staging = {
   effects: string[];
   /** Los recursos de video del workspace (íconos, personajes…), con su ruta relativa a la raíz de esos recursos. */
   resources: { root: string; files: string[] };
+  /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
+  voice?: { file: string; transcript: Transcript };
 };
 
 /** La entrega de una versión: la carpeta autónoma, su revisión, los textos por canal y si guarda su MP4. */
@@ -148,6 +152,15 @@ export function compositionFolder(config: { dataDir: string }) {
         const path = `audio/efectos/${basename(file)}`;
         copyMissing(file, join(dir, path));
         staged.push({ kind: 'efecto', path });
+      }
+      if (staging.voice) {
+        // La voz puede reemplazarse entre versiones: siempre se deja la vigente.
+        const path = `audio/voz/voz${extname(staging.voice.file).toLowerCase()}`;
+        mkdirSync(join(dir, 'audio', 'voz'), { recursive: true });
+        copyFileSync(staging.voice.file, join(dir, path));
+        staged.push({ kind: 'voz', path });
+        writeFileSync(join(dir, TRANSCRIPT), JSON.stringify(staging.voice.transcript, null, 2));
+        staged.push({ kind: 'transcripcion', path: TRANSCRIPT });
       }
       for (const file of staging.resources.files) {
         const path = `recursos/${file}`;

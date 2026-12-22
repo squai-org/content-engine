@@ -157,6 +157,7 @@ import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblem
 import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
 import { gsapPath } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 import { VIDEO_ASSETS } from './graficos.ts';
@@ -2987,24 +2988,35 @@ const NATIVE_REVISION_SCHEMA = {
 type NativeAnswer = { copies: ChannelCopy[]; revision: string } & ProposedLearning;
 
 /** Lo que el servidor deja preparado en la carpeta: GSAP, la música de Sonidos, los efectos y los recursos de video. */
-function stagingOf(ctx: Context, item: Item): Staging {
+function stagingOf(ctx: Context, item: Item, voice?: Voice): Staging {
   const media = mediaFolder(ctx.config);
   return {
     gsap: gsapPath(),
     music: ctx.store.listMusic().map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file)),
     effects: [...sounds.effectFiles(ctx).values()].map((file) => join(ctx.workspace.root, EFFECTS_DIR, file)),
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: owner(ctx, item).commonResources() },
+    voice: voice && { file: voice.path, transcript: voice.transcript },
   };
 }
 
-const STAGED_LABEL: Record<StagedResource['kind'], string> = { script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso' };
+const STAGED_LABEL: Record<StagedResource['kind'], string> = { script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', voz: 'Voz en off', transcripcion: 'Transcripción de la voz' };
 
 function stagedBrief(staged: StagedResource[]): string {
   const lines = staged.map(({ kind, path, title }) => `- ${STAGED_LABEL[kind]}: \`${path}\`${title ? ` (${title})` : ''}`);
   return `Recursos locales ya copiados en la carpeta, por ruta relativa:\n${lines.join('\n')}`;
 }
 
-function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null): string {
+/** Los hechos de la voz en off: la grabación, su duración real y sus palabras con tiempos. Las decisiones son del productor. */
+function nativeVoiceBrief(voice?: Voice): string {
+  if (!voice) return '';
+  const words = voice.transcript.words.map((word) => `${word.text} ${word.start}-${word.end}`).join(' · ');
+  return [
+    `Voz en off de la persona: dura ${voice.transcript.duration} s en total y es la grabación completa, ya nivelada, en \`audio/voz/\`.`,
+    `Transcripción con el segundo en que empieza y termina cada palabra (también en \`audio/voz/transcripcion.json\`): ${words}`,
+  ].join('\n');
+}
+
+function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null, references: PreparedReferences | null = null, voice?: Voice): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   return [
     contextBrief(ctx, agent, item, item.profile_id, true),
@@ -3020,6 +3032,8 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
       'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
     ].join(' '),
     stagedBrief(staged),
+    nativeVoiceBrief(voice),
+    references ? referencesBrief(references) : '',
     diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
     item.annotations.length ? `${currentCopiesBrief(ctx, item)}\n\n${NATIVE_LEARNING}` : '',
@@ -3096,7 +3110,9 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
     return updated;
   }
   const dir = folder.work(item.id);
-  const staged = folder.stage(item.id, stagingOf(ctx, item));
+  // Con voz en off, la voz nivelada y su transcripción local van a la carpeta; el productor decide tiempos y mezcla.
+  const voice = takesVoice(item) ? await prepareVoice(run, item) : undefined;
+  const staged = folder.stage(item.id, stagingOf(ctx, item, voice));
   let delivered: NativeAnswer | null = null;
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
@@ -3106,6 +3122,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
     spec: { ...(item.spec as Spec), template: '' },
     render: async (files) => {
       const output = files.path(files.video);
+      const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
       try {
         const turn = await composeAndRender<NativeAnswer>({
           folder,
@@ -3113,7 +3130,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
           attempts: NATIVE_ATTEMPTS,
           compose: async (diagnostic) => {
             if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
-            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic), schema, { agent, tools: NATIVE_TOOLS, writable: dir });
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), schema, { agent, tools: NATIVE_TOOLS, writable: dir, ...(references?.references.length ? { dirs: [references.dir] } : {}) });
             return { answer, review: String(answer?.revision ?? '') };
           },
           render: (from) => ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) }),
@@ -3124,6 +3141,8 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
       } catch (error) {
         if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
         throw error;
+      } finally {
+        references?.cleanup();
       }
       return [files.video];
     },
