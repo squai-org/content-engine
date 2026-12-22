@@ -6,7 +6,7 @@
  * - **Productor** (agents.ts): recibe la carpeta de trabajo (`work`) como única carpeta donde puede escribir. Deja en
  *   ella `index.html` (la entrada de HyperFrames) junto con los recursos locales que use. El servidor prepara antes,
  *   en la misma carpeta, los recursos disponibles (`stage`): GSAP, la música de Sonidos, los efectos y los recursos
- *   de video del workspace. Todo lo creativo (escenas, tiempos, transiciones, volúmenes) es del productor y sus skills.
+ *   de video del workspace y, en un reel, la grabación con su transcripción por palabra. Todo lo creativo (escenas, tiempos, transiciones, volúmenes) es del productor y sus skills.
  * - **Render** (`FolderRenderer`, engines.ts): toma la carpeta tal cual, sin red ni credenciales, y escribe el MP4 con
  *   el audio que dispuso el productor. Si falla lanza `RenderFailure` con un diagnóstico legible, que vuelve al
  *   productor para corregir sobre el mismo trabajo.
@@ -26,13 +26,20 @@ import type { ChannelCopy, Item, Transcript } from './domain.ts';
 /** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
 export const NATIVE_SKILL = 'composicion-hyperframes';
 
+/** La skill genérica que guía la composición sobre una grabación (cortes, encuadre, subtítulos, voz); la instala la 146. */
+export const RECORDED_SKILL = 'edicion-hyperframes';
+
 /**
- * Si la pieza se compone en carpeta: un motion, con o sin voz en off, de un perfil que tiene la skill de composición
- * nativa. Sin la skill (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no
- * migrados (reel #185, story de video #186): migrarlos es ampliar esta condición.
+ * Si la pieza se compone en carpeta, según las skills de composición nativa que tenga su perfil:
+ * - un motion, con o sin voz en off, con la skill de composición nativa;
+ * - un reel, que siempre se graba, con esa skill y la de composición sobre la grabación.
+ * Sin las skills (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no migrados
+ * (story de video #186): migrarlos es ampliar esta condición.
  */
 export function composesNatively(item: Pick<Item, 'format'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
-  return item.format === 'motion' && profile.read('skills', NATIVE_SKILL) !== null;
+  if (profile.read('skills', NATIVE_SKILL) === null) return false;
+  if (item.format === 'motion') return true;
+  return item.format === 'reel' && profile.read('skills', RECORDED_SKILL) !== null;
 }
 
 /** La skill con la que el productor consigue el audio de la pieza y comprueba el del MP4 (actualización 145). */
@@ -98,7 +105,7 @@ export type FolderReviewer = {
 export class RenderFailure extends Error {}
 
 /** Un recurso local preparado en la carpeta, con su ruta relativa a ella. */
-export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'transcripcion'; path: string; title?: string };
+export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'grabacion' | 'transcripcion'; path: string; title?: string };
 
 /** Lo que el servidor deja preparado antes de que componga el productor. */
 export type Staging = {
@@ -110,7 +117,13 @@ export type Staging = {
   resources: { root: string; files: string[] };
   /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
   voice?: { file: string; transcript: Transcript };
+  /** La grabación normalizada de la persona y su transcripción, si la pieza se compone sobre una. */
+  recording?: { video: string; transcript: Transcript };
 };
+
+/** Dónde queda la grabación en la carpeta: el servidor la renueva si la persona sube otra. */
+export const RECORDING = 'grabacion/video.mp4';
+export const RECORDING_TRANSCRIPT = 'grabacion/transcripcion.json';
 
 /** La entrega de una versión: la carpeta autónoma, su revisión, los textos por canal y si guarda su MP4. */
 export type Delivery = { iteration: number; files: string[]; review: string; copies: ChannelCopy[]; video: boolean };
@@ -146,6 +159,16 @@ function inside(dir: string, rel: string): string | null {
 
 const copyMissing = (from: string, to: string) => {
   if (existsSync(to)) return;
+  mkdirSync(join(to, '..'), { recursive: true });
+  copyFileSync(from, to);
+};
+
+/** Copia `from` sobre `to` si falta o si `from` cambió después (otro tamaño o más reciente). */
+const copyChanged = (from: string, to: string) => {
+  if (existsSync(to)) {
+    const [source, target] = [statSync(from), statSync(to)];
+    if (source.size === target.size && source.mtimeMs <= target.mtimeMs) return;
+  }
   mkdirSync(join(to, '..'), { recursive: true });
   copyFileSync(from, to);
 };
@@ -205,6 +228,12 @@ export function compositionFolder(config: { dataDir: string }) {
         const path = `recursos/${file}`;
         copyMissing(join(staging.resources.root, file), join(dir, path));
         staged.push({ kind: 'recurso', path });
+      }
+      if (staging.recording) {
+        // La grabación y su transcripción son del servidor: si la persona subió otra, se renuevan.
+        copyChanged(staging.recording.video, join(dir, RECORDING));
+        writeFileSync(join(dir, RECORDING_TRANSCRIPT), `${JSON.stringify(staging.recording.transcript, null, 2)}\n`);
+        staged.push({ kind: 'grabacion', path: RECORDING }, { kind: 'transcripcion', path: RECORDING_TRANSCRIPT });
       }
       return staged;
     },
