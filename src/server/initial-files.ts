@@ -55,8 +55,8 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
     [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
     [`${dir}/personajes.md`]: PERSONAJES,
-    // La marca de video del perfil (actualización 145): Squai traslada la suya; los demás nacen sin reglas ajenas.
-    [`${dir}/DESIGN.md`]: assetText(id === SQUAI.id ? '145-design-squai.md' : '145-design.md'),
+    // La marca de video del perfil (actualización 146): Squai traslada la suya; los demás nacen sin reglas ajenas.
+    [`${dir}/DESIGN.md`]: assetText(id === SQUAI.id ? '146-design-squai.md' : '146-design.md'),
   };
 }
 

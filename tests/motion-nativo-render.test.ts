@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
-import { RenderFailure } from '../src/server/composicion.ts';
+import { compositionFolder, RenderFailure } from '../src/server/composicion.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { folderRenderer } from '../src/server/engines.ts';
+import { folderRenderer, mediaTools } from '../src/server/engines.ts';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const tools = (() => {
@@ -135,4 +135,76 @@ test('una composición que HyperFrames no puede renderizar devuelve un diagnóst
   const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
   await assert.rejects(folderRenderer(config())({ dir, output }), (error) => error instanceof RenderFailure && /duration/i.test(error.message));
   assert.ok(!existsSync(output));
+});
+
+test('la música y el efecto elegidos, preparados en la carpeta, suenan en el MP4 real y el productor recibe su medición', real, async () => {
+  const cfg = config();
+  const sources = mkdtempSync(join(tmpdir(), 'ce-sonidos-'));
+  // Lo que se habría importado a Sonidos: una pista de 3 s y un golpe corto.
+  const music = join(sources, 'importado.wav');
+  const hit = join(sources, 'golpe.wav');
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=3', '-ar', '48000', '-ac', '2', music]);
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=0.3:a=0.9', '-ar', '48000', '-ac', '2', hit]);
+  const folder = compositionFolder(cfg);
+  const dir = folder.work('pieza');
+  const staged = folder.stage('pieza', { gsap, music: [{ title: 'Pulso suave', file: music }], effects: [{ title: 'Golpe', file: hit }], resources: { root: sources, files: [] } });
+  const track = staged.find((resource) => resource.kind === 'musica')?.path;
+  const effect = staged.find((resource) => resource.kind === 'efecto')?.path;
+  assert.equal(track, 'audio/musica/pulso-suave.wav');
+  assert.equal(effect, 'audio/efectos/golpe.wav');
+  writeFileSync(join(dir, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:1080px;height:1920px;background:#202020}</style></head><body>
+<div id="root" data-composition-id="root" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+  <div class="clip" data-start="0" data-duration="3" style="font:bold 120px sans-serif;color:#fff">Sonido</div>
+  <audio src="${track}" data-start="0" data-duration="3" data-volume="0.2"></audio>
+  <audio src="${effect}" data-start="1.5" data-duration="0.3" data-volume="1"></audio>
+</div>
+<script src="gsap.min.js"></script>
+<script>window.__timelines = { root: gsap.timeline({ paused: true }).to({}, { duration: 3 }) };</script></body></html>`);
+  const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
+  await folderRenderer(cfg)({ dir, output });
+
+  const measured = await mediaTools(cfg).listen(output);
+  const levels = [...measured.matchAll(/([\d.]+) s: (-?\d+) dB/g)].map((match) => ({ at: Number(match[1]), db: Number(match[2]) }));
+  assert.ok(levels.length >= 5, measured);
+  // La música suena de principio a fin y el golpe destaca en su instante.
+  for (const { at, db } of levels.filter((level) => level.at < 2.5)) assert.ok(db > -45, `${at} s: ${db} dB`);
+  const music1 = levels.find((level) => level.at === 0.5)!.db;
+  const atHit = levels.find((level) => level.at === 1.5)!.db;
+  assert.ok(atHit > music1 + 3, measured);
+});
+
+test('con voz en off, la mezcla que escribe el productor se oye: música baja bajo la voz, sube sin ella y el efecto destaca', real, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-pieza-'));
+  for (const sub of ['musica', 'efectos', 'voz']) mkdirSync(join(dir, 'audio', sub), { recursive: true });
+  copyFileSync(gsap, join(dir, 'gsap.min.js'));
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', '-ar', '48000', '-ac', '2', join(dir, 'audio', 'musica', 'tema.wav')]);
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=0.4:a=0.9', '-ar', '48000', '-ac', '2', join(dir, 'audio', 'efectos', 'whoosh.wav')]);
+  // La "voz" de 2 s (un tono distinto) cubre del segundo 1 al 3 del motion.
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=2', '-ar', '48000', '-ac', '2', join(dir, 'audio', 'voz', 'voz.wav')]);
+  writeFileSync(join(dir, 'index.html'), `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;width:1080px;height:1920px;overflow:hidden}.scene{position:absolute;inset:0;background:#101010;color:#fff;font:bold 140px sans-serif;display:flex;align-items:center;justify-content:center}</style></head><body>
+<div id="root" data-composition-id="root" data-start="0" data-duration="6" data-width="1080" data-height="1920">
+  <div id="a" class="scene clip" data-start="0" data-duration="6">Voz</div>
+  <audio src="audio/musica/tema.wav" data-start="0" data-duration="1" data-volume="0.6"></audio>
+  <audio src="audio/musica/tema.wav" data-start="1" data-duration="2" data-volume="0.05"></audio>
+  <audio src="audio/musica/tema.wav" data-start="3" data-duration="3" data-volume="0.6"></audio>
+  <audio src="audio/voz/voz.wav" data-start="1" data-duration="2" data-volume="1"></audio>
+  <audio src="audio/efectos/whoosh.wav" data-start="4.5" data-duration="0.4" data-volume="1"></audio>
+</div>
+<script src="gsap.min.js"></script>
+<script>const tl = gsap.timeline({ paused: true }); tl.from('#a', { opacity: 0, duration: 0.5 }, 0);
+window.__timelines = window.__timelines || {}; window.__timelines.root = tl;</script></body></html>`);
+  const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
+  await folderRenderer(config())({ dir, output });
+
+  const probe = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'json', output], { encoding: 'utf8' }));
+  assert.ok(Math.abs(Number(probe.format.duration) - 6) < 0.3, probe.format.duration);
+  // Sin narración (0,2-0,9 s y 3,3-4,3 s) suena la música; con ella (1,2-2,8 s) predomina la voz sobre la música baja.
+  const before = volume(output, 0.2, 0.9);
+  const spoken = volume(output, 1.2, 2.8);
+  const after = volume(output, 3.3, 4.3);
+  const effect = volume(output, 4.5, 4.9);
+  assert.ok(before.mean > -45 && after.mean > -45, `música sin voz ${before.mean} / ${after.mean} dB`);
+  assert.ok(spoken.mean > before.mean + 3, `voz ${spoken.mean} dB frente a música ${before.mean} dB`);
+  assert.ok(effect.max > after.max + 3, `efecto ${effect.max} dB frente a música ${after.max} dB`);
 });

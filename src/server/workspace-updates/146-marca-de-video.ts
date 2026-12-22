@@ -26,7 +26,7 @@ const PROVENANCE: OfficialSkill = {
   license: 'Apache-2.0',
 };
 
-const VENDORED = fileURLToPath(new URL('./assets/145-hyperframes/', import.meta.url));
+const VENDORED = fileURLToPath(new URL('./assets/146-hyperframes/', import.meta.url));
 
 /** Los archivos de una skill oficial, relativos a su carpeta y con '/'. */
 function vendoredFiles(skill: string): string[] {
@@ -39,7 +39,7 @@ function vendoredFiles(skill: string): string[] {
 
 /** El DESIGN.md inicial de un perfil: el de Squai traslada su marca; los demás parten de uno genérico. */
 export function initialDesign(profile: string): string {
-  return assetText(profile === SQUAI.id ? '145-design-squai.md' : '145-design.md');
+  return assetText(profile === SQUAI.id ? '146-design-squai.md' : '146-design.md');
 }
 
 /** La prosa del sistema de video que la persona cambió respecto del inicial; null si no lo cambió. */
@@ -80,7 +80,7 @@ function productorManifest(text: string): string {
  * DESIGN.md por perfil. Conserva lo que cada perfil personalizó y deja aparte el sistema de diseño de las estáticas.
  */
 export const marcaDeVideo: WorkspaceUpdate = {
-  number: 145,
+  number: 146,
   title: 'Marca de video por perfil: DESIGN.md, marca-video y las skills oficiales de HyperFrames',
   apply({ profiles, read, write }) {
     const license = readFileSync(join(VENDORED, 'LICENSE'));
@@ -91,7 +91,7 @@ export const marcaDeVideo: WorkspaceUpdate = {
       write(`${dir}/${OFFICIAL_SKILL_FILE}`, `${JSON.stringify(PROVENANCE, null, 2)}\n`);
     }
     const brand = `.claude/skills/${BRAND_SKILL}/SKILL.md`;
-    if (read(brand) === null) write(brand, assetText('145-marca-video.md'));
+    if (read(brand) === null) write(brand, assetText('146-marca-video.md'));
 
     for (const { id } of profiles) {
       // Un DESIGN.md que la persona ya cambió se respeta; el inicial recibe lo que el perfil personalizó antes.
