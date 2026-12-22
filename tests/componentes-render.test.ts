@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../src/server/config.ts';
 import { folderRenderer } from '../src/server/engines.ts';
+import { squaiComponents } from '../src/server/workspace-updates/150-componentes.ts';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const tools = (() => {
@@ -26,35 +27,20 @@ function pixel(video: string, at: number, x: number, y: number): number[] {
   return [...raw.subarray(0, 3)];
 }
 
-/** Un componente compartido: una pastilla del color que recibe, montada como subcomposición de HyperFrames. */
-const CHIP = `<template>
-  <style>
-    #chip { position: absolute; inset: 0; }
-    #chip .pastilla { position: absolute; left: 140px; top: 900px; width: 800px; height: 160px; border-radius: 999px; background: var(--color); }
-  </style>
-  <div id="chip" data-composition-id="chip" data-width="1080" data-height="1920"
-    data-composition-variables='[{"id":"color","type":"color","label":"Color","default":"#8A8EF9"}]'>
-    <div class="pastilla"></div>
-  </div>
-  <script>
-    const tl = gsap.timeline({ paused: true });
-    tl.fromTo('#chip .pastilla', { scale: 0.6 }, { scale: 1, duration: 0.3, ease: 'back.out(1.6)' }, 0);
-    window.__timelines["chip"] = tl;
-  </script>
-</template>
-`;
+/** El componente compartido: la tarjeta de Squai tal como la instala la actualización 150. */
+const TARJETA = squaiComponents()['tarjeta.html'];
 
 /** La carpeta de una pieza que monta el componente sobre su propio fondo y con su propio color. */
 function piece(background: string, color: string, duration: number): string {
   const dir = mkdtempSync(join(tmpdir(), 'ce-componente-'));
   mkdirSync(join(dir, 'componentes'));
   copyFileSync(gsap, join(dir, 'gsap.min.js'));
-  writeFileSync(join(dir, 'componentes', 'chip.html'), CHIP);
+  writeFileSync(join(dir, 'componentes', 'tarjeta.html'), TARJETA);
   writeFileSync(join(dir, 'index.html'), `<!doctype html>
 <html><head><meta charset="utf-8"><style>html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:${background}}</style></head><body>
 <div id="root" data-composition-id="root" data-start="0" data-duration="${duration}" data-width="1080" data-height="1920">
-  <div id="chip" data-composition-id="chip" data-composition-src="componentes/chip.html" data-start="0.5" data-duration="${duration - 0.5}"
-    data-track-index="1" data-width="1080" data-height="1920" data-variable-values='{"color":"${color}"}'></div>
+  <div id="tarjeta" data-composition-id="tarjeta" data-composition-src="componentes/tarjeta.html" data-start="0.5" data-duration="${duration - 0.5}"
+    data-track-index="1" data-width="1080" data-height="1920" data-variable-values='{"titulo":"Antes","texto":"Tres horas por semana.","color":"${color}"}'></div>
 </div>
 <script src="gsap.min.js"></script>
 <script>window.__timelines = window.__timelines || {}; window.__timelines.root = gsap.timeline({ paused: true });</script>
@@ -68,13 +54,15 @@ test('dos composiciones distintas renderizan el mismo componente de Biblioteca c
   const one = join(out, 'one.mp4');
   const grow = join(out, 'grow.mp4');
   await folderRenderer(config)({ dir: piece('#0A0C1A', '#8A8EF9', 2), output: one });
-  await folderRenderer(config)({ dir: piece('#F4F6FF', '#44D4C8', 3), output: grow });
+  await folderRenderer(config)({ dir: piece('#E9ECEF', '#44D4C8', 3), output: grow });
 
   const near = (actual: number[], expected: number[]) => actual.every((value, i) => Math.abs(value - expected[i]) < 30);
-  // Antes de que entre el componente se ve solo el fondo de cada pieza; después, la pastilla con el color de cada una.
-  assert.ok(near(pixel(one, 0.2, 540, 980), [10, 12, 26]), String(pixel(one, 0.2, 540, 980)));
-  assert.ok(near(pixel(one, 1.5, 540, 980), [138, 142, 249]), String(pixel(one, 1.5, 540, 980)));
-  assert.ok(near(pixel(grow, 2.5, 540, 980), [68, 212, 200]), String(pixel(grow, 2.5, 540, 980)));
-  // Fuera de la pastilla sigue el fondo propio.
-  assert.ok(near(pixel(grow, 2.5, 540, 300), [244, 246, 255]), String(pixel(grow, 2.5, 540, 300)));
+  // Antes de que entre el componente se ve solo el fondo de cada pieza.
+  assert.ok(near(pixel(one, 0.2, 540, 1000), [10, 12, 26]), String(pixel(one, 0.2, 540, 1000)));
+  // Después, la tarjeta de papel con la franja del color que pasó cada pieza.
+  assert.ok(near(pixel(one, 1.6, 900, 1000), [244, 246, 255]), String(pixel(one, 1.6, 900, 1000)));
+  assert.ok(near(pixel(one, 1.6, 540, 726), [138, 142, 249]), String(pixel(one, 1.6, 540, 726)));
+  assert.ok(near(pixel(grow, 2.5, 540, 726), [68, 212, 200]), String(pixel(grow, 2.5, 540, 726)));
+  // Fuera de la tarjeta sigue el fondo propio de cada pieza.
+  assert.ok(near(pixel(grow, 2.5, 540, 300), [233, 236, 239]), String(pixel(grow, 2.5, 540, 300)));
 });
