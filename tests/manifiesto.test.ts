@@ -75,7 +75,7 @@ test('el productor de un carrusel recibe las bases del manifiesto para productor
 
 test('el revisor y el planner reciben las bases de su manifiesto; el research semanal solo llega al planner', async () => {
   const { app, headers, ctx, inputs, produce } = await harness();
-  const id = await produce('motion');
+  const id = await produce('carrusel');
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
@@ -85,16 +85,14 @@ test('el revisor y el planner reciben las bases de su manifiesto; el research se
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });
   await ctx.queue.work();
 
-  // El animador del reel recibe lo suyo: aquí cuentan el productor, el revisor y el planner.
-  const [productor, revisor, planner] = inputs.filter((input) => input.agent !== 'animador');
-  assert.deepEqual([productor.agent, revisor.agent, planner.agent], ['productor', 'revisor', 'planner']);
-  const reel = ['aprendizajes.md', 'estrategia.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md'];
-  assert.deepEqual(received(productor.prompt), reel);
-  assert.deepEqual(received(revisor.prompt), reel);
+  const [productor, revisor, planner] = ['productor', 'revisor', 'planner'].map((agent) => inputs.find((input) => input.agent === agent) as ExecutorInput);
+  const carrusel = ['aprendizajes.md', 'estrategia.md', 'icp.md', 'research.md', 'sistema-de-diseno.md', 'voz-y-tono.md'];
+  assert.deepEqual(received(productor.prompt), carrusel);
+  assert.deepEqual(received(revisor.prompt), carrusel);
   assert.deepEqual(received(planner.prompt), BASES);
   for (const input of [productor, revisor]) {
-    assert.match(input.prompt, /<skill nombre="video-reel">/);
-    assert.doesNotMatch(input.prompt, /<skill nombre="carrusel-squai">/);
+    assert.match(input.prompt, /<skill nombre="carrusel-squai">/);
+    assert.doesNotMatch(input.prompt, /<skill nombre="video-reel">/);
   }
 });
 

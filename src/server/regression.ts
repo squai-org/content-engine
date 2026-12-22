@@ -6,22 +6,19 @@ import { fileURLToPath } from 'node:url';
 import { type Executor, productionRequest, type PromptContext, revisionRequest } from './agents.ts';
 import {
   type Annotation,
-  guionRules,
   type Format,
   type Item,
   normalizeNewItem,
-  SISTEMA_DE_VIDEO,
   type Publication,
   type Slide,
   SQUAI,
-  type Transcript,
 } from './domain.ts';
 import type { Workspace } from './workspace.ts';
 
 /**
  * Una pieza histórica. `origen` dice de dónde sale: `reconstruida` si se armó a mano a partir de
- * piezas reales, `produccion` si es una pieza exportada tal cual. `transcript` es lo que se dice en
- * el video grabado de un reel; sin él la pieza se produce con láminas.
+ * piezas reales, `produccion` si es una pieza exportada tal cual. Son piezas de láminas:
+ * los videos se componen en carpeta y su calidad se revisa en el MP4.
  */
 export type Fixture = {
   id: string;
@@ -35,7 +32,6 @@ export type Fixture = {
   service: string;
   funnel: string;
   cta: string;
-  transcript?: string;
   /** La propuesta actual de la pieza, sobre la que el revisor aplica las anotaciones. */
   proposal?: { copy: string; cta_word?: string; template: string; slides: Slide[]; script?: string };
   annotations?: Annotation[];
@@ -48,7 +44,6 @@ export type PieceResult = {
   id: string;
   agent: RegressionAgent;
   format: Format;
-  footage: boolean;
   /** Reglas en código que incumple la respuesta. */
   violations: string[];
   costUsd: number | null;
@@ -69,25 +64,12 @@ export function loadFixtures(dir = FIXTURES_DIR): Fixture[] {
     .map((name) => JSON.parse(readFileSync(`${dir}${name}`, 'utf8')) as Fixture);
 }
 
-/**
- * La transcripción de un video grabado, desde el segundo 1, al ritmo de lectura del sistema de video de squai:
- * el set no tiene ritmo propio.
- */
-function transcriptOf(text: string, workspace: Workspace): Transcript {
-  const { wordsPerSecond } = guionRules(workspace.profile(SQUAI.id).values(SISTEMA_DE_VIDEO));
-  const words = text.split(/\s+/).filter(Boolean).map((word, index) => {
-    const start = 1 + index / wordsPerSecond;
-    return { text: word, start, end: start + 0.8 / wordsPerSecond };
-  });
-  return { duration: (words.at(-1)?.end ?? 0) + 1, words };
-}
-
 /** La pieza con la taxonomía de squai, la misma que usa la ejecución real. */
 function itemOf(fixture: Fixture, workspace: Workspace): Item {
   const input = normalizeNewItem(fixture, workspace.taxonomy());
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
   const revising = fixture.agent === 'revisor';
-  if (revising && (!fixture.proposal || !fixture.annotations?.length || fixture.transcript)) {
+  if (revising && (!fixture.proposal || !fixture.annotations?.length)) {
     throw new Error(`Fixture ${fixture.id}: el revisor necesita proposal y annotations, y no admite video grabado.`);
   }
   const proposal = revising ? fixture.proposal : undefined;
@@ -102,8 +84,6 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     finished_at: null,
     cleaned_at: null,
     music_id: null,
-    music_options: [],
-    skill_overrides: {},
     target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
@@ -112,7 +92,7 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     conversions: null,
     iteration: 0,
     error: null,
-    footage: fixture.transcript ? 'video.mp4' : '',
+    footage: '',
     created_at: AT,
     updated_at: AT,
   };
@@ -168,8 +148,8 @@ export async function runRegression(options: {
     const request =
       agent === 'revisor'
         ? revisionRequest(ctx, agent, item)
-        : productionRequest(ctx, agent, item, fixture.transcript ? transcriptOf(fixture.transcript, workspace) : undefined);
-    const piece = { id: fixture.id, agent, format: fixture.format, footage: Boolean(fixture.transcript) };
+        : productionRequest(ctx, agent, item);
+    const piece = { id: fixture.id, agent, format: fixture.format };
     const started = clock();
     let costUsd: number | null = null;
     try {
@@ -196,7 +176,7 @@ const usd = (value: number) => `$${value.toFixed(4)}`;
 const dollars = (value: number | null) => (value === null ? 'n/d' : usd(value));
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const sum = (values: (number | null)[]) => values.reduce<number>((total, value) => total + (value ?? 0), 0);
-const kind = (piece: PieceResult) => `${piece.agent} · ${piece.format}${piece.footage ? ' con video grabado' : ''}`;
+const kind = (piece: PieceResult) => `${piece.agent} · ${piece.format}`;
 
 /** El archivo que lee la persona: por pieza, sus incumplimientos, costo, duración y la respuesta completa. */
 export function renderReport(run: RegressionRun): string {

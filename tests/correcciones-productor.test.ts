@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { Item } from '../src/server/domain.ts';
+import type { Item, Spec } from '../src/server/domain.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
@@ -23,8 +23,9 @@ type Answer = { copies: { channel: string; copy: string; first_comment: string }
 function producerSetup(write: (input: ExecutorInput, turn: number) => Answer) {
   const productor: ExecutorInput[] = [];
   const env = setup(async (input) => {
-    // El productor es quien entrega `revision`; lo demás (la preproducción) recibe la propuesta de siempre.
-    if (!('revision' in ((input.schema as { properties?: object }).properties ?? {}))) return reelProposal;
+    // El productor es quien entrega `revision` sin escuchar el MP4; lo demás recibe la respuesta de siempre.
+    const asked = (input.schema as { properties?: object }).properties ?? {};
+    if ('aprobado' in asked || !('revision' in asked)) return 'propuesta' in asked ? reelProposal : {};
     productor.push(input);
     return write(input, productor.length);
   });
@@ -116,6 +117,8 @@ test('una corrección solo del copy de un destino conserva el MP4 y el copy de l
   assert.equal(copyOf('linkedin'), 'LinkedIn v2');
 });
 
+const GUION = 'Un agente no es un chat';
+
 /** Una pieza de antes de la composición nativa: solo su MP4, sin carpeta del productor. */
 function makeLegacy(env: ReturnType<typeof producerSetup>, item: Item): string {
   const { ctx } = env;
@@ -124,7 +127,8 @@ function makeLegacy(env: ReturnType<typeof producerSetup>, item: Item): string {
   const media = mediaFolder(ctx.config);
   mkdirSync(dirname(media.path(asset)), { recursive: true });
   writeFileSync(media.path(asset), 'mp4 antiguo');
-  ctx.store.updateItem(item.id, { assets: [asset] });
+  const guion = { variant: 'concepto', beats: [{ role: 'gancho', text: GUION, visual: '', characters: [], cta: '', seconds: 4 }] };
+  ctx.store.updateItem(item.id, { assets: [asset], spec: { template: 'componentes.html', slides: [], script: '', guion } as unknown as Spec });
   return asset;
 }
 
@@ -147,8 +151,7 @@ test('en una pieza antigua, corregir el copy conserva su MP4 y ajustar lo audiov
   assert.notDeepEqual(recomposed.assets, [asset]);
   // El productor parte del guion aprobado y de una carpeta nueva, sin el MP4 antiguo como fuente.
   const last = env.productor.at(-1) as ExecutorInput;
-  assert.ok(item.spec?.guion);
-  assert.ok(item.spec.guion.beats.some((beat) => last.prompt.includes(beat.text)));
+  assert.ok(last.prompt.includes(GUION));
   const delivery = (await api(app, cookie, 'GET', `/api/items/${item.id}/composicion`)).body as { files: string[] };
   assert.ok(delivery.files.includes('index.html'));
 });
@@ -168,8 +171,8 @@ test('las versiones de trabajo se comparan y se recuperan aunque cambien los rec
 
   const first = (await api(app, cookie, 'GET', `/api/items/${item.id}/composicion?version=1`)).body as { review: string; copies: { copy: string }[]; video: string | null };
   const second = (await api(app, cookie, 'GET', `/api/items/${item.id}/composicion?version=2`)).body as { review: string; copies: { copy: string }[] };
-  assert.equal(first.review, 'Revisión 1');
-  assert.equal(second.review, 'Revisión 2');
+  assert.match(first.review, /^Revisión 1\n/);
+  assert.match(second.review, /^Revisión 2\n/);
   assert.equal(first.copies[0].copy, 'Copy v1');
   assert.equal(second.copies[0].copy, 'Copy v2');
   const fileOf = async (version: number, path: string) =>

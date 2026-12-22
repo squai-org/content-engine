@@ -7,9 +7,8 @@ import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { type Item, STATUSES } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import * as automations from '../src/server/automations.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { approveWithMusic, copies, login, proposal, reach, setup } from './support.ts';
+import { copies, login, proposal, reach, setup } from './support.ts';
 
 test('crear una pieza encola su producción y la deja en preproducción mientras el productor escribe', () => {
   const { ctx } = setup(async () => proposal);
@@ -224,27 +223,15 @@ test('si guardar la versión falla, la pieza conserva sus medios anteriores', as
 });
 
 test('cancelar la edición de un reel a mitad del render no guarda nada', async () => {
-  const edit = {
-    copies: copies('Un agente decide solo.'),
-    cta_word: 'LISTA',
-    template: 'componentes.html',
-    script: 'Guion corregido.',
-    trim: { start: 0.5, end: 15 },
-    fixes: [{ from: 11, to: 12, text: 'el agente' }],
-    graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
-    learning: '',
-  };
-  const { ctx } = setup(async () => structuredClone(edit));
-  // Este test mira el render final: el boceto se aprueba solo.
-  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
+  const { ctx } = setup(async () => ({}));
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () =>
     media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
   );
-  // Con video grabado la preproducción es obligatoria: se elige la música y se aprueba antes de editar.
+  // Con video grabado la preproducción es obligatoria: se aprueba antes de componer.
   await ctx.queue.work();
-  await approveWithMusic(ctx, reel.id);
+  lifecycle.approve(ctx, reel.id);
   await ctx.queue.work();
   const produced = ctx.store.getItem(reel.id) as Item;
   const [copyProduced] = ctx.store.listPublications(reel.id);
@@ -254,9 +241,8 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
 
   // La persona cancela mientras se compone el video.
   let cancelling: Promise<unknown> | undefined;
-  ctx.compose = async () => {
+  ctx.renderFolder = async () => {
     cancelling = ctx.queue.cancel(ctx.store.latestJob(reel.id)?.id as string);
-    return { frames: [] };
   };
   lifecycle.edit(ctx, reel.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
   await ctx.queue.work();
@@ -303,8 +289,6 @@ test('la pieza dice qué permite su estado', async () => {
     regenerate: false,
     approve: false,
     as_is: false,
-    music: false,
-    skills: false,
   });
   const revisada = await reach(setup(async () => structuredClone(proposal)).ctx, 'revision');
   assert.deepEqual(lifecycle.allowed(revisada), {
@@ -318,8 +302,6 @@ test('la pieza dice qué permite su estado', async () => {
     regenerate: true,
     approve: false,
     as_is: false,
-    music: false,
-    skills: false,
   });
 });
 

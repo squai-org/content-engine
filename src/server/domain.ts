@@ -98,91 +98,11 @@ export type TextTone = (typeof TEXT_TONES)[number];
 export type Word = { text: string; start: number; end: number };
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
-/**
- * Un gráfico del plan del reel grabado: su tipo y los campos que ese tipo declara en la biblioteca de
- * componentes (la plantilla del workspace). `from`, `to` y los demás campos de tipo palabra son índices de
- * la transcripción. `box` lo pone el paso de ubicación; sin él, el gráfico va en su `x`/`y`.
- */
-export type Graphic = { kind: string; from: number; to: number; box?: Box } & Record<string, unknown>;
-/** Cómo entra y sale un acercamiento: `suave` se acerca y se aleja de a poco; `puntual` salta al encuadre y vuelve de golpe. */
-export const CAMERA_TRANSITIONS = ['suave', 'puntual'] as const;
-export type CameraTransition = (typeof CAMERA_TRANSITIONS)[number];
-/** Un punto del lienzo 1080×1920 que queda fijo al acercar. */
-export type Point = { x: number; y: number };
-/**
- * Un acercamiento de la cámara sobre el video grabado (no sobre los gráficos). `from` y `to` son índices de la
- * transcripción, como en los gráficos; `focus`, el punto que queda fijo, o `rostro` para la cara que el motor
- * detecta en ese momento; `scale`, cuánto se acerca (mayor que 1).
- */
-export type CameraMove = { from: number; to: number; focus: Point | 'rostro'; scale: number; transition: CameraTransition };
-/** Un acercamiento en segundos del video editado, con su foco resuelto y lo que tarda en entrar y salir si es suave. */
-export type TimedCameraMove = { from: number; to: number; focus: Point; scale: number; transition: CameraTransition; ramp: number };
-/** El encuadre de un instante: la escala alrededor de un punto fijo del lienzo. Escala 1 es el original. */
-export type Framing = Point & { scale: number };
-
-/** El plan del reel grabado: el corte, las correcciones de los subtítulos, los gráficos y los acercamientos de cámara. */
-export type EditPlan = {
-  trim: { start: number; end: number };
-  fixes: { from: number; to: number; text: string }[];
-  graphics: Graphic[];
-  /** Sin acercamientos (o en planes anteriores a la cámara) el video conserva su encuadre original. */
-  camera?: CameraMove[];
-};
-/**
- * Cómo se dibujan los subtítulos, según la capacidad de render de la opción elegida (ADR 0004): `karaoke` enciende
- * la palabra que se dice; `editorial` muestra el bloque entero sobre una banda, sin resaltar palabras.
- */
-export const CAPTION_STYLES = { 'subtitulos-karaoke': 'karaoke', 'subtitulos-editorial': 'editorial' } as const;
-export type CaptionStyle = (typeof CAPTION_STYLES)[keyof typeof CAPTION_STYLES];
-/**
- * Los subtítulos del video editado: las palabras corregidas, en segundos desde el corte, y sus bloques de una
- * línea. Un bloque termina (`end`) donde empieza el siguiente si el cambio es directo; si no, en su última palabra.
- * Las palabras van siempre, también sin subtítulos: la mezcla baja la música bajo ellas. `style` dice cómo dibujar
- * los bloques y solo va con ellos.
- */
-export type Edit = {
-  words: Word[];
-  captions: { start: number; end: number; words: number[] }[];
-  style?: CaptionStyle;
-};
 export type Transcript = { duration: number; words: Word[] };
 /** Una regla de una base que el agente aplicó; `base` es la ruta de la base en el workspace, como `bases/voz-y-tono.md`. */
 export type AppliedRule = { base: string; rule: string };
-/**
- * El rol narrativo de un beat del guion de un motion. Los roles y las variantes los declara el bloque de
- * valores del sistema de video del perfil; el código solo conoce el gancho, que abre, el cierre, que termina, y el
- * mecanismo, que suma segundos.
- */
-export type BeatRole = string;
-export type GuionVariant = string;
-/**
- * Un beat del guion: su rol, el texto en pantalla (con `[[ ]]` para el resaltado), la intención visual
- * y los personajes que aparecen. El cierre lleva además la llamada a la acción corta. `seconds` lo
- * calcula el servidor.
- */
-export type Beat = { role: BeatRole; text: string; visual: string; characters: string[]; cta: string; seconds: number };
-/** El guion de un motion: su variante narrativa y sus beats, en orden. */
-export type Guion = { variant: GuionVariant; beats: Beat[] };
-/**
- * `guion`: el de un motion, que reemplaza a las láminas (`slides` queda vacío). `composition`: la
- * lista JSON de gráficos de la biblioteca de componentes que escribió el animador para ese guion; en las versiones
- * anteriores, el HTML, SVG y GSAP que el servidor insertaba en el marco.
- */
-export type Scene = { number: number; at: number; asset: string };
-export type Sketch = { id: string; scenes: Scene[]; approved: boolean; notes: Annotation[] };
-/** Un fromTo de GSAP sobre una capa de tamaño fijo. El reloj siempre es el del guion. */
-export type AnimationLayer = {
-  html: string; css: string; icon: string; w: number; h: number;
-  from: { x: number; y: number }; to: { x: number; y: number }; ease: string;
-};
-export type AnimationArtifact = {
-  beat: number;
-  duration: number;
-  timeline: (AnimationLayer & { png: string })[];
-  resources: string[];
-  limits: { layers: number; bytes: number; seconds: number; validationMs: number; renderMs: number };
-};
-export type CustomAnimation = { reason: string; artifact: AnimationArtifact; hash: string; accepted: boolean };
+/** El guion por beats de un video hecho antes de la composición en carpeta: se conserva y se lee, no se escribe. */
+export type Guion = { beats: { role: string; text: string; cta: string; seconds: number }[] };
 /** Lo que describe la propuesta de composición de un video, en texto libre: ninguna parte decide por quien compone. */
 export type Propuesta = { visual: string; animaciones: string; recursos: string; sonido: string };
 export const PROPUESTA_LABEL: Record<keyof Propuesta, string> = {
@@ -192,25 +112,20 @@ export const PROPUESTA_LABEL: Record<keyof Propuesta, string> = {
   sonido: 'Intención sonora',
 };
 
+/**
+ * Lo que propone Claude para el visual de la pieza: las láminas de una plantilla o el guion y la propuesta de un video.
+ * Las versiones de video hechas con el motor anterior guardan además campos que nadie lee; solo `guion` se conserva.
+ */
 export type Spec = {
-  sketch?: Sketch;
   template: string;
   slides: Slide[];
   script: string;
-  edit?: EditPlan;
   rules?: AppliedRule[];
   guion?: Guion;
   /** Las tomas que la persona necesita grabar; vacío si no graba nada. */
   tomas?: string;
   /** La propuesta de composición: la persona la edita y la aprueba con el guion. */
   propuesta?: Propuesta;
-  composition?: string;
-  /** La propuesta de motion es independiente de la selección de skills. Un fallo conserva solo el motivo. */
-  animation?: CustomAnimation | { problem: string };
-  /** Lo que eligió el productor en la preproducción para cada función con opciones ejecutables. */
-  skill_proposals?: Partial<Record<SkillCategory, SkillProposal>>;
-  /** La selección de skills aprobada, una por función: revisión, boceto y producción parten de ella. */
-  skills?: SkillChoice[];
   /** Los sonidos de Sonidos que el productor eligió para esta versión: su procedencia queda en la biblioteca. */
   sounds?: string[];
   /** La procedencia y la licencia de los sonidos del video publicado, fijadas al limpiar la pieza: no dependen de Sonidos. */
@@ -218,10 +133,10 @@ export type Spec = {
 };
 
 /**
- * A qué parte de la pieza apunta una anotación; un número es el beat N del guion en un motion y la
- * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
+ * A qué parte de la pieza apunta una anotación; un número es la lámina N, desde 1, o el beat N del guion en un video
+ * de antes. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
-export type AnnotationTarget = 'musica' | 'general' | 'copy' | 'guion' | number | ChannelId;
+export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
 /** `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. */
 export type Annotation = { target: AnnotationTarget; text: string; at?: number };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
@@ -253,10 +168,8 @@ export type Item = {
   approved_at: string | null;
   /** La duración objetivo de una pieza de video, en segundos, dentro del rango de su formato; null sin proponer. */
   target_seconds: number | null;
-  /** La música de la pieza: el tema de la biblioteca de sonidos que eligió la persona; null sin elegir. */
+  /** El tema de un video hecho con el motor anterior: conserva su procedencia. Los de ahora guardan `spec.sounds`. */
   music_id: string | null;
-  /** Los temas que el productor propuso en la preproducción y los que subió la persona desde la pieza, por id. */
-  music_options: string[];
   spec: Spec | null;
   assets: string[];
   annotations: Annotation[];
@@ -269,8 +182,6 @@ export type Item = {
   voiceover: boolean;
   /** «Qué no tapar»: objetos del video grabado que los textos no deben tapar, en texto libre. Vacío = solo los rostros. */
   keep_visible: string;
-  /** Las excepciones de esta pieza a las preferencias de skills del perfil: no cambian otras piezas. */
-  skill_overrides: SkillPreferences;
   /**
    * La huella de los insumos con que se aprobó la pieza: producir, revisar y reproducir leen de ellos y no del perfil
    * actual. Null antes de aprobar y en las piezas aprobadas antes de conservarlos, que leen el perfil actual.
@@ -307,12 +218,8 @@ export type Insumos = {
   files: Record<string, string>;
   /** Las skills de las plantillas del perfil, para distinguirlas de las genéricas de formato. */
   profile_skills: string[];
-  /** El documento de la versión activa de cada plantilla visual, por el nombre de su HTML. */
-  visual: Record<string, string>;
   /** Los recursos de la biblioteca y los que nombran las plantillas, por `<id>-v<n>`. */
   resources: Record<string, InsumoRecurso>;
-  /** La declaración de cada adaptador de render del motor, por id. */
-  adapters: Record<string, string>;
 };
 
 /** Una versión de la pieza con su plan final y los insumos con que se produjo: lo que se reproduce sin Claude. */
@@ -333,7 +240,7 @@ export type ItemVersion = {
  * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
  * o la foto de fondo de la story (el texto, su caja y su tono van en el plan).
  */
-export type Reproduccion = { compose?: unknown; frames?: number; backdrop?: string };
+export type Reproduccion = { backdrop?: string };
 
 /** El material de una story: una foto que sube la persona, con el texto que agrega el productor, o un video grabado. */
 export const STORY_MATERIALS = ['foto', 'video'] as const;
@@ -378,7 +285,7 @@ export const publishesPhotoAsIs = (item: MaterialOf): boolean => composesOnPhoto
 
 /**
  * La pieza se edita sobre un video que graba la persona: el reel y la story de video siguen el mismo flujo
- * (guion para grabar, música, espera del video, plan de edición, subtítulos, ubicación y mezcla).
+ * (guion para grabar, espera del video y composición sobre él).
  */
 export const recordsVideo = (item: MaterialOf): boolean => item.format === 'reel' || storyMaterial(item) === 'video';
 
@@ -393,8 +300,8 @@ export const hasRecordedVideo = (item: MaterialOf): boolean =>
   recordsVideo(item) && !!item.footage && !isBackdropFile(item.footage) && !isAudioFile(item.footage);
 
 /**
- * El motion con voz en off: la persona graba su voz leyendo el guion por beats y el animador sigue sus tiempos. Sin
- * voz, el motion va con texto en pantalla, música y efectos. Sigue siendo motion: no se vuelve reel.
+ * El motion con voz en off: la persona graba su voz leyendo el guion y la composición la sigue. Sin voz, el motion se
+ * produce directo. Sigue siendo motion: no se vuelve reel.
  */
 export const takesVoice = (item: MaterialOf): boolean => item.format === 'motion' && item.voiceover === true;
 
@@ -578,10 +485,6 @@ export type Allowed = {
   approve: boolean;
   /** La preproducción de una story con su foto se aprueba tal cual: se publica la foto sola, sin producirla. */
   as_is: boolean;
-  /** Se elige la música de la pieza o se sube otro tema desde ella: lleva música y está en preproducción. */
-  music: boolean;
-  /** Se cambian las skills de la pieza: es de video y está en preproducción. */
-  skills: boolean;
 };
 
 /** Una pieza tal como la entrega la API. */
@@ -589,8 +492,6 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
-  /** Su preproducción lleva propuesta de composición: se aprueba una vez, sin elegir música ni skills ni aceptar animación. */
-  composition_proposal: boolean;
   /**
    * Las versiones guardadas con su plan y sus insumos, de la primera a la última: las que se reproducen sin Claude. Una
    * pieza aprobada antes de conservar sus insumos no tiene; produce y ajusta con el perfil actual (`perfil_actual`).
@@ -600,10 +501,6 @@ export type ItemView = Item & {
   perfil_actual: boolean;
   /** El rango de duración del formato de video de la pieza, si es de video y su perfil lo define. */
   duration_range: Range | null;
-  /** Los temas entre los que se elige la música de la pieza: los propuestos, los subidos desde ella y el elegido. */
-  music_choices: Music[];
-  /** Las skills de la pieza por función: en preproducción, como quedarían al aprobar; después, las aprobadas. */
-  skills: SkillChoice[] | null;
   /** El nombre del perfil dueño. */
   owner: string;
   /** Solo en el detalle, para editar con las opciones del perfil dueño. */
@@ -1406,13 +1303,13 @@ const EMOJI = /\p{Extended_Pictographic}/gu;
 export const MAX_CAPTION = 2200;
 const MAX_HASHTAGS = 30;
 
-export function proposalViolations(format: Format, copy: string, slides: Slide[], rules: DesignRules): string[] {
-  return [...copyViolations(copy, rules), ...slideViolations(format, slides, rules)];
-}
-
 /** "un emoji", "2 emojis": la cantidad con su palabra, en singular si es una. */
 function counted(count: number, one: string, many: string): string {
   return count === 1 ? one : `${count} ${many}`;
+}
+
+export function proposalViolations(format: Format, copy: string, slides: Slide[], rules: DesignRules): string[] {
+  return [...copyViolations(copy, rules), ...slideViolations(format, slides, rules)];
 }
 
 /** Las reglas del copy de un canal: los límites de la red y los emojis del sistema de diseño; vacío si sirve. */
@@ -1586,6 +1483,8 @@ export type OrderStep = { name: string; optional: boolean; repeat: boolean };
 export type ValueSchema = {
   document: string;
   keys: Record<string, ValueType>;
+  /** Las claves de antes que ya nadie lee: un documento que las conserva sigue siendo válido. */
+  retired?: RegExp;
   check?: (values: Values) => string[];
 };
 
@@ -1604,147 +1503,39 @@ export type Values = {
 };
 
 /**
- * El bloque de valores del sistema de video de cada perfil (`sistema-de-video.md`): el ritmo, las palabras, las
- * variantes y la duración del guion del motion. El documento explica la regla sin repetir los números.
+ * Los valores técnicos del video de un perfil. Lo que decide el diseño de cada pieza (guion, gráficos, subtítulos,
+ * encuadre, mezcla) vive en las skills y en DESIGN.md: las claves con que lo imponía el motor anterior se ignoran.
  */
-const HEX_COLOR = /^#[0-9a-f]{6}$/i;
-
 export const SISTEMA_DE_VIDEO: ValueSchema = {
   document: 'sistema-de-video.md',
   keys: {
-    'guion.palabras_por_segundo': 'numero',
-    'guion.segundos_de_entrada': 'numero',
-    'guion.segundos_minimos_por_beat': 'numero',
-    'guion.segundos_extra_con_personaje_o_mecanismo': 'numero',
-    'guion.segundos_minimos_del_cierre': 'numero',
-    'guion.palabras_maximas_del_gancho': 'numero',
-    'guion.palabras_maximas_por_beat': 'numero',
-    'guion.gancho_puede_ser_pregunta': 'si-no',
-    'guion.roles': 'lista',
-    'guion.orden.*': 'orden',
     'duracion.motion': 'rango',
     'duracion.reel-grabado': 'rango',
     'duracion.story-video': 'rango',
-    'mezcla.cama-db': 'numero',
-    'mezcla.ducking-db': 'numero',
-    'mezcla.ataque-s': 'numero',
-    'mezcla.recuperacion-s': 'numero',
-    'mezcla.pausa-s': 'numero',
-    'mezcla.entrada-s': 'numero',
-    'mezcla.salida-s': 'numero',
-    'mezcla.efectos-db': 'numero',
     'mezcla.voz-hz': 'numero',
     'mezcla.lufs': 'numero',
     'mezcla.pico-db': 'numero',
-    'musica.propuestas': 'numero',
-    'graficos.acento.principal.*': 'lista',
-    'graficos.acento.secundario': 'lista',
-    'graficos.proporcion_secundario': 'numero',
-    'graficos.ritmo_segundos': 'rango',
-    'graficos.color.papel': 'lista',
-    'graficos.color.tinta': 'lista',
-    'graficos.sticker.factor': 'numero',
-    'graficos.sticker.margen': 'numero',
-    'graficos.sticker.desplazamiento': 'numero',
-    'graficos.personajes.excluidos': 'lista',
-    'graficos.personajes.criatura.*': 'lista',
-    'graficos.minimos': 'numero',
-    'graficos.cierre.logo': 'si-no',
-    'graficos.cta.obligatorio': 'si-no',
-    'graficos.cta.centrado': 'si-no',
-    'graficos.personajes.restringir': 'si-no',
     'zona_segura.arriba': 'numero',
     'zona_segura.abajo': 'numero',
     'zona_segura.lados': 'numero',
     'ubicacion.botones_x': 'numero',
     'ubicacion.botones_y': 'numero',
-    'ubicacion.cta_y': 'numero',
-    'ubicacion.cta_segundos': 'numero',
     'motion.partes_excluidas': 'lista',
-    'motion.altura_personaje': 'numero',
-    'motion.piezas_sin_repetir': 'numero',
-    'ubicacion.rebote': 'numero',
-    'ubicacion.flote': 'numero',
-    'subtitulos.franja': 'rango',
-    'subtitulos.palabras': 'numero',
-    'subtitulos.caracteres': 'numero',
-    'subtitulos.caracteres_maximos': 'numero',
-    'subtitulos.pausa_segundos': 'numero',
-    'subtitulos.conector_hasta_caracteres': 'numero',
-    'subtitulos.cambio_directo_segundos': 'numero',
-    'subtitulos.conectores': 'lista',
-    'camara.escala_maxima': 'numero',
-    'camara.rampa_segundos': 'numero',
   },
+  retired: /^(guion|graficos|musica|subtitulos|camara)\.|^mezcla\.(cama-db|ducking-db|ataque-s|recuperacion-s|pausa-s|entrada-s|salida-s|efectos-db)$|^ubicacion\.(cta_y|cta_segundos|rebote|flote)$|^motion\.(altura_personaje|piezas_sin_repetir)$/,
   check(values) {
     const problems: string[] = [];
-    const colors = [
-      ...values.names('graficos.acento.principal.').map((name) => `graficos.acento.principal.${name}`),
-      'graficos.acento.secundario',
-      'graficos.color.papel',
-      'graficos.color.tinta',
-    ];
-    for (const key of colors) {
-      if (values.has(key) && (values.list(key).length !== 1 || !HEX_COLOR.test(values.list(key)[0]))) problems.push(`${key} es un color, como #8A8EF9.`);
-    }
-    if (values.has('graficos.proporcion_secundario') && !(values.number('graficos.proporcion_secundario') >= 0 && values.number('graficos.proporcion_secundario') <= 1)) {
-      problems.push('graficos.proporcion_secundario va de 0 a 1.');
-    }
-    for (const key of ['graficos.sticker.factor', 'graficos.sticker.margen', 'graficos.sticker.desplazamiento']) {
-      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
-    }
-    if (values.has('guion.palabras_por_segundo') && values.number('guion.palabras_por_segundo') <= 0) {
-      problems.push('guion.palabras_por_segundo es mayor que 0.');
-    }
     for (const key of ['zona_segura.arriba', 'zona_segura.abajo', 'zona_segura.lados']) {
       if (values.has(key) && !(values.number(key) >= 0 && values.number(key) < 900)) problems.push(`${key} va de 0 a 900 px.`);
     }
-    for (const key of ['ubicacion.botones_x', 'ubicacion.botones_y', 'ubicacion.cta_y', 'ubicacion.flote']) {
+    for (const key of ['ubicacion.botones_x', 'ubicacion.botones_y']) {
       const max = key === 'ubicacion.botones_x' ? CANVAS.width : CANVAS.height;
       if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0 || values.number(key) > max)) {
         problems.push(`${key} debe ser un entero de 0 a ${max} px.`);
       }
     }
-    if (values.has('ubicacion.rebote') && values.number('ubicacion.rebote') < 1) problems.push('ubicacion.rebote es un factor de al menos 1.');
-    for (const key of ['motion.altura_personaje', 'motion.piezas_sin_repetir']) {
-      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) <= 0)) problems.push(key + ' debe ser un entero positivo.');
-    }
-    if (values.has('graficos.minimos') && !(Number.isSafeInteger(values.number('graficos.minimos')) && values.number('graficos.minimos') >= 0)) {
-      problems.push('graficos.minimos es un entero desde 0.');
-    }
-    if (values.has('ubicacion.cta_segundos') && values.number('ubicacion.cta_segundos') <= 0) problems.push('ubicacion.cta_segundos debe ser positivo.');
-    if (values.has('subtitulos.franja')) {
-      const band = values.range('subtitulos.franja');
-      if (!(band.min >= 0 && band.max <= CANVAS.height)) problems.push(`subtitulos.franja va de 0 a ${CANVAS.height} px.`);
-    }
-    for (const key of ['subtitulos.palabras', 'subtitulos.caracteres', 'subtitulos.caracteres_maximos', 'subtitulos.conector_hasta_caracteres']) {
-      if (values.has(key) && !(Number.isSafeInteger(values.number(key)) && values.number(key) >= 1)) problems.push(`${key} es un entero positivo.`);
-    }
-    for (const key of ['subtitulos.pausa_segundos', 'subtitulos.cambio_directo_segundos']) {
-      if (values.has(key) && values.number(key) < 0) problems.push(`${key} no es negativo.`);
-    }
-    for (const key of ['mezcla.ataque-s', 'mezcla.recuperacion-s', 'mezcla.entrada-s', 'mezcla.salida-s', 'mezcla.voz-hz']) {
-      if (values.has(key) && values.number(key) <= 0) problems.push(`${key} es mayor que 0.`);
-    }
-    if (values.has('mezcla.pausa-s') && values.number('mezcla.pausa-s') < 0) problems.push('mezcla.pausa-s no es negativa.');
-    if (values.has('camara.escala_maxima') && !(values.number('camara.escala_maxima') > 1 && values.number('camara.escala_maxima') <= 3)) {
-      problems.push('camara.escala_maxima va de más de 1 a 3.');
-    }
-    if (values.has('camara.rampa_segundos') && values.number('camara.rampa_segundos') < 0) problems.push('camara.rampa_segundos no es negativa.');
-    for (const key of ['mezcla.ducking-db', 'mezcla.pico-db']) {
-      if (values.has(key) && values.number(key) > 0) problems.push(`${key} no supera 0 dB.`);
-    }
-    if (values.has('musica.propuestas')) {
-      const count = values.number('musica.propuestas');
-      if (!Number.isSafeInteger(count) || count < 1) problems.push('musica.propuestas es un entero positivo.');
-    }
-    if (!values.has('guion.roles')) return problems;
-    const roles = values.list('guion.roles');
-    for (const role of [HOOK, CLOSING]) if (!roles.includes(role)) problems.push(`guion.roles incluye ${role}.`);
-    for (const variant of values.names('guion.orden.')) {
-      const unknown = values.order(`guion.orden.${variant}`).filter((step) => !roles.includes(step.name));
-      if (unknown.length) problems.push(`guion.orden.${variant} usa roles que no están en guion.roles: ${unknown.map((step) => step.name).join(', ')}.`);
-    }
+    if (values.has('mezcla.voz-hz') && values.number('mezcla.voz-hz') <= 0) problems.push('mezcla.voz-hz es mayor que 0.');
+    if (values.has('mezcla.pico-db') && values.number('mezcla.pico-db') > 0) problems.push('mezcla.pico-db no supera 0 dB.');
     return problems;
   },
 };
@@ -1824,198 +1615,7 @@ export function designRules(values: Values): DesignRules {
 /** Los bloques de valores que se validan al guardar su documento desde Archivos. */
 export const VALUE_SCHEMAS: readonly ValueSchema[] = [SISTEMA_DE_VIDEO, SISTEMA_DE_DISENO];
 
-/** Los roles que el código reconoce por nombre: el gancho abre, el cierre termina y el mecanismo suma segundos. */
-const HOOK = 'gancho';
-const CLOSING = 'cierre';
-const MECHANISM = 'mecanismo';
-
-/** Las reglas del guion del motion de un perfil, leídas del bloque de valores de su sistema de video. */
-export type GuionRules = {
-  wordsPerSecond: number;
-  entrySeconds: number;
-  minBeatSeconds: number;
-  extraSeconds: number;
-  minClosingSeconds: number;
-  maxHookWords: number;
-  maxBeatWords: number;
-  hookMayAsk: boolean;
-  roles: string[];
-  /** El orden de roles de cada variante. */
-  variants: Record<string, OrderStep[]>;
-  seconds: Range;
-};
-
-/**
- * Las reglas del guion; falla con el nombre del valor y el documento si falta alguno, también la duración de
- * `durationKey` (la del formato de video de la pieza: la del reel grabado, si el guion es para grabar).
- */
-export function guionRules(values: Values, durationKey = 'duracion.motion'): GuionRules {
-  const variants = Object.fromEntries(values.names('guion.orden.').map((name) => [name, values.order(`guion.orden.${name}`)]));
-  if (!Object.keys(variants).length) values.missing('guion.orden.<variante>');
-  return {
-    wordsPerSecond: values.number('guion.palabras_por_segundo'),
-    entrySeconds: values.number('guion.segundos_de_entrada'),
-    minBeatSeconds: values.number('guion.segundos_minimos_por_beat'),
-    extraSeconds: values.number('guion.segundos_extra_con_personaje_o_mecanismo'),
-    minClosingSeconds: values.number('guion.segundos_minimos_del_cierre'),
-    maxHookWords: values.number('guion.palabras_maximas_del_gancho'),
-    maxBeatWords: values.number('guion.palabras_maximas_por_beat'),
-    hookMayAsk: values.flag('guion.gancho_puede_ser_pregunta'),
-    roles: values.list('guion.roles'),
-    variants,
-    seconds: values.range(durationKey),
-  };
-}
-
-/** Las palabras de un texto, sin contar las marcas de resaltado. */
-const wordCount = (text: string): number => text.replace(/\[\[|\]\]/g, '').split(/\s+/).filter(Boolean).length;
-const tenths = (value: number) => Math.round(value * 10) / 10;
-
-/**
- * Los segundos de un beat: la entrada más su texto al ritmo de lectura, con un mínimo; más los segundos extra si
- * muestra un mecanismo o un personaje. El cierre lee además la llamada a la acción y la palabra de CTA, y tiene
- * su propio mínimo.
- */
-export function beatSeconds(beat: Pick<Beat, 'role' | 'text' | 'characters' | 'cta'>, rules: GuionRules): number {
-  const words = spokenWords(beat);
-  const reading = Math.max(rules.minBeatSeconds, rules.entrySeconds + words / rules.wordsPerSecond);
-  const seconds = reading + (beat.role === MECHANISM || beat.characters.length ? rules.extraSeconds : 0);
-  return tenths(beat.role === CLOSING ? Math.max(rules.minClosingSeconds, seconds) : seconds);
-}
-
-/** Las palabras que se dicen en el beat: su texto y, en el cierre, la llamada a la acción y la palabra de CTA. */
-const spokenWords = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): number =>
-  wordCount(beat.text) + (beat.role === CLOSING ? wordCount(beat.cta) + 1 : 0);
-
-/** Una palabra como se compara entre el guion y la voz: sin tildes, mayúsculas ni signos. */
-const spokenToken = (text: string): string => withoutAccents(text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-
-/** Las palabras que se dicen en el beat, listas para comparar con la voz. */
-const spokenTokens = (beat: Pick<Beat, 'role' | 'text' | 'cta'>): string[] =>
-  `${beat.text} ${beat.role === CLOSING ? beat.cta : ''}`.replace(/\[\[|\]\]/g, '').split(/\s+/).map(spokenToken).filter(Boolean);
-
-/**
- * Para cada palabra del guion, la palabra de la voz que la dice: la subsecuencia común más larga, que salta
- * muletillas, palabras cambiadas y omitidas; -1 si la voz no la dice.
- */
-function alignWords(script: string[], voice: string[]): number[] {
-  const common = Array.from({ length: script.length + 1 }, () => new Array<number>(voice.length + 1).fill(0));
-  for (let i = script.length - 1; i >= 0; i--) {
-    for (let j = voice.length - 1; j >= 0; j--) {
-      common[i][j] = script[i] === voice[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
-    }
-  }
-  const said = new Array<number>(script.length).fill(-1);
-  for (let i = 0, j = 0; i < script.length && j < voice.length; ) {
-    if (script[i] === voice[j]) said[i++] = j++;
-    else if (common[i + 1][j] >= common[i][j + 1]) i++;
-    else j++;
-  }
-  return said;
-}
-
-/**
- * Los beats del guion con los tiempos reales de la voz en off que los lee. El texto del guion se alinea con la
- * transcripción: cada beat empieza en la palabra de la voz que dice su primera palabra o, si la voz la cambió, en
- * la que ocupa su lugar antes de la primera que reconoce; el primero, al inicio. Un beat del que la voz no dice
- * ninguna palabra reconocible se ubica entre las palabras reconocidas que lo rodean, en proporción a las palabras
- * del guion. La voz define la duración: el último termina cuando ella, redondeado hacia arriba a la décima para no
- * cortarla. La voz trae al menos una palabra.
- */
-export function voicedBeats(beats: Beat[], voice: Transcript): Beat[] {
-  const end = Math.ceil(voice.duration * 10) / 10;
-  const { words } = voice;
-  const script = beats.map(spokenTokens);
-  const total = script.flat();
-  const anchors = alignWords(total, words.map((word) => spokenToken(word.text)))
-    .map((word, position) => ({ word, position }))
-    .filter(({ word }) => word >= 0);
-  let from = 0;
-  let previous = 0;
-  const starts = beats.map((_, index) => {
-    const to = from + script[index].length;
-    const before = anchors.findLast(({ position }) => position < from) ?? { word: -1, position: -1 };
-    const own = anchors.find(({ position }) => position >= from && position < to);
-    const after = anchors.find(({ position }) => position >= to) ?? { word: words.length, position: total.length };
-    const word = own
-      ? Math.max(before.word + 1, own.word - (own.position - from))
-      : before.word + 1 + Math.round(((from - before.position - 1) * (after.word - before.word - 1)) / Math.max(1, after.position - before.position - 1));
-    from = to;
-    if (index === 0) return 0;
-    previous = Math.max(previous, Math.min(end, tenths(words[Math.min(words.length - 1, word)].start)));
-    return previous;
-  });
-  return beats.map((beat, index) => ({ ...beat, seconds: tenths((starts[index + 1] ?? end) - starts[index]) }));
-}
-
 export const decimal = (value: number) => String(Math.round(value * 100) / 100).replace('.', ',');
-
-/**
- * El ritmo del guion como se le dice al agente: el servidor es dueño del tiempo y esta regla sale de los mismos
- * valores que `beatSeconds`, así una skill desactualizada del workspace no la contradice.
- */
-export function guionTimingBrief(rules: GuionRules): string {
-  const longest = tenths(rules.entrySeconds + rules.maxBeatWords / rules.wordsPerSecond);
-  const fewest = Math.max(1, Math.ceil(rules.seconds.min / Math.max(longest, rules.minBeatSeconds)));
-  const most = Math.max(fewest, Math.floor(rules.seconds.max / rules.minBeatSeconds));
-  return [
-    `Duración del motion. El servidor calcula los segundos de cada beat y esta regla manda sobre cualquier skill o base que diga otra cosa: ${decimal(rules.entrySeconds)} s de entrada más el texto a ${decimal(rules.wordsPerSecond)} palabras por segundo, mínimo ${decimal(rules.minBeatSeconds)} s; +${decimal(rules.extraSeconds)} s si el beat es un mecanismo o lleva personaje; el cierre cuenta también su \`cta\` y la palabra de CTA, y dura al menos ${decimal(rules.minClosingSeconds)} s.`,
-    `La suma va de ${decimal(rules.seconds.min)} a ${decimal(rules.seconds.max)} s. Un beat de ${rules.maxBeatWords} palabras dura ${decimal(longest)} s, así que caben unos ${fewest} a ${most} beats: cuenta antes de entregar. Si te pasas, quita beats opcionales, junta beats o recorta palabras (cada palabra son ${decimal(1 / rules.wordsPerSecond)} s).`,
-    guionWordsBrief(rules),
-  ].join(' ');
-}
-
-/** Las palabras del guion como se le dicen al agente, desde los mismos valores con que se validan. */
-function guionWordsBrief(rules: GuionRules): string {
-  const question = rules.hookMayAsk ? '' : ' y nunca es una pregunta retórica';
-  const orders = Object.entries(rules.variants).map(([variant, steps]) => `${variant}: ${orderLabel(steps)}`);
-  return `El gancho lleva máximo ${rules.maxHookWords} palabras${question}; los demás beats, máximo ${rules.maxBeatWords}. Variantes y orden de roles: ${orders.join('; ')}.`;
-}
-
-/**
- * Con una duración objetivo el guion se ajusta a ella y no al rango del formato: medio beat mínimo hacia cada
- * lado, lo que deja margen para que la suma de beats llegue.
- */
-export function withTargetSeconds(rules: GuionRules, target: number | null): GuionRules {
-  if (target === null) return rules;
-  const slack = rules.minBeatSeconds / 2;
-  return { ...rules, seconds: { min: tenths(target - slack), max: tenths(target + slack) } };
-}
-
-/** La duración del guion: la suma de sus beats. */
-const guionSeconds = (guion: Guion): number => tenths(guion.beats.reduce((sum, beat) => sum + beat.seconds, 0));
-
-/**
- * El guion que devolvió el agente, con las entradas mal formadas vacías y los segundos de cada beat
- * calculados aquí: el agente no los decide.
- */
-export function normalizeGuion(input: unknown, rules: GuionRules): Guion {
-  const raw = (input ?? {}) as Record<string, unknown>;
-  const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
-  const beats = (Array.isArray(raw.beats) ? raw.beats : []).map((entry): Beat => {
-    const beat = (entry ?? {}) as Record<string, unknown>;
-    const characters = (Array.isArray(beat.characters) ? beat.characters : []).map(text).filter(Boolean);
-    const shaped = { role: text(beat.role), text: text(beat.text), visual: text(beat.visual), characters, cta: text(beat.cta) };
-    return { ...shaped, seconds: beatSeconds(shaped, rules) };
-  });
-  return { variant: text(raw.variant), beats };
-}
-
-function followsOrder(roles: BeatRole[], steps: OrderStep[]): boolean {
-  let next = 0;
-  for (const step of steps) {
-    let count = 0;
-    while (next < roles.length && roles[next] === step.name && (count === 0 || step.repeat)) {
-      next += 1;
-      count += 1;
-    }
-    if (!count && !step.optional) return false;
-  }
-  return next === roles.length;
-}
-
-const orderLabel = (steps: OrderStep[]) =>
-  steps.map((step) => `${step.name}${step.optional ? ' (opcional)' : ''}${step.repeat ? ' (uno o más)' : ''}`).join(' → ');
 
 /**
  * El guion de la pieza como se lee en la revisión: los beats de un motion, uno por párrafo con
@@ -2028,286 +1628,8 @@ export function guionText(spec: Pick<Spec, 'script' | 'guion'>): string {
     .join('\n\n');
 }
 
-/** Las reglas del guion de un motion; vacío si sirve. */
-export function guionViolations(guion: Guion, rules: GuionRules): string[] {
-  const problems: string[] = [];
-  const order = Object.hasOwn(rules.variants, guion.variant) ? rules.variants[guion.variant] : undefined;
-  if (!order) problems.push(`La variante del guion es una de: ${Object.keys(rules.variants).join(', ')}.`);
-  const unknown = guion.beats.filter((beat) => !rules.roles.includes(beat.role));
-  if (unknown.length) problems.push(`Roles que no existen: ${unknown.map((beat) => `"${beat.role}"`).join(', ')}. Usa: ${rules.roles.join(', ')}.`);
-  const roles = guion.beats.map((beat) => beat.role);
-  if (roles.at(-1) !== CLOSING) problems.push(`El último beat del guion es siempre ${CLOSING}.`);
-  if (order && !followsOrder(roles, order)) {
-    problems.push(`El guion ${guion.variant} va en este orden: ${orderLabel(order)}. Llegó: ${roles.join(' → ') || 'nada'}.`);
-  }
-  guion.beats.forEach((beat, index) => {
-    const label = `El beat ${index + 1} (${beat.role})`;
-    const count = wordCount(beat.text);
-    if (!count) problems.push(`${label} necesita text.`);
-    if (beat.role === HOOK) {
-      if (count > rules.maxHookWords) problems.push(`${label} tiene ${count} palabras; el gancho admite máximo ${rules.maxHookWords}.`);
-      if (!rules.hookMayAsk && /[¿?]/.test(beat.text)) problems.push(`${label} es una pregunta; el gancho no es una pregunta retórica: afírmalo.`);
-    } else if (count > rules.maxBeatWords) {
-      problems.push(`${label} tiene ${count} palabras; cada beat admite máximo ${rules.maxBeatWords}.`);
-    }
-    if (beat.role === CLOSING && !beat.cta) problems.push(`${label} necesita cta: la llamada a la acción corta.`);
-  });
-  const seconds = guionSeconds(guion);
-  const { min, max } = rules.seconds;
-  if (seconds < min || seconds > max) {
-    const gap = seconds > max ? `Sobran ${tenths(seconds - max)} s.` : `Faltan ${tenths(min - seconds)} s.`;
-    const perBeat = guion.beats.map((beat, index) => `${index + 1} ${beat.role} ${beat.seconds} s`).join(' · ');
-    problems.push(`El guion dura ${seconds} s; tiene que durar entre ${decimal(min)} y ${decimal(max)} s. ${gap} Segundos por beat: ${perBeat}. Ajusta los beats.`);
-  }
-  return problems;
-}
-
-const MAX_COMPOSITION_BYTES = 200 * 1024;
-/** Los únicos hosts a los que un motion puede pedir algo: las fuentes de Google. */
-export const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
-/** Los espacios de nombres de SVG no piden nada a la red. */
-const XML_NAMESPACES = /^https?:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink|1999\/xhtml)$/;
-/** Lo que abre una conexión desde el código de la composición, con el motivo que se le da al animador. */
-const FORBIDDEN_CODE: [RegExp, string][] = [
-  [/\bfetch\s*\(/, 'fetch'],
-  [/\bXMLHttpRequest\b/, 'XMLHttpRequest'],
-  [/\bWebSocket\b/, 'WebSocket'],
-  [/\bEventSource\b/, 'EventSource'],
-  [/\bsendBeacon\b/, 'sendBeacon'],
-  [/\b(?:importScripts|(?:Shared)?Worker)\s*\(/, 'Worker e importScripts'],
-  [/\bimport\s*\(|\bimport\s*[{*"']|\bimport\s+\w+\s+from\b|@import\b/, 'import'],
-];
-
-/**
- * Las reglas de la composición que escribe el animador para el marco; vacío si sirve. Es HTML de un
- * agente: sin scripts externos, sin red (salvo las fuentes de Google) y de tamaño acotado.
- */
-export function compositionViolations(composition: unknown): string[] {
-  if (typeof composition !== 'string' || !composition.trim()) {
-    return ['La composición está vacía: escribe el HTML, SVG y GSAP del reel.'];
-  }
-  const problems: string[] = [];
-  const kilobytes = Math.ceil(Buffer.byteLength(composition) / 1024);
-  if (kilobytes * 1024 > MAX_COMPOSITION_BYTES) {
-    problems.push(`La composición pesa ${kilobytes} KB; el máximo es ${MAX_COMPOSITION_BYTES / 1024} KB. Simplifícala.`);
-  }
-  if (/<script\b[^>]*\bsrc\s*=/i.test(composition)) {
-    problems.push('La composición usa <script src>: solo se admite código en línea dentro de <script>. El marco ya trae GSAP.');
-  }
-  const hosts = new Set<string>();
-  for (const [url] of composition.matchAll(/(?:https?:)?\/\/[^\s"'<>()\\]+/gi)) {
-    const host = url.replace(/^(?:https?:)?\/\//i, '').split(/[/?#:]/)[0].toLowerCase();
-    if (!FONT_HOSTS.has(host) && !XML_NAMESPACES.test(url)) hosts.add(host || url);
-  }
-  if (hosts.size) {
-    problems.push(`La composición usa una URL externa (${[...hosts].join(', ')}): solo se admiten las fuentes de Google; dibuja todo en SVG o CSS.`);
-  }
-  for (const [pattern, name] of FORBIDDEN_CODE) {
-    if (pattern.test(composition)) problems.push(`La composición usa ${name}: no puede abrir conexiones ni cargar código; todo va en línea.`);
-  }
-  return problems;
-}
-
-const MIN_CUT_SECONDS = 3;
-const round = (value: number) => Math.round(value * 100) / 100;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-export function normalizePlan(input: Partial<EditPlan>, transcript: Transcript): EditPlan {
-  const last = transcript.words.length - 1;
-  const index = (value: unknown) => Math.min(last, Math.max(0, Math.round(Number(value) || 0)));
-  let start = Math.max(0, Number(input.trim?.start) || 0);
-  let end = Math.min(transcript.duration, Number(input.trim?.end) || transcript.duration);
-  if (end - start < MIN_CUT_SECONDS) {
-    start = 0;
-    end = transcript.duration;
-  }
-  return {
-    trim: { start: round(start), end: round(end) },
-    fixes: (Array.isArray(input.fixes) ? input.fixes : [])
-      .map((fix) => ({ from: index(fix.from), to: index(fix.to), text: String(fix.text ?? '').trim() }))
-      .filter((fix) => fix.to >= fix.from),
-    // Los gráficos quedan como los escribió el productor: la biblioteca de componentes los valida.
-    graphics: (Array.isArray(input.graphics) ? input.graphics : []).filter(isRecord) as Graphic[],
-    // Los acercamientos también: los valida la skill de cámara.
-    ...(Array.isArray(input.camera) ? { camera: input.camera.filter(isRecord) as CameraMove[] } : {}),
-  };
-}
-
-/** Los textos de un gráfico, también los de sus listas: lo que se lee en pantalla. */
-export function graphicTexts(graphic: Record<string, unknown>): string[] {
-  return Object.entries(graphic).flatMap(([key, value]) => {
-    if (key === 'text' && typeof value === 'string') return [value];
-    return Array.isArray(value) ? value.filter(isRecord).flatMap(graphicTexts) : [];
-  });
-}
-
-/** Las reglas del plan de un reel grabado que no dependen de la biblioteca de componentes, sin su copy. */
-export function planViolations(plan: EditPlan, rules: DesignRules): string[] {
-  return visualEmojiViolations(plan.graphics.flatMap(graphicTexts).join(' '), rules);
-}
-
-/** Las palabras del video con las correcciones aplicadas, cada una con el índice de la palabra original. */
-function fixedWords(transcript: Transcript, plan: EditPlan): (Word & { origin: number })[] {
-  const fixed = new Map<number, EditPlan['fixes'][number]>();
-  for (const fix of plan.fixes) fixed.set(fix.from, fix);
-  const all: (Word & { origin: number })[] = [];
-  for (let index = 0; index < transcript.words.length; index += 1) {
-    const fix = fixed.get(index);
-    if (!fix) {
-      all.push({ ...transcript.words[index], origin: index });
-      continue;
-    }
-    const replaced = transcript.words.slice(fix.from, fix.to + 1);
-    const tokens = fix.text.split(/\s+/).filter(Boolean);
-    // La corrección cambia solo el texto: con la misma cantidad de palabras cada una conserva su tiempo de Whisper.
-    if (tokens.length === replaced.length) {
-      tokens.forEach((text, position) => all.push({ text, start: replaced[position].start, end: replaced[position].end, origin: fix.from }));
-    } else {
-      // Con otra cantidad, las nuevas se reparten dentro del tramo original según su largo, sin huecos ni solapes.
-      const from = replaced[0].start;
-      const span = replaced[replaced.length - 1].end - from;
-      const total = tokens.reduce((sum, text) => sum + text.length, 0);
-      let spent = 0;
-      for (const text of tokens) {
-        const start = from + (span * spent) / total;
-        spent += text.length;
-        all.push({ text, start: round(start), end: round(from + (span * spent) / total), origin: fix.from });
-      }
-    }
-    index = fix.to;
-  }
-  return all;
-}
-
-/**
- * El segundo del video editado (desde el corte) en que empieza (`start`) o termina (`end`) la palabra `index`
- * de la transcripción, con las correcciones aplicadas. Puede quedar fuera del corte: negativo o más allá del final.
- */
-export function wordClock(transcript: Transcript, plan: EditPlan): (index: number, edge?: 'start' | 'end') => number {
-  const all = fixedWords(transcript, plan);
-  return (index, edge = 'start') => {
-    const word =
-      edge === 'start'
-        ? (all.find((entry) => entry.origin >= index) ?? all[all.length - 1])
-        : ([...all].reverse().find((entry) => entry.origin <= index) ?? all[0]);
-    return round((word?.[edge] ?? plan.trim.start) - plan.trim.start);
-  };
-}
-
-/**
- * Las reglas de líneas de los subtítulos del sistema de video del perfil: cada bloque es una sola línea de hasta
- * `words` palabras o `chars` caracteres y nunca más de `maxChars`; corta en la puntuación y en las pausas de más de
- * `pause` s; no termina en un conector (`connectors`) mientras tenga menos de `connectorChars` caracteres; el
- * cambio es directo si el siguiente empieza en menos de `directSwitch` s. `style` es cómo los dibuja la plantilla
- * (karaoke o editorial); no cambia los bloques, que salen de los parámetros de la opción elegida.
- */
-export type CaptionRules = {
-  style: CaptionStyle;
-  words: number;
-  chars: number;
-  maxChars: number;
-  pause: number;
-  connectorChars: number;
-  directSwitch: number;
-  connectors: string[];
-};
-
-export function captionRules(values: Values, style: CaptionStyle = 'karaoke'): CaptionRules {
-  return {
-    style,
-    words: values.number('subtitulos.palabras'),
-    chars: values.number('subtitulos.caracteres'),
-    maxChars: values.number('subtitulos.caracteres_maximos'),
-    pause: values.number('subtitulos.pausa_segundos'),
-    connectorChars: values.number('subtitulos.conector_hasta_caracteres'),
-    directSwitch: values.number('subtitulos.cambio_directo_segundos'),
-    connectors: values.list('subtitulos.conectores').map((word) => word.toLowerCase()),
-  };
-}
-
-/** Los bloques de una línea de los subtítulos, según las reglas de líneas. */
-function captionBlocks(words: Word[], rules: CaptionRules): Edit['captions'] {
-  const connectors = new Set(rules.connectors);
-  const captions: Edit['captions'] = [];
-  let group: number[] = [];
-  const text = (indexes: number[]) => indexes.map((index) => words[index].text).join(' ');
-  words.forEach((word, index) => {
-    group.push(index);
-    const next = words[index + 1];
-    const current = text(group);
-    const longer = next ? current.length + 1 + next.text.length : Infinity;
-    const pause = next ? next.start - word.end : Infinity;
-    const full = group.length >= rules.words || longer > rules.chars;
-    const hanging = connectors.has(word.text.toLowerCase()) && current.length < rules.connectorChars;
-    if (/[.,!?;:…]$/.test(word.text) || pause > rules.pause || longer > rules.maxChars || (full && !hanging)) {
-      captions.push({ start: words[group[0]].start, end: word.end, words: group });
-      group = [];
-    }
-  });
-  captions.forEach((caption, index) => {
-    const next = captions[index + 1];
-    if (next && next.start - caption.end < rules.directSwitch) caption.end = next.start;
-  });
-  return captions;
-}
-
-/** El corte del video con sus palabras y, si la pieza lleva subtítulos (`rules`), sus bloques; sin ellos, ninguno. */
-export function buildEdit(transcript: Transcript, plan: EditPlan, rules: CaptionRules | null): { duration: number; edit: Edit } {
-  const all = fixedWords(transcript, plan);
-  const { start, end } = plan.trim;
-  const duration = round(end - start);
-  // Una palabra en el borde del corte se queda si su mitad está dentro; su tiempo no pasa de los bordes.
-  const words = all
-    .filter((word) => (word.start + word.end) / 2 >= start && (word.start + word.end) / 2 <= end)
-    .map((word) => ({
-      text: word.text,
-      start: round(Math.max(0, word.start - start)),
-      end: round(Math.min(duration, word.end - start)),
-    }));
-  return { duration, edit: rules ? { words, captions: captionBlocks(words, rules), style: rules.style } : { words, captions: [] } };
-}
-
-/**
- * Un gráfico del reel grabado que se ubica según el video (\`grafico-N\`, el gráfico N del plan, desde 1). \`from\`
- * y \`to\`, su tiempo en pantalla en segundos del video subido (antes del corte); \`min\`, el rectángulo mínimo
- * que su tipo declara en la biblioteca de componentes.
- */
-export type Placeable = { element: string; kind: string; text: string; from: number; to: number; min: { w: number; h: number } };
-
-/** El nombre con que el paso de ubicación y las anotaciones nombran el gráfico N del plan (desde 1). */
-export const graphicElement = (index: number) => `grafico-${index + 1}`;
-
-/**
- * Los gráficos del plan que se ubican, en orden de aparición: los de los tipos que declaran un rectángulo
- * mínimo (\`boxes\`, por tipo) y que quedan dentro del corte.
- */
-export function placeables(transcript: Transcript, plan: EditPlan, boxes: (graphic: Graphic) => { w: number; h: number } | undefined): Placeable[] {
-  const { start, end } = plan.trim;
-  const clock = wordClock(transcript, plan);
-  return plan.graphics
-    .flatMap((graphic, index): Placeable[] => {
-      const min = boxes(graphic);
-      if (!min) return [];
-      const from = round(start + Math.max(0, clock(Number(graphic.from) || 0)));
-      const to = round(Math.min(end, start + clock(Number(graphic.to) || 0, 'end')));
-      if (to <= from) return [];
-      const text = graphicTexts(graphic).join(' · ') || String(graphic.icon ?? graphic.src ?? graphic.kind);
-      return [{ element: graphicElement(index), kind: graphic.kind, text, from, to, min }];
-    })
-    .sort((a, b) => a.from - b.from);
-}
-
-/**
- * Un instante del video (`at`, en segundos) que se mira para ubicar el texto `element`; con `framing`, como queda
- * con el acercamiento de la cámara en ese instante.
- */
-export type FrameInstant = { element: string; at: number; framing?: Framing };
-
-/** Los 3 instantes que se miran de cada texto: inicio, mitad y final de su tiempo en pantalla. */
-export function placementInstants(elements: Placeable[]): FrameInstant[] {
-  return elements.flatMap(({ element, from, to }) => [from, round((from + to) / 2), to].map((at) => ({ element, at })));
-}
+/** Un instante del video (`at`, en segundos) que se mira para `element`. */
+export type FrameInstant = { element: string; at: number };
 
 /** El lienzo del reel, en px. */
 export const CANVAS = { width: 1080, height: 1920 };
@@ -2351,33 +1673,10 @@ export function screenZone(values: Values): VideoZone {
 }
 
 /**
- * La zona de una pieza con lo que tiene activo: la franja de `subtitulos.franja` si lleva subtítulos y, si lleva
- * gráficos, su rebote, su flote y el centro del CTA (`ubicacion.cta_y`, si la skill lo fija).
- */
-export function videoZone(values: Values, on: { subtitulos: boolean; graficos: boolean }): VideoZone {
-  const zone = screenZone(values);
-  if (on.subtitulos) {
-    const band = values.range('subtitulos.franja');
-    zone.captions = { top: band.min, bottom: band.max };
-  }
-  if (!on.graficos) return zone;
-  return {
-    ...zone,
-    ctaY: (!values.has('graficos.cta.centrado') || values.flag('graficos.cta.centrado')) && values.has('ubicacion.cta_y') ? values.number('ubicacion.cta_y') : null,
-    bounce: values.number('ubicacion.rebote'),
-    float: values.number('ubicacion.flote'),
-  };
-}
-
-export type PlacedBox = Box & { element: string };
-
-/**
  * Una cara detectada en un frame, en px del lienzo: su caja y sus 6 puntos en el orden de BlazeFace
  * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
  */
 export type Face = { box: Box; points: { x: number; y: number }[] };
-/** Las caras de un frame del texto `element`, tomado en el segundo `at` del video. */
-export type FacesAt = FrameInstant & { faces: Face[] };
 /** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
 const GUARDED_POINTS: [number[], string][] = [
   [[0, 1], 'ojos'],
@@ -2395,64 +1694,6 @@ function coveredParts(box: Box, face: Face): string[] {
 /** Las partes en una frase: «a, b y c». */
 export function enumerated(parts: string[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
-}
-
-/** Los rectángulos de la respuesta, en enteros, por elemento; lo que no es un rectángulo se descarta. */
-export function placedBoxes(input: unknown): Map<string, Box> {
-  const boxes = new Map<string, Box>();
-  for (const entry of Array.isArray(input) ? (input as Partial<PlacedBox>[]) : []) {
-    const [x, y, w, h] = [entry?.x, entry?.y, entry?.w, entry?.h].map(Number);
-    if (typeof entry?.element !== 'string' || ![x, y, w, h].every(Number.isFinite)) continue;
-    boxes.set(entry.element, { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) });
-  }
-  return boxes;
-}
-
-/** La caja máxima durante el rebote centrado y el flote vertical. */
-export function motionBox(box: Box, { bounce, float }: VideoZone): Box {
-  const w = box.w * bounce;
-  const h = box.h * bounce + 2 * float;
-  return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
-}
-
-/** Valida el área animada contra el perfil y toda la cara en cada fotograma. */
-export function boxViolations(elements: Placeable[], boxes: Map<string, Box>, zone: VideoZone, frames: FacesAt[] = []): string[] {
-  const { safe, captions } = zone;
-  const problems: string[] = [];
-  for (const { element, min, kind } of elements) {
-    const box = boxes.get(element);
-    if (!box) {
-      problems.push(`Falta el rectángulo de \`${element}\`.`);
-      continue;
-    }
-    const area = motionBox(box, zone);
-    const { x, y, w, h } = area;
-    if (x + w > zone.buttons.left && y + h > zone.buttons.top) {
-      problems.push(`El rectángulo de \`${element}\` toca la columna de botones (x ≥ ${zone.buttons.left}, y ≥ ${zone.buttons.top}).`);
-    }
-    if (kind === 'cta' && zone.ctaY !== null && (box.x + box.w / 2 !== CANVAS.width / 2 || box.y + box.h / 2 !== zone.ctaY)) {
-      problems.push(`El CTA de \`${element}\` debe estar centrado en (${CANVAS.width / 2}, ${zone.ctaY}).`);
-    }
-    if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
-      problems.push(`El rectángulo de \`${element}\` sale de la zona segura: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
-    }
-    if (captions && y < captions.bottom && y + h > captions.top) {
-      problems.push(`El rectángulo de \`${element}\` toca la franja de subtítulos (y ${captions.top}–${captions.bottom}).`);
-    }
-    if (box.w < min.w || box.h < min.h) {
-      problems.push(`El rectángulo de \`${element}\` mide ${box.w}×${box.h}: el mínimo es ${min.w}×${min.h}.`);
-    }
-    for (const frame of frames.filter((entry) => entry.element === element)) {
-      for (const face of frame.faces) {
-        const parts = coveredParts(area, face);
-        const rect = face.box;
-        if (parts.length || (x < rect.x + rect.w && x + w > rect.x && y < rect.y + rect.h && y + h > rect.y)) {
-          problems.push(`El rectángulo de \`${element}\` tapa ${parts.length ? enumerated(parts) + ' de ' : ''}una cara en el frame de ${frame.at.toFixed(2)} s.`);
-        }
-      }
-    }
-  }
-  return problems;
 }
 
 /**
@@ -2487,36 +1728,6 @@ export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: S
     if (parts.length) problems.push(`El rectángulo del texto tapa ${enumerated(parts)} de una cara de la foto.`);
   }
   return problems;
-}
-
-/** El plan con el rectángulo de cada gráfico ubicado; sin `boxes`, sin rectángulos (cada gráfico en su x/y). */
-export function withBoxes(plan: EditPlan, boxes: Map<string, Box> = new Map()): EditPlan {
-  return {
-    ...plan,
-    graphics: plan.graphics.map(({ box: _box, ...graphic }, index) => {
-      const box = boxes.get(graphicElement(index));
-      return (box ? { ...graphic, box } : graphic) as Graphic;
-    }),
-  };
-}
-
-/** Los rectángulos que ya lleva el plan, por elemento (`grafico-N`): lo inverso de `withBoxes`. */
-export function planBoxes(plan: EditPlan): Map<string, Box> {
-  const boxes = new Map<string, Box>();
-  plan.graphics.forEach((graphic, index) => {
-    if (graphic.box) boxes.set(graphicElement(index), graphic.box);
-  });
-  return boxes;
-}
-
-/** Si dos juegos de rectángulos ubican igual cada elemento. */
-export function sameBoxes(a: Map<string, Box>, b: Map<string, Box>): boolean {
-  if (a.size !== b.size) return false;
-  for (const [element, box] of a) {
-    const other = b.get(element);
-    if (!other || other.x !== box.x || other.y !== box.y || other.w !== box.w || other.h !== box.h) return false;
-  }
-  return true;
 }
 
 export function isVideo(asset: string): boolean {
@@ -2574,7 +1785,6 @@ function isAnnotationTarget(value: unknown): value is AnnotationTarget {
     value === 'general' ||
     value === 'copy' ||
     value === 'guion' ||
-    value === 'musica' ||
     (typeof value === 'string' && CHANNEL_ID.test(value)) ||
     (Number.isInteger(value) && (value as number) >= 1)
   );
@@ -2597,25 +1807,17 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   return annotations;
 }
 
-/**
- * Qué cuenta un número de anotación: el beat del guion de un motion, el gráfico del plan de un reel
- * grabado o la lámina de las demás piezas.
- */
-export type AnnotationUnit = 'Escena' | 'Beat' | 'Gráfico' | 'Lámina';
+/** Qué cuenta un número de anotación: el beat del guion de un video de antes o la lámina de las demás piezas. */
+export type AnnotationUnit = 'Escena' | 'Beat' | 'Lámina';
 
-export const annotationUnit = (item: { spec: Pick<Spec, 'guion' | 'edit'> | null }): AnnotationUnit =>
-  item.spec?.guion ? 'Beat' : item.spec?.edit ? 'Gráfico' : 'Lámina';
+export const annotationUnit = (item: { spec: Pick<Spec, 'guion'> | null }): AnnotationUnit => (item.spec?.guion ? 'Beat' : 'Lámina');
 
-/** Cuántas partes anotables por número tiene la pieza: beats, gráficos o láminas. */
-export function annotatableParts(item: { spec: Pick<Spec, 'guion' | 'edit' | 'slides'> | null }): number {
-  const unit = annotationUnit(item);
-  if (unit === 'Beat') return item.spec?.guion?.beats.length ?? 0;
-  if (unit === 'Gráfico') return item.spec?.edit?.graphics?.length ?? 0;
-  return item.spec?.slides.length ?? 0;
+/** Cuántas partes anotables por número tiene la pieza: beats o láminas. */
+export function annotatableParts(item: { spec: Pick<Spec, 'guion' | 'slides'> | null }): number {
+  return item.spec?.guion?.beats.length ?? item.spec?.slides.length ?? 0;
 }
 
 export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit = 'Lámina'): string {
-  if (target === 'musica') return 'Música';
   if (typeof target === 'number') return `${unit} ${target}`;
   if (target === 'general' || target === 'copy' || target === 'guion') return { general: 'General', copy: 'Copy', guion: 'Guion' }[target];
   return `Copy de ${target}`;
@@ -2632,25 +1834,6 @@ export function instant(seconds: number): string {
   const minutes = Math.floor(tenths / 600);
   const rest = (tenths % 600) / 10;
   return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
-}
-
-/** Si alguna anotación pide cambiar el texto o la estructura de un motion: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */
-export const asksText = (annotations: Annotation[]): boolean => annotations.some((annotation) => annotation.target !== 'general');
-
-/**
- * Los beats (desde 1) que cambiaron de una versión a otra sin que una anotación los pidiera. Una
- * anotación general o del guion vale para todo el guion: con ella ningún cambio sobra. Los segundos
- * los calcula el servidor, así que no cuentan.
- */
-export function unrequestedBeatChanges(before: Beat[], after: Beat[], annotations: Annotation[]): number[] {
-  if (annotations.some((annotation) => annotation.target === 'general' || annotation.target === 'guion')) return [];
-  const targets = new Set(annotations.map((annotation) => annotation.target));
-  const text = (beat?: Beat) => (beat ? JSON.stringify([beat.role, beat.text, beat.visual, beat.characters, beat.cta]) : '');
-  const changed: number[] = [];
-  for (let index = 0; index < Math.max(before.length, after.length); index++) {
-    if (!targets.has(index + 1) && text(before[index]) !== text(after[index])) changed.push(index + 1);
-  }
-  return changed;
 }
 
 /**
@@ -2692,9 +1875,10 @@ export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: str
   return { ...current, slides };
 }
 
-// El catálogo de skills por función (ADR 0004): lo que comparten el servidor y la web.
+// Las preferencias del catálogo de skills de video, retirado por el ADR 0005: las que guardó cada perfil siguen en la
+// base y la actualización 151 las traslada a su DESIGN.md.
 
-/** Las funciones por las que se elige una skill de video. */
+/** Las funciones sobre las que un perfil podía decidir. */
 export const SKILL_CATEGORIES = {
   subtitulos: 'Subtítulos',
   composicion: 'Composición',
@@ -2707,121 +1891,17 @@ export const SKILL_CATEGORIES = {
 } as const;
 export type SkillCategory = keyof typeof SKILL_CATEGORIES;
 
-/**
- * Lo que el motor sabe hacer al renderizar, aportado por un adaptador: en qué formatos y con qué parámetros. Los
- * parámetros son claves del bloque de valores (ADR 0001) con su tipo, las mismas del sistema de video.
- */
-export type CapabilityAdapter = {
-  id: string;
-  description: string;
-  formats: readonly Format[];
-  parameters: Record<string, ValueType>;
-  /** Lo que la pieza tiene que traer para que el adaptador funcione: toda opción que lo usa lo pide. */
-  resources?: readonly SkillResource[];
-};
-
-/**
- * Los recursos que una entrada del catálogo puede pedir en `recursos`, con lo que falta si la pieza no los tiene: el
- * motor los comprueba en el perfil y en la biblioteca de sonidos antes de aprobar.
- */
-export const SKILL_RESOURCES = {
-  logo: 'el logo del perfil en su biblioteca de componentes',
-  voz: 'una voz con tiempos por palabra (la del video grabado o la voz en off del motion)',
-  musica: 'un tema en la biblioteca de sonidos',
-  efectos: 'efectos en la biblioteca de sonidos',
-} as const;
-export type SkillResource = keyof typeof SKILL_RESOURCES;
-
-/** Una entrada leída. Lo que falta queda vacío y su motivo va en `reasons` de la opción. */
-export type CatalogEntry = {
-  id: string;
-  version: string;
-  category: string;
-  description: string;
-  formats: string[];
-  /** Las capacidades de render que necesita: sin ellas las instrucciones no tienen efecto. */
-  capabilities: string[];
-  resources: string[];
-  /** Las opciones de marca requieren una elección explícita. */
-  manual?: boolean;
-  /** `clave → valor` del bloque de valores, sin el prefijo `parametros.`; los tipa el adaptador que los lee. */
-  parameters: Record<string, string>;
-  origin: string;
-  license: string;
-  /** El archivo del ejemplo local, junto al SKILL.md. */
-  example: string;
-  /** Las instrucciones creativas: el texto del SKILL.md después del bloque. */
-  instructions: string;
-  path: string;
-};
-
-/** Una entrada con lo que el motor puede hacer con ella: dónde se ofrece y por qué no en el resto. */
-export type CatalogOption = CatalogEntry & { executable: Format[]; reasons: string[] };
-
-/** Lo que devuelve GET /api/catalogo: las funciones, las capacidades del motor y cada entrada con lo que se ofrece. */
-export type SkillCatalogView = {
-  categories: { id: string; label: string }[];
-  capabilities: Omit<CapabilityAdapter, 'parameters'>[];
-  options: CatalogOption[];
-};
-
-// La selección de skills de cada pieza de video (ADR 0004): preferencias por nivel y lo que queda por función.
-
-/** Los formatos con preferencias de skills propias: el reel, el motion y la story (de video), cada uno por su lado. */
 export const SKILL_FORMATS = ['reel', 'motion', 'story'] as const;
 export type SkillFormat = (typeof SKILL_FORMATS)[number];
 
-/**
- * El formato con que la pieza elige sus skills, o null si no es de video. La story de video elige como story
- * aunque se produzca como reel: cambiar una preferencia del reel no la toca.
- */
-export const skillFormat = (item: MaterialOf): SkillFormat | null =>
-  durationKey(item) ? (item.format as SkillFormat) : null;
-
-/**
- * Cómo se decide una función: `automatico` deja elegir al productor entre las opciones ejecutables según la
- * idea, `fijo:<id>` usa esa opción del catálogo y `desactivado` omite la función.
- */
+/** `automatico` la dejaba al productor, `fijo:<id>` usaba esa opción del catálogo y `desactivado` la omitía. */
 export type SkillMode = 'automatico' | 'desactivado' | `fijo:${string}`;
-export const isSkillMode = (value: unknown): value is SkillMode =>
-  value === 'automatico' || value === 'desactivado' || (typeof value === 'string' && /^fijo:[a-z0-9][a-z0-9-]*$/.test(value));
-
-/** Lo que dice un nivel de cada función. Una función que no nombra hereda del nivel siguiente. */
 export type SkillPreferences = Partial<Record<SkillCategory, SkillMode>>;
 
-/** Las preferencias de un perfil: por formato de video y, para cada red, por formato. */
+/** Las de un perfil: por formato de video y, para cada red, por formato. */
 export type ProfileSkillPreferences = {
   formats: Partial<Record<SkillFormat, SkillPreferences>>;
   networks: Partial<Record<Network, Partial<Record<SkillFormat, SkillPreferences>>>>;
-};
-
-/** Quién decidió la función, de mayor a menor prioridad: la pieza, sus redes, el perfil dueño o el productor. */
-export type SkillSource = 'pieza' | 'red' | 'perfil' | 'productor';
-
-/** La opción que el productor eligió en la preproducción para una función, según la idea, y por qué. */
-export type SkillProposal = { option: string; reason: string };
-
-/**
- * Lo que queda de una función en la pieza: su modo, de dónde sale, la opción con su versión, sus parámetros y sus
- * instrucciones, y el motivo. Se guarda en el plan al aprobar y no cambia aunque cambie el catálogo.
- */
-export type SkillChoice = {
-  category: SkillCategory;
-  mode: SkillMode;
-  source: SkillSource;
-  /** La opción del catálogo; null si la función queda fuera. */
-  option: string | null;
-  version: string;
-  /**
-   * Las capacidades de render de la opción al aprobar: el adaptador que la dibuja. Las selecciones anteriores a los
-   * estilos de subtítulos no lo guardan; su único adaptador de subtítulos era el karaoke.
-   */
-  capabilities?: string[];
-  parameters: Record<string, string>;
-  instructions: string;
-  reason: string;
-  /** Por qué la pieza no se aprueba así: una opción fija que el motor no ejecuta o redes que piden distinto. */
-  problem: string | null;
 };
 
 /** Dónde va cada lámina de la pieza: `{{position}}` de `buildSlideHtml`. */
@@ -2832,61 +1912,3 @@ export function slidePosition(index: number, total: number): SlidePosition {
   if (total === 1) return 'single';
   return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
 }
-
-export const TURN_STATUSES = ['running', 'proposed', 'answered', 'applied', 'discarded', 'failed', 'cancelled'] as const;
-export type TurnStatus = (typeof TURN_STATUSES)[number];
-
-/** Conversación de edición de una skill. */
-export type TemplateChat = { id: string; title: string; created_at: string; updated_at: string };
-
-// ---- Sección Skills (ADR 0004) ----
-
-/**
- * El borrador de una skill del catálogo: el SKILL.md completo que la persona edita, sola o con Claude, antes de
- * activarlo. Vive en la base, fuera del catálogo: ningún agente lo lee. `revision` sube con cada cambio;
- * `restored_from`, la versión activa de la que salió si se restauró.
- */
-export type SkillDraft = { skill: string; text: string; revision: number; restored_from: number | null; updated_at: string };
-
-/**
- * Un turno del chat de una skill: el pedido, el video de referencia que analiza (un archivo de sus referencias) y
- * la propuesta de Claude, que es el SKILL.md completo para el borrador en `revision`. Claude nunca escribe el
- * borrador: la persona aplica la propuesta. Una conversación es de una skill y no ve otras conversaciones.
- */
-export type SkillTurn = {
-  id: number;
-  chat_id: string;
-  request: string;
-  reference: string | null;
-  revision: number;
-  status: TurnStatus;
-  reply: string;
-  proposal: string | null;
-  error: string | null;
-  progress: string;
-  cost_usd: number;
-  created_at: string;
-  finished_at: string | null;
-};
-export type SkillConversation = { chat: TemplateChat; turns: SkillTurn[] };
-
-/**
- * A qué alcanza cambiar una skill, sin llamar a Claude: las preferencias de perfil que la fijan, las piezas sin
- * aprobar que la usarían y las aprobadas, que conservan la versión con la que se aprobaron.
- */
-export type SkillImpact = { preferences: string[]; pending: string[]; approved: string[] };
-
-/**
- * Lo que muestra la sección Skills de una skill: la versión activa en el catálogo, el borrador leído por el mismo
- * catálogo (formatos que se ofrecerían y motivos, entre ellos las capacidades que el motor no tiene), el historial
- * del SKILL.md activo, los videos de referencia y el impacto de cambiarla.
- */
-export type SkillState = {
-  skill: string;
-  active: CatalogOption | null;
-  draft: SkillDraft | null;
-  preview: CatalogOption | null;
-  versions: FileVersion[];
-  references: string[];
-  impact: SkillImpact;
-};

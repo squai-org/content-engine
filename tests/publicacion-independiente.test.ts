@@ -71,9 +71,9 @@ const byChannel = (publications: Publication[]) =>
 
 test('un MP4 antiguo sin fuente se publica tal cual; el rechazo de una red queda en su destino y el reintento no duplica', async () => {
   const env = await approvedVideo();
-  const { ctx, instagram, linkedin, item, compositions, rendered } = env;
+  const { ctx, instagram, linkedin, item, folderRenders, rendered } = env;
   const file = onlyTheMp4(env);
-  const produced = [compositions.length, rendered.length];
+  const produced = [folderRenders.length, rendered.length];
   linkedin.failures.ana = 'LinkedIn: el video dura más de lo que admite la red.';
 
   await lifecycle.publishDue(ctx);
@@ -100,7 +100,7 @@ test('un MP4 antiguo sin fuente se publica tal cual; el rechazo de una red queda
   assert.equal(instagram.published.length, 2, 'los destinos publicados no se repiten');
   assert.deepEqual(linkedin.published.map((request) => request.files), [[file]]);
   assert.equal(ctx.store.getItem(item.id)?.status, 'publicada');
-  assert.deepEqual([compositions.length, rendered.length], produced, 'no se vuelve a renderizar');
+  assert.deepEqual([folderRenders.length, rendered.length], produced, 'no se vuelve a renderizar');
 });
 
 test('crear, renderizar y aprobar no exige las restricciones de las redes: cualquier MP4 o MOV llega a la API del destino', async () => {

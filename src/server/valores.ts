@@ -15,6 +15,14 @@ export function valueBlock(text: string): string | null {
   return BLOCK.exec(text)?.[1] ?? null;
 }
 
+/** Las entradas `clave: valor` del bloque de valores tal como están escritas, sin validar su tipo. */
+export function blockEntries(text: string): [key: string, value: string][] {
+  return (valueBlock(text) ?? '').split(/\r?\n/).flatMap((line) => {
+    const entry = ENTRY.exec(line.trim());
+    return entry ? [[entry[1], entry[2].trim()] as [string, string]] : [];
+  });
+}
+
 /** El documento sin su bloque de valores: lo que se explica en prosa. */
 export function withoutValueBlock(text: string): string {
   return text.replace(BLOCK, '');
@@ -76,6 +84,7 @@ function parse(schema: ValueSchema, text: string): { values: Map<string, unknown
       continue;
     }
     const [, key, raw] = entry;
+    if (schema.retired?.test(key)) continue;
     const type = typeOf(schema, key);
     if (!type) problems.push(`${key} no es un valor de ${schema.document}.`);
     else if (values.has(key)) problems.push(`${key} está repetido.`);
@@ -149,29 +158,3 @@ export function addValues(text: string, lines: string): string {
   return `---\n${[block.replace(/\r\n/g, '\n').replace(/\n+$/, ''), ...missing].filter(Boolean).join('\n')}\n---\n${rest}`;
 }
 
-/**
- * Los valores de `base` con `parameters` encima: los parámetros de una skill elegida mandan sobre el documento del
- * perfil, y lo que la skill no declara sigue saliendo del documento. `origin` nombra la skill si un parámetro no se lee.
- */
-export function withParameters(schema: ValueSchema, base: Values, parameters: Record<string, string>, origin: string): Values {
-  const own = new Map<string, unknown>();
-  for (const [key, raw] of Object.entries(parameters)) {
-    const type = typeOf(schema, key);
-    const parsed = type ? parseValue(type, raw.trim()) : { problem: `no es un valor de ${schema.document}` };
-    if ('problem' in parsed) throw new Error(`El parámetro ${key} de ${origin} ${parsed.problem}; dice «${raw}».`);
-    own.set(key, parsed.value);
-  }
-  const problems = parameterLimits(schema, own);
-  if (problems.length) throw new Error(origin + ': ' + problems.join(' '));
-  const get = <T>(read: (key: string) => T) => (key: string): T => (own.has(key) ? (own.get(key) as T) : read(key));
-  return {
-    has: (key) => own.has(key) || base.has(key),
-    names: (prefix) => [...new Set([...[...own.keys()].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)), ...base.names(prefix)])],
-    number: get(base.number),
-    flag: get(base.flag),
-    list: get(base.list),
-    range: get(base.range),
-    order: get(base.order),
-    missing: base.missing,
-  };
-}

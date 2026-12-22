@@ -12,25 +12,21 @@ const asked = schema.properties ?? {};
 // Un encargo largo llega por stdin en vez de ir tras -p, como lo manda el servidor en Windows.
 const after = args[args.indexOf('-p') + 1] ?? '';
 const prompt = after && !after.startsWith('--') ? after : readFileSync(0, 'utf8');
-// Un guion por beats, la preproducción de video con propuesta de composición, el plan sobre una grabación, la revisión de sus
-// fotogramas y la marca del perfil tienen su propia respuesta guardada.
-const file = new URL(`./respuestas/${agent}${asked.propuesta ? '-propuesta' : asked.guion ? '-guion' : asked.graphics ? '-edicion' : asked.boxes ? '-ubicacion' : asked.revision ? '-composicion' : asked.brand ? '-marca' : ''}.json`, import.meta.url);
-/** La elección de skills de la preproducción: la primera opción de cada función, con un motivo. */
-const skillsChoice = (properties) => ({
-  skills: Object.fromEntries(Object.entries(properties).map(([category, field]) => [
-    category,
-    { option: field.properties.option.enum[0], reason: `claude falso: ${field.properties.option.enum[0]} sirve a la idea.` },
-  ])),
-});
+// La preproducción de un video, su composición y la marca del perfil tienen su propia respuesta guardada.
+const file = new URL(`./respuestas/${agent}${asked.propuesta ? '-propuesta' : asked.revision && !asked.aprobado ? '-composicion' : asked.brand ? '-marca' : ''}.json`, import.meta.url);
+/** El audio de un video: la primera música de Sonidos que lista el encargo, y el MP4 que se escucha, aprobado. */
+const audio = asked.imports
+  ? { local: [/^- (\S+) · música · /m.exec(prompt)?.[1]].filter(Boolean), imports: [], notas: 'claude falso: la primera de Sonidos.' }
+  : asked.aprobado ? { aprobado: true, revision: 'claude falso: audio aprobado.' } : null;
 const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 // Un pedido al diseñador que dice «(lento)» tarda unos segundos: da tiempo a editar mientras responde.
 if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(prompt)) await new Promise((done) => setTimeout(done, 6000));
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
-if (asked.skills) {
+if (audio) {
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
-    result: 'Skills elegidas.', structured_output: skillsChoice(asked.skills.properties ?? {}) });
+    result: 'Audio.', structured_output: audio });
 } else if (!existsSync(file)) {
   line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: `claude falso: no hay respuesta guardada para el agente ${agent}` });

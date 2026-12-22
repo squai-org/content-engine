@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type FileLink, type ItemView, type Notice, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
-import { Icon, Modal, Toasts } from './ui.tsx';
+import { type AppStatus, api, type FileLink, type ItemView, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { Icon } from './ui.tsx';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
@@ -114,29 +114,6 @@ export function App() {
   const [library, setLibrary] = useState(SQUAI.id);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
-  const [notices, setNotices] = useState<Notice[]>([]);
-  const [watching, setWatching] = useState<string | null>(null);
-
-  const dismiss = useCallback((id: number) => {
-    setNotices((current) => current.filter((notice) => notice.id !== id));
-  }, []);
-
-  const renderSample = useCallback(
-    async (name: string, content: string, service: string, profile?: string) => {
-      const id = Date.now();
-      const put = (notice: Omit<Notice, 'id'>) =>
-        setNotices((current) => [...current.filter((entry) => entry.id !== id), { id, ...notice }]);
-      put({ text: `Renderizando la muestra de ${name}. Puede tardar un minuto.`, busy: true });
-      try {
-        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service, profile });
-        put({ text: `La muestra de ${name} está lista.`, video: url });
-      } catch (failure) {
-        put({ text: (failure as Error).message, error: true });
-      }
-    },
-    [],
-  );
-
   const refresh = useCallback(async () => {
     try {
       setItems(await api<ItemView[]>('/items'));
@@ -265,8 +242,6 @@ export function App() {
         {view === 'perfiles' && (
           <Profiles
             taxonomy={status.taxonomy}
-            sampling={notices.some((notice) => notice.busy)}
-            onSample={renderSample}
             onOpenItem={open}
             onTaxonomySaved={boot}
             onChannelsChanged={boot}
@@ -287,8 +262,6 @@ export function App() {
             }}
             initial={file}
             services={libraryServices}
-            sampling={notices.some((notice) => notice.busy)}
-            onSample={renderSample}
           />
         )}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
@@ -296,21 +269,6 @@ export function App() {
         {view === 'ajustes' && <Settings />}
         {view === 'servidor' && <Server logs={logs} />}
       </main>
-      <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />
-      {watching && (
-        <Modal onClose={() => setWatching(null)}>
-          <header className="sheet-head">
-            <b>Video de muestra</b>
-            <div className="spacer" />
-            <button type="button" className="round" aria-label="Cerrar" onClick={() => setWatching(null)}>
-              <Icon name="close" size={14} />
-            </button>
-          </header>
-          <div className="sheet-video">
-            <video src={watching} controls autoPlay playsInline />
-          </div>
-        </Modal>
-      )}
       {(selected !== null || draft !== null) && (
         <ItemModal
           key={selected ?? 'nuevo'}

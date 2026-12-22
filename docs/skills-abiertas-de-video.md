@@ -1,8 +1,6 @@
 # Skills abiertas de video
 
-La actualización 142 añade ocho opciones al **Catálogo de skills**. Cada tarjeta trae un MP4 local de cuatro segundos. Pulsa **Ver ejemplo** y activa el sonido en el reproductor. Explorar solo lee el catálogo y el archivo del workspace. La actualización conserva las preferencias de cada perfil.
-
-Según el [ADR 0004](adr/0004-skills-de-video-y-salidas-por-publicacion.md), la aprobación guarda las capacidades, la versión y los parámetros en el plan de la pieza. Estas adaptaciones traducen técnicas a instrucciones propias, valores del sistema de video y operaciones de la biblioteca. No se ejecutan instrucciones, instaladores ni scripts de los repositorios externos.
+La actualización 142 añadió ocho opciones a un catálogo de skills de video que la actualización 151 retiró ([ADR 0005](adr/0005-video-con-composicion-nativa.md)). Este documento conserva la procedencia y las licencias de lo que se adaptó, porque sus textos y muestras siguen en el repositorio y se recuperan al revertir la 151. Los videos actuales usan las [skills oficiales de HyperFrames](../GLOSSARY.md).
 
 ## Fuentes y límites
 
@@ -25,12 +23,3 @@ Cada enlace de la tabla fija la revisión revisada. Las opciones locales tienen 
 - **[Media Use](https://github.com/heygen-com/hyperframes/blob/1ec03c4e190fb7262c8ad65884dfd576a81f1ebd/skills/media-use/references/audio.md)**. Quedan fuera la generación de voz y música con HeyGen o Gemini y las búsquedas en Openverse. Los sonidos CC BY requieren crédito por archivo y los CC0 también deben identificarse. No se redistribuye el banco externo.
 - **[Community Skills](https://github.com/heygen-com/hyperframes-community-skills/blob/ba7a0bb6d3567d124c51f6074625043bfe0b32eb/LICENSE)**. Se descartan la descarga de fotos, las fuentes y la voz del ejemplo de Vox. Las fotos exigen comprobar permisos una por una. [Camera 3D Captions](https://github.com/heygen-com/hyperframes-community-skills/blob/ba7a0bb6d3567d124c51f6074625043bfe0b32eb/skills/camera-3d-captions/SKILL.md) fija `npx hyperframes@0.8.62`, descarga un modelo para separar a la persona y necesita capas de profundidad ajenas al plan.
 - **[Video Editing Skill](https://github.com/social-media-skills/video-editing-skill/blob/f94d0517d717de281ee23569094aac616d32f4ef/LICENSE)**. Se descartan los scripts Python de transcripción, edición y subida. Requieren FFmpeg y Pillow, y ofrecen faster-whisper local, Groq u OpenAI y publicación en WoopSocial. Duplicarían el corte y la publicación. No se incluyen grabaciones ni recursos de ejemplo del autor.
-
-## Reproducir las muestras
-
-Con las dependencias del proyecto, Chromium Headless Shell de Playwright, FFmpeg y ffprobe instalados, ejecuta `node --test verification/skills-abiertas.render.ts`. El comando crea un perfil temporal «Luna», aprueba las piezas y escribe los originales de 1080 × 1920 en la carpeta que imprime. `SALIDA` elige otra carpeta. `EJEMPLOS=1` regenera las copias de 360 × 640 de la actualización 142.
-
-El material del reel es un paisaje sintético. La voz de prueba de [luna.flac](../verification/luna.flac) se sintetizó localmente con Microsoft Helena Desktop para «Mira la luna. Ahora, más cerca». El generador crea el arpegio con FFmpeg. El timbre es el efecto sintetizado `ding` de la actualización 122. La plantilla usa las fuentes locales de [assets/video/fonts](../assets/video/fonts) con sus licencias. Ninguna muestra incorpora material de clientes.
-
-- En el [reel combinado](../src/server/workspace-updates/assets/142-corte-con-zoom.mp4) el plano cambia al decir «Ahora». El rótulo y el timbre entran juntos. La banda permanece fija y el tema se oye entre frases.
-- En el [motion combinado](../src/server/workspace-updates/assets/142-barrido-bicolor.mp4) los rótulos comparan luz diurna y nocturna. El barrido cubre el cambio a los dos segundos. El timbre marca la aparición de cada medida sobre el arpegio.

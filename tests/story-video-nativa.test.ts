@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ReadableStream } from 'node:stream/web';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { type Item, type ItemView, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, copies, linkedinAccount, login, reelProposal, setup, transcript } from './support.ts';
+import { activate, copies, linkedinAccount, login, produceNew, reelProposal, setup, transcript } from './support.ts';
 
 /** Lo que escribiría el productor sobre la grabación de la story: un corte con su voz y un subtítulo. */
 const HTML = '<!doctype html><html><head></head><body><div data-composition-id="root">' +
@@ -40,8 +42,6 @@ async function world() {
   const productor: ExecutorInput[] = [];
   const others: ExecutorInput[] = [];
   const env = setup(async (input) => {
-    const skills = (input.schema as { properties?: { skills?: { properties: Record<string, { properties: { option: { enum: string[] } } }> } } }).properties?.skills;
-    if (skills) return { skills: Object.fromEntries(Object.entries(skills.properties).map(([category, schema]) => [category, { option: schema.properties.option.enum[0], reason: 'La idea lo pide.' }])) };
     if (input.writable) {
       productor.push(input);
       writeFileSync(join(input.writable, 'index.html'), HTML);
@@ -84,15 +84,11 @@ function assertComposedAsStory(env: Awaited<ReturnType<typeof world>>, item: Ite
   assert.match(prompt, /"material": "video"/);
   assert.match(prompt, /composicion-hyperframes/);
   assert.match(prompt, /edicion-hyperframes/);
-  // El render toma la carpeta tal cual; nada del camino anterior.
+  // El render toma la carpeta tal cual.
   assert.equal(env.folderRenders.length, 1);
   assert.equal(env.folderRenders[0].html, HTML);
   assert.match(item.assets[0], /\.mp4$/);
   assert.ok(existsSync(join(env.ctx.config.dataDir, 'media', item.assets[0])));
-  assert.equal(env.compositions.length, 0);
-  assert.equal(env.sheets.length, 0);
-  assert.equal(item.spec?.sketch, undefined);
-  assert.ok(!env.others.some((input) => 'graphics' in ((input.schema as { properties?: object }).properties ?? {})), 'no se pide un plan JSON');
 }
 
 /** Se publica solo en Instagram, como story de video con el MP4. */
@@ -134,11 +130,48 @@ test('story de video sin grabar: la persona consulta el guion mientras espera y 
   assert.equal(approved.status, 200, await approved.clone().text());
   assert.equal(((await approved.json()) as ItemView).status, 'esperando-material');
   const waiting = (await (await env.request(`/api/items/${item.id}`)).json()) as ItemView;
-  assert.ok(waiting.spec?.guion?.beats.length, 'el guion para grabar');
+  assert.equal(waiting.spec?.script, reelProposal.script, 'el guion para grabar');
   const uploaded = await env.request(`/api/items/${item.id}/footage?name=a.mov`, video());
   assert.equal(uploaded.status, 200, await uploaded.clone().text());
   await env.ctx.queue.work();
   assertComposedAsStory(env, env.ctx.store.getItem(item.id) as Item);
   assert.ok(env.productor[0].prompt.includes('Guion aprobado'));
   await assertPublishedAsStory(env, item.id);
+});
+
+test('el selector de la story decide su material: la de video recibe el video grabado y no una foto; la de foto, al revés', async () => {
+  const { ctx } = setup(async () => structuredClone(reelProposal));
+  activate(ctx);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const send = (method: string, path: string, body?: BodyInit) => app.request(path, { method, headers, body });
+  const created = await send('POST', '/api/items', JSON.stringify({ profile_id: 'squai', title: 'Detrás de cámara', format: 'story', story_material: 'video', service: 'One' }));
+  assert.equal(created.status, 201);
+  const story = (await created.json()) as ItemView;
+  assert.equal(story.allowed.footage, true);
+  assert.equal((await send('POST', `/api/items/${story.id}/photo?name=foto.png`, 'png')).status, 400);
+  const uploaded = await send('POST', `/api/items/${story.id}/footage?name=clip.mov`, 'video');
+  assert.equal(uploaded.status, 200);
+  assert.equal(((await uploaded.json()) as ItemView).footage, `${story.id}/material-original.mov`);
+
+  // La story de foto no admite video grabado; al cambiar el selector pasa a esperar el suyo.
+  const foto = lifecycle.create(ctx, { title: 'El equipo', format: 'story', service: 'One' });
+  assert.equal((await send('POST', `/api/items/${foto.id}/footage?name=clip.mov`, 'video')).status, 400);
+  assert.equal((await send('PATCH', `/api/items/${foto.id}`, JSON.stringify({ story_material: 'video' }))).status, 200);
+  lifecycle.requestRun(ctx, 'produce', foto.id);
+  while (await ctx.queue.work());
+  assert.equal(lifecycle.approve(ctx, foto.id).status, 'esperando-material');
+});
+
+test('un video de story fuera del rango avisa con el rango de la story de video y se usa entero', async () => {
+  const { ctx } = setup(async () => structuredClone(reelProposal));
+  ctx.media.normalize = async (source, target) => {
+    copyFileSync(source, target);
+    return 100.5;
+  };
+  const story = lifecycle.create(ctx, { title: 'x', format: 'story', story_material: 'video', service: 'One' });
+  await lifecycle.replaceFootage(ctx, story.id, () => mediaFolder(ctx.config).saveFootage(story.id, '.mov', new Blob(['video']).stream() as ReadableStream));
+  await produceNew(ctx, story.id);
+  assert.equal(ctx.store.getItem(story.id)?.status, 'revision');
+  assert.ok(ctx.store.listEvents(story.id).some(({ detail }) => detail === 'El video dura 100,5 s, fuera del rango de 15 a 90 s de la story de video: se usa entero.'));
 });

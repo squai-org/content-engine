@@ -164,8 +164,10 @@ export function useFiles(kind: string, profile?: string) {
         await api(at(current ?? ''), 'PUT', { content });
         setSaved(content);
       }),
-    create: (extension: string, initial = '', owner?: string) =>
-      guard(async () => {
+    /** Devuelve el nombre creado; null si se canceló o falló. */
+    create: async (extension: string, initial = '', owner?: string): Promise<string | null> => {
+      let created: string | null = null;
+      await guard(async () => {
         const typed = window.prompt(`${owner ? `Se guardará en ${owner}. ` : ''}Nombre en minúsculas, con guiones`);
         if (!typed) return;
         const base = typed.trim().toLowerCase();
@@ -173,7 +175,10 @@ export function useFiles(kind: string, profile?: string) {
         await api(at(name), 'PUT', { content: initial });
         await loadList();
         await open(name);
-      }),
+        created = name;
+      });
+      return created;
+    },
     remove: () =>
       guard(async () => {
         if (!current || !window.confirm(`¿Eliminar ${current}?`)) return;
@@ -351,7 +356,7 @@ export function Files({ kind, title, extension, initial, profile, picker, owner 
             Eliminar
           </button>
         )}
-        <button type="button" onClick={async () => { await files.create(extension, '', owner); if (owner) await loadFiles(files.current ?? undefined); }}>
+        <button type="button" onClick={async () => { const created = await files.create(extension, '', owner); if (owner && created) await loadFiles(created); }}>
           <Icon name="plus" size={14} />
           Nuevo
         </button>

@@ -1,5 +1,7 @@
 # Reglas de copy, guion y diseño fuera del código: bloque de valores en los documentos
 
+**Modificado por el [ADR 0005](0005-video-con-composicion-nativa.md) para motion, reel y story de video.** Las reglas de guion, gráficos, subtítulos y mezcla pasaron a skills y a `DESIGN.md`. El bloque de valores sigue para el copy, las piezas estáticas y los datos técnicos del video.
+
 ## Contexto
 
 Los números y las listas de las reglas de contenido (el ritmo del guion del motion, las palabras del gancho, las variantes y su orden de roles, la duración) vivían como constantes en `src/server/domain.ts`, y los documentos del perfil (`sistema-de-video.md`, la skill `video-reel`) los repetían en prosa. Se contradecían: el servidor rechazaba ganchos de más de 5 palabras mientras los documentos decían 6, y cambiar el ritmo exigía un deploy.

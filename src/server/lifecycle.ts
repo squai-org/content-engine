@@ -1,29 +1,25 @@
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
-  AWAITING_APPROVAL,
-  awaitingApproval,
   isVisual,
   type ChannelCopy,
   DAY_MS,
   FIN_DE_VIDA_MS,
   type Allowed,
-  carriesMusic,
   type Channel,
   type ChannelKey,
-  beatSeconds,
   decimal,
   durationKey,
   formatsFor,
-  guionRules,
   missingMaterial,
   preproductionRequired,
   type Range,
   SISTEMA_DE_VIDEO,
   type Slide,
-  withTargetSeconds,
   annotationLabel,
   annotationList,
   annotationUnit,
@@ -38,7 +34,6 @@ import {
   type ItemView,
   type Job,
   hasRecordedVideo,
-  type Music,
   isNetwork,
   NETWORK_LABEL,
   type Network,
@@ -48,6 +43,7 @@ import {
   normalizeCtaWord,
   RECOMPOSE,
   isPieceAction,
+  onlyCopy,
   type PieceAction,
   type RegenerationTarget,
   type Spec,
@@ -63,23 +59,14 @@ import {
   storyMaterial,
   takesVoice,
   type SoundCredit,
-  type SkillCategory,
-  skillFormat,
-  type SkillMode,
-  type SkillPreferences,
 } from './domain.ts';
 import * as channels from './channels.ts';
-import * as sounds from './sounds.ts';
-import * as seleccion from './seleccion.ts';
-import { animationAllowed, animationZone, checkAnimation } from './animacion.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
-import { type CompositionJob, storyPhotoHtml } from './render.ts';
+import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
-import * as sketches from './sketch.ts';
-import { composesNatively, compositionFolder } from './composicion.ts';
-import { proposesComposition } from './preproduccion.ts';
+import { compositionFolder } from './composicion.ts';
+import { missingSkills, missingSkillsMessage } from './preproduccion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
-import type { ReadableStream } from 'node:stream/web';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
   produce: ['idea', 'preproduccion', 'revision', 'error'],
@@ -126,11 +113,6 @@ function enter(ctx: Context, item: Item, status: Status, error: string | null = 
   // Publicada en todos sus canales, la pieza termina su vida: desde ahí corre la espera antes de limpiarla.
   const finished = status === 'publicada' ? (updated.finished_at ?? ctx.now().toISOString()) : null;
   if (finished !== updated.finished_at) updated = ctx.store.updateItem(item.id, { finished_at: finished });
-  // El boceto vive mientras se produce y, si el render final falló, hasta reintentarlo; otra etapa lo descarta.
-  if (updated.spec?.sketch && status !== 'produciendo' && status !== 'error') {
-    const { sketch: _, ...spec } = updated.spec;
-    updated = ctx.store.updateItem(item.id, { spec });
-  }
   if (item.status !== status) fireAutomations(ctx, updated);
   return updated;
 }
@@ -143,8 +125,6 @@ function fireAutomations(ctx: Context, item: Item): void {
     if (current.status === 'idea' && missingMaterial(current)) continue;
     // La de preproducción aprueba, no encola: se decide al terminar de preproducir (recordPreproduction).
     if (current.status === 'preproduccion') continue;
-    // La del boceto tampoco encola: se decide al generar la hoja de escenas.
-    if (hook.id === 'aprobar-boceto') continue;
     // La ejecución que movió la pieza ya está en cola (por ejemplo, una regeneración): no se encola otra.
     const pending = ctx.store.latestJob(current.id);
     if (pending?.action === hook.action && (pending.status === 'queued' || pending.status === 'running')) continue;
@@ -178,20 +158,20 @@ function agentFor(ctx: Context, action: Action): string {
   return agent;
 }
 
-/** Si la preproducción de la pieza lleva propuesta de composición, que la persona aprueba una sola vez. */
-const proposes = (ctx: Pick<Context, 'workspace' | 'config'>, item: Item): boolean => proposesComposition(item, perfilDePieza(ctx, item));
-
 /**
- * Si la persona elige la música de la pieza: es de video y su selección de skills no la deja fuera. Una pieza que
- * se compone en carpeta no: el productor dispone el audio con lo que haya en Sonidos.
+ * Exige las skills con que se escribe la preproducción de un video y con que se compone. Una pieza aprobada antes de
+ * que existieran las toma del perfil de ahora: se fijan de nuevo sus insumos y queda en el historial.
  */
-const withMusic = (ctx: Pick<Context, 'workspace' | 'store' | 'catalog' | 'capabilities' | 'config'>, item: Item): boolean =>
-  carriesMusic(item) && !composesNatively(item, perfilDePieza(ctx, item)) && !proposes(ctx, item) && seleccion.pieceSelection(ctx, item).on('musica');
-
-function requireMusic(ctx: Context, item: Item, action: PieceAction) {
-  if (!withMusic(ctx, item) || (action === 'produce' && preproducing(item))) return;
-  const id = (action === 'revise' && item.annotations.find(a => a.target === 'musica')?.text) || item.music_id;
-  if (!id || !ctx.store.getMusic(id)) throw new LifecycleError('Elige la música de la pieza antes de producir.', 409);
+export function requireVideoSkills(ctx: Context, item: Item): Item {
+  if (durationKey(item) === null) return item;
+  const composing = !preproducing(item);
+  const missing = missingSkills(item, perfilDePieza(ctx, item), composing);
+  if (!missing.length) return item;
+  const gone = missingSkills(item, ctx.workspace.profile(item.profile_id), composing);
+  if (gone.length) throw new LifecycleError(missingSkillsMessage(gone), 409);
+  const updated = ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, item) });
+  ctx.store.addEvent(item.id, 'aviso', 'Se aprobó con el motor de video anterior: se produce con la marca y las skills actuales del perfil.');
+  return updated;
 }
 
 function queueRun(
@@ -205,7 +185,8 @@ function queueRun(
   if (action === 'revise' && target === null && !item.annotations.length) {
     throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
   }
-  requireMusic(ctx, item, action);
+  // Corregir solo el copy de un video no compone de nuevo.
+  if (!(action === 'revise' && (target === 'copy' || (target === null && onlyCopy(item.annotations))))) item = requireVideoSkills(ctx, item);
   const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
@@ -262,14 +243,14 @@ export async function createFromMaterial(
 
 /**
  * Lo que completa el planner por pieza desde el material: los campos y la fecha, el guion (o el texto sobre la
- * foto), la palabra de CTA, un copy por canal y los temas que propone como música.
+ * foto), la palabra de CTA y un copy por canal.
  */
-export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copies: ChannelCopy[]; music: string[] };
+export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copies: ChannelCopy[] };
 
 /** Guarda lo que completó el planner por pieza: la pieza queda en preproducción, lista para que la persona la apruebe. */
 export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
-  const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec, music_options: plan.music });
+  const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec });
   saveCopies(ctx, item.id, plan.copies);
   const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
   ctx.store.addEvent(item.id, 'planner', `Título, ${plan.spec.slides.length ? 'texto' : 'guion'}, copy, campos y fecha completados desde ${from}`);
@@ -284,14 +265,9 @@ function approvedStage(item: Item): Status {
   return missingMaterial(item) ? 'esperando-material' : 'produciendo';
 }
 
-/**
- * Deja la preproducción aprobada, con quién la aprobó en el historial y la etapa a la que pasa. Una pieza de video
- * guarda en su plan la selección de skills tal como se aprobó: revisión, boceto y producción parten de ella.
- */
+/** Deja la preproducción aprobada, con quién la aprobó en el historial y la etapa a la que pasa. */
 function markApproved(ctx: Context, item: Item, by: string, next?: Status, insumos?: string): Item {
-  const skills = proposes(ctx, item) ? null : seleccion.resolvePiece(ctx, item);
-  const spec = skills && item.spec ? { ...item.spec, skills } : item.spec;
-  const approved = ctx.store.updateItem(item.id, { approved_at: ctx.now().toISOString(), spec, insumos: insumos ?? fixInsumos(ctx, { ...item, spec }) });
+  const approved = ctx.store.updateItem(item.id, { approved_at: ctx.now().toISOString(), insumos: insumos ?? fixInsumos(ctx, item) });
   ctx.store.addEvent(item.id, 'aprobacion', `Preproducción aprobada por ${by}`);
   ctx.store.addEvent(item.id, 'estado', `preproduccion → ${next ?? approvedStage(approved)}`);
   return approved;
@@ -316,49 +292,10 @@ function approvable(ctx: Context, id: string): Item {
   if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; solo se aprueba en preproducción.`, 409);
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
-  // Con propuesta de composición no hay nada más que elegir ni aceptar.
-  if (proposes(ctx, item)) return item;
-  if (withMusic(ctx, item) && !item.music_id) throw new LifecycleError('Elige la música de la pieza antes de aprobar.', 409);
-  const choices = seleccion.resolvePiece(ctx, item);
-  const skills = seleccion.selectionProblems(choices);
-  if (skills.length) throw new LifecycleError(`Revisa las skills antes de aprobar. ${skills.join(' ')}`, 409);
-  const { animation } = item.spec;
-  if (animation) {
-    if ('problem' in animation) throw new LifecycleError(animation.problem + ' Vuelve a los componentes.', 409);
-    if (!animation.accepted) throw new LifecycleError('Acepta la animación o vuelve a los componentes antes de aprobar.', 409);
-    if (!animationAllowed(choices)) throw new LifecycleError('Las skills elegidas no permiten esta animación. Vuelve a los componentes.', 409);
-    try {
-      checkAnimation(animation, item.spec.guion?.beats ?? [], animationZone(perfilDePieza(ctx, item), choices));
-    } catch (error) {
-      throw new LifecycleError((error as Error).message, 409);
-    }
-  }
+  requireVideoSkills(ctx, item);
   const noTemplate = missingTemplate(ctx, item);
   if (noTemplate) throw new LifecycleError(noTemplate, 400);
   return item;
-}
-
-/**
- * La persona aprueba la preproducción: guion, mensaje, copy y campos tal como quedaron. La pieza pasa a la etapa
- * siguiente y, si es producir, se encola la producción, que usa lo aprobado sin escribirlo de nuevo.
- */
-export function reviewSketch(ctx: Context, id: string, body: { id?: string; approve?: boolean; annotations?: Item['annotations'] }): Item {
-  const item = ctx.store.getItem(id);
-  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  const sketch = item.spec?.sketch;
-  if (item.status !== 'produciendo' || !sketch || sketch.id !== body?.id || sketch.approved || busy(ctx, id)) {
-    throw new LifecycleError('El boceto ya no está disponible para revisión.', 409);
-  }
-  const approved = body.approve === true;
-  const notes = body.annotations ?? [];
-  if (!Array.isArray(notes) || approved === !!notes.length || notes.some(note =>
-    !sketch.scenes.some(scene => scene.number === note?.target) || typeof note.text !== 'string' || !note.text.trim())) {
-    throw new LifecycleError('Aprueba el boceto o anota escenas de esta hoja por número.', 400);
-  }
-  if (!queueRun(ctx, 'produce', item)) throw new LifecycleError('La pieza ya está en cola.', 409);
-  if (approved) ctx.store.addEvent(id, 'aprobacion-boceto', 'Boceto aprobado por la persona.');
-  else ctx.store.addEvent(id, 'anotacion-boceto', annotationList(notes, 'Escena'));
-  return ctx.store.updateItem(id, { spec: { ...item.spec!, sketch: { ...sketch, approved, notes } } });
 }
 
 export function approve(ctx: Context, id: string): Item {
@@ -396,11 +333,8 @@ export async function approveAsIs(ctx: Context, id: string): Promise<Item> {
   return enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
 }
 
-/**
- * Lo que escribe el productor en la preproducción: guion o láminas, copy por canal y palabra de CTA, sin render; y
- * los temas que propone como música de la pieza, por id.
- */
-export type Preproduction = Omit<Version, 'render'> & { music: string[] };
+/** Lo que escribe el productor en la preproducción: guion o láminas, copy por canal y palabra de CTA, sin render. */
+export type Preproduction = Omit<Version, 'render'>;
 
 /**
  * Guarda la preproducción de la pieza sin crear una versión. Si la pieza no la necesita aprobar a mano y la
@@ -409,11 +343,10 @@ export type Preproduction = Omit<Version, 'render'> & { music: string[] };
  */
 export function recordPreproduction(ctx: Context, job: Job, item: Item, preproduction: Preproduction, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
-  // Las propuestas nuevas reemplazan a las anteriores; la música ya elegida queda elegida.
-  const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec, music_options: preproduction.music });
+  const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec });
   saveCopies(ctx, item.id, preproduction.copies);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
-  const hook = preproductionRequired(saved) || saved.spec?.animation
+  const hook = preproductionRequired(saved)
     ? undefined
     : automations.onStatus(ctx.store, 'preproduccion').find((candidate) => candidate.action === 'produce');
   if (!hook) return saved;
@@ -422,95 +355,11 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   return enter(ctx, approved, approvedStage(approved));
 }
 
-/** Una versión anterior a la biblioteca puede necesitar su primera elección antes de volver a producir. */
-function canChooseMusic(item: Item) {
-  return carriesMusic(item) && (item.status === 'preproduccion' ||
-    (!item.music_id && item.iteration > 0 && (item.status === 'revision' || item.status === 'error')));
-}
-
-function musicItem(ctx: Context, id: string): Item {
-  const item = ctx.store.getItem(id);
-  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (!carriesMusic(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva música.`, 409);
-  if (proposes(ctx, item)) throw new LifecycleError('El productor consigue la música de esta pieza: no se elige a mano.', 409);
-  if (!withMusic(ctx, item)) throw new LifecycleError('La música está desactivada en esta pieza: actívala en sus skills para elegir un tema.', 409);
-  if (!canChooseMusic(item)) throw new LifecycleError(`La pieza está en ${item.status}; la música se elige en preproducción.`, 409);
-  if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
-  return item;
-}
-
-/** La persona elige con un check la música de la pieza: un tema de la biblioteca, propuesto o no. */
-export function chooseMusic(ctx: Context, id: string, musicId: string): Item {
-  const item = musicItem(ctx, id);
-  const track = sounds.track(ctx, musicId);
-  if (!track) throw new LifecycleError('Ese tema ya no está en la biblioteca de sonidos.', 404);
-  if (item.music_id === track.id) return item;
-  const chosen = ctx.store.updateItem(id, { music_id: track.id });
-  ctx.store.addEvent(id, 'musica', `Música elegida: ${track.title}`);
-  return chosen;
-}
+/** Lo que la persona corrige de la preproducción: el texto de las láminas o el guion, las tomas y la propuesta de un video. */
+export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Partial<Propuesta>; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[] };
 
 /**
- * La persona sube otro tema desde la pieza cuando ninguna propuesta le sirve: entra a la biblioteca de sonidos y
- * queda como opción elegible de la pieza.
- */
-export async function uploadMusic(ctx: Context, id: string, name: string, body: ReadableStream | null): Promise<Item> {
-  const item = musicItem(ctx, id);
-  const track = await sounds.addMusic(ctx, name, body);
-  ctx.store.addEvent(id, 'musica', `Tema subido a la biblioteca: ${track.title}`);
-  return ctx.store.updateItem(id, { music_options: [...item.music_options, track.id] });
-}
-
-/**
- * La persona fija, desactiva o deja en automático una función solo para esta pieza, o la devuelve a lo que hereda
- * (`mode` null). La excepción no cambia otras piezas ni las preferencias del perfil.
- */
-export function chooseSkill(ctx: Context, id: string, category: unknown, mode: unknown): Item {
-  const item = ctx.store.getItem(id);
-  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
-  if (!skillFormat(item)) throw new LifecycleError(`Una pieza de formato ${item.format} no lleva skills de video.`, 409);
-  if (item.status !== 'preproduccion') throw new LifecycleError(`La pieza está en ${item.status}; las skills se eligen en preproducción.`, 409);
-  if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
-  if (proposes(ctx, item)) throw new LifecycleError('La dirección de esta pieza está en su propuesta de composición: no lleva skills por elegir.', 409);
-  const problem = seleccion.modeProblem(seleccion.catalogOptions(ctx), category, mode);
-  if (problem) throw new LifecycleError(problem, 400);
-  const key = category as SkillCategory;
-  const { [key]: _previous, ...rest } = item.skill_overrides;
-  const overrides: SkillPreferences = mode === null ? rest : { ...rest, [key]: mode as SkillMode };
-  ctx.store.addEvent(id, 'skills', `${seleccion.describeMode(key, (mode ?? null) as SkillMode | null)} en la pieza`);
-  return ctx.store.updateItem(id, { skill_overrides: overrides });
-}
-
-/** La decisión nombra la propuesta vista. Un render fallido se puede reintentar sin ella con las mismas skills. */
-export function reviewAnimation(ctx: Context, id: string, hash: unknown, accept: unknown): Item {
-  const item = ctx.store.getItem(id);
-  if (!item?.spec?.animation) throw new LifecycleError('No hay animación propuesta.', 404);
-  const { animation, ...spec } = item.spec;
-  const retry = item.status === 'error' && ctx.store.latestJob(id)?.status === 'failed' && accept === false;
-  if (busy(ctx, id) || (item.status !== 'preproduccion' && !retry)) throw new LifecycleError('La animación no se puede cambiar ahora.', 409);
-  if (typeof accept !== 'boolean' || hash !== ('hash' in animation ? animation.hash : null)) {
-    throw new LifecycleError('La propuesta cambió. Revisa la animación actual.', 409);
-  }
-  if (accept) {
-    if ('problem' in animation) throw new LifecycleError(animation.problem, 409);
-    if (!animationAllowed(seleccion.resolvePiece(ctx, item))) throw new LifecycleError('Las skills elegidas no permiten esta animación.', 409);
-    ctx.store.addEvent(id, 'animacion', 'Animación aceptada · ' + animation.hash);
-    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: true } } });
-  }
-  ctx.store.addEvent(id, 'animacion', 'Animación descartada. Se usan solo los componentes.');
-  // Una versión anterior todavía conserva el artefacto de su MP4 hasta que se produzca el siguiente.
-  if (item.iteration && 'artifact' in animation) {
-    return ctx.store.updateItem(id, { spec: { ...spec, animation: { ...animation, accepted: false } } });
-  }
-  return ctx.store.updateItem(id, { spec });
-}
-
-/** Lo que la persona corrige de la preproducción: el texto de las láminas, el guion del video o el texto de cada beat. */
-export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Partial<Propuesta>; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[]; beats?: string[] };
-
-/**
- * Corrige la preproducción antes de aprobarla, sin cambiar su forma: las mismas láminas y los mismos beats.
- * Los segundos de cada beat se calculan de nuevo con el texto nuevo.
+ * Corrige la preproducción antes de aprobarla, sin cambiar su forma: las mismas láminas.
  */
 export function editPreproduction(ctx: Context, id: string, edit: PreproductionEdit): Item {
   const item = ctx.store.getItem(id);
@@ -520,21 +369,16 @@ export function editPreproduction(ctx: Context, id: string, edit: PreproductionE
   }
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   const spec = structuredClone(item.spec);
-  if (edit.script !== undefined) spec.script = edit.script;
+  if (edit.script !== undefined) {
+    spec.script = edit.script;
+    // El guion por beats del motor anterior queda reemplazado por el texto que escribió la persona.
+    delete spec.guion;
+  }
   if (edit.tomas !== undefined) spec.tomas = edit.tomas;
   if (edit.propuesta) spec.propuesta = { visual: '', animaciones: '', recursos: '', sonido: '', ...spec.propuesta, ...edit.propuesta };
   if (edit.slides) {
     if (edit.slides.length !== spec.slides.length) throw new LifecycleError(`La pieza tiene ${spec.slides.length} láminas.`, 400);
     spec.slides = spec.slides.map((slide, index) => ({ ...slide, ...edit.slides?.[index] }));
-  }
-  if (edit.beats) {
-    const beats = spec.guion?.beats ?? [];
-    if (edit.beats.length !== beats.length) throw new LifecycleError(`El guion tiene ${beats.length} beats.`, 400);
-    const rules = withTargetSeconds(guionRules(perfilDePieza(ctx, item).values(SISTEMA_DE_VIDEO), durationKey(item) ?? undefined), item.target_seconds);
-    for (const [index, beat] of beats.entries()) {
-      beat.text = (edit.beats[index] ?? '').trim();
-      beat.seconds = beatSeconds(beat, rules);
-    }
   }
   return ctx.store.updateItem(id, { spec });
 }
@@ -579,11 +423,6 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       if (/\s/.test(patch.cta_word)) throw new LifecycleError('La palabra de CTA es una sola palabra.', 400);
     }
   }
-  const music = patch.annotations?.filter(a => a.target === 'musica') ?? [];
-  if (music.length && (!hasRecordedVideo(item) || !item.spec?.edit || !item.assets.length || music.length > 1 ||
-      music[0].text === item.music_id || !ctx.store.getMusic(music[0].text))) {
-    throw new LifecycleError('Elige otro tema de la biblioteca para el video grabado.', 400);
-  }
   const unit = annotationUnit(item);
   const parts = annotatableParts(item);
   const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
@@ -615,7 +454,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (moved === 'ajustes' && !(patch.annotations ?? item.annotations).length) {
       throw new LifecycleError('Escribe las anotaciones antes de pedir ajustes.', 400);
     }
-    if (moved === 'ajustes') requireMusic(ctx, { ...item, annotations: patch.annotations ?? item.annotations }, 'revise');
+    if (moved === 'ajustes' && !onlyCopy(patch.annotations ?? item.annotations)) requireVideoSkills(ctx, item);
     const scheduled = 'scheduled_at' in patch ? patch.scheduled_at : item.scheduled_at;
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
@@ -682,28 +521,21 @@ export function allowed(item: Item, working = false): Allowed {
     conversions: item.status === 'publicada',
     approve: item.status === 'preproduccion' && item.spec !== null && !working,
     as_is: item.status === 'preproduccion' && item.spec !== null && !working && publishesPhotoAsIs(item),
-    music: canChooseMusic(item) && !working,
-    skills: item.status === 'preproduccion' && skillFormat(item) !== null && !working,
   };
 }
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
-export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'catalog' | 'capabilities'>, item: Item): ItemView {
+export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item: Item): ItemView {
   const noTemplate = missingTemplate(ctx, item) !== null;
-  const all = allowed(item, busy(ctx, item.id));
-  const composition_proposal = proposes(ctx, item);
-  const can = { ...all, music: all.music && withMusic(ctx, item), skills: all.skills && !composition_proposal };
+  const can = allowed(item, busy(ctx, item.id));
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
     allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
     missing_template: noTemplate,
-    composition_proposal,
     versions: item.cleaned_at ? [] : ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
     perfil_actual: item.approved_at !== null && item.insumos === null && item.cleaned_at === null,
     duration_range: durationRange(ctx, item),
-    music_choices: musicChoices(ctx, item),
-    skills: composition_proposal ? null : seleccion.pieceSkills(ctx, item),
     owner: name(item.profile_id),
     active_channels: ctx.store.listPublications(item.id).map((publication) => {
       const channel = ctx.store.getChannel(publication.profile_id, publication.network);
@@ -717,13 +549,6 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store' | 'cata
       };
     }),
   };
-}
-
-/** Los temas de la biblioteca entre los que se elige la música de la pieza, sin los que ya no están en ella. */
-function musicChoices(ctx: Pick<Context, 'config' | 'store'>, item: Item): Music[] {
-  if ((item.status === 'revision' && hasRecordedVideo(item) && item.spec?.edit) || (item.iteration && canChooseMusic(item))) return sounds.music(ctx);
-  const ids = [...new Set([...item.music_options, ...(item.music_id ? [item.music_id] : [])])];
-  return ids.flatMap((id) => sounds.track(ctx, id) ?? []);
 }
 
 /** El rango de duración del formato de video de la pieza, del sistema de video de su perfil dueño; null si no es de video o falta. */
@@ -813,7 +638,7 @@ function jobItem(ctx: Context, job: Job): Item | null {
 export function runFinished(ctx: Context, job: Job): void {
   const item = jobItem(ctx, job);
   // Una preproducción que terminó sin aprobarse sola queda esperando a la persona: ya dejó su registro.
-  if (!item || item.spec?.sketch || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
+  if (!item || !isPieceAction(job.action) || item.status !== RUNNING_STATUS[job.action]) return;
   if (job.action === 'produce' && job.target !== null) {
     ctx.store.addEvent(item.id, 'reproducida', `Versión ${item.iteration} desde la versión ${job.target}`);
   } else if (job.action === 'produce') {
@@ -824,10 +649,7 @@ export function runFinished(ctx: Context, job: Job): void {
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
-    const annotations = item.annotations.map(a => a.target === 'musica'
-      ? { ...a, text: ctx.store.getMusic(a.text)?.title ?? a.text }
-      : a);
-    ctx.store.addEvent(item.id, 'ajustes', annotationList(annotations, annotationUnit(item)));
+    ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
   enter(ctx, item, 'revision');
@@ -1088,8 +910,39 @@ export function editPublication(
   return item;
 }
 
+/** Borra las hojas de escenas que el motor de video anterior dejó de la pieza. */
+const discardSketches = (ctx: Pick<Context, 'config'>, id: string) => rmSync(join(ctx.config.dataDir, 'bocetos', id), { recursive: true, force: true });
+
+/**
+ * Lo que dejó a medias el motor de video anterior. Una pieza que esperaba la revisión de su boceto ya está aprobada: se
+ * produce con la composición en carpeta y, si le faltan las skills, queda en error con cómo recuperarla. Un cambio de
+ * música pendiente pasa a ser una anotación general con el título del tema.
+ */
+function resumeOldVideos(ctx: Context): void {
+  for (const item of ctx.store.listItems()) {
+    if (!item.annotations.some(({ target }) => (target as string) === 'musica')) continue;
+    ctx.store.updateItem(item.id, {
+      annotations: item.annotations.map((annotation) => ((annotation.target as string) === 'musica'
+        ? { target: 'general', text: `Cambia la música por «${ctx.store.getMusic(annotation.text)?.title ?? annotation.text}».` }
+        : annotation)),
+    });
+  }
+  for (const item of ctx.store.listItems({ status: 'produciendo' })) {
+    if (!item.spec || !('sketch' in item.spec)) continue;
+    const { sketch: _, ...spec } = item.spec as Spec & { sketch?: unknown };
+    const updated = ctx.store.updateItem(item.id, { spec });
+    if (busy(ctx, item.id)) continue;
+    try {
+      queueRun(ctx, 'produce', updated);
+    } catch (error) {
+      enter(ctx, updated, 'error', message(error));
+    }
+  }
+}
+
 /** Al arrancar el servidor, deja cada pieza en un estado del que puede salir. */
 export function recover(ctx: Context): void {
+  resumeOldVideos(ctx);
   // Una pieza con su producción en cola o corriendo está produciendo, aunque se haya encolado sin moverla.
   for (const item of ctx.store.listItems({ status: 'idea' })) {
     const job = ctx.store.latestJob(item.id);
@@ -1125,7 +978,7 @@ export async function remove(ctx: Context, id: string): Promise<void> {
   ctx.store.deleteItem(id);
   mediaFolder(ctx.config).remove(id);
   compositionFolder(ctx.config).remove(id);
-  sketches.discard(ctx, { id });
+  discardSketches(ctx, id);
   borrarInsumos(ctx, { id });
 }
 
@@ -1168,7 +1021,7 @@ function clean(ctx: Context, item: Item, video: boolean): void {
   ctx.store.updateItem(item.id, { insumos: null, assets, ...(item.spec && credits.length ? { spec: { ...item.spec, credits } } : {}) });
   if (video) ctx.store.deleteItemVersions(item.id);
   borrarInsumos(ctx, item);
-  sketches.discard(ctx, item);
+  discardSketches(ctx, item.id);
   if (video) compositionFolder(ctx.config).remove(item.id);
   media.keepOnly(item.id, [...assets, ...received, ...ctx.store.mediaSharedWithOthers(item.id)]);
   ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString() });
@@ -1216,11 +1069,8 @@ export type Version = {
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
   render?: (files: Files) => Promise<string[]>;
-  /**
-   * Lo que dibujó la versión fuera de su plan, para reproducirla sin Claude: la composición final y la foto de fondo
-   * (por defecto, la de la pieza si es una story de foto).
-   */
-  replay?: { compose?: CompositionJob; backdrop?: string };
+  /** La foto de fondo con que se reproduce la versión sin Claude; por defecto, la de la pieza si es una story de foto. */
+  replay?: { backdrop?: string };
 };
 
 /**
@@ -1261,18 +1111,17 @@ export async function recordVersion(
     signal?.throwIfAborted();
     updated = ctx.store.updateItem(item.id, {
       cta_word: version.cta_word,
-      // Las versiones nuevas parten de las skills y la propuesta aprobadas: nadie las vuelve a elegir.
-      spec: { ...version.spec, ...pick(item.spec, 'skills', 'skill_proposals', 'tomas', 'propuesta') },
+      // Las versiones nuevas parten de la propuesta aprobada: nadie la vuelve a escribir.
+      spec: { ...version.spec, ...pick(item.spec, 'tomas', 'propuesta') },
       ...(version.music_id !== undefined ? { music_id: version.music_id } : {}),
       assets,
       iteration,
       // La versión queda con los insumos con que se produjo: los de la pieza o, al reproducir, los de la versión.
       insumos: item.insumos,
     });
-    // Lo que el plan solo no reproduce queda copiado en los insumos: la composición final o la foto de la story.
+    // Lo que el plan solo no reproduce queda copiado en los insumos: la foto de la story.
     const backdrop = version.replay?.backdrop ?? (composesOnPhoto(item) && item.footage ? media.path(item.footage) : undefined);
-    const compose = version.replay?.compose;
-    const replay = updated.insumos && (compose || backdrop) ? guardarReproduccion(ctx, item, { compose, backdrop }) : null;
+    const replay = updated.insumos && backdrop ? guardarReproduccion(ctx, item, { backdrop }) : null;
     ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id, replay });
     saveCopies(ctx, item.id, version.copies);
   } catch (error) {
@@ -1362,19 +1211,14 @@ async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz',
   const interrupted = active?.status === 'queued' || active?.status === 'running';
   if (active) await ctx.queue.cancel(active.id);
   const footage = await write();
-  // El plan de edición de la preproducción era del video anterior: se escribe de nuevo sobre el nuevo.
-  const spec = item.iteration === 0 && item.spec?.edit ? { ...item.spec, edit: undefined } : item.spec;
-  // Con propuesta de composición, cambiar la grabación mientras se producía no deshace lo que la persona aprobó.
-  const proposed = proposes(ctx, item);
-  const approval = proposed && interrupted && !preproducing(item) ? pickApproval(item) : {};
-  ctx.store.updateItem(id, { footage, spec, ...approval });
+  // Cambiar la grabación mientras se producía no deshace lo que la persona aprobó.
+  const approval = interrupted && !preproducing(item) ? pickApproval(item) : {};
+  ctx.store.updateItem(id, { footage, ...approval });
   ctx.store.addEvent(id, 'material', MATERIAL_EVENT[need]);
   // Con el material que esperaba, la pieza aprobada pasa a producirse sola.
   const current = ctx.store.getItem(id);
   // La propuesta ya escrita, con lo que corrigió la persona, no se reescribe por la grabación; la interrumpida se retoma.
-  const pending = current && (proposed
-    ? interrupted || !preproducing(current) || (need === 'video' && !current.spec)
-    : need === 'video' || !preproducing(current));
+  const pending = current && (interrupted || !preproducing(current) || (need === 'video' && !current.spec));
   const runnable = pending && RUNNABLE_FROM.produce.includes(current.status);
   if (current && (runnable || current.status === 'esperando-material')) {
     tryQueueRun(ctx, 'produce', current);

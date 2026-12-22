@@ -10,7 +10,7 @@
 
 ## Regla que debe mantenerse
 
-Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir archivos ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
+Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). La única excepción es el productor al componer un video, que escribe en la carpeta de esa pieza (ver abajo). El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir en otra parte ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
 
 El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`.
 
@@ -20,12 +20,13 @@ Para mirar una foto subida o el render del pase visual, `claudeArgs` agrega con 
 
 Ningún agente lee por su cuenta el research semanal (`research/` ni su historial en `.versiones/research/`): `claudeArgs` lo bloquea con `--disallowedTools` (`UNTRUSTED_READS`). El planner lo recibe en el prompt, marcado como no confiable.
 
-## Composición del reel animado
+## Composición de los videos
 
-El animador escribe HTML, SVG y JavaScript (la composición) que el servidor ejecuta en Chromium: es código de un agente, y el agente lee bases, skills y aprendizajes que puede haber tocado otra persona. Las barreras, en orden:
+El productor escribe HTML, CSS y JavaScript que el servidor ejecuta en Chromium: es código de un agente, y el agente lee bases, skills y aprendizajes que puede haber tocado otra persona. Las barreras:
 
-1. **Reglas estáticas** (`compositionViolations` en `src/server/domain.ts`): rechaza `<script src>`, URLs a hosts que no sean las fuentes de Google, `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `Worker`, `importScripts`, `import` y más de 200 KB. Es una lista negra por texto: se esquiva con código ofuscado (`window['fe' + 'tch']`). Sirve para que el agente corrija errores honestos, no como aislamiento.
-2. **Política de contenido** (`withoutNetwork` en `src/server/render.ts`): la página del marco lleva una CSP con `default-src 'none'`, scripts y estilos solo propios o en línea, fuentes solo de Google, imágenes y medios solo propios, `data:` o `blob:`, y `form-action 'none'`. `connect-src` cae en `'none'`. Es la barrera real en el render del video.
-3. **Red cortada en la verificación** (`verifyComposition`): donde el servidor controla Playwright, además aborta toda petición que no sea `https://fonts.googleapis.com` o `https://fonts.gstatic.com`, aunque la política fallara.
+1. **Escritura en una sola carpeta** (`writableArgs` en `src/server/claude.ts`): al componer tiene `Write` y `Edit` solo en `<DATA_DIR>/composiciones/<id>/trabajo`, sin consola, `WebSearch` ni `WebFetch`, y con `--permission-mode dontAsk`. Fuera de ahí solo lee el workspace y las carpetas que el servidor le pasa.
+2. **Entrega comprobada** (`deliveryProblems` en `src/server/composicion.ts`): no se renderiza una entrada que pida URL de red o archivos fuera de su carpeta. Es una comprobación por texto: sirve para corregir errores honestos, no como aislamiento.
+3. **Copia aislada** (`isolatedProject` en `src/server/engines.ts`): el render y las operaciones de revisión corren sobre una copia con una CSP que solo admite `'self'`, `data:` y `blob:`, con `form-action 'none'` y `base-uri 'none'`.
+4. **Entorno sin credenciales** (`hyperframesEnvironment`): el proceso de HyperFrames no recibe los secretos del servidor.
 
-Riesgo residual: el video lo renderiza el CLI de HyperFrames, que maneja su propio navegador; ahí solo protege la CSP, y la CSP no impide que la página navegue a otra URL (`location = '…'`). Una composición maliciosa podría así mandar fuera lo que la página tiene: el guion, la palabra de CTA y los colores del servicio, nada secreto. Las fuentes de Google quedan abiertas y también podrían llevar datos en la URL. Si la página llegara a tener algo sensible, hay que renderizar con un navegador propio que corte la navegación.
+Riesgo residual: HyperFrames maneja su propio navegador y la CSP no impide que la página navegue a otra URL (`location = '…'`). Una composición maliciosa podría mandar fuera lo que tiene su carpeta: el guion, los recursos de marca y la grabación o la voz de la persona. Cortarlo exige renderizar con la red del proceso bloqueada.

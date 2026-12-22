@@ -6,7 +6,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { activate, copies, login, reelProposal, setup, transcript } from './support.ts';
 
@@ -46,8 +46,6 @@ async function world(write: (input: ExecutorInput, turn: number) => Answer = (in
   const productor: ExecutorInput[] = [];
   const others: ExecutorInput[] = [];
   const env = setup(async (input) => {
-    const skills = (input.schema as { properties?: { skills?: { properties: Record<string, { properties: { option: { enum: string[] } } }> } } }).properties?.skills;
-    if (skills) return { skills: Object.fromEntries(Object.entries(skills.properties).map(([category, schema]) => [category, { option: schema.properties.option.enum[0], reason: 'La idea lo pide.' }])) };
     if (input.writable) {
       productor.push(input);
       return write(input, productor.length);
@@ -95,12 +93,7 @@ function assertComposedOnRecording(env: Awaited<ReturnType<typeof world>>, item:
   assert.equal(env.folderRenders[0].html, HTML);
   assert.match(item.assets[0], /\.mp4$/);
   assert.ok(existsSync(join(env.ctx.config.dataDir, 'media', item.assets[0])));
-  // Sin plantilla, boceto, plan de edición pedido en la producción, animador ni revisor.
-  assert.equal(env.compositions.length, 0);
-  assert.equal(env.sheets.length, 0);
-  assert.equal(item.spec?.sketch, undefined);
   assert.equal(item.spec?.template ?? '', '');
-  assert.ok(!env.others.some((input) => 'graphics' in ((input.schema as { properties?: object }).properties ?? {})), 'no se pide un plan JSON');
   assert.equal(env.ctx.store.listPublications(item.id)[0].copy, 'Copy final del reel');
   // El progreso del render se ve en la ejecución.
   const steps = env.ctx.store.listItemJobs(item.id).flatMap((job) => env.ctx.store.listJobEvents(job.id).map((event) => event.name));
@@ -174,15 +167,4 @@ test('un ajuste sobre el reel lo hace el mismo productor en su carpeta, con la g
   assert.equal(env.productor.length, 2);
   assert.equal(env.productor[1].writable, env.productor[0].writable);
   assert.match(env.productor[1].prompt, /Corta la pausa del inicio/);
-  assert.equal(env.compositions.length, 0);
-});
-
-test('sin la actualización 146 el reel grabado sigue el camino anterior', async () => {
-  const env = await world();
-  revertWorkspaceUpdate(env.ctx, 146);
-  const item = lifecycle.create(env.ctx, { title: 'Una idea', format: 'reel', service: 'One', cta: 'Diagnóstico' });
-  lifecycle.requestRun(env.ctx, 'produce', item.id);
-  await env.ctx.queue.work();
-  assert.throws(() => lifecycle.approve(env.ctx, item.id), /música/);
-  assert.equal(env.productor.length, 0);
 });

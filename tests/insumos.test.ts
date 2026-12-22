@@ -77,9 +77,8 @@ test('reproducir una versión anterior tras cambiar marca y skill da el mismo re
 
   brand('#00ff00');
   const approved = ctx.store.getItem(item.id) as Item;
-  // Cambian una skill que lee el productor y las preferencias de skills del perfil.
+  // Cambia una skill que lee el productor.
   ctx.workspace.profile('squai').write('skills', 'regla-nueva', '---\nname: regla-nueva\n---\n\nRegla nueva que no existía al aprobar.\n', 'archivos');
-  ctx.store.setSkillPreferences('squai', { formats: { motion: { musica: 'desactivado' } }, networks: {} });
   const before = calls.length;
   const app = createApp(ctx);
   const response = await app.request(`/api/items/${item.id}/versions/1/reproduce`, { method: 'POST', headers: { cookie: await login(app) } });
@@ -91,7 +90,6 @@ test('reproducir una versión anterior tras cambiar marca y skill da el mismo re
   assert.equal(reproduced.iteration, 2);
   assert.equal(calls.length, before, 'reproducir no llama a Claude');
   assert.deepEqual(pages(rendered), first, 'el mismo plan con los mismos insumos pinta lo mismo');
-  assert.deepEqual(reproduced.spec?.skills, approved.spec?.skills, 'sin selección nueva de skills');
   assert.equal(reproduced.insumos, approved.insumos);
   assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'reproducida' && /desde la versión 1/.test(event.detail)));
   assert.equal((await app.request(`/api/items/${item.id}/versions/9/reproduce`, { method: 'POST', headers: { cookie: await login(app) } })).status, 404, 'una versión que no existe');

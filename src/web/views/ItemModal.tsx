@@ -7,13 +7,13 @@ import {
   channelId,
   type ChannelOption,
   currentFigures,
+  durationKey,
   FORMAT_LABEL,
   FORMATS,
   type Format,
   type Propuesta,
   PROPUESTA_LABEL,
   fromZonedInput,
-  graphicTexts,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
@@ -34,7 +34,6 @@ import {
   requiresCtaWord,
   type Publication,
   type PublicationStatus,
-  type SkillFormat,
   type Slide,
   STATUS_LABEL,
   type Status,
@@ -42,15 +41,13 @@ import {
   toZonedInput,
   upload,
   uploadMaterial,
-  uploadMusic,
   usd,
 } from '../api.ts';
 import type { Draft } from '../App.tsx';
-import { Icon, Modal, Player, Segmented } from '../ui.tsx';
+import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
-import { SkillModes } from './SkillModes.tsx';
 
 type Props = {
   itemId: string | null;
@@ -89,12 +86,11 @@ type Fields = {
   conversions: string;
   /** La duración objetivo de una pieza de video, en segundos; vacía sin proponer. */
   target_seconds: string;
-  /** La preproducción que la persona corrige antes de aprobar: guion, láminas y texto de cada beat. */
+  /** La preproducción que la persona corrige antes de aprobar: guion, tomas, propuesta y láminas. */
   script: string;
   tomas: string;
   propuesta: Propuesta;
   slides: Pick<Slide, 'kicker' | 'title' | 'body'>[];
-  beats: string[];
 };
 
 /**
@@ -170,11 +166,10 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
     target_seconds: item?.target_seconds == null ? '' : String(item.target_seconds),
-    script: item?.spec?.script ?? '',
+    script: item?.spec?.script || (item?.spec?.guion?.beats ?? []).map((beat) => beat.text).join('\n\n'),
     tomas: item?.spec?.tomas ?? '',
     propuesta: item?.spec?.propuesta ?? { visual: '', animaciones: '', recursos: '', sonido: '' },
     slides: (item?.spec?.slides ?? []).map(({ kicker, title, body }) => ({ kicker, title, body })),
-    beats: (item?.spec?.guion?.beats ?? []).map((beat) => beat.text),
   };
 }
 
@@ -202,9 +197,6 @@ export function ItemModal({
   const fileInput = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
-  const musicInput = useRef<HTMLInputElement>(null);
-  const [savingMusic, setSavingMusic] = useState(false);
-  const [preview, setPreview] = useState<{ hash: string; html: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -267,23 +259,15 @@ export function ItemModal({
     }
   }
 
-  /** Cambiar música no descarta las correcciones pendientes del guion y del copy. */
-  async function changeMusic(action: () => Promise<unknown>) {
-    setSavingMusic(true);
-    setError('');
-    await run(action, true);
-    setSavingMusic(false);
-  }
-
   const payload = () => {
-    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, beats, ...rest } = fields;
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
       scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
-      ...(preproducing && { script, slides, ...(item?.spec?.guion && { beats }), ...(proposes && { tomas, propuesta }) }),
+      ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
     };
   };
 
@@ -376,19 +360,14 @@ export function ItemModal({
   const status = item?.status;
   /** La preproducción está lista para corregirla: el productor ya la escribió y nadie la está cambiando. */
   const preproducing = status === 'preproduccion' && item?.spec != null && !!item?.allowed.content;
-  /** Su preproducción lleva propuesta de composición: se aprueba una sola vez, sin elegir nada más. */
-  const proposes = !!item?.composition_proposal;
+  /** Un video: su preproducción lleva la propuesta de composición, que se aprueba una sola vez con el guion. */
+  const proposes = item !== null && durationKey(item) !== null;
   const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
-  const sketch = item?.status === 'produciendo' && !proposes ? item.spec?.sketch : undefined;
-  const animation = item?.spec?.animation;
-  const decideAnimation = (accept: boolean) => run(() => api(`/items/${itemId}/animation`, 'PUT', {
-    accept, hash: animation && 'hash' in animation ? animation.hash : null,
-  }), true);
-  const produced = item !== null && (item.iteration > 0 || !!sketch);
+  const produced = item !== null && (item.iteration > 0);
   const guion = item?.spec ? guionText(item.spec) : '';
   const publications = item?.publications ?? [];
   const channelName = (profile: string, network: Publication['network']) => {
@@ -413,14 +392,6 @@ export function ItemModal({
     ...(item?.spec?.slides ?? []).map(
       (slide, index): [AnnotationTarget, string, string] => [index + 1, `Lámina ${index + 1}`, slide.title],
     ),
-    // En un reel grabado se anota cada gráfico del plan: rehacerlo no toca los demás.
-    ...(item?.spec?.edit?.graphics ?? []).map(
-      (graphic, index): [AnnotationTarget, string, string] => [
-        index + 1,
-        `Gráfico ${index + 1}`,
-        [graphic.kind, ...graphicTexts(graphic)].join(': ') || graphic.kind,
-      ],
-    ),
     ...(guion ? [['guion', 'Guion', 'Qué cambiar en el guion'] as [AnnotationTarget, string, string]] : []),
   ];
   const options = (id: string, values: string[]) => (
@@ -439,7 +410,7 @@ export function ItemModal({
         ) : (
           <span className="pill">Nueva idea</span>
         )}
-        {produced && !sketch && <span className="muted">Versión {item.iteration}</span>}
+        {produced && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
         {item && (
@@ -456,16 +427,7 @@ export function ItemModal({
       <div className={`sheet-body${produced ? ' columns' : ''}`}>
         {produced && (
           <div className="sheet-media">
-            {sketch ? (
-              <SceneSheet
-                key={sketch.id}
-                scenes={sketch.scenes}
-                busy={!!activeJob || sketch.approved}
-                review={annotations => run(() => api(`/items/${item.id}/sketch`, 'POST', {
-                  id: sketch.id, approve: !annotations.length, annotations,
-                }), true)}
-              />
-            ) : item.assets.length > 0 ? (
+            {item.assets.length > 0 ? (
               <div className="assets">
                 {item.assets.map((asset) =>
                   isVideo(asset) ? (
@@ -621,100 +583,6 @@ export function ItemModal({
 
           {!itemId && <OwnerFields onChange={setOwner} />}
 
-          {item?.allowed.music && (
-            <section className="sound-track glass" aria-label="Música de la pieza">
-              <strong>Música de la pieza</strong>
-              {!item.music_id && (
-                <span>{item.iteration ? 'Elige un tema antes de volver a producir.' : item.music_choices.length ? 'Elige un tema antes de aprobar.' : 'Sube un tema y elígelo antes de aprobar.'}</span>
-              )}
-              {item.music_choices.map((track) => {
-                const chosen = item.music_id === track.id;
-                return (
-                  <div className="field" key={track.id}>
-                    <button
-                      type="button"
-                      className={chosen ? 'primary' : undefined}
-                      aria-pressed={chosen}
-                      disabled={savingMusic}
-                      onClick={() => !chosen && changeMusic(() => api(`/items/${item.id}/music`, 'PUT', { music_id: track.id }))}
-                    >
-                      {chosen && <Icon name="check" size={14} />}
-                      {track.title}{track.mood && ` · ${track.mood}`}{track.duration && ` · ${track.duration} s`}
-                    </button>
-                    <audio controls preload="none" aria-label={track.title} src={track.url} />
-                  </div>
-                );
-              })}
-              <input
-                hidden
-                type="file"
-                ref={musicInput}
-                accept=".mp3,.wav,.m4a,.ogg"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  if (file) changeMusic(() => uploadMusic(file, item.id));
-                }}
-              />
-              <button type="button" disabled={savingMusic} onClick={() => musicInput.current?.click()}>
-                <Icon name="upload" size={14} />
-                Subir otro tema
-              </button>
-            </section>
-          )}
-
-          {item?.skills && (status === 'preproduccion' || item.approved_at) && (
-            <section className="sound-track glass" aria-label="Skills de video de la pieza">
-              <strong>Skills de video</strong>
-              <span className="muted">
-                {item.approved_at
-                  ? 'Aprobadas en la preproducción: producir, bocetar y revisar parten de esta selección.'
-                  : 'Lo que Claude eligió y por qué. Una excepción aquí vale solo para esta pieza.'}
-              </span>
-              <SkillModes
-                format={item.format as SkillFormat}
-                values={item.skill_overrides}
-                inherit="Hereda (perfil y red)"
-                choices={item.skills}
-                customAnimation={!!animation && 'artifact' in animation && (animation.accepted || preproducing)}
-                disabled={!item.allowed.skills}
-                onChange={(category, mode) => run(() => api(`/items/${item.id}/skills`, 'PUT', { category, mode }), true)}
-              />
-            </section>
-          )}
-
-          {item && animation && !proposes && (
-            <section className="sound-track glass" aria-label="Animación personalizada">
-              <strong>Animación personalizada</strong>
-              {'problem' in animation ? (
-                <span role="alert">No se pudo validar la animación. {animation.problem}</span>
-              ) : (
-                <>
-                  <span>{animation.reason}</span>
-                  <span>Beat {animation.artifact.beat} · {animation.artifact.duration} s · Recursos del perfil · {animation.artifact.resources.join(', ') || 'ninguno'}</span>
-                  <small className="muted" title={animation.hash}>
-                    SHA-256 {animation.hash.slice(0, 12)}… · Máximo {animation.artifact.limits.layers} capas, {animation.artifact.limits.bytes / 1024} KiB y {animation.artifact.limits.seconds} s.
-                    {' '}Validación de hasta {animation.artifact.limits.validationMs / 1000} s y render de hasta {animation.artifact.limits.renderMs / 60000} min.
-                  </small>
-                  {preview?.hash === animation.hash ? (
-                    <Player html={preview.html} width={1080} height={1920} duration={animation.artifact.duration} fit={400} />
-                  ) : (
-                    <button type="button" onClick={() => run(async () => {
-                      setPreview(await api(`/items/${item.id}/animation`));
-                    }, true)}>Ver animación</button>
-                  )}
-                  {animation.accepted ? <strong>Animación aceptada</strong> : preproducing && (
-                    <button type="button" onClick={() => decideAnimation(true)}>Aceptar animación</button>
-                  )}
-                  {item.iteration > 0 && !animation.accepted && <span>La próxima producción usará solo componentes.</span>}
-                </>
-              )}
-              {(preproducing || (status === 'error' && lastJob?.status === 'failed' && 'accepted' in animation && animation.accepted)) && (
-                <button type="button" onClick={() => decideAnimation(false)}>Usar solo componentes</button>
-              )}
-            </section>
-          )}
-
           {item?.duration_range && (
             <label className="field">
               <span>
@@ -736,18 +604,6 @@ export function ItemModal({
           {preproducing && (
             <details className="field" open>
               <summary>Guion de la preproducción</summary>
-              {fields.beats.map((text, index) => (
-                <label key={`beat-${index}`} className="field">
-                  <span>
-                    Beat {index + 1} · {item?.spec?.guion?.beats[index]?.role}
-                  </span>
-                  <textarea
-                    rows={2}
-                    value={text}
-                    onChange={(event) => set('beats', fields.beats.map((beat, at) => (at === index ? event.target.value : beat)))}
-                  />
-                </label>
-              ))}
               {fields.slides.map((slide, index) => (
                 <fieldset key={`slide-${index}`} className="field">
                   <legend>Lámina {index + 1}</legend>
@@ -764,12 +620,10 @@ export function ItemModal({
                   ))}
                 </fieldset>
               ))}
-              {!item?.spec?.guion && (
-                <label className="field">
-                  <span>Guion</span>
-                  <textarea rows={4} value={fields.script} onChange={(event) => set('script', event.target.value)} />
-                </label>
-              )}
+              <label className="field">
+                <span>Guion</span>
+                <textarea rows={4} value={fields.script} onChange={(event) => set('script', event.target.value)} />
+              </label>
               {proposes && item && (recordsVideo(item) || fields.tomas) && (
                 <label className="field">
                   <span>Tomas</span>
@@ -1155,17 +1009,6 @@ export function ItemModal({
             <div className="field">
               <span>Anotaciones para el agente</span>
               <div className="group annotations">
-                {item?.spec?.edit && item.music_id && item.assets.length > 0 && (
-                  <label className="row">
-                    <span>Música</span>
-                    <select value={fields.notes.musica ?? ''} onChange={event => note('musica', event.target.value)}>
-                      <option value="">Conservar música</option>
-                      {item.music_choices.filter(track => track.id !== item.music_id).map(track =>
-                        <option key={track.id} value={track.id}>{track.title}</option>)}
-                    </select>
-                    {fields.notes.musica && <audio controls preload="none" src={item.music_choices.find(track => track.id === fields.notes.musica)?.url} />}
-                  </label>
-                )}
                 {item?.assets.some(isVideo) && (
                   <button
                     type="button"
@@ -1298,8 +1141,7 @@ export function ItemModal({
               </button>
             )}
             {can?.approve && (
-              <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id) ||
-                !!item?.skills?.some((choice) => choice.problem) || (!proposes && !!animation && ('problem' in animation || !animation.accepted))} onClick={() => approve()}>
+              <button type="button" className="primary" onClick={() => approve()}>
                 <Icon name="check" size={14} />
                 {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
               </button>
@@ -1337,41 +1179,3 @@ export function ItemModal({
   );
 }
 
-function SceneSheet({ scenes, busy, review }: {
-  scenes: { number: number; asset: string; at: number }[];
-  busy: boolean;
-  review: (notes: Annotation[]) => Promise<void>;
-}) {
-  const [notes, setNotes] = useState<Record<number, string>>({});
-  const [sending, setSending] = useState(false);
-  const annotations = scenes.flatMap(({ number }) => {
-    const text = notes[number]?.trim();
-    return text ? [{ target: number, text }] : [];
-  });
-  return (
-    <>
-      <strong>Boceto</strong>
-      <p className="muted note">El borde marca la zona segura. Revisa la música y los efectos en el video final.</p>
-      <div className="scene-sheet">
-        {scenes.map(({ number, asset, at }) => (
-          <div key={number} className="field">
-            <a href={`/media/${asset}`} target="_blank" rel="noreferrer">
-              <img src={`/media/${asset}`} alt={`Ampliar escena ${number}`} />
-            </a>
-            <label>
-              Escena {number} · {at.toFixed(1)} s
-              <textarea disabled={busy || sending} rows={2} placeholder="Pedir un cambio"
-                value={notes[number] ?? ''} onChange={e => setNotes({ ...notes, [number]: e.target.value })} />
-            </label>
-          </div>
-        ))}
-      </div>
-      <button type="button" className="primary" disabled={busy || sending} onClick={() => {
-        setSending(true);
-        void review(annotations).finally(() => setSending(false));
-      }}>
-        {annotations.length ? 'Enviar anotaciones' : 'Aprobar boceto y renderizar'}
-      </button>
-    </>
-  );
-}

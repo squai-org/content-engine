@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, FORMAT_LABEL, inProfile, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
-import { Frame, Icon, Player, Segmented } from '../ui.tsx';
+import { Frame, Icon, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
 
@@ -10,9 +10,9 @@ type Props = {
   /** El selector de perfil, en la barra. */
   profilePicker?: React.ReactNode;
   services: string[];
-  sampling: boolean;
-  onSample: (name: string, content: string, service: string, profile?: string) => void;
 };
+/** Las plantillas de video que dejó el motor anterior: se conservan para consultarlas, ninguna pieza se produce con ellas. */
+const RETIRED = 'Plantilla del motor de video anterior: ya no produce piezas. Los videos se componen con las skills y la marca del perfil. Se conserva para consultarla o borrarla.';
 type Mode = 'vista' | 'codigo';
 
 const STARTER = `<!doctype html>
@@ -75,7 +75,9 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   return (
     <button type="button" className="template-card" onClick={onOpen}>
       <span className="template-stage">
-        {preview ? (
+        {preview?.engine === 'hyperframes' ? (
+          <span className="muted">Ya no se usa</span>
+        ) : preview ? (
           <Frame html={preview.slides[0]} width={preview.width} height={preview.height} fit={260} />
         ) : (
           <span className="muted">{error ? 'Sin vista previa' : 'Cargando…'}</span>
@@ -84,9 +86,7 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
       <b>
         {name.replace(/\.html$/, '')}
         {preview?.engine === 'hyperframes' && (
-          <span className={`tag engine${preview.footage ? ' footage' : ''}`}>
-            {preview.footage ? 'Video grabado' : 'Motion'}
-          </span>
+          <span className="tag engine">Video anterior</span>
         )}
       </b>
       <span className="muted">{preview ? `${formats(preview)} · ${preview.width}×${preview.height}` : error}</span>
@@ -94,7 +94,7 @@ function Card({ name, profile, service, onOpen }: { name: string; profile?: stri
   );
 }
 
-export function Templates({ profile, profilePicker, services, sampling, onSample }: Props) {
+export function Templates({ profile, profilePicker, services }: Props) {
   const files = useFiles('templates', profile);
   const [mode, setMode] = useState<Mode>('vista');
   const [service, setService] = useState(services[0] ?? '');
@@ -227,17 +227,6 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
             onChange={setMode}
           />
         )}
-        {motion && (
-          <button
-            type="button"
-            disabled={sampling}
-            title="Exporta un MP4 de prueba con contenido de muestra"
-            onClick={() => onSample(files.current as string, files.content, service, profile)}
-          >
-            <Icon name="video" size={14} />
-            Exportar muestra
-          </button>
-        )}
         <button type="button" onClick={() => setHistory(true)}>
           <Icon name="clock" size={14} />
           Historial
@@ -268,15 +257,7 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
         {isHtml && (
           <div className="template-preview" ref={stage}>
             {error && <p className="banner error">{error}</p>}
-            {preview && motion && (
-              <Player
-                html={preview.slides[0]}
-                width={preview.width}
-                height={preview.height}
-                fit={fit}
-                duration={preview.duration ?? 0}
-              />
-            )}
+            {motion && <p className="banner working">{RETIRED}</p>}
             {preview && !motion && (
               <div className="strip">
                 {preview.slides.map((html, index) => (
@@ -284,13 +265,9 @@ export function Templates({ profile, profilePicker, services, sampling, onSample
                 ))}
               </div>
             )}
-            {preview && (
+            {preview && !motion && (
               <p className="muted note">
-                {motion
-                  ? preview.footage
-                    ? 'Animaciones de muestra sobre un fondo neutro. En la pieza van encima del video grabado.'
-                    : 'Composición de muestra.'
-                  : preview.slides.length > 1
+                {preview.slides.length > 1
                     ? `${preview.slides.length} láminas de muestra, contiguas como en la publicación.`
                     : 'Lámina de muestra.'}{' '}
                 El texto real lo escribe el agente. {preview.width}×{preview.height} · {formats(preview)}

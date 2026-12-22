@@ -21,7 +21,7 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
-import { recordsVideo, type ChannelCopy, type Item, type Transcript } from './domain.ts';
+import { type ChannelCopy, type Item, type Transcript } from './domain.ts';
 
 /** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
 export const NATIVE_SKILL = 'composicion-hyperframes';
@@ -29,25 +29,8 @@ export const NATIVE_SKILL = 'composicion-hyperframes';
 /** La skill genérica que guía la composición sobre una grabación (cortes, encuadre, subtítulos, voz); la instala la 146. */
 export const RECORDED_SKILL = 'edicion-hyperframes';
 
-/**
- * Si la pieza se compone en carpeta, según las skills de composición nativa que tenga su perfil:
- * - un motion, con o sin voz en off, con la skill de composición nativa;
- * - un reel o una story de video, que se graban, con esa skill y la de composición sobre la grabación.
- * Sin las skills (actualización revertida o borrada) sigue el motor anterior.
- */
-export function composesNatively(item: Pick<Item, 'format' | 'footage'> & Partial<Pick<Item, 'story_material'>>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
-  if (profile.read('skills', NATIVE_SKILL) === null) return false;
-  if (item.format === 'motion') return true;
-  return recordsVideo(item) && profile.read('skills', RECORDED_SKILL) !== null;
-}
-
 /** La skill con la que el productor consigue el audio de la pieza y comprueba el del MP4 (actualización 145). */
 export const AUDIO_SKILL = 'audio-de-la-pieza';
-
-/** Con la skill de audio en el perfil, el productor busca la música y los efectos de la pieza en vez de recibir todo Sonidos. */
-export function searchesAudio(profile: { read(kind: 'skills', name: string): string | null }): boolean {
-  return profile.read('skills', AUDIO_SKILL) !== null;
-}
 
 /** El archivo de entrada que HyperFrames renderiza en la carpeta. */
 export const ENTRY = 'index.html';

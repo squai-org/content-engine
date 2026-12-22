@@ -7,7 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import type { ItemView } from '../src/server/domain.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, copies, footageLook, login, MP3, setup } from './support.ts';
+import { activate, copies, login, MP3, setup } from './support.ts';
 
 const HTML = '<!doctype html><html><body><div data-composition-id="root"></div></body></html>';
 
@@ -31,12 +31,6 @@ const plan = {
   cta: 'Diagnóstico', hook: '', situation: '', scheduled_at: '2027-01-20T14:00:00.000Z', cta_word: 'agente',
   script: 'Un agente decide solo.', copies: copies('Copy del planner'), propuesta,
 };
-/** El plan que pide el motor anterior de los formatos grabados, mientras no se componen en carpeta. */
-const edit = {
-  copies: copies('Copy nuevo'), rules: [], cta_word: 'otra', template: 'componentes.html', script: 'Otro guion',
-  trim: { start: 0.5, end: 15 }, fixes: [], learning: '',
-  graphics: [{ kind: 'chip', text: 'Un agente [[decide]] solo', from: 0, to: 2, x: 540, y: 500, sfx: 'pop' }],
-};
 
 type Handler = (input: ExecutorInput) => unknown;
 const keys = (input: ExecutorInput) => Object.keys((input.schema as { properties?: object }).properties ?? {});
@@ -47,7 +41,7 @@ async function world(override: Handler = () => undefined) {
   const env = setup(async (input) => {
     const fields = keys(input);
     const kind = input.writable ? 'componer' : fields.includes('scheduled_at') ? 'planear' : fields.includes('propuesta') ? 'preproducir'
-      : fields.includes('graphics') ? 'editar' : fields.includes('skills') ? 'skills' : 'otro';
+      : 'otro';
     asked.push({ kind, prompt: input.prompt });
     const own = override(input);
     if (own !== undefined) return own;
@@ -55,7 +49,7 @@ async function world(override: Handler = () => undefined) {
       writeFileSync(join(input.writable as string, 'index.html'), HTML);
       return { copies: copies('Copy final'), revision: 'Revisado.' };
     }
-    return structuredClone(kind === 'planear' ? { ...plan, scheduled_at: /: (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(input.prompt)?.[1] ?? plan.scheduled_at } : kind === 'preproducir' ? preproduccion : kind === 'editar' ? edit : footageLook);
+    return structuredClone(kind === 'planear' ? { ...plan, scheduled_at: /: (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(input.prompt)?.[1] ?? plan.scheduled_at } : kind === 'preproducir' ? preproduccion : {});
   }, {}, {
     voice: async (_source, target) => {
       writeFileSync(target, 'voz nivelada');
@@ -101,27 +95,23 @@ async function world(override: Handler = () => undefined) {
 }
 
 const FORMATS = [
-  { name: 'motion con voz', enCarpeta: true, fields: { format: 'motion', voiceover: true }, upload: (id: string) => `/api/items/${id}/voice?name=voz.mp3`, material: MP3 },
-  { name: 'reel grabado', enCarpeta: true, fields: { format: 'reel' }, upload: (id: string) => `/api/items/${id}/footage?name=clip.mov`, material: Buffer.from('video') },
-  { name: 'story de video', enCarpeta: false, fields: { format: 'story', story_material: 'video' }, upload: (id: string) => `/api/items/${id}/footage?name=clip.mov`, material: Buffer.from('video') },
+  { name: 'motion con voz', fields: { format: 'motion', voiceover: true }, upload: (id: string) => `/api/items/${id}/voice?name=voz.mp3`, material: MP3 },
+  { name: 'reel grabado', fields: { format: 'reel' }, upload: (id: string) => `/api/items/${id}/footage?name=clip.mov`, material: Buffer.from('video') },
+  { name: 'story de video', fields: { format: 'story', story_material: 'video' }, upload: (id: string) => `/api/items/${id}/footage?name=clip.mov`, material: Buffer.from('video') },
 ];
 
 test('motion sin voz: la propuesta se edita, se aprueba con Sonidos vacío y el productor la recibe tal como quedó', async () => {
-  const { ctx, asked, call, get, drain, create, preproduce, times, rendered, compositions, sheets, folderRenders } = await world();
+  const { ctx, asked, call, get, drain, create, preproduce, times, rendered, folderRenders } = await world();
   const id = await create({ format: 'motion' });
   const lista = await preproduce(id);
   assert.deepEqual(lista.spec?.propuesta, propuesta);
   assert.equal(lista.spec?.tomas, preproduccion.tomas);
   assert.equal(lista.spec?.guion, undefined, 'el servidor no pide beats');
   // Preproducir no crea composición, capturas ni video, ni pide elegir skills.
-  assert.equal(rendered.length + compositions.length + sheets.length + folderRenders.length, 0);
+  assert.equal(rendered.length + folderRenders.length, 0);
   assert.ok(!existsSync(join(ctx.config.dataDir, 'composiciones', id)));
   assert.deepEqual(asked.map(({ kind }) => kind), ['preproducir']);
   assert.equal(ctx.store.listMusic().length, 0);
-  assert.equal(lista.allowed.music, false);
-  assert.equal(lista.allowed.skills, false);
-  assert.equal(lista.skills, null);
-  assert.equal(lista.composition_proposal, true);
 
   const editada = await call('PATCH', `/api/items/${id}`, {
     script: 'Guion corregido por la persona.', tomas: 'Sin tomas.', propuesta: { ...propuesta, sonido: 'Solo percusión suave.' },
@@ -168,7 +158,7 @@ test('al productor que no describe la propuesta completa se le pide lo que falta
   assert.match(asked[1].prompt, /propuesta\.sonido/);
 });
 
-for (const { name, enCarpeta, fields, upload, material } of FORMATS) {
+for (const { name, fields, upload, material } of FORMATS) {
   test(`${name} sin material: aprobar espera la grabación y subirla produce una sola vez lo aprobado`, async () => {
     const { ctx, asked, call, get, drain, create, preproduce, times } = await world();
     const id = await create(fields);
@@ -191,17 +181,11 @@ for (const { name, enCarpeta, fields, upload, material } of FORMATS) {
     assert.equal(times('preproducir'), 1);
     assert.equal(final.spec?.script, 'Guion para grabar.');
     assert.equal(final.spec?.propuesta?.visual, 'Plano limpio.');
-    assert.equal(final.spec?.sketch, undefined, 'sin aprobación de boceto');
     const encargo = asked.find(({ kind }) => kind === 'componer' || kind === 'editar')?.prompt ?? '';
     assert.match(encargo, /Guion para grabar\./);
     assert.match(encargo, /Plano limpio\./);
-    // Los formatos que se componen en carpeta no pasan por plan de gráficos, skills ni hoja de escenas.
-    if (enCarpeta) {
-      assert.deepEqual(asked.map(({ kind }) => kind), ['preproducir', 'componer']);
-      assert.equal(final.spec?.edit, undefined);
-      assert.equal(final.spec?.guion, undefined);
-      assert.ok(!final.events?.some(({ kind }) => kind === 'boceto'));
-    }
+    assert.deepEqual(asked.map(({ kind }) => kind).filter((kind) => kind !== 'otro'), ['preproducir', 'componer']);
+    assert.equal(final.spec?.guion, undefined);
   });
 
   test(`${name} con material previo: subirlo no reescribe lo corregido y aprobar pasa directo a producción`, async () => {
