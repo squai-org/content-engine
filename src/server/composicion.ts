@@ -19,7 +19,7 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
-import type { Item } from './domain.ts';
+import type { Item, Transcript } from './domain.ts';
 
 /** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
 export const NATIVE_SKILL = 'composicion-hyperframes';
@@ -29,14 +29,14 @@ export const RECORDED_SKILL = 'edicion-hyperframes';
 
 /**
  * Si la pieza se compone en carpeta, según las skills de composición nativa que tenga su perfil:
- * - un motion sin narración, con la skill de composición nativa;
+ * - un motion, con o sin voz en off, con la skill de composición nativa;
  * - un reel, que siempre se graba, con esa skill y la de composición sobre la grabación.
  * Sin las skills (actualización revertida o borrada) sigue el motor anterior, igual que los formatos aún no migrados
- * (motion con voz #184, story de video #186): migrarlos es ampliar esta condición.
+ * (story de video #186): migrarlos es ampliar esta condición.
  */
-export function composesNatively(item: Pick<Item, 'format' | 'voiceover'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
+export function composesNatively(item: Pick<Item, 'format'>, profile: { read(kind: 'skills', name: string): string | null }): boolean {
   if (profile.read('skills', NATIVE_SKILL) === null) return false;
-  if (item.format === 'motion') return item.voiceover !== true;
+  if (item.format === 'motion') return true;
   return item.format === 'reel' && profile.read('skills', RECORDED_SKILL) !== null;
 }
 
@@ -46,6 +46,8 @@ export const ENTRY = 'index.html';
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
+const TRANSCRIPT = 'audio/voz/transcripcion.json';
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
 export type FolderRender = {
@@ -61,10 +63,7 @@ export type FolderRenderer = (job: FolderRender) => Promise<void>;
 export class RenderFailure extends Error {}
 
 /** Un recurso local preparado en la carpeta, con su ruta relativa a ella. */
-export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'grabacion' | 'transcripcion'; path: string; title?: string };
-
-/** La transcripción local de una grabación: su duración y cada palabra con sus tiempos en segundos del video. */
-export type RecordingTranscript = { duration: number; words: { text: string; start: number; end: number }[] };
+export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'grabacion' | 'transcripcion'; path: string; title?: string };
 
 /** Lo que el servidor deja preparado antes de que componga el productor. */
 export type Staging = {
@@ -73,8 +72,10 @@ export type Staging = {
   effects: string[];
   /** Los recursos de video del workspace (íconos, personajes…), con su ruta relativa a la raíz de esos recursos. */
   resources: { root: string; files: string[] };
+  /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
+  voice?: { file: string; transcript: Transcript };
   /** La grabación normalizada de la persona y su transcripción, si la pieza se compone sobre una. */
-  recording?: { video: string; transcript: RecordingTranscript };
+  recording?: { video: string; transcript: Transcript };
 };
 
 /** Dónde queda la grabación en la carpeta: el servidor la renueva si la persona sube otra. */
@@ -156,6 +157,15 @@ export function compositionFolder(config: { dataDir: string }) {
         const path = `audio/efectos/${basename(file)}`;
         copyMissing(file, join(dir, path));
         staged.push({ kind: 'efecto', path });
+      }
+      if (staging.voice) {
+        // La voz puede reemplazarse entre versiones: siempre se deja la vigente.
+        const path = `audio/voz/voz${extname(staging.voice.file).toLowerCase()}`;
+        mkdirSync(join(dir, 'audio', 'voz'), { recursive: true });
+        copyFileSync(staging.voice.file, join(dir, path));
+        staged.push({ kind: 'voz', path });
+        writeFileSync(join(dir, TRANSCRIPT), JSON.stringify(staging.voice.transcript, null, 2));
+        staged.push({ kind: 'transcripcion', path: TRANSCRIPT });
       }
       for (const file of staging.resources.files) {
         const path = `recursos/${file}`;
