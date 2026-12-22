@@ -9,6 +9,7 @@ import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
   type AppliedRule,
+  type Propuesta,
   canActivate,
   carriesMusic,
   type Channel,
@@ -93,6 +94,7 @@ import {
   hasBackdrop,
   FinalError,
   hasRecordedVideo,
+  hasVoice,
   recordsVideo,
   takesVoice,
   voicedBeats,
@@ -162,6 +164,7 @@ import { type PreparedReferences, prepareReferences, referencesBrief } from './r
 import { gsapPath } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 import { VIDEO_ASSETS } from './graficos.ts';
+import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, proposesComposition, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { REVIEW_SERVER, reviewServer, type McpServer } from './revision.ts';
 import { composeAndRender, compositionFolder, composesNatively, RenderFailure, searchesAudio, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
@@ -993,7 +996,10 @@ function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: T
 function approvedGuionBrief(item: Item): string {
   if (!item.approved_at || !item.spec) return '';
   const text = guionText(item.spec).trim();
-  return text ? `Guion aprobado que la persona leyó al grabar; el copy y la palabra de CTA ya están aprobados:\n${text}` : '';
+  return [
+    text ? `Guion aprobado que la persona leyó al grabar; el copy y la palabra de CTA ya están aprobados:\n${text}` : '',
+    approvedProposalBrief(item),
+  ].filter(Boolean).join('\n\n');
 }
 
 function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript, planning: FootagePlanning): string {
@@ -1739,7 +1745,8 @@ async function editFootage(run: Run, item: Item, revising: boolean, approved?: E
   const framed = await frameCamera(run, item, video, transcript, normalizePlan(output, transcript), planning);
   const placement = await placeTexts(run, item, video, transcript, framed, planning);
   // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
-  const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
+  const script = item.spec?.propuesta && item.spec.script ? item.spec.script : output.script ?? '';
+  const spec: Spec = { template: template.name, slides: [], script, edit: placement.plan, rules: appliedRules(output.rules) };
   const read = drawingReader(owner(ctx, item));
   const warned = new Set<string>();
   // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
@@ -2809,6 +2816,74 @@ function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number |
   return transcript?.duration ?? null;
 }
 
+type VideoPreproduction = { copies: ChannelCopy[]; rules: AppliedRule[]; cta_word: string; script: string; tomas: string; propuesta: Propuesta };
+
+const VIDEO_PREPRODUCTION_SCHEMA = {
+  type: 'object',
+  properties: { copies: COPIES_SCHEMA, rules: RULES_SCHEMA, cta_word: { type: 'string' }, script: { type: 'string' }, tomas: { type: 'string' }, propuesta: PROPUESTA_SCHEMA },
+  required: ['copies', 'rules', 'cta_word', 'script', 'tomas', 'propuesta'],
+  additionalProperties: false,
+};
+
+/** El material de la persona del que parte la propuesta: lo que ya grabó, o lo que va a grabar después de aprobarla. */
+async function proposalMaterial(run: Run, item: Item): Promise<string> {
+  if (hasRecordedVideo(item)) return `La persona ya grabó su video; la pieza se compone sobre él.\n${transcriptBrief((await prepareFootage(run, item)).transcript)}`;
+  if (recordsVideo(item)) return 'La persona grabará su video después de aprobar, con este guion y estas tomas.';
+  if (hasVoice(item)) return `La persona ya grabó su voz en off; la pieza sigue esa voz.\n${transcriptBrief((await prepareVoice(run, item)).transcript)}`;
+  if (takesVoice(item)) return 'La persona grabará su voz en off leyendo el guion después de aprobar.';
+  return 'La pieza no lleva grabación ni voz de la persona.';
+}
+
+function videoPreproductionPrompt(ctx: Context, agent: string, item: Item, material: string): string {
+  const files = owner(ctx, item);
+  const range = lifecycle.durationRange(ctx, item);
+  const current = [item.spec ? guionText(item.spec).trim() : '', proposalText(item.spec)].filter(Boolean).join('\n');
+  return [
+    contextBrief(ctx, agent, item, item.profile_id, true),
+    'Escribe la preproducción de este video: guion, tomas, propuesta de composición, un copy por canal y la palabra de CTA. La persona la edita y la aprueba una sola vez.',
+    proposalInstructions(files),
+    `Pieza:\n${itemBrief(item)}`,
+    material,
+    item.target_seconds ? `Duración objetivo: ${item.target_seconds} s.` : range ? `Duración del formato: de ${range.min} a ${range.max} s.` : '',
+    current ? `Preproducción actual, con lo que corrigió la persona. Parte de ella:\n${current}` : '',
+    sheetBrief(ctx, [item.service], files),
+    channelsBrief(ctx, item),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    rulesBrief(item),
+    'Devuelve solo el JSON pedido.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Preproduce un video con propuesta de composición: guion, tomas y propuesta en texto, sin plan, skills ni música por
+ * elegir. El servidor solo comprueba que no falte ninguna parte.
+ */
+async function preproduceProposal(run: Run, item: Item): Promise<Item> {
+  const { ctx, job } = run;
+  const { answers, problems } = await askChecked<VideoPreproduction>(run, {
+    prompt: videoPreproductionPrompt(ctx, job.agent, item, await proposalMaterial(run, item)),
+    schema: VIDEO_PREPRODUCTION_SCHEMA,
+    failure: 'La preproducción quedó incompleta',
+    check: (output) => [
+      ...(String(output?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
+      ...proposalGaps(output?.propuesta),
+      ...(ctx.workspace.requiresCtaWord(item) && !normalizeCtaWord(String(output?.cta_word ?? '')) ? ['La CTA pide palabra: falta cta_word.'] : []),
+    ],
+  });
+  if (problems.length) throw new Error(`La preproducción quedó incompleta: ${problems.join(' ')}`);
+  const output = answers[answers.length - 1];
+  const spec: Spec = {
+    template: '',
+    slides: [],
+    script: output.script.trim(),
+    tomas: String(output.tomas ?? '').trim(),
+    propuesta: normalizeProposal(output.propuesta),
+    rules: appliedRules(output.rules),
+  };
+  const copies = copiesFor(channelsOf(ctx, item), output.copies);
+  return lifecycle.recordPreproduction(ctx, job, item, { copies, cta_word: wordFor(ctx, item, output), spec, music: [] }, run.signal);
+}
+
 /**
  * Preproduce la pieza: el productor escribe guion o láminas, copy y palabra de CTA, sin renderizar. Con video
  * grabado, el plan de edición sobre la transcripción. Si la pieza lleva música, propone temas de la biblioteca.
@@ -2817,6 +2892,7 @@ function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number |
  */
 async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
+  if (proposesComposition(item, owner(ctx, item))) return preproduceProposal(run, item);
   // El reel que se compone en carpeta no pide plan de edición: su preproducción es el guion, como la de cualquier reel.
   if (hasRecordedVideo(item) && !composesNatively(item, owner(ctx, item))) {
     const { transcript } = await prepareFootage(run, item);
@@ -3072,6 +3148,7 @@ function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]):
     contextBrief(ctx, agent, item, item.profile_id, true),
     `Pieza:\n${itemBrief(item)}`,
     guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    approvedProposalBrief(item),
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
     previous.length ? `Sonidos de la versión anterior: ${previous.join(', ')}.` : '',
     'Consigue la música de fondo y los efectos de esta pieza siguiendo la skill audio-de-la-pieza.',
@@ -3172,6 +3249,7 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
     todayBrief(ctx),
     `Pieza:\n${itemBrief(item)}`,
     guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    approvedProposalBrief(item),
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
     channelsBrief(ctx, item),
     [
@@ -3363,6 +3441,12 @@ async function produce(run: Run): Promise<void> {
   if (composesNatively(item, owner(ctx, item))) {
     await produceInFolder(run, item);
     return;
+  }
+  // El motor anterior pide las skills resueltas; con propuesta de composición no las eligió nadie en la preproducción.
+  if (item.spec && !item.spec.skills && proposesComposition(item, owner(ctx, item))) {
+    const spec = await proposeSkills(run, item, item.spec);
+    const skills = resolvePiece(ctx, { ...item, spec });
+    if (skills) item = ctx.store.updateItem(item.id, { spec: { ...spec, skills } });
   }
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
   const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
@@ -3618,7 +3702,7 @@ async function plan(run: Run): Promise<void> {
  * Lo que el planner por pieza completa desde el material: los campos, la fecha, la palabra de CTA, un copy por
  * canal y, según el material, el guion del video o el texto que va encima de la foto.
  */
-const piecePlanSchema = (formats: Format[], need: MaterialNeed) => {
+const piecePlanSchema = (formats: Format[], need: MaterialNeed, proposes: boolean) => {
   const own = need === 'video' ? ['script'] : ['kicker', 'text', 'body'];
   const fields = ['title', 'message', 'pillar', 'service', 'funnel', 'cta', 'hook', 'situation', 'scheduled_at', ...own, 'cta_word'];
   return {
@@ -3627,13 +3711,14 @@ const piecePlanSchema = (formats: Format[], need: MaterialNeed) => {
       ...Object.fromEntries(fields.map((field) => [field, { type: 'string' }])),
       format: { type: 'string', enum: formats },
       copies: COPIES_SCHEMA,
+      ...(proposes ? { propuesta: PROPUESTA_SCHEMA } : {}),
     },
-    required: [...fields, 'format', 'copies'],
+    required: [...fields, 'format', 'copies', ...(proposes ? ['propuesta'] : [])],
     additionalProperties: false,
   };
 };
 
-type PiecePlan = Record<string, unknown> & { copies: ChannelCopy[]; script?: string; kicker?: string; text?: string; body?: string; cta_word?: string };
+type PiecePlan = Record<string, unknown> & { copies: ChannelCopy[]; propuesta?: Propuesta; script?: string; kicker?: string; text?: string; body?: string; cta_word?: string };
 
 /** Un horario libre como lo lee el planner: día, fecha y hora local, y el instante exacto que debe copiar. */
 function slotLine(iso: string, timezone: string): string {
@@ -3656,7 +3741,7 @@ function pieceSlots(ctx: Context, item: Item): { free: string[]; scheduled: Item
 /** El material del que nace la pieza, como lo recibe el planner: la transcripción del video o la foto, que mira con Read. */
 type PieceMaterial = { need: 'video'; transcript: Transcript } | { need: 'foto'; photo: string };
 
-type PieceTarget = { item: Item; profile: Profile; taxonomy: Taxonomy; formats: Format[]; free: string[]; scheduled: Item[]; material: PieceMaterial };
+type PieceTarget = { item: Item; profile: Profile; taxonomy: Taxonomy; formats: Format[]; free: string[]; scheduled: Item[]; material: PieceMaterial; proposes: boolean };
 
 /** Lo que el planner por pieza saca del material y cómo lo recibe. */
 function materialBrief(material: PieceMaterial): string[] {
@@ -3672,7 +3757,7 @@ function materialBrief(material: PieceMaterial): string[] {
   ];
 }
 
-function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, scheduled, material }: PieceTarget): string {
+function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, scheduled, material, proposes }: PieceTarget): string {
   const { ctx } = run;
   const files = owner(ctx, item);
   const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(item.profile_id)}/estrategia.md` : '';
@@ -3682,6 +3767,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
     contextBrief(ctx, run.job.agent, null, item.profile_id),
     `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
     ...materialBrief(material),
+    proposes ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
     ...taxonomyBrief(ctx, taxonomy, files),
     `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     withWord.length
@@ -3700,7 +3786,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
 }
 
 /** Lo que incumple la respuesta del planner por pieza; vacío si sirve. */
-function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }: PieceTarget): (output: PiecePlan) => string[] {
+function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material, proposes }: PieceTarget): (output: PiecePlan) => string[] {
   const { ctx } = run;
   const design = designRulesOf(ctx, item);
   return (output) => {
@@ -3714,6 +3800,7 @@ function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }
       problems.push('scheduled_at no es un hueco libre de la planificación: copia uno de la lista.');
     } else if (new Date(scheduled_at) <= ctx.now()) problems.push('scheduled_at ya pasó.');
     if (material.need === 'video' && !String(output.script ?? '').trim()) problems.push('Falta el guion en script.');
+    if (proposes) problems.push(...proposalGaps(output.propuesta));
     if (material.need === 'foto' && !String(output.text ?? '').trim()) problems.push('Falta el texto de la foto en text.');
     if (ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta: input.item.cta ?? '' }) && !normalizeCtaWord(String(output.cta_word ?? ''))) {
       problems.push('La CTA pide palabra: falta cta_word.');
@@ -3733,7 +3820,10 @@ async function pieceMaterial(run: Run, item: Item): Promise<PieceMaterial> {
 
 /** El guion del video o la lámina con el texto que va encima de la foto, como quedan en la preproducción. */
 function plannedSpec(output: PiecePlan, need: MaterialNeed): Spec {
-  if (need === 'video') return { template: '', slides: [], script: String(output.script ?? '').trim(), rules: [] };
+  if (need === 'video') {
+    const { propuesta } = output;
+    return { template: '', slides: [], script: String(output.script ?? '').trim(), rules: [], ...(propuesta ? { propuesta: normalizeProposal(propuesta) } : {}) };
+  }
   const slides = normalizeSlides([{ kicker: String(output.kicker ?? '').trim(), title: String(output.text ?? '').trim(), body: String(output.body ?? '').trim() }]);
   return { template: '', slides, script: '', rules: [] };
 }
@@ -3754,10 +3844,11 @@ async function planPiece(run: Run): Promise<void> {
   // Los formatos del material que salen en todos los canales de la pieza: los eligió para el primero al crearla.
   const networks = ctx.store.listPublications(item.id).map((publication) => publication.network);
   const formats = formatsFor(material.need).filter((format) => networks.every((network) => formatFits(format, network)));
-  const target: PieceTarget = { item, profile, taxonomy, formats, material, ...pieceSlots(ctx, item) };
+  const proposes = proposesComposition(item, owner(ctx, item));
+  const target: PieceTarget = { item, profile, taxonomy, formats, material, proposes, ...pieceSlots(ctx, item) };
   const { answers, problems } = await askChecked<PiecePlan>(run, {
     prompt: piecePlanPrompt(run, target),
-    schema: piecePlanSchema(target.formats, material.need),
+    schema: piecePlanSchema(target.formats, material.need, proposes),
     dirs: material.need === 'foto' ? backdropDirs(ctx, item) : undefined,
     check: piecePlanProblems(run, target),
     failure: 'La pieza no quedó completa',
@@ -3770,8 +3861,9 @@ async function planPiece(run: Run): Promise<void> {
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   const planned: Item = { ...item, ...fields };
-  const spec = await proposeSkills(run, planned, plannedSpec(output, material.need));
-  const music = await proposeMusic(run, planned, spec, material.need === 'video' ? material.transcript.duration : null);
+  const written = plannedSpec(output, material.need);
+  const spec = proposes ? written : await proposeSkills(run, planned, written);
+  const music = proposes ? [] : await proposeMusic(run, planned, spec, material.need === 'video' ? material.transcript.duration : null);
   lifecycle.recordPiecePlan(
     ctx,
     item,
