@@ -49,6 +49,8 @@ export const ENTRY = 'index.html';
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** Donde las operaciones de revisión dejan capturas y el borrador de audio: el productor las abre, no se entregan. */
+export const CAPTURES = '.capturas';
 /** Las notas de búsqueda de audio, junto a la carpeta de trabajo y no dentro: no viajan al render ni a la entrega. */
 const SEARCH_NOTES = 'busqueda-de-audio.txt';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
@@ -57,8 +59,12 @@ const TRANSCRIPT = 'audio/voz/transcripcion.json';
 const TEXTS = '.textos.json';
 /** El MP4 de la versión. */
 const VIDEO = '.video.mp4';
-/** Lo que el servidor guarda junto a la composición entregada; no es parte de la carpeta del productor. */
-const META = new Set([DIAGNOSTIC, REVIEW, TEXTS, VIDEO]);
+/**
+ * Lo que vive en la carpeta sin ser parte de la composición: lo que el servidor guarda junto a la entrega y lo que
+ * dejan las operaciones de revisión. Ni se renderiza ni se entrega como parte de la carpeta del productor.
+ */
+export const NOT_COMPOSITION = [DIAGNOSTIC, REVIEW, TEXTS, VIDEO, CAPTURES, '.hyperframes'];
+const META = new Set(NOT_COMPOSITION);
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
 export type FolderRender = {
@@ -69,6 +75,24 @@ export type FolderRender = {
 };
 /** Renderiza la carpeta a MP4 sin red. Un fallo de la composición lanza `RenderFailure`. */
 export type FolderRenderer = (job: FolderRender) => Promise<void>;
+
+/** El informe de una operación de revisión: el JSON de HyperFrames, o `{ error }` si no se pudo obtener. */
+export type ReviewReport = { ok: boolean; report: unknown };
+
+/**
+ * Las operaciones de revisión visual que el productor pide sobre su carpeta antes de entregar (revision.ts las expone
+ * como herramientas). Ven la composición como el render: misma versión de HyperFrames, sin red ni credenciales. Solo
+ * reciben instantes; la carpeta la fija el servidor. Las capturas quedan en `CAPTURES` dentro de la carpeta.
+ */
+export type FolderReviewer = {
+  lint(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Lint, runtime, layout y contraste; `at` añade instantes y `transitions` muestrea cada borde de animación. */
+  check(dir: string, options?: { at?: number[]; transitions?: boolean }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Sin `at`, el juego de revisión (escenas, cortes y tamaño móvil); con `at`, esos instantes. */
+  snapshot(dir: string, options?: { at?: number[] }, signal?: AbortSignal): Promise<ReviewReport>;
+  /** Renderiza un borrador y mide su audio: dónde caen los sonidos, su sonoridad y los silencios. */
+  audio(dir: string, signal?: AbortSignal): Promise<ReviewReport>;
+};
 
 /** El render no pudo terminar por algo de la composición: `message` es el diagnóstico para el productor. */
 export class RenderFailure extends Error {}
