@@ -862,8 +862,8 @@ export type AppStatus = {
 /** Un error de lo que mandó la persona (datos inválidos): responde 400 y no es un fallo del servidor. */
 /** Un pedido inválido (400), sobre algo que no existe (404) o que choca con lo que ya existe (409). */
 export class InputError extends Error {
-  readonly code: 400 | 404 | 409;
-  constructor(message: string, code: 400 | 404 | 409 = 400) {
+  readonly code: 400 | 403 | 404 | 409;
+  constructor(message: string, code: 400 | 403 | 404 | 409 = 400) {
     super(message);
     this.code = code;
   }

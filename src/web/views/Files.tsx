@@ -102,6 +102,9 @@ export function FileList({ entries, current, onOpen }: {
   );
 }
 
+/** La procedencia de una skill oficial instalada por una actualización del workspace. */
+type OfficialSkill = { origin: string; version: string; revision: string; license: string };
+
 export function useFiles(kind: string, profile?: string) {
   const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, profile), [kind, profile]);
   const [names, setNames] = useState<string[]>([]);
@@ -109,11 +112,13 @@ export function useFiles(kind: string, profile?: string) {
   const [content, setContent] = useState('');
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
+  const [official, setOfficial] = useState<OfficialSkill | null>(null);
 
   const open = useCallback(
     async (name: string) => {
-      const file = await api<{ content: string }>(at(name));
+      const file = await api<{ content: string; official?: OfficialSkill }>(at(name));
       setCurrent(name);
+      setOfficial(file.official ?? null);
       setContent(file.content);
       setSaved(file.content);
     },
@@ -137,6 +142,7 @@ export function useFiles(kind: string, profile?: string) {
 
   const close = () => {
     setCurrent(null);
+    setOfficial(null);
     setContent('');
     setSaved('');
   };
@@ -146,6 +152,7 @@ export function useFiles(kind: string, profile?: string) {
     current,
     content,
     setContent,
+    official,
     error,
     dirty: content !== saved,
     loadList,
@@ -230,7 +237,9 @@ export function Files({ kind, title, extension, initial, profile, picker, owner 
   const files = useFiles(kind, profile);
   const [scopes, setScopes] = useState<Record<string, string>>({});
   // Desde un perfil, lo general se lee pero se gestiona desde General.
-  const locked = !!owner && profile !== 'general' && !!files.current && scopes[files.current] === 'general';
+  const general = !!owner && profile !== 'general' && !!files.current && scopes[files.current] === 'general';
+  // Las skills oficiales de HyperFrames se leen en cualquier ámbito: llegan con las actualizaciones del workspace.
+  const locked = general || !!files.official;
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
@@ -376,8 +385,14 @@ export function Files({ kind, title, extension, initial, profile, picker, owner 
         )}
         {files.current && (mode === 'vista' || locked) && (
           <div className="reader">
+            {files.official && (
+              <p className="muted scope-note">
+                Skill oficial de HyperFrames {files.official.version} (revisión {files.official.revision.slice(0, 7)}, {files.official.license}), de{' '}
+                <a href={files.official.origin} target="_blank" rel="noreferrer">{files.official.origin.replace(/^https:\/\//, '')}</a>. Solo lectura: se actualiza con el workspace.
+              </p>
+            )}
             <article style={{ zoom }} className={locked ? 'locked' : undefined} inert={locked || undefined}>
-              {locked && <p className="muted scope-note">Es general: lo usan todos los perfiles y se edita desde General.</p>}
+              {general && <p className="muted scope-note">Es general: lo usan todos los perfiles y se edita desde General.</p>}
               {(meta.length > 0 || editing?.at === 'meta') &&
                 (editing?.at === 'meta' ? (
                   field(true)
