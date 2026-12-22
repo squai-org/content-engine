@@ -247,7 +247,7 @@ export type Named = { name: string; text: string };
 const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'templates'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
-const DRAWING = /^(?:icono|personaje)-/;
+const DRAWING = /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/;
 
 /** Unos insumos aprobados y de dónde salen sus contenidos: lo que una pieza lee en lugar del perfil actual. */
 export type Congelado = {
@@ -521,7 +521,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     function pathFor(kind: Kind, name: string): string {
       const spec = scoped(kind);
-      const drawing = kind === 'skills' && /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/.exec(name);
+      const drawing = kind === 'skills' && DRAWING.exec(name);
       if (drawing) return join(root, VIDEO_ASSETS, drawing[1] === 'icono' ? 'icons' : 'peeps', drawing[2]);
       if (!NAME.test(name)) throw new InputError('Nombre inválido.');
       if (spec.nested) {
@@ -639,7 +639,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       remove(kind: Kind, name: string): void {
         editable(kind, name);
         const path = pathFor(kind, name);
-        rmSync(specs[kind].nested ? dirname(path) : path, { recursive: true, force: true });
+        const folder = specs[kind].nested && !(kind === 'skills' && DRAWING.test(name));
+        rmSync(folder ? dirname(path) : path, { recursive: true, force: true });
       },
     };
   }

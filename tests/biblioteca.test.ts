@@ -57,6 +57,20 @@ test('Skills permite agregar un SVG de línea y editar personajes del catálogo'
   assert.equal(files.videoAsset('icons/nuevo.svg')?.toString(), svg);
 });
 
+test('Borrar un dibujo borra solo su SVG, no la carpeta de iconos o personajes', () => {
+  const { ctx } = setup(async () => ({}));
+  const files = ctx.workspace.profile('squai');
+  const svg = '<svg viewBox="0 0 24 24"><path fill="black" d="M1 1L2 2Z"/></svg>';
+  files.write('skills', 'icono-uno.svg', svg, 'archivos');
+  files.write('skills', 'icono-dos.svg', svg, 'archivos');
+  files.remove('skills', 'icono-uno.svg');
+  assert.equal(files.videoAsset('icons/uno.svg'), null);
+  assert.equal(files.videoAsset('icons/dos.svg')?.toString(), svg);
+  files.remove('skills', 'personaje-peep-bust-2.svg');
+  assert.ok(!files.list('skills').includes('personaje-peep-bust-2.svg'));
+  assert.ok(files.list('skills').some(name => name.startsWith('personaje-')));
+});
+
 test('138 corrige la lectura del video ausente en la biblioteca de cada perfil sin tocar su código propio', () => {
   const { ctx } = setup(async () => ({}));
   const broken = 'if (!document.getElementById("footage").getAttribute("src")) document.getElementById("footage").remove();';
