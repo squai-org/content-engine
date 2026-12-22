@@ -104,7 +104,7 @@ export type FolderReviewer = {
 export class RenderFailure extends Error {}
 
 /** Un recurso local preparado en la carpeta, con su ruta relativa a ella. */
-export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' | 'voz' | 'grabacion' | 'transcripcion'; path: string; title?: string };
+export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'componente' | 'script' | 'voz' | 'grabacion' | 'transcripcion'; path: string; title?: string };
 
 /** Lo que el servidor deja preparado antes de que componga el productor. */
 export type Staging = {
@@ -114,6 +114,8 @@ export type Staging = {
   effects: { file: string; title?: string }[];
   /** Los recursos de video del workspace (íconos, personajes…), con su ruta relativa a la raíz de esos recursos. */
   resources: { root: string; files: string[] };
+  /** Los componentes de Biblioteca del perfil de la pieza (los suyos y los generales), con el código que fijó su aprobación. */
+  components: { name: string; content: string }[];
   /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
   voice?: { file: string; transcript: Transcript };
   /** La grabación normalizada de la persona y su transcripción, si la pieza se compone sobre una. */
@@ -227,6 +229,15 @@ export function compositionFolder(config: { dataDir: string }) {
         const path = `recursos/${file}`;
         copyMissing(join(staging.resources.root, file), join(dir, path));
         staged.push({ kind: 'recurso', path });
+      }
+      // Si el productor adaptó su copia en una versión anterior, la conserva.
+      for (const { name, content } of staging.components) {
+        const path = `componentes/${name}`;
+        if (!existsSync(join(dir, path))) {
+          mkdirSync(join(dir, 'componentes'), { recursive: true });
+          writeFileSync(join(dir, path), content);
+        }
+        staged.push({ kind: 'componente', path });
       }
       if (staging.recording) {
         // La grabación y su transcripción son del servidor: si la persona subió otra, se renuevan.

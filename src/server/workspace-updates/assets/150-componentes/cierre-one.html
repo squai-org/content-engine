@@ -1,0 +1,37 @@
+<!--
+Cierre de One: el cierre de marca con la marca de Squai, la llamada a la acción y la palabra de CTA en una pastilla del color de One.
+Es una opción de marca, no una escena obligatoria: úsalo si la pieza cierra con One; para otro servicio cambia el color.
+Montaje: <div id="cierre-one" data-composition-id="cierre-one" data-composition-src="componentes/cierre-one.html" data-start="12" data-duration="3" data-track-index="4" data-width="1080" data-height="1920" data-variable-values='{"cta":"Comenta","palabra":"DIAGNÓSTICO","color":"#8A8EF9"}'></div>
+La marca va como palabra en Familjen Grotesk; si la carpeta de la pieza trae el logo de Squai, puedes poner una imagen en su lugar.
+-->
+<template>
+  <style>
+    #cierre-one { position: absolute; inset: 0; background: #F4F6FF; }
+    #cierre-one .logo { position: absolute; left: 0; right: 0; top: 520px; text-align: center; color: #0A0C1A; font: 700 150px/1 "Familjen Grotesk", sans-serif; letter-spacing: -0.02em; }
+    #cierre-one .firma { position: absolute; left: 0; right: 0; top: 1240px; text-align: center; color: #0A0C1A; font: 400 44px/1 "Atkinson Hyperlegible Next", sans-serif; }
+    #cierre-one .cta {
+      position: absolute; left: 90px; right: 90px; top: 860px; text-align: center; color: #0A0C1A;
+      font: 700 92px/1.1 "Familjen Grotesk", sans-serif;
+    }
+    #cierre-one .palabra {
+      position: absolute; left: 50%; top: 1060px; transform: translateX(-50%); padding: 30px 70px; border-radius: 999px;
+      background: var(--color, #8A8EF9); color: #0A0C1A; font: 700 80px/1 "Atkinson Hyperlegible Next", sans-serif; white-space: nowrap;
+    }
+  </style>
+  <div id="cierre-one" data-composition-id="cierre-one" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"cta","type":"string","label":"Llamada a la acción","default":"Comenta","maxLength":30},{"id":"palabra","type":"string","label":"Palabra de CTA","default":"DIAGNÓSTICO","maxLength":16},{"id":"color","type":"color","label":"Color del servicio","default":"#8A8EF9"}]'>
+    <div class="logo">squai</div>
+    <div class="cta" data-var-text="cta">Comenta</div>
+    <div class="palabra" data-var-text="palabra">DIAGNÓSTICO</div>
+    <div class="firma">squai.io · @heysquai</div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#cierre-one', { opacity: 0 }, { opacity: 1, duration: 0.35, ease: 'power2.out' }, 0);
+    tl.fromTo('#cierre-one .logo', { y: -40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }, 0.2);
+    tl.fromTo('#cierre-one .cta', { y: 50, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'power3.out' }, 0.45);
+    tl.fromTo('#cierre-one .palabra', { scale: 0.5, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' }, 0.75);
+    tl.fromTo('#cierre-one .firma', { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'power2.out' }, 1.1);
+    window.__timelines["cierre-one"] = tl;
+  </script>
+</template>

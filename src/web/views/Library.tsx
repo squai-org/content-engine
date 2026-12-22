@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Profile, type ResourceKind } from '../api.ts';
 import { Icon } from '../ui.tsx';
+import { Components } from './Components.tsx';
 import { Files } from './Files.tsx';
 import { Resources } from './Resources.tsx';
 import { SkillCatalog } from './SkillCatalog.tsx';
@@ -16,7 +17,7 @@ export const GENERAL = 'general';
  */
 export type LibraryTab =
   | 'bases' | 'servicios' | 'research' | 'templates' | 'skills' | 'catalogo' | 'agents' | 'manifiesto' | 'redes'
-  | 'sonidos' | 'iconos' | 'ilustraciones' | 'formas' | 'fuentes' | 'imagenes';
+  | 'sonidos' | 'iconos' | 'ilustraciones' | 'formas' | 'fuentes' | 'imagenes' | 'componentes';
 type TabSpec = { id: LibraryTab; label: string; only?: 'perfil' | 'general'; kinds?: readonly ResourceKind[] };
 
 const TABS: TabSpec[] = [
@@ -35,6 +36,7 @@ const TABS: TabSpec[] = [
   { id: 'formas', label: 'Formas', kinds: ['svg'] },
   { id: 'fuentes', label: 'Fuentes', kinds: ['fuente'] },
   { id: 'imagenes', label: 'Logos e imágenes', kinds: ['logo', 'imagen'] },
+  { id: 'componentes', label: 'Componentes' },
 ];
 
 type Props = {
@@ -140,6 +142,8 @@ function Section({ spec, scope, general, owner, initial, services, sampling, onS
       return <Sounds />;
     case 'skills':
       return <Files kind="skills" title="Skills" extension="" profile={scope} owner={owner} />;
+    case 'componentes':
+      return <Components profile={scope} owner={owner} />;
     default: {
       const titles: Record<string, string> = {
         bases: 'Documentos', servicios: 'Fichas de servicio', research: 'Research semanal', agents: 'Agentes',

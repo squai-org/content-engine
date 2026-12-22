@@ -53,10 +53,11 @@ import { frozenLibrary, layeredLibrary, resourceLibrary } from './resources.ts';
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'] as const;
 export type Kind = (typeof KINDS)[number];
 
-type KindSpec = { dir: string; extensions: string[]; nested?: string };
+/** `general`: la carpeta de la Biblioteca General de un tipo que también tiene archivos de cada perfil (en `dir`). */
+type KindSpec = { dir: string; extensions: string[]; nested?: string; general?: string };
 
 /**
  * Carpeta del histórico de research semanal dentro de cada perfil: contenido traído de la web, fuera
@@ -107,6 +108,7 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
     agents: { dir: '.claude/agents', extensions: ['.md'] },
     manifiesto: { dir: 'contexto', extensions: ['.md'] },
     redes: { dir: 'redes', extensions: ['.md'] },
+    componentes: { dir: `${dir}/componentes`, general: 'componentes', extensions: ['.html'] },
   };
 }
 
@@ -252,7 +254,7 @@ export type Named = { name: string; text: string };
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
 const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'templates'];
-const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes'];
+const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(?:icono|personaje)-/;
 
@@ -516,6 +518,17 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return profileSkills && (profileSkill(name) || (ownNewSkills && !generic)) ? profileSkills : SKILLS;
     }
 
+    /** Si el archivo de un tipo con General y perfil es del perfil. */
+    function ownFile(spec: KindSpec, name: string): boolean {
+      return !!profile && existsSync(join(root, spec.dir, name));
+    }
+
+    /** La carpeta de un archivo: en un tipo con General, la del perfil si lo tiene o si es nuevo; si no, la general. */
+    function folderFor(spec: KindSpec, name: string): string {
+      if (!spec.general) return spec.dir;
+      return ownFile(spec, name) || (!!profile && !existsSync(join(root, spec.general, name))) ? spec.dir : spec.general;
+    }
+
     function pathFor(kind: Kind, name: string): string {
       const spec = scoped(kind);
       const drawing = kind === 'skills' && /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/.exec(name);
@@ -528,7 +541,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       if (!spec.extensions.some((extension) => name.endsWith(extension))) {
         throw new InputError(`Extensión permitida: ${spec.extensions.join(', ')}.`);
       }
-      return join(root, spec.dir, name);
+      return join(root, folderFor(spec, name), name);
     }
 
     /** Ruta relativa al workspace, con '/': la clave del historial del archivo. */
@@ -585,7 +598,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Los archivos de un tipo; las skills juntan las genéricas y las de los templates del perfil. */
     function list(kind: Kind): string[] {
       const spec = scoped(kind);
-      const folders = kind === 'skills' && profileSkills ? [spec.dir, profileSkills] : [spec.dir];
+      const folders = kind === 'skills' && profileSkills ? [spec.dir, profileSkills]
+        : spec.general ? [spec.general, ...(profile ? [spec.dir] : [])] : [spec.dir];
       const names = folders.flatMap((folder) => listDir(spec, folder));
       if (kind === 'skills') {
         const svg = { extensions: ['.svg'], dir: VIDEO_ASSETS };
@@ -609,7 +623,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
       /** De quién es un archivo: del perfil (documentos, fichas, research, templates y sus skills) o General. */
       scope(kind: Kind, name: string): LibraryScope {
-        return PROFILE_KINDS.includes(kind) || (kind === 'skills' && profileSkill(name)) ? 'perfil' : 'general';
+        const own = kind === 'skills' ? profileSkill(name) : !!specs[kind].general && ownFile(specs[kind], name);
+        return PROFILE_KINDS.includes(kind) || own ? 'perfil' : 'general';
       },
 
       /** Las versiones del archivo, de la más nueva a la más vieja, sin su contenido. */

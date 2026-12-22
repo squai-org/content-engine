@@ -56,7 +56,7 @@ import * as skills from './skill-editor.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
+import { preview, previewAnimation, previewComponent, renderSample, sampleTemplate } from './rendering.ts';
 import { type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
@@ -342,6 +342,14 @@ export function createApp(ctx: Context): Hono {
       );
     }
     return c.json(result);
+  });
+
+  /** La vista previa aislada de un componente de Biblioteca con los tokens y recursos del perfil (squai si no viene). */
+  app.post('/api/componentes/preview', async (c) => {
+    const body = (await c.req.json()) as { content?: unknown; profile?: unknown };
+    if (typeof body.content !== 'string') throw new InputError('Falta el código del componente.');
+    const files = workspace.profile(existing(typeof body.profile === 'string' && body.profile !== 'general' ? body.profile : SQUAI.id).id);
+    return c.json(previewComponent(body.content, files));
   });
 
   let sampling = false;

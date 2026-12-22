@@ -1,0 +1,27 @@
+<!--
+Chip: pastilla con el color del servicio sobre papel, con un ícono opcional a la izquierda.
+Montaje: <div id="chip" data-composition-id="chip" data-composition-src="componentes/chip.html" data-start="1" data-duration="3" data-track-index="2" data-width="1080" data-height="1920" data-variable-values='{"texto":"IA sin humo","color":"#8A8EF9","y":"880px"}'></div>
+Para un ícono, cambia el src de la imagen por uno de recursos/icons/. Para dos chips a la vez, copia el archivo con otro nombre y otro id.
+-->
+<template>
+  <style>
+    #chip { position: absolute; inset: 0; }
+    #chip .chip {
+      position: absolute; left: 50%; top: var(--y, 880px); transform: translateX(-50%);
+      display: inline-flex; align-items: center; gap: 22px; padding: 26px 56px; border-radius: 999px;
+      background: var(--color, #8A8EF9); color: #0A0C1A; white-space: nowrap;
+      font: 700 64px/1 "Atkinson Hyperlegible Next", sans-serif; box-shadow: 0 10px 28px rgba(10, 12, 26, 0.22);
+    }
+    #chip .chip img { width: 64px; height: 64px; }
+  </style>
+  <div id="chip" data-composition-id="chip" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"texto","type":"string","label":"Texto","default":"IA sin humo","maxLength":22},{"id":"color","type":"color","label":"Color del servicio","default":"#8A8EF9"},{"id":"y","type":"string","label":"Altura","default":"880px"}]'>
+    <div class="chip"><img src="recursos/icons/bulb.svg" alt=""><span data-var-text="texto">IA sin humo</span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#chip .chip', { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.5, ease: 'back.out(1.8)' }, 0.1);
+    tl.fromTo('#chip .chip img', { rotation: -25 }, { rotation: 0, duration: 0.5, ease: 'back.out(2)' }, 0.25);
+    window.__timelines["chip"] = tl;
+  </script>
+</template>

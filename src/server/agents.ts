@@ -3082,11 +3082,13 @@ function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[] | null, materi
   const media = mediaFolder(ctx.config);
   const local = (tracks: MusicTrack[]) => tracks.map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file));
   const workspaceEffects = [...sounds.effectFiles(ctx).values()].map((file) => ({ file: join(ctx.workspace.root, EFFECTS_DIR, file) }));
+  const profile = owner(ctx, item);
   return {
     gsap: gsapPath(),
     music: local(chosen ? chosen.filter((track) => track.kind !== 'efecto') : ctx.store.listMusic()),
     effects: [...workspaceEffects, ...(chosen ? local(chosen.filter((track) => track.kind === 'efecto')) : [])],
-    resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: owner(ctx, item).commonResources() },
+    resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: profile.commonResources() },
+    components: profile.list('componentes').map((name) => ({ name, content: profile.read('componentes', name) ?? '' })),
     ...material,
   };
 }
@@ -3224,7 +3226,7 @@ async function listenRender(run: Run, item: Item, agent: string, dir: string, ou
 }
 
 const STAGED_LABEL: Record<StagedResource['kind'], string> = {
-  script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', voz: 'Voz en off',
+  script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', componente: 'Componente de Biblioteca', voz: 'Voz en off',
   grabacion: 'Grabación de la persona (con su voz)',
   transcripcion: 'Transcripción local con tiempos por palabra, en segundos del audio',
 };
