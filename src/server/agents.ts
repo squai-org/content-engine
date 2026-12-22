@@ -2810,7 +2810,8 @@ function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number |
  */
 async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
-  if (hasRecordedVideo(item)) {
+  // El reel que se compone en carpeta no pide plan de edición: su preproducción es el guion, como la de cualquier reel.
+  if (hasRecordedVideo(item) && !composesNatively(item, owner(ctx, item))) {
     const { transcript } = await prepareFootage(run, item);
     // Las skills se eligen antes del plan: el plan pide solo lo que la pieza lleva, con los valores de cada skill.
     const said = transcript.words.map((word) => word.text).join(' ');
@@ -2962,17 +2963,21 @@ const NATIVE_SCHEMA = {
 type NativeAnswer = { copies: ChannelCopy[]; revision: string };
 
 /** Lo que el servidor deja preparado en la carpeta: GSAP, la música de Sonidos, los efectos y los recursos de video. */
-function stagingOf(ctx: Context, item: Item): Staging {
+function stagingOf(ctx: Context, item: Item, recording?: Staging['recording']): Staging {
   const media = mediaFolder(ctx.config);
   return {
     gsap: gsapPath(),
     music: ctx.store.listMusic().map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file)),
     effects: [...sounds.effectFiles(ctx).values()].map((file) => join(ctx.workspace.root, EFFECTS_DIR, file)),
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: owner(ctx, item).commonResources() },
+    ...(recording ? { recording } : {}),
   };
 }
 
-const STAGED_LABEL: Record<StagedResource['kind'], string> = { script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso' };
+const STAGED_LABEL: Record<StagedResource['kind'], string> = {
+  script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso',
+  grabacion: 'Grabación de la persona (con su voz)', transcripcion: 'Transcripción local de la grabación, con tiempos por palabra en segundos del video',
+};
 
 function stagedBrief(staged: StagedResource[]): string {
   const lines = staged.map(({ kind, path, title }) => `- ${STAGED_LABEL[kind]}: \`${path}\`${title ? ` (${title})` : ''}`);
@@ -3016,13 +3021,21 @@ function progressLog(run: Run): (percent: number, stage: string) => void {
  * versión con el MP4, el copy por canal y la carpeta entregada. Un render que no se corrige deja la pieza en error
  * con el diagnóstico; la carpeta queda para que el reintento parta de ella.
  */
-async function produceInFolder(run: Run, item: Item): Promise<Item> {
+async function produceInFolder(run: Run, piece: Item): Promise<Item> {
   const { ctx } = run;
   // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
-  const dir = folder.work(item.id);
-  const staged = folder.stage(item.id, stagingOf(ctx, item));
+  const dir = folder.work(piece.id);
+  let item = piece;
+  let recording: Staging['recording'];
+  if (hasRecordedVideo(piece)) {
+    // La grabación se normaliza y se transcribe en local una sola vez; la pieza queda apuntando al video normalizado.
+    const { video, transcript } = await prepareFootage(run, piece);
+    item = ctx.store.getItem(piece.id) ?? piece;
+    recording = { video: mediaFolder(ctx.config).path(video), transcript };
+  }
+  const staged = folder.stage(item.id, stagingOf(ctx, item, recording));
   let delivered: NativeAnswer | null = null;
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
