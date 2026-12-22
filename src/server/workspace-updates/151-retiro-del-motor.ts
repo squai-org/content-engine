@@ -125,7 +125,7 @@ function catalogSkill(id: string, text: string): { file: string; instructions: s
 export const retiroDelMotor: WorkspaceUpdate = {
   number: 151,
   title: 'Retiro del motor de video anterior: su catálogo, sus skills y sus valores (ADR 0005)',
-  apply({ profiles, read, write, remove, list, preferences }) {
+  apply({ profiles, read, bytes, write, remove, list, preferences }) {
     const edit = (path: string, change: (text: string) => string) => {
       const text = read(path);
       const next = text === null ? null : change(text);
@@ -168,6 +168,9 @@ export const retiroDelMotor: WorkspaceUpdate = {
       if (!isFactory(path, text)) {
         if (read(skill) !== null) continue;
         write(skill, catalogSkill(id, text).file);
+        for (const file of list(`catalogo/${id}`)) {
+          if (file !== path) write(file.replace(`catalogo/${id}/`, `.claude/skills/${id}/`), bytes(file) as Buffer);
+        }
       }
       for (const file of list(`catalogo/${id}`)) remove(file);
     }

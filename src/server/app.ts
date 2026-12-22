@@ -53,7 +53,7 @@ import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from '
 import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
-import { type ResourceLibrary, validateResources } from './resources.ts';
+import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -706,7 +706,7 @@ export function createApp(ctx: Context): Hono {
     const many = profiles.length > 1;
     return profiles.flatMap(profile => {
       const label = many ? `${store.getProfile(profile)?.name ?? profile} · ` : '';
-      const items = store.listItems().filter(item => item.profile_id === profile && JSON.stringify(item.spec).includes(id));
+      const items = store.listItems().filter(item => item.profile_id === profile && citesResource(JSON.stringify(item.spec), id));
       return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)].map(use => label + use);
     });
   }

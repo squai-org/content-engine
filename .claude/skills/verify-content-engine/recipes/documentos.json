@@ -1,8 +1,9 @@
 [
   { "login": true },
-  { "click": { "role": "button", "name": "Documentos", "exact": true } },
+  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+  {"click": {"role": "tab", "name": "Documentos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
   { "see": { "role": "heading", "name": "Documentos", "level": 1 } },
-  { "click": { "role": "button", "name": "voz-y-tono", "exact": true } },
+  { "click": { "role": "button", "name": "voz-y-tono Perfil", "exact": true } },
   { "click": { "role": "tab", "name": "Markdown", "exact": true } },
   { "fill": { "css": "textarea.editor", "value": "# Voz y tono\n\nEditado por el arnés de verificación.\n" } },
   { "see": { "role": "button", "name": "Guardar", "exact": true } },

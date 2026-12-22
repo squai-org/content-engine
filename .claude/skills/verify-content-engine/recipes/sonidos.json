@@ -2,15 +2,9 @@
  {
   "login": true
  },
- {
-  "click": {
-   "role": "button",
-   "name": "Sonidos",
-   "within": {
-    "role": "navigation"
-   }
-  }
- },
+ {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+ {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+ {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
  {
   "see": {
    "role": "heading",
@@ -40,15 +34,9 @@
  {
   "goto": "/"
  },
- {
-  "click": {
-   "role": "button",
-   "name": "Sonidos",
-   "within": {
-    "role": "navigation"
-   }
-  }
- },
+ {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+ {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+ {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
  {
   "see": {
    "role": "textbox",
