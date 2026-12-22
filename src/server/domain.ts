@@ -183,6 +183,15 @@ export type AnimationArtifact = {
   limits: { layers: number; bytes: number; seconds: number; validationMs: number; renderMs: number };
 };
 export type CustomAnimation = { reason: string; artifact: AnimationArtifact; hash: string; accepted: boolean };
+/** Lo que describe la propuesta de composición de un video, en texto libre: ninguna parte decide por quien compone. */
+export type Propuesta = { visual: string; animaciones: string; recursos: string; sonido: string };
+export const PROPUESTA_LABEL: Record<keyof Propuesta, string> = {
+  visual: 'Dirección visual',
+  animaciones: 'Animaciones',
+  recursos: 'Recursos',
+  sonido: 'Intención sonora',
+};
+
 export type Spec = {
   sketch?: Sketch;
   template: string;
@@ -191,6 +200,10 @@ export type Spec = {
   edit?: EditPlan;
   rules?: AppliedRule[];
   guion?: Guion;
+  /** Las tomas que la persona necesita grabar; vacío si no graba nada. */
+  tomas?: string;
+  /** La propuesta de composición: la persona la edita y la aprueba con el guion. */
+  propuesta?: Propuesta;
   composition?: string;
   /** La propuesta de motion es independiente de la selección de skills. Un fallo conserva solo el motivo. */
   animation?: CustomAnimation | { problem: string };
@@ -574,6 +587,8 @@ export type ItemView = Item & {
   allowed: Allowed;
   /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
   missing_template: boolean;
+  /** Su preproducción lleva propuesta de composición: se aprueba una vez, sin elegir música ni skills ni aceptar animación. */
+  composition_proposal: boolean;
   /**
    * Las versiones guardadas con su plan y sus insumos, de la primera a la última: las que se reproducen sin Claude. Una
    * pieza aprobada antes de conservar sus insumos no tiene; produce y ajusta con el perfil actual (`perfil_actual`).

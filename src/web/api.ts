@@ -1,6 +1,7 @@
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
+  Propuesta,
   ResourceKind,
   VisualResource,
   Allowed,
@@ -82,6 +83,7 @@ export {
   hasBackdrop,
   hasRecordedVideo,
   hasVoice,
+  PROPUESTA_LABEL,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <script src="gsap.min.js"></script>
+    <style>
+      body { margin: 0; }
+      #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #101418; color: #fff; }
+      #texto { position: absolute; left: 120px; top: 800px; width: 840px; font: 700 96px/1.1 sans-serif; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="root" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+      <div id="texto" class="clip" data-start="0" data-duration="3" data-track-index="1">Un agente decide solo</div>
+    </div>
+    <script>
+      const tl = gsap.timeline({ paused: true });
+      tl.from('#texto', { y: 80, opacity: 0, duration: 0.6 }, 0.2);
+      window.__timelines = { root: tl };
+    </script>
+  </body>
+</html>
