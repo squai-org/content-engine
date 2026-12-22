@@ -43,7 +43,7 @@ import {
 } from './domain.ts';
 import { readValues, valueBlockProblems } from './valores.ts';
 import { brandDrawingProblems, brandDrawings, brandSvg } from './peeps.ts';
-import { frozenLibrary, layeredLibrary, resourceLibrary } from './resources.ts';
+import { citesResource, frozenLibrary, layeredLibrary, resourceLibrary } from './resources.ts';
 
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
@@ -770,10 +770,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       resourceReferences(resourceId: string): string[] {
         const refs: string[] = [];
         for (const name of list('templates')) {
-          if (read('templates', name)?.includes(resourceId)) refs.push(name);
+          if (citesResource(read('templates', name) ?? '', resourceId)) refs.push(name);
           const path = `${profileDir(id)}/templates/${name}`;
           for (const version of readHistory(root, path)) {
-            if (version.content.includes(resourceId)) refs.push(`${name} · v${version.id}`);
+            if (citesResource(version.content, resourceId)) refs.push(`${name} · v${version.id}`);
           }
         }
         return refs;

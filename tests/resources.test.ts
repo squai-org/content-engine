@@ -36,6 +36,22 @@ async function instance(t: TestContext) {
   return { app, ctx, request, save };
 }
 
+test('las referencias de un recurso son las que lo citan como recurso, no cualquier texto que contenga su id', browser, async t => {
+  const { ctx, request, save } = await instance(t);
+  const [drawing] = await save(library(), upload('icono', [icon('green')]));
+  const key = resourceKey(drawing);
+  const profile = ctx.workspace.profile('squai');
+  profile.write('templates', 'usa.html', `<img src="recurso:${key}">`, 'archivos');
+  profile.write('templates', 'menciona.html', `<p>${drawing.id}x</p><img src="recurso:${drawing.id}0-v1">`, 'archivos');
+  const spec = (text: string) => ({ ...ctx.store.createItem({ title: '' }).spec, script: text }) as never;
+  const uses = ctx.store.createItem({ title: 'Usa' });
+  ctx.store.updateItem(uses.id, { spec: spec(`recurso:${key}`) });
+  const mentions = ctx.store.createItem({ title: 'Menciona' });
+  ctx.store.updateItem(mentions.id, { spec: spec(`${drawing.id} recurso:${drawing.id}0-v1`) });
+  const references = await (await request(`${library()}/${drawing.id}/references`)).json();
+  assert.deepEqual(references.sort(), ['Pieza · Usa', 'usa.html', 'usa.html · v1']);
+});
+
 test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML', browser, async t => {
   const { app, ctx, request, save } = await instance(t);
   assert.equal((await app.request(library())).status, 401);

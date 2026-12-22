@@ -164,6 +164,11 @@ export function resourceRefs(text: string): string[] {
   return [...new Set([...text.matchAll(/recurso:([\da-f-]+-v\d+)/g)].map((match) => match[1]))];
 }
 
+/** Si un texto cita alguna versión del recurso `id` con `recurso:<id>-v<n>`. */
+export function citesResource(text: string, id: string): boolean {
+  return resourceRefs(text).some((ref) => ref.slice(0, ref.lastIndexOf('-v')) === id);
+}
+
 function embedWith(read: Read) {
   return (html: string): string =>
     html.replace(/recurso:([\da-f-]+-v\d+)/g, (_, key: string) => {
