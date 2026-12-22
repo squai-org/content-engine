@@ -4,7 +4,7 @@ import { createApp } from '../src/server/app.ts';
 import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { activate, login, oldFrame, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 const single = { ...proposal, slides: proposal.slides.slice(0, 1) };
 
@@ -124,8 +124,8 @@ test('los formatos sin plantilla son los del perfil pedido: el video no requiere
   assert.equal((await send('GET', '/api/templates?profile=nadie')).status, 404);
 });
 
-test('la vista previa y la muestra de un template usan los tokens del perfil del template', async () => {
-  const { send, ctx, compositions } = await harness();
+test('la vista previa de un template usa los tokens del perfil del template', async () => {
+  const { send, ctx } = await harness();
   profiles.create(ctx, { name: 'Acme', type: 'empresa', copyFrom: 'squai' });
   const acme = ctx.workspace.profile('acme');
   acme.write('templates', 'tokens.css', ':root { --acme-tinta: #123456; }\n', 'archivos');
@@ -137,7 +137,5 @@ test('la vista previa y la muestra de un template usan los tokens del perfil del
   const squai = (await (await send('POST', '/api/templates/preview', { content: editorial, service: '' })).json()) as { slides: string[] };
   assert.doesNotMatch(squai.slides[0], /--acme-tinta/);
 
-  assert.equal((await send('POST', '/api/templates/sample', { content: oldFrame, service: '', profile: 'acme' })).status, 200);
-  assert.match(compositions[0].tokens, /--acme-tinta/);
   assert.equal((await send('POST', '/api/templates/preview', { content: editorial, profile: 'nadie' })).status, 404);
 });

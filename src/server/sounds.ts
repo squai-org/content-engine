@@ -3,15 +3,13 @@
  * workspace (llegan por actualización y se versionan); los temas de música, en medios con sus etiquetas
  * en la base.
  */
-import { archivoComun, perfilDePieza, type PiezaContext } from './insumos.ts';
-import { basename, extname, join } from 'node:path';
+import { perfilDePieza, type PiezaContext } from './insumos.ts';
+import { basename, extname } from 'node:path';
 import type { ReadableStream } from 'node:stream/web';
 import type { Context } from './context.ts';
-import { InputError, SISTEMA_DE_VIDEO, SOUND_KINDS, type Item, type SoundDetails, type SoundImport, type SoundKind, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary, type Values } from './domain.ts';
+import { InputError, SISTEMA_DE_VIDEO, SOUND_KINDS, type Item, type SoundDetails, type SoundImport, type SoundKind, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary } from './domain.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
 import type { VoiceLevels } from './render.ts';
-import { proposesComposition } from './preproduccion.ts';
-import { EFFECTS_DIR } from './workspace.ts';
 
 type SoundsContext = Pick<Context, 'config' | 'store' | 'workspace'>;
 
@@ -37,47 +35,6 @@ export function voiceLevels(ctx: PiezaContext, item: Item): VoiceLevels {
   const values = perfilDePieza(ctx, item).values(SISTEMA_DE_VIDEO);
   return { highpass: values.number('mezcla.voz-hz'), lufs: values.number('mezcla.lufs'), peakDb: values.number('mezcla.pico-db') };
 }
-
-/**
- * La mezcla de la pieza según lo que lleva: la cama de la música elegida si lleva música y los efectos de sus gráficos
- * si lleva efectos sonoros, con los niveles de esas skills; la voz del material, siempre. Sin música no hay cama que
- * pedir ni tema que elegir.
- */
-export function audioMix(ctx: SoundsContext, item: Item, elements: { from: number; sfx?: unknown }[], selection: { on(category: 'musica' | 'sonido'): boolean; values: Values }) {
-  const { values } = selection;
-  const music = selection.on('musica');
-  const track = music ? item.music_id && ctx.store.getMusic(item.music_id) : null;
-  // Con propuesta de composición nadie elige la música: el motor anterior rinde sin cama hasta que el formato se componga en carpeta.
-  if (music && !track && !proposesComposition(item, perfilDePieza(ctx, item))) throw new Error('Elige la música de la pieza antes de producir.');
-  const files = effectFiles(ctx);
-  const bed = track
-    ? {
-        bedDb: values.number('mezcla.cama-db'),
-        duckDb: values.number('mezcla.ducking-db'),
-        attack: values.number('mezcla.ataque-s'),
-        release: values.number('mezcla.recuperacion-s'),
-        pause: values.number('mezcla.pausa-s'),
-        fadeIn: values.number('mezcla.entrada-s'),
-        fadeOut: values.number('mezcla.salida-s'),
-      }
-    : null;
-  const sound = selection.on('sonido');
-  return {
-    music: track ? mediaFolder(ctx.config).path(track.file) : null,
-    bed,
-    effects: !sound ? [] : elements.flatMap(({ from, sfx }) => {
-      if (!sfx) return [];
-      const file = files.get(String(sfx));
-      if (!file) throw new Error(`No existe el efecto ${sfx} en la biblioteca de sonidos.`);
-      // Con insumos, el efecto es la copia de la pieza: un cambio en la biblioteca no la altera.
-      return [{ path: archivoComun(ctx, item, `${EFFECTS_DIR}/${file}`), at: from }];
-    }),
-    effectDb: sound ? values.number('mezcla.efectos-db') : 0,
-    ...voiceLevels(ctx, item),
-  };
-}
-
-export type AudioMix = ReturnType<typeof audioMix>;
 
 /** Los efectos de sonido del workspace, por nombre. */
 export function effects({ workspace }: Pick<Context, 'workspace'>): SoundEffect[] {
@@ -114,12 +71,6 @@ export function search(ctx: Pick<Context, 'config' | 'store'>, query: { q?: stri
 export function provenance(ctx: Pick<Context, 'store'>, id: string): SoundImport[] {
   if (!ctx.store.getMusic(id)) throw new InputError('No existe ese sonido.', 404);
   return ctx.store.soundImports(id);
-}
-
-/** Un tema de la biblioteca, o null si no está (o se borró). */
-export function track(ctx: Pick<Context, 'config' | 'store'>, id: string): Music | null {
-  const found = ctx.store.getMusic(id);
-  return found ? view(ctx, found) : null;
 }
 
 function found(ctx: SoundsContext, id: string): MusicTrack {
@@ -261,11 +212,6 @@ export async function importFromSource(ctx: SoundsContext & Pick<Context, 'sound
   }
   const name = input.name?.trim() || decodeURIComponent(basename(address.pathname)) || 'sonido';
   return importSound(ctx, { ...input, name, source: address.href, license: input.license || license }, body);
-}
-
-/** Sube un tema a la biblioteca, sin etiquetas: su título sale del nombre del archivo. */
-export function addMusic(ctx: SoundsContext, name: string, body: ReadableStream | null): Promise<Music> {
-  return importSound(ctx, { name }, body);
 }
 
 function positive(value: unknown, field: string): number | null {

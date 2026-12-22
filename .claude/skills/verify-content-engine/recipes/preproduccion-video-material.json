@@ -1,681 +1,96 @@
 [
- {
-  "login": true
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Calendario",
-   "within": {
-    "role": "navigation"
-   }
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Nueva idea",
-   "exact": true
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Idea",
-   "exact": true,
-   "value": "Verify motion con voz"
-  }
- },
- {
-  "select": {
-   "role": "combobox",
-   "name": "Formato",
-   "value": "motion"
-  }
- },
- {
-  "select": {
-   "role": "combobox",
-   "name": "Voz en off",
-   "value": "si"
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Crear idea",
-   "exact": true
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Preproducir",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "within": {
-    "role": "contentinfo"
-   }
-  },
-  "timeout": 120000
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Guion",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Guion corregido de motion."
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Dirección visual",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Dirección corregida de motion."
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Guardar",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "wait": 1500
- },
- {
-  "upload": {
-   "css": ".footage input[type=file]",
-   "within": {
-    "role": "dialog"
-   },
-   "files": [
-    ".claude/skills/verify-content-engine/samples/tema.wav"
-   ]
-  }
- },
- {
-  "see": {
-   "text": "cargad",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "css": "textarea >> nth=0",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/motion-1-con-material.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/motion-1-con-material.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Produciendo",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 30000
- },
- {
-  "see": {
-   "text": "En revisión",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 1200000
- },
- {
-  "click": {
-   "text": "Propuesta de composición aprobada",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Dirección corregida de motion.",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/motion-2-revision.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/motion-2-revision.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Cerrar",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Nueva idea",
-   "exact": true
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Idea",
-   "exact": true,
-   "value": "Verify reel grabado"
-  }
- },
- {
-  "select": {
-   "role": "combobox",
-   "name": "Formato",
-   "value": "reel"
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Crear idea",
-   "exact": true
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Preproducir",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "within": {
-    "role": "contentinfo"
-   }
-  },
-  "timeout": 120000
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Guion",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Guion corregido de reel."
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Dirección visual",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Dirección corregida de reel."
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Guardar",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "wait": 1500
- },
- {
-  "upload": {
-   "css": ".footage input[type=file]",
-   "within": {
-    "role": "dialog"
-   },
-   "files": [
-    ".claude/skills/verify-content-engine/samples/grabacion.mp4"
-   ]
-  }
- },
- {
-  "see": {
-   "text": "cargad",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "css": "textarea >> nth=0",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/reel-1-con-material.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/reel-1-con-material.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Produciendo",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 30000
- },
- {
-  "see": {
-   "text": "En revisión",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 1200000
- },
- {
-  "click": {
-   "text": "Propuesta de composición aprobada",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Dirección corregida de reel.",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/reel-2-revision.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/reel-2-revision.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Cerrar",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Nueva idea",
-   "exact": true
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Idea",
-   "exact": true,
-   "value": "Verify story grabada"
-  }
- },
- {
-  "select": {
-   "role": "combobox",
-   "name": "Formato",
-   "value": "story"
-  }
- },
- {
-  "select": {
-   "role": "combobox",
-   "name": "Story de",
-   "value": "video"
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Crear idea",
-   "exact": true
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Preproducir",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "within": {
-    "role": "contentinfo"
-   }
-  },
-  "timeout": 120000
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Guion",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Guion corregido de story."
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Dirección visual",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Dirección corregida de story."
-  }
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Guardar",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "wait": 1500
- },
- {
-  "upload": {
-   "css": ".footage input[type=file]",
-   "within": {
-    "role": "dialog"
-   },
-   "files": [
-    ".claude/skills/verify-content-engine/samples/grabacion.mp4"
-   ]
-  }
- },
- {
-  "see": {
-   "text": "cargad",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "css": "textarea >> nth=0",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/story-1-con-material.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/story-1-con-material.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Produciendo",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 30000
- },
- {
-  "see": {
-   "text": "En revisión",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 1200000
- },
- {
-  "click": {
-   "text": "Propuesta de composición aprobada",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Dirección corregida de story.",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/story-2-revision.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/story-2-revision.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Cerrar",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "upload": {
-   "css": "input[type=file][accept*='.mp4']",
-   "files": [
-    ".claude/skills/verify-content-engine/samples/grabacion.mp4"
-   ]
-  }
- },
- {
-  "see": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "within": {
-    "role": "contentinfo"
-   }
-  },
-  "timeout": 120000
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Guion",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Guion corregido de desde-video."
-  }
- },
- {
-  "fill": {
-   "role": "textbox",
-   "name": "Dirección visual",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   },
-   "value": "Dirección corregida de desde-video."
-  }
- },
- {
-  "see": {
-   "text": "cargad",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "css": "textarea >> nth=0",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/desde-video-1-con-material.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/desde-video-1-con-material.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Aprobar preproducción",
-   "exact": true,
-   "within": {
-    "role": "contentinfo"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Produciendo",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 30000
- },
- {
-  "see": {
-   "text": "En revisión",
-   "within": {
-    "role": "banner"
-   }
-  },
-  "timeout": 1200000
- },
- {
-  "click": {
-   "text": "Propuesta de composición aprobada",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "see": {
-   "text": "Dirección corregida de desde-video.",
-   "within": {
-    "role": "dialog"
-   }
-  }
- },
- {
-  "aria": "preproduccion-video-material/desde-video-2-revision.aria.txt"
- },
- {
-  "shot": "preproduccion-video-material/desde-video-2-revision.png"
- },
- {
-  "click": {
-   "role": "button",
-   "name": "Cerrar",
-   "exact": true,
-   "within": {
-    "role": "dialog"
-   }
-  }
- }
+  {"login": true},
+  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+  {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+  {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
+  {"upload": {"css": "input[type=file][accept*='audio']", "files": [".claude/skills/verify-content-engine/samples/tema.wav"]}},
+  {"see": {"role": "textbox", "name": "Título", "exact": true}, "timeout": 20000},
+  {"click": {"role": "button", "name": "Calendario", "within": {"role": "navigation"}}},
+  {"click": {"role": "button", "name": "Nueva idea", "exact": true}},
+  {"fill": {"role": "textbox", "name": "Idea", "exact": true, "value": "Verify motion con voz"}},
+  {"select": {"role": "combobox", "name": "Formato", "value": "motion"}},
+  {"select": {"role": "combobox", "name": "Voz en off", "value": "si"}},
+  {"click": {"role": "button", "name": "Crear idea", "exact": true}},
+  {"click": {"role": "button", "name": "Preproducir", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"role": "button", "name": "Aprobar preproducción", "within": {"role": "contentinfo"}}, "timeout": 120000},
+  {"fill": {"role": "textbox", "name": "Guion", "exact": true, "within": {"role": "dialog"}, "value": "Guion corregido de motion."}},
+  {"fill": {"role": "textbox", "name": "Dirección visual", "exact": true, "within": {"role": "dialog"}, "value": "Dirección corregida de motion."}},
+  {"click": {"role": "button", "name": "Guardar", "exact": true, "within": {"role": "contentinfo"}}},
+  {"wait": 1500},
+  {"upload": {"css": ".footage input[type=file]", "within": {"role": "dialog"}, "files": [".claude/skills/verify-content-engine/samples/tema.wav"]}},
+  {"see": {"text": "cargad", "within": {"role": "dialog"}}},
+  {"see": {"css": "textarea >> nth=0", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/motion-1-con-material.aria.txt"},
+  {"shot": "preproduccion-video-material/motion-1-con-material.png"},
+  {"click": {"role": "button", "name": "Aprobar preproducción", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"text": "Produciendo", "within": {"role": "banner"}}, "timeout": 30000},
+  {"see": {"text": "En revisión", "within": {"role": "banner"}}, "timeout": 1200000},
+  {"click": {"text": "Propuesta de composición aprobada", "within": {"role": "dialog"}}},
+  {"see": {"text": "Dirección corregida de motion.", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/motion-2-revision.aria.txt"},
+  {"shot": "preproduccion-video-material/motion-2-revision.png"},
+  {"click": {"role": "button", "name": "Cerrar", "exact": true, "within": {"role": "dialog"}}},
+  {"click": {"role": "button", "name": "Nueva idea", "exact": true}},
+  {"fill": {"role": "textbox", "name": "Idea", "exact": true, "value": "Verify reel grabado"}},
+  {"select": {"role": "combobox", "name": "Formato", "value": "reel"}},
+  {"click": {"role": "button", "name": "Crear idea", "exact": true}},
+  {"click": {"role": "button", "name": "Preproducir", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"role": "button", "name": "Aprobar preproducción", "within": {"role": "contentinfo"}}, "timeout": 120000},
+  {"fill": {"role": "textbox", "name": "Guion", "exact": true, "within": {"role": "dialog"}, "value": "Guion corregido de reel."}},
+  {"fill": {"role": "textbox", "name": "Dirección visual", "exact": true, "within": {"role": "dialog"}, "value": "Dirección corregida de reel."}},
+  {"click": {"role": "button", "name": "Guardar", "exact": true, "within": {"role": "contentinfo"}}},
+  {"wait": 1500},
+  {"upload": {"css": ".footage input[type=file]", "within": {"role": "dialog"}, "files": [".claude/skills/verify-content-engine/samples/grabacion.mp4"]}},
+  {"see": {"text": "cargad", "within": {"role": "dialog"}}},
+  {"see": {"css": "textarea >> nth=0", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/reel-1-con-material.aria.txt"},
+  {"shot": "preproduccion-video-material/reel-1-con-material.png"},
+  {"click": {"role": "button", "name": "Aprobar preproducción", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"text": "Produciendo", "within": {"role": "banner"}}, "timeout": 30000},
+  {"see": {"text": "En revisión", "within": {"role": "banner"}}, "timeout": 1200000},
+  {"click": {"text": "Propuesta de composición aprobada", "within": {"role": "dialog"}}},
+  {"see": {"text": "Dirección corregida de reel.", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/reel-2-revision.aria.txt"},
+  {"shot": "preproduccion-video-material/reel-2-revision.png"},
+  {"click": {"role": "button", "name": "Cerrar", "exact": true, "within": {"role": "dialog"}}},
+  {"click": {"role": "button", "name": "Nueva idea", "exact": true}},
+  {"fill": {"role": "textbox", "name": "Idea", "exact": true, "value": "Verify story grabada"}},
+  {"select": {"role": "combobox", "name": "Formato", "value": "story"}},
+  {"select": {"role": "combobox", "name": "Story de", "value": "video"}},
+  {"click": {"role": "button", "name": "Crear idea", "exact": true}},
+  {"click": {"role": "button", "name": "Preproducir", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"role": "button", "name": "Aprobar preproducción", "within": {"role": "contentinfo"}}, "timeout": 120000},
+  {"fill": {"role": "textbox", "name": "Guion", "exact": true, "within": {"role": "dialog"}, "value": "Guion corregido de story."}},
+  {"fill": {"role": "textbox", "name": "Dirección visual", "exact": true, "within": {"role": "dialog"}, "value": "Dirección corregida de story."}},
+  {"click": {"role": "button", "name": "Guardar", "exact": true, "within": {"role": "contentinfo"}}},
+  {"wait": 1500},
+  {"upload": {"css": ".footage input[type=file]", "within": {"role": "dialog"}, "files": [".claude/skills/verify-content-engine/samples/grabacion.mp4"]}},
+  {"see": {"text": "cargad", "within": {"role": "dialog"}}},
+  {"see": {"css": "textarea >> nth=0", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/story-1-con-material.aria.txt"},
+  {"shot": "preproduccion-video-material/story-1-con-material.png"},
+  {"click": {"role": "button", "name": "Aprobar preproducción", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"text": "Produciendo", "within": {"role": "banner"}}, "timeout": 30000},
+  {"see": {"text": "En revisión", "within": {"role": "banner"}}, "timeout": 1200000},
+  {"click": {"text": "Propuesta de composición aprobada", "within": {"role": "dialog"}}},
+  {"see": {"text": "Dirección corregida de story.", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/story-2-revision.aria.txt"},
+  {"shot": "preproduccion-video-material/story-2-revision.png"},
+  {"click": {"role": "button", "name": "Cerrar", "exact": true, "within": {"role": "dialog"}}},
+  {"upload": {"css": "input[type=file][accept*='.mp4']", "files": [".claude/skills/verify-content-engine/samples/grabacion.mp4"]}},
+  {"see": {"role": "button", "name": "Aprobar preproducción", "within": {"role": "contentinfo"}}, "timeout": 120000},
+  {"fill": {"role": "textbox", "name": "Guion", "exact": true, "within": {"role": "dialog"}, "value": "Guion corregido de desde-video."}},
+  {"fill": {"role": "textbox", "name": "Dirección visual", "exact": true, "within": {"role": "dialog"}, "value": "Dirección corregida de desde-video."}},
+  {"see": {"text": "cargad", "within": {"role": "dialog"}}},
+  {"see": {"css": "textarea >> nth=0", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/desde-video-1-con-material.aria.txt"},
+  {"shot": "preproduccion-video-material/desde-video-1-con-material.png"},
+  {"click": {"role": "button", "name": "Aprobar preproducción", "exact": true, "within": {"role": "contentinfo"}}},
+  {"see": {"text": "Produciendo", "within": {"role": "banner"}}, "timeout": 30000},
+  {"see": {"text": "En revisión", "within": {"role": "banner"}}, "timeout": 1200000},
+  {"click": {"text": "Propuesta de composición aprobada", "within": {"role": "dialog"}}},
+  {"see": {"text": "Dirección corregida de desde-video.", "within": {"role": "dialog"}}},
+  {"aria": "preproduccion-video-material/desde-video-2-revision.aria.txt"},
+  {"shot": "preproduccion-video-material/desde-video-2-revision.png"},
+  {"click": {"role": "button", "name": "Cerrar", "exact": true, "within": {"role": "dialog"}}}
 ]

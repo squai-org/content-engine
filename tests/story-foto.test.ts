@@ -87,7 +87,6 @@ test('la story de foto se preproduce sin plantilla ni música, espera la foto y 
   await ctx.queue.work();
   const pre = ctx.store.getItem(story.id) as Item;
   assert.equal(pre.status, 'preproduccion', 'la story de foto se aprueba a mano');
-  assert.deepEqual(pre.music_options, []);
   assert.equal(pre.spec?.slides.length, 1);
   assert.equal(rendered.length, 0, 'la preproducción no renderiza');
   assert.doesNotMatch(prompts[0].prompt, /Templates disponibles/);

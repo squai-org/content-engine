@@ -1,31 +1,21 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { AudioMix } from './sounds.ts';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { mp4Index } from './mp4.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
-import { animationScript } from './animacion.ts';
-import { framingFilter } from './camara.ts';
-import { AUDIO_BITRATE, fpsNumber, MAX_VIDEO_BITRATE, MAX_VIDEO_BYTES, outputRate, verifyOutput } from './video-output.ts';
+import { fpsNumber, outputRate } from './video-output.ts';
 import {
-  buildCompositionHtml,
-  type Composer,
-  type CompositionJob,
   type MediaTools,
   type Photos,
-  gsapPath,
-  localGsap,
   markFrames,
   renderEnvironment,
-  verifyComposition,
-  withoutNetwork,
 } from './render.ts';
 
 const PHOTO_HOST = 'images.pexels.com';
@@ -328,12 +318,11 @@ export function mediaTools(config: Config): MediaTools {
         faces: [],
       }));
       try {
-        // Con acercamiento, el fotograma queda como lo muestra el render: los gráficos se ubican sobre ese encuadre.
         const extract = (frame: (typeof frames)[number], at: number) =>
           run(
             config.ffmpegPath,
             ['-y', '-loglevel', 'error', '-ss', String(at), '-i', video, '-frames:v', '1',
-              '-vf', frame.framing && frame.framing.scale !== 1 ? `scale=1080:1920,${framingFilter(frame.framing)}` : 'scale=1080:1920', frame.source],
+              '-vf', 'scale=1080:1920', frame.source],
             { signal },
           );
         for (const frame of frames) {
@@ -351,204 +340,6 @@ export function mediaTools(config: Config): MediaTools {
         rmSync(raw, { recursive: true, force: true });
       }
     },
-  };
-}
-
-const amplitude = (db: number) => 10 ** (db / 20);
-const meter = 'ebur128=peak=sample:framelog=verbose';
-
-/** Agrupa palabras cercanas y deja que la cama se recupere en cada pausa larga y al cierre. */
-function envelope(job: CompositionJob, mix: NonNullable<AudioMix['bed']>) {
-  const spans: { start: number; end: number }[] = [];
-  for (const { start, end } of job.data.edit?.words ?? []) {
-    const last = spans.at(-1);
-    if (last && start - last.end <= mix.pause) last.end = Math.max(last.end, end);
-    else spans.push({ start, end });
-  }
-  const speech = spans.map(({ start, end }) =>
-    `clip(min(1+(t-${start})/${mix.attack},1+(${end}-t)/${mix.release}),0,1)`);
-  return speech.length ? `volume='1-(1-${amplitude(mix.duckDb)})*min(1,${speech.join('+')})':eval=frame` : 'anull';
-}
-
-function levels(output: string) {
-  const summary = output.split('Summary:').at(-1)!;
-  const lufs = Number(/I:\s+(-?[\d.]+) LUFS/.exec(summary)?.[1]);
-  const peak = Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(summary)?.[1]);
-  if (!Number.isFinite(lufs) || !Number.isFinite(peak)) throw new Error('No se pudo medir la mezcla o el audio está en silencio.');
-  return { lufs, peak };
-}
-
-/**
- * Una pista por entrada, también cuando se superponen: la voz, la cama si la pieza lleva música y cada efecto.
- * Normaliza sobre PCM y verifica el AAC decodificado.
- */
-async function mixVideo(config: Config, picture: string, job: CompositionJob, voice: string[], mix: AudioMix) {
-  const { duration } = job.data;
-  const temp = join(config.dataDir, 'cache', 'mezcla', randomUUID());
-  mkdirSync(temp, { recursive: true });
-  const pcm = join(temp, 'mezcla.wav');
-  const ffmpeg = async (...args: string[]) => {
-    const result = await run(config.ffmpegPath, ['-hide_banner', '-nostats', '-y', ...args], { signal: job.signal });
-    if (result.code !== 0) throw new Error(`Falló la mezcla de audio: ${result.output.slice(-800)}`);
-    return result.output;
-  };
-  try {
-    const format = 'aformat=sample_rates=48000:channel_layouts=stereo';
-    const inputs = [...voice];
-    const filters = [`[0:a:0]${format},highpass=f=${mix.highpass},apad,atrim=duration=${duration}[voice]`];
-    const tracks = ['[voice]'];
-    const { music, bed } = mix;
-    if (music && bed) {
-      inputs.push('-stream_loop', '-1', '-i', music);
-      tracks.push('[bed]');
-      filters.push(`[1:a:0]${format},atrim=duration=${duration},volume=${bed.bedDb}dB,${envelope(job, bed)},` +
-        `afade=t=in:d=${Math.min(duration, bed.fadeIn)},afade=t=out:st=${Math.max(0, duration - bed.fadeOut)}:d=${Math.min(duration, bed.fadeOut)}[bed]`);
-    }
-    mix.effects.forEach(({ path, at }, i) => {
-      inputs.push('-i', path);
-      filters.push(`[${tracks.length}:a:0]${format},volume=${mix.effectDb}dB,adelay=${Math.round(at * 48000)}S:all=1[fx${i}]`);
-      tracks.push(`[fx${i}]`);
-    });
-    filters.push(`${tracks.join('')}amix=inputs=${tracks.length}:duration=first:normalize=0,${meter}[mix]`);
-    const raw = levels(await ffmpeg(...inputs, '-filter_complex', filters.join(';'), '-map', '[mix]', '-c:a', 'pcm_f32le', pcm));
-    let gain = mix.lufs - raw.lufs;
-    let ceiling = mix.peakDb;
-    for (let attempt = 0; ; attempt++) {
-      await ffmpeg('-i', picture, '-i', pcm, '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
-        '-af', `volume=${gain}dB,alimiter=limit=${amplitude(ceiling)}:level=false:latency=true,apad`,
-        '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE), '-movflags', '+faststart', job.path);
-      const { lufs, peak } = levels(await ffmpeg('-i', job.path, '-vn', '-af', meter, '-f', 'null', '-'));
-      if (Math.abs(lufs - mix.lufs) <= 1 && peak <= mix.peakDb) return;
-      if (attempt >= 3) throw new Error(`Mezcla fuera del objetivo del perfil: ${lufs} LUFS, pico ${peak} dBFS.`);
-      // El AAC puede aumentar los picos. Compensa el exceso medido y el redondeo del medidor.
-      if (peak > mix.peakDb) ceiling -= peak - mix.peakDb + 0.2;
-      gain += mix.lufs - lufs;
-    }
-  } finally {
-    rmSync(temp, { recursive: true, force: true });
-  }
-}
-
-/** Ensambla el MP4 sin volver a codificar la imagen. La voz empieza en el recorte del plan; la voz en off, al inicio. */
-async function muxVideo(config: Config, picture: string, job: CompositionJob) {
-  const source = job.footage ?? job.voice ?? picture;
-  const audio = await probe(config, source, ['-select_streams', 'a:0', '-show_entries', 'stream=index', '-of', 'csv=p=0'], job.signal);
-  const input = audio
-    ? ['-ss', String(job.data.footage?.start ?? 0), '-i', source]
-    : ['-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000'];
-  // Sin voz, música ni efectos no hay nada que nivelar: el video sale con silencio.
-  if (job.mix && (audio || job.mix.music || job.mix.effects.length)) return mixVideo(config, picture, job, input, job.mix);
-  const mixed = await run(
-    config.ffmpegPath,
-    [
-      '-y', '-loglevel', 'error', '-i', picture, ...input,
-      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy',
-      '-af', 'apad', '-shortest', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-b:a', String(AUDIO_BITRATE),
-      '-movflags', '+faststart', job.path,
-    ],
-    { signal: job.signal },
-  );
-  if (mixed.code !== 0) throw new Error(`ffmpeg falló: ${mixed.output.trim()}`);
-}
-
-export function videoComposer(config: Config): Composer {
-  const cache = join(config.dataDir, 'cache');
-  const shell = headlessShell(config);
-
-  function compositionPage(job: CompositionJob, data = job.data) {
-    const page = buildCompositionHtml(job.template, job.tokens, data, job.composition);
-    if (!job.animation) return job.composition === undefined ? page : withoutNetwork(page);
-    const { animation } = job;
-    const start = data.beats[animation.artifact.beat - 1].start;
-    return withoutNetwork(page, true).replace(/<\/body>/i, () => `<script>${animationScript(animation, start)}</script></body>`);
-  }
-
-  async function hyperframes(job: CompositionJob): Promise<void> {
-    const project = join(cache, 'hyperframes', randomUUID());
-    mkdirSync(project, { recursive: true });
-    try {
-      copyFileSync(gsapPath(), join(project, 'gsap.min.js'));
-      const data = { ...job.data };
-      if (job.footage && data.footage) {
-        const attach = process.platform === 'win32' ? copyFileSync : symlinkSync;
-        attach(job.footage, join(project, 'footage.mp4'));
-        data.footage = { ...data.footage, src: 'footage.mp4' };
-      }
-      const page = compositionPage(job, data);
-      // El audio del material se incorpora directamente en muxVideo, sin pasar por el AAC de HyperFrames.
-      const html = job.footage ? page.replace(/<video\b(?=[^>]*\bsrc=["']footage\.mp4["'])/gi, '<video muted') : page;
-      writeFileSync(
-        join(project, 'index.html'),
-        localGsap(html, '<script src="gsap.min.js"></script>'),
-      );
-      const picture = join(project, 'picture.mp4');
-      // Reservar espacio para el búfer VBR, el audio y las tablas del MP4, también en videos largos.
-      const budget = Math.floor(MAX_VIDEO_BYTES * 8 * 0.98 / (job.data.duration + 1) - AUDIO_BITRATE);
-      const cap = String(Math.min(MAX_VIDEO_BITRATE, budget));
-      const result = await run(
-        process.execPath,
-        [
-          hyperframesCli(), 'render', project, '-o', picture, '--fps', job.fps,
-          '--resolution', 'portrait', '--sdr', '--chroma-subsampling', '420',
-          '--crf', '18', '--max-bitrate', cap, '--buffer-size', cap,
-          '--workers', String(WORKERS), '--quiet',
-        ],
-        {
-          signal: job.signal,
-          env: { ...(job.animation ? renderEnvironment() : process.env), ...HYPERFRAMES_ENV, ...(shell ? { HYPERFRAMES_BROWSER_PATH: shell } : {}) },
-        },
-      );
-      if (result.code !== 0 || !existsSync(picture)) {
-        throw new Error(`HyperFrames no pudo renderizar: ${result.output.trim().slice(-600) || result.code}`);
-      }
-      await muxVideo(config, picture, job);
-      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
-    } finally {
-      rmSync(project, { recursive: true, force: true });
-    }
-  }
-
-  return async (job) => {
-    mkdirSync(dirname(job.path), { recursive: true });
-    if (job.scenes) {
-      // El navegador dibuja el plan. FFmpeg aporta solo los fotogramas pedidos, sin depender del códec de Chromium.
-      const html = buildCompositionHtml(job.template, job.tokens, job.data, job.composition);
-      const page = localGsap(withoutNetwork(html), `<script>${readFileSync(gsapPath(), 'utf8')}</script>`);
-      return verifyComposition(shell, page, job, async at => {
-        if (!job.footage) return '';
-        const { stdout } = await execute(config.ffmpegPath, [
-          '-loglevel', 'error', '-ss', String(at + (job.data.footage?.start ?? 0)), '-i', job.footage,
-          '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-',
-        ], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, signal: job.signal, windowsHide: true });
-        if (!stdout.length) throw new Error(`No se pudo capturar la escena en ${at} s.`);
-        return 'data:image/png;base64,' + stdout.toString('base64');
-      });
-    }
-    if (job.picture) {
-      await muxVideo(config, job.picture, job);
-      verifyOutput(await mediaTools(config).inspectVideo(job.path), fpsNumber(job.fps));
-      return { frames: [] };
-    }
-    // Un reel animado se verifica antes del video: con errores técnicos no vale la pena renderizarlo.
-    const verify = job.composition !== undefined || !!job.animation;
-    if (verify) {
-      const page = localGsap(
-        compositionPage(job),
-        `<script>${readFileSync(gsapPath(), 'utf8')}</script>`,
-      );
-      const verified = await verifyComposition(shell, page, job);
-      job.signal?.throwIfAborted();
-      if ('errors' in verified) return verified;
-    }
-    const deadline = job.animation && AbortSignal.timeout(job.animation.artifact.limits.renderMs);
-    const signal = deadline && job.signal ? AbortSignal.any([deadline, job.signal]) : deadline ?? job.signal;
-    try {
-      await hyperframes({ ...job, signal });
-    } catch (error) {
-      if (deadline?.aborted) throw new Error('La animación agotó el tiempo de render. Puedes volver a los componentes.');
-      throw error;
-    }
-    return { frames: verify ? job.frames : [] };
   };
 }
 

@@ -24,7 +24,8 @@ import { videoSinPlantilla } from './143-video-sin-plantilla.ts';
 import { audioAutonomo } from './145-audio-autonomo.ts';
 import { reelNativo } from './146-reel-nativo.ts';
 import { marcaDeVideo } from './147-marca-de-video.ts';
+import { retiroDelMotor } from './151-retiro-del-motor.ts';
 import { propuestaDeComposicion } from './148-propuesta-de-composicion.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor];

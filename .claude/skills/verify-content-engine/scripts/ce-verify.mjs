@@ -305,6 +305,32 @@ async function browse(flags, rest) {
         await page.waitForTimeout(1500);
         note(`  peticiones /api al soltar: ${JSON.stringify(requests.slice(released))}`);
       }
+      else if (kind === 'size') await page.setViewportSize({ width: arg[0], height: arg[1] });
+      else if (kind === 'reach') {
+        // Cada control visible y habilitado dentro de L se puede llevar a la vista y nada lo tapa; la página no se
+        // desborda a lo ancho.
+        const root = locate(page, arg);
+        await root.waitFor({ state: 'visible', timeout });
+        const { total, problems } = await root.evaluate((element) => {
+          const name = (control) => (control.getAttribute('aria-label') || control.innerText || control.name || control.type || control.tagName).trim().slice(0, 40);
+          const controls = [...element.querySelectorAll('button, input:not([type=hidden], [type=file]), select, textarea, summary, a[href]')]
+            .filter((control) => !control.disabled && !control.closest('[inert]') && control.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && control.getBoundingClientRect().width > 0);
+          const found = [];
+          if (document.documentElement.scrollWidth > innerWidth) found.push(`la página mide ${document.documentElement.scrollWidth} px de ancho en ${innerWidth}`);
+          for (const control of controls) {
+            control.scrollIntoView({ block: 'center', inline: 'center' });
+            const box = control.getBoundingClientRect();
+            const [x, y] = [box.left + box.width / 2, box.top + Math.min(box.height / 2, 20)];
+            const top = document.elementFromPoint(x, y);
+            if (!top) found.push(`«${name(control)}» queda fuera de la vista`);
+            else if (!control.contains(top) && !top.contains(control) && top.closest('label')?.control !== control) found.push(`«${name(control)}» tapado por <${top.tagName.toLowerCase()} class="${top.className}">`);
+          }
+          return { total: controls.length, problems: found };
+        });
+        const { width, height } = page.viewportSize();
+        note(`  ${total} controles a ${width}×${height}: ${problems.length ? problems.join('; ') : 'todos accesibles'}`);
+        if (!total || problems.length) throw new Error(problems.join('; ') || 'no hay controles que comprobar');
+      }
       else if (kind === 'confirm') page.once('dialog', (dialog) => (arg === false ? dialog.dismiss() : dialog.accept(typeof arg === 'string' ? arg : undefined)));
       else if (kind === 'see') await locate(page, arg).waitFor({ state: 'visible', timeout });
       else if (kind === 'gone') await locate(page, arg).waitFor({ state: 'hidden', timeout });

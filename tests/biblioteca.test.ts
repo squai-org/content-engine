@@ -18,8 +18,7 @@ test('143 retira solo el HTML de fábrica y conserva el motor personalizado y su
   squai.write('templates', 'componentes.html', videoComponents('squai'), 'archivos');
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(update => update.number === 143));
   assert.equal(squai.read('templates', 'componentes.html'), null);
-  assert.match(squai.videoRenderer().html, /aria-label="Squai"/);
-  assert.match(ana.videoRenderer().html, /mi gráfico/);
+  assert.equal(ana.read('templates', 'componentes.html'), custom);
   assert.deepEqual(ana.versions('templates', 'componentes.html'), history);
   assert.deepEqual(ana.templatesFor({ format: 'reel', footage: true }), []);
   revertWorkspaceUpdate(ctx, 143);
@@ -41,8 +40,6 @@ test('130 instala biblioteca, catálogo y skill, y restaura la edición anterior
   assert.equal(files.read('skills', 'edicion-video'), null);
   assert.match(files.read('templates', 'componentes.html')!, /<svg id="logo"/);
   assert.ok(files.read('skills', 'graficos-sobre-video'));
-  assert.ok(files.videoCatalog().icons.length >= 451);
-  assert.ok(files.videoCatalog().characters.length >= 189);
   assert.ok(files.videoAsset('fonts/gloria-hallelujah-latin-400-normal.woff2'));
   ctx.workspace.createProfile('nuevo');
   assert.deepEqual(ctx.workspace.profile('nuevo').list('templates'), []);
@@ -56,7 +53,6 @@ test('Skills permite agregar un SVG de línea y editar personajes del catálogo'
   const files = ctx.workspace.profile('squai');
   const svg = '<svg viewBox="0 0 24 24"><path fill="black" d="M1 1L2 2Z"/></svg>';
   files.write('skills', 'icono-nuevo.svg', svg, 'archivos');
-  assert.ok(files.videoCatalog().icons.includes('nuevo'));
   assert.ok(files.list('skills').includes('personaje-peep-bust-2.svg'));
   assert.equal(files.videoAsset('icons/nuevo.svg')?.toString(), svg);
 });

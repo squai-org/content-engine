@@ -3,8 +3,6 @@ import { readFileSync, rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { resourceKey, type VisualResource } from '../src/server/domain.ts';
-import { mediaFolder } from '../src/server/media.ts';
-import { renderSample, sampleTemplate } from '../src/server/rendering.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { headlessShell, login, setup } from './support.ts';
 
@@ -23,7 +21,7 @@ function upload(kind: string, files: File[], metadata: Record<string, string> = 
 }
 
 async function instance(t: TestContext) {
-  const { ctx, compositions } = setup(async () => assert.fail('No debe llamar a Claude'), { CHROMIUM_PATH: chromiumPath ?? '' });
+  const { ctx } = setup(async () => assert.fail('No debe llamar a Claude'), { CHROMIUM_PATH: chromiumPath ?? '' });
   t.after(() => rmSync(ctx.config.dataDir, { recursive: true, force: true }));
   const app = createApp(ctx);
   const cookie = await login(app);
@@ -35,15 +33,14 @@ async function instance(t: TestContext) {
     assert.equal(response.status, 201, JSON.stringify(result));
     return result as VisualResource[];
   }
-  return { app, ctx, compositions, request, save };
+  return { app, ctx, request, save };
 }
 
-test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista de video y composición', browser, async t => {
-  const { app, ctx, request, save, compositions } = await instance(t);
+test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML', browser, async t => {
+  const { app, ctx, request, save } = await instance(t);
   assert.equal((await app.request(library())).status, 401);
   assert.equal((await request(library('nadie'))).status, 404);
   assert.equal((await request('/api/profiles', { name: 'Lago', type: 'empresa', copyFrom: 'squai' })).status, 201);
-  const template = readFileSync('src/server/initial/componentes.html', 'utf8');
   for (const [id, color, family] of [['squai', 'red', 'familjen-grotesk'], ['lago', 'blue', 'atkinson-hyperlegible-next']]) {
     const other = id === 'squai' ? 'lago' : 'squai';
     const profile = ctx.workspace.profile(id);
@@ -54,8 +51,8 @@ test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista d
     const file = resourceKey(face);
     const listed = await (await request(library(id))).json();
     assert.deepEqual(listed.resources, [{ ...drawing, scope: 'perfil' }, { ...face, scope: 'perfil' }]);
-    assert.ok(profile.videoCatalog().icons.includes(key));
-    assert.ok(!ctx.workspace.profile(other).videoCatalog().icons.includes(key));
+    assert.ok(profile.videoAsset(`icons/${key}.svg`));
+    assert.throws(() => ctx.workspace.profile(other).videoAsset(`icons/${key}.svg`), /no encontrada en este perfil/);
     assert.equal((await request(`${library(other)}/${key}`)).status, 404);
     assert.equal((await request(`${library(other)}?replace=${drawing.id}`, upload('icono', [icon('pink')]))).status, 404);
     const response = await request(`${library(id)}/${key}`);
@@ -65,19 +62,11 @@ test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista d
     const drawingBytes = Buffer.from(await response.arrayBuffer());
     assert.match(drawingBytes.toString(), new RegExp(color));
     const content = `<meta name="size" content="1080x1080"><meta name="formats" content="post"><style>@font-face{src:url(recurso:${file})}</style><img src="recurso:${key}">`;
-    const video = template.replace('"bulb"', JSON.stringify(key)).replace('familjen-grotesk-latin-700-normal.woff2', file + '.woff2');
-    for (const html of [content, video]) {
-      const result = await request('/api/templates/preview', { profile: id, content: html });
-      const { slides } = await result.json();
-      assert.ok(slides[0].includes(drawingBytes.toString('base64')));
-      assert.ok(slides[0].includes(font.toString('base64')));
-      assert.equal((await request('/api/templates/preview', { profile: other, content: html })).status, 404);
-    }
-    await renderSample({ ...ctx, workspace: profile }, sampleTemplate(video)!, '', mediaFolder(ctx.config).sample(id));
-    const plan = compositions.at(-1)!.data.plan!;
-    assert.ok(plan.assets['icono/' + key].includes(drawingBytes.toString('base64')));
-    assert.equal(plan.assets['sticker/secundario/' + key], plan.assets['icono/' + key]);
-    assert.ok(plan.fonts.includes(font.toString('base64')));
+    const result = await request('/api/templates/preview', { profile: id, content });
+    const { slides } = await result.json();
+    assert.ok(slides[0].includes(drawingBytes.toString('base64')));
+    assert.ok(slides[0].includes(font.toString('base64')));
+    assert.equal((await request('/api/templates/preview', { profile: other, content })).status, 404);
   }
 });
 

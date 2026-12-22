@@ -8,7 +8,7 @@ import { createApp } from '../src/server/app.ts';
 import { login, setup } from './support.ts';
 
 test('el arranque aplica cada actualización una vez en orden numérico, también por perfil', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
   ctx.workspace.createProfile('ana');
   const updates: WorkspaceUpdate[] = [
@@ -41,7 +41,7 @@ test('el arranque aplica cada actualización una vez en orden numérico, tambié
 });
 
 test('revertir un archivo nuevo eliminado más tarde igual registra su restauración a ausente', async () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   applyWorkspaceUpdates(ctx, [
     { number: 10, title: 'Crear', apply: ({ write }) => write('.claude/agents/extra.md', 'Texto') },
   ]);
@@ -57,7 +57,7 @@ test('revertir un archivo nuevo eliminado más tarde igual registra su restaurac
 });
 
 test('detecta una edición directa posterior al cambio automático y guarda los bytes reales previos', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   const path = '.claude/agents/prueba.md';
   applyWorkspaceUpdates(ctx, [{ number: 8, title: 'Inicial', apply: ({ write }) => write(path, 'Automático') }]);
   writeFileSync(join(ctx.workspace.root, path), 'Edición externa');
@@ -68,7 +68,7 @@ test('detecta una edición directa posterior al cambio automático y guarda los 
 });
 
 test('dos actualizaciones con el mismo número fallan antes de aplicar la primera', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   const update: WorkspaceUpdate = {
     number: 7, title: 'Duplicada', apply: ({ write }) => write('.claude/agents/extra.md', 'Texto'),
   };
@@ -78,7 +78,7 @@ test('dos actualizaciones con el mismo número fallan antes de aplicar la primer
 });
 
 test('las rutas de una actualización pertenecen al workspace y no pueden cambiar el historial directamente', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   for (const path of ['../fuera.md', '.versiones/interno', 'bases/../agente.md']) {
     assert.throws(() => applyWorkspaceUpdates(ctx, [
       { number: 9, title: 'Ruta inválida', apply: ({ read }) => { read(path); } },
@@ -87,7 +87,7 @@ test('las rutas de una actualización pertenecen al workspace y no pueden cambia
 });
 
 test('ante un fallo parcial el arranque registra el error, deshace archivos e historial y permite reintentar', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   const { workspace, store } = ctx;
   workspace.write('bases', 'uno.md', 'Antes', 'archivos');
   const update: WorkspaceUpdate = {
@@ -146,7 +146,7 @@ test('revertir desde Archivos recupera incluso binarios, borrados y archivos sin
 });
 
 test('un borrado numerado conserva el contenido previo y persiste al reiniciar aunque sea archivo inicial', () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   const before = ctx.workspace.read('agents', 'planner.md');
   assert.ok(before);
   applyWorkspaceUpdates(ctx, [
@@ -163,7 +163,7 @@ test('un borrado numerado conserva el contenido previo y persiste al reiniciar a
 });
 
 test('Archivos avisa qué sobrescribió y conserva la versión manual hasta después de otra actualización', async () => {
-  const { ctx } = setup(async () => ({}));
+  const { ctx } = setup(async () => ({}), {}, { updates: [] });
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   const path = '.claude/skills/nueva/SKILL.md';

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { isVideo, isVideoFormat, type ItemView, type Notice } from './api.ts';
+import { isVideo, isVideoFormat, type ItemView } from './api.ts';
 
 const ICONS: Record<string, string> = {
   calendar: 'M7 3v3M17 3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
@@ -527,40 +527,3 @@ export function Player({
   );
 }
 
-export function Toasts({
-  notices,
-  onDismiss,
-  onOpen,
-}: {
-  notices: Notice[];
-  onDismiss: (id: number) => void;
-  onOpen: (notice: Notice) => void;
-}) {
-  if (!notices.length) return null;
-  return (
-    <div className="toasts" role="status" aria-live="polite">
-      {notices.map((notice) => (
-        <div key={notice.id} className={`toast${notice.error ? ' error' : ''}`}>
-          {notice.busy && (
-            <span className="typing">
-              <i />
-              <i />
-              <i />
-            </span>
-          )}
-          <span>{notice.text}</span>
-          {notice.video && (
-            <button type="button" className="plain" onClick={() => onOpen(notice)}>
-              Ver video
-            </button>
-          )}
-          {!notice.busy && (
-            <button type="button" className="round" aria-label="Cerrar aviso" onClick={() => onDismiss(notice.id)}>
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
-      ))}
-    </div>
-  );
-}

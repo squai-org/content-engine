@@ -97,7 +97,7 @@ test('los recursos generales se ven en cada perfil marcados como generales y sol
   assert.equal((await request(`${GENERAL}/${key}`)).status, 200);
   assert.equal((await request(`${profileLibrary('lago')}/${key}`)).status, 200);
   assert.match(ctx.workspace.profile('lago').videoAsset(`icons/${key}.svg`)!.toString(), /red/);
-  assert.ok(ctx.workspace.profile('squai').videoCatalog().icons.includes(key));
+  assert.ok(ctx.workspace.profile('squai').videoAsset(`icons/${key}.svg`));
   assert.equal((await request(`${profileLibrary('squai')}/${resourceKey(own)}`)).status, 404);
 
   // Sustituir en General crea una versión nueva; la anterior sigue resolviendo y no se duplica el recurso.

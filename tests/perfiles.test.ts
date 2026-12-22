@@ -117,12 +117,9 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
   const workspace = createWorkspace(root);
   const files = Object.keys(snapshot(root)).filter((file) => !file.startsWith('.versiones/')).sort();
   assert.deepEqual(files, [
-    '.claude/agents/animador.md',
-    '.claude/agents/editor-skills.md',
     '.claude/agents/planner.md',
     '.claude/agents/productor.md',
     '.claude/agents/revisor.md',
-    '.claude/skills/animador-reel/SKILL.md',
     `${SQUAI}/DESIGN.md`,
     `${SQUAI}/estrategia.md`,
     `${SQUAI}/ficha.md`,

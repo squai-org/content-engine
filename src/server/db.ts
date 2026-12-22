@@ -34,14 +34,9 @@ import {
   type ProfileIdentity,
   type ProfileSkillPreferences,
   type RegenerationTarget,
-  type SkillPreferences,
   SQUAI,
   type Spec,
   type Status,
-  type TemplateChat,
-  type SkillDraft,
-  type SkillTurn,
-  type TurnStatus,
   type Usage,
   type WorkspaceUpdateInfo,
   isBackdropFile,
@@ -262,6 +257,7 @@ CREATE TABLE IF NOT EXISTS visual_template_turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS visual_template_turns_chat ON visual_template_turns (chat_id);
+-- skill_drafts, skill_chats y skill_turns eran del catálogo retirado (ADR 0005): se conservan sus filas, ya no se leen.
 CREATE TABLE IF NOT EXISTS skill_drafts (
   skill TEXT PRIMARY KEY,
   text TEXT NOT NULL,
@@ -408,8 +404,6 @@ const ITEM_COLUMNS = [
   'approved_at',
   'target_seconds',
   'music_id',
-  'music_options',
-  'skill_overrides',
   'insumos',
   'finished_at',
   'cleaned_at',
@@ -423,8 +417,6 @@ function toItem(row: Row): Item {
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
-    music_options: JSON.parse(row.music_options as string) as string[],
-    skill_overrides: JSON.parse(row.skill_overrides as string) as SkillPreferences,
     voiceover: row.voiceover === 1,
   };
 }
@@ -809,7 +801,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets' || column === 'annotations' || column === 'music_options' || column === 'skill_overrides') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
         else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);
       }
@@ -1075,8 +1067,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.exec('DELETE FROM job_events WHERE job_id NOT IN (SELECT id FROM jobs)');
     },
 
+    /** Las automatizaciones. `aprobar-boceto` era del motor de video anterior: su fila se conserva, pero ya no corre. */
     listHooks(): Hook[] {
-      return (db.prepare('SELECT * FROM hooks ORDER BY rowid').all() as Row[]).map(toHook);
+      return (db.prepare("SELECT * FROM hooks WHERE id <> 'aprobar-boceto' ORDER BY rowid").all() as Row[]).map(toHook);
     },
 
     /** Inserta las que falten; las que ya existen quedan como están. */
@@ -1101,8 +1094,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     getHook(id: string): Hook | null {
-      const row = db.prepare('SELECT * FROM hooks WHERE id = ?').get(id) as Row | undefined;
-      return row ? toHook(row) : null;
+      return this.listHooks().find((hook) => hook.id === id) ?? null;
     },
 
     updateHook(
@@ -1414,7 +1406,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(planningKey(profile), planning);
     },
 
-    /** Las preferencias de skills de video del perfil; un perfil nuevo no tiene ninguna y todo queda en automático. */
+    /** Las preferencias del catálogo retirado (ADR 0005): solo las leen y las escriben las actualizaciones del workspace. */
     getSkillPreferences(profile: string): ProfileSkillPreferences {
       return { formats: {}, networks: {}, ...getSetting<Partial<ProfileSkillPreferences>>(`skills:${profile}`, {}) };
     },
@@ -1430,82 +1422,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
-    },
-
-    getSkillDraft(skill: string): SkillDraft | null {
-      const row = db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row | undefined;
-      return row ? ({ ...row } as unknown as SkillDraft) : null;
-    },
-
-    /**
-     * Guarda el texto del borrador si sigue en la revisión `from` (null: no hay borrador). Devuelve el borrador
-     * nuevo, o null si otro cambio llegó antes.
-     */
-    saveSkillDraft(skill: string, text: string, from: number | null, restoredFrom: number | null = null): SkillDraft | null {
-      const at = now();
-      const { changes } = from === null
-        ? db.prepare('INSERT OR IGNORE INTO skill_drafts (skill, text, revision, restored_from, updated_at) VALUES (?, ?, 1, ?, ?)').run(skill, text, restoredFrom, at)
-        : db.prepare('UPDATE skill_drafts SET text = ?, revision = revision + 1, restored_from = ?, updated_at = ? WHERE skill = ? AND revision = ?')
-          .run(text, restoredFrom, at, skill, from);
-      return changes ? ({ ...(db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row) } as unknown as SkillDraft) : null;
-    },
-
-    deleteSkillDraft(skill: string): void {
-      db.prepare('DELETE FROM skill_drafts WHERE skill = ?').run(skill);
-    },
-
-    listSkillChats(skill: string, id: string | null = null): TemplateChat[] {
-      return db
-        .prepare(
-          `SELECT c.id, c.created_at, c.updated_at,
-             coalesce((SELECT request FROM skill_turns WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
-           FROM skill_chats c WHERE c.skill = ? AND (? IS NULL OR c.id = ?) ORDER BY c.updated_at DESC, c.rowid DESC`,
-        )
-        .all(skill, id, id).map((row) => ({ ...row })) as TemplateChat[];
-    },
-
-    createSkillChat(skill: string): TemplateChat {
-      const id = randomUUID();
-      const at = now();
-      db.prepare('INSERT INTO skill_chats (id, skill, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, skill, at, at);
-      return { id, title: '', created_at: at, updated_at: at };
-    },
-
-    listSkillTurns(chat: string): SkillTurn[] {
-      return (db.prepare('SELECT * FROM skill_turns WHERE chat_id = ? ORDER BY id').all(chat) as Row[]).map((row) => ({ ...row }) as unknown as SkillTurn);
-    },
-
-    /** El turno `id` si es de una conversación de esa skill. */
-    getSkillTurn(skill: string, id: number): SkillTurn | null {
-      const row = db
-        .prepare('SELECT t.* FROM skill_turns t JOIN skill_chats c ON c.id = t.chat_id WHERE t.id = ? AND c.skill = ?')
-        .get(id, skill) as Row | undefined;
-      return row ? ({ ...row } as unknown as SkillTurn) : null;
-    },
-
-    addSkillTurn(chat: string, request: string, revision: number, reference: string | null): SkillTurn {
-      const at = now();
-      const { lastInsertRowid } = db
-        .prepare('INSERT INTO skill_turns (chat_id, request, reference, revision, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(chat, request, reference, revision, 'running', at);
-      db.prepare('UPDATE skill_chats SET updated_at = ? WHERE id = ?').run(at, chat);
-      return { ...(db.prepare('SELECT * FROM skill_turns WHERE id = ?').get(lastInsertRowid) as Row) } as unknown as SkillTurn;
-    },
-
-    /** Cambia el turno si sigue en `from`, como los de la plantilla: cancelar y responder no se pisan. */
-    updateSkillTurn(id: number, from: TurnStatus, changes: Partial<Pick<SkillTurn, 'status' | 'reply' | 'proposal' | 'error' | 'progress'>>): boolean {
-      const values: Row = { ...changes };
-      if (changes.status && changes.status !== 'running') values.finished_at = now();
-      const columns = Object.keys(values);
-      if (!columns.length) return false;
-      const { changes: count } = db
-        .prepare(`UPDATE skill_turns SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
-        .run(...(Object.values(values) as (string | number | null)[]), id, from);
-      return count > 0;
-    },
-
-    addSkillTurnCost(id: number, usd: number): void {
-      db.prepare('UPDATE skill_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
     },
 
     close(): void {

@@ -31,12 +31,12 @@ test('actualización 133 instala diseño sonoro y valores de mezcla en cada perf
   assert.equal(profile.read('bases', file), before);
 });
 
-test('Archivos rechaza tiempos y ganancias incompatibles con la mezcla', () => {
+test('Archivos rechaza niveles imposibles de la mezcla', () => {
   const { ctx } = setup(async () => ({}));
   const profile = ctx.workspace.profile('squai');
   const file = 'sistema-de-video.md';
   const settings = profile.read('bases', file)!;
-  for (const [key, value] of [['ataque-s', '0'], ['salida-s', '-1'], ['ducking-db', '3'], ['pico-db', '1'], ['voz-hz', '0']]) {
+  for (const [key, value] of [['pico-db', '1'], ['voz-hz', '0']]) {
     const line = new RegExp(`mezcla\\.${key}: .*`);
     assert.throws(() => profile.write('bases', file, settings.replace(line, `mezcla.${key}: ${value}`), 'archivos'), new RegExp(key));
   }

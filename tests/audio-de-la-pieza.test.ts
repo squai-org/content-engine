@@ -14,7 +14,7 @@ import { copies, MP3, reelProposal, setup } from './support.ts';
 
 /** Lo que el productor busca: sonidos de Sonidos por id y candidatos externos con su procedencia. */
 type Candidate = { url: string; kind: 'musica' | 'efecto'; title: string; author: string; license: string; attribution: string; page: string };
-type Search = { local: string[]; imports: Candidate[]; notas: string };
+type Search = { local: string[]; imports: Candidate[]; notas: string; sin_musica?: boolean };
 
 const search = (local: string[], imports: Candidate[] = []): Search => ({ local, imports, notas: 'Busqué por intención, duración y ritmo.' });
 
@@ -52,7 +52,8 @@ function audioSetup(options: {
       }
       if (!input.writable) return reelProposal;
       composeInputs.push(input);
-      const staged = readdirSync(join(input.writable, 'audio', 'musica'));
+      const music = join(input.writable, 'audio', 'musica');
+      const staged = existsSync(music) ? readdirSync(music) : [];
       writeFileSync(join(input.writable, 'index.html'), html(`audio/musica/${staged[0]}`));
       return { copies: copies('Copy del motion'), revision: 'Revisé texto y audio.' };
     },
@@ -215,4 +216,19 @@ test('el productor escucha el MP4: si el audio no está bien vuelve a componer, 
   assert.match(env.composeInputs[1].prompt, /El golpe llega tarde/);
   const delivery = compositionFolder(env.ctx.config).delivery(item.id, 1);
   assert.match(delivery?.review ?? '', /Ahora el golpe cae en la transición/);
+});
+
+test('si la marca o la propuesta piden un video sin música, el productor lo dice y la pieza sale sin ella', async () => {
+  let golpe = '';
+  const env = audioSetup({ searches: () => ({ ...search([golpe]), sin_musica: true }) });
+  await sounds.importSound(env.ctx, { name: 'tema.mp3', title: 'Tema' }, body());
+  golpe = (await sounds.importSound(env.ctx, { name: 'golpe.mp3', title: 'Golpe', kind: 'efecto' }, new Response(Buffer.concat([MP3, Buffer.from('golpe')])).body as ReadableStream)).id;
+
+  const item = await approvedMotion(env.ctx);
+
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.equal(env.searchInputs.length, 1, 'no insiste en buscar música');
+  assert.match(env.searchInputs[0].prompt, /`sin_musica`/);
+  assert.ok(!existsSync(join(env.composeInputs[0].writable as string, 'audio', 'musica', 'tema.mp3')), 'no se le ofrece la música que la marca no quiere');
+  assert.deepEqual(item.spec?.sounds, [golpe]);
 });

@@ -9,7 +9,7 @@ import type { Item } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as sounds from '../src/server/sounds.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
-import { revertWorkspaceUpdate, applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { copies, login, MP3, reelProposal, setup } from './support.ts';
 
@@ -48,7 +48,7 @@ test('motion sin voz con composición nativa: se aprueba sin música y llega a r
     writeComposition(input);
     return { copies: copies('Copy final del motion'), revision: 'Revisé texto y audio.' };
   });
-  await sounds.addMusic(ctx, 'Tema.mp3', new Response(MP3).body as ReadableStream);
+  await sounds.importSound(ctx, { name: 'Tema.mp3', title: 'Tema', license: 'CC0' }, new Response(MP3).body as ReadableStream);
   mkdirSync(join(ctx.workspace.root, 'sonidos', 'efectos'), { recursive: true });
   writeFileSync(join(ctx.workspace.root, 'sonidos', 'efectos', 'whoosh.wav'), 'RIFF');
   const item = await approvedMotion(ctx);
@@ -93,7 +93,7 @@ test('la entrega en revisión se recupera desde la API: la carpeta autónoma con
   assert.equal(delivery.iteration, 1);
   assert.ok(delivery.files.includes('index.html'));
   assert.equal(delivery.video, `/media/${item.assets[0]}`);
-  assert.equal(delivery.review, 'ok');
+  assert.match(delivery.review, /^ok\n/);
   const file = await app.request(`/api/items/${item.id}/composicion/archivo?path=index.html`, { headers: { cookie } });
   assert.equal(await file.text(), HTML);
   const escape = await app.request(`/api/items/${item.id}/composicion/archivo?path=../../content.db`, { headers: { cookie } });
@@ -164,16 +164,6 @@ test('cada pieza tiene su propia carpeta: el productor de una no recibe la de ot
   assert.notEqual(productor[0].writable, productor[1].writable);
   assert.ok(!productor[1].prompt.includes(first.id));
   assert.ok(productor[1].writable?.includes(second.id));
-});
-
-test('sin la actualización 144 el motion sigue el camino anterior; revertirla lo devuelve', async () => {
-  const { ctx, productor } = nativeSetup();
-  revertWorkspaceUpdate(ctx, 144);
-  const item = lifecycle.create(ctx, { title: 'Una idea', format: 'motion', service: 'One', cta: 'Diagnóstico' });
-  await ctx.queue.work();
-  assert.equal(ctx.store.getItem(item.id)?.status, 'preproduccion');
-  assert.throws(() => lifecycle.approve(ctx, item.id), /música/);
-  assert.equal(productor.length, 0);
 });
 
 test('un ajuste lo hace el mismo productor sobre su carpeta y deja otra versión en revisión', async () => {

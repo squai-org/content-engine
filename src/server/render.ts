@@ -3,62 +3,14 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import type { GraphicsData } from './graficos.ts';
 import type { VideoInfo } from './video-output.ts';
-import { cameraScript } from './camara.ts';
-import { motionScript, type MotionStyle } from './motion.ts';
-import { type Beat, type CustomAnimation, type Edit, type Face, FONT_HOSTS, type FrameInstant, type Slide, slidePosition, type TimedCameraMove, type VideoZone } from './domain.ts';
+import { type Face, type FrameInstant, type Slide, slidePosition, type VideoZone } from './domain.ts';
 
 export type RenderJob = { html: string; width: number; height: number; path: string };
 export type Renderer = (jobs: RenderJob[]) => Promise<void>;
 /** Baja la foto de una lámina y la devuelve como data URI, lista para incrustar en el HTML. */
 export type Photos = (url: string) => Promise<string>;
 
-/** Un beat del guion en el video, con el segundo en que empieza: el corte que respeta la composición. */
-export type TimedBeat = Beat & { start: number };
-/**
- * Los datos del video. Un reel animado lleva sus beats cronometrados y la palabra de CTA, que el
- * marco pone en la escena de cierre; un reel grabado, su video, sus subtítulos (`edit`) y su plan de gráficos
- * (`plan`), que dibuja la biblioteca de componentes, sin beats.
- */
-export type CompositionData = {
-  service: string;
-  duration: number;
-  beats: TimedBeat[];
-  cta_word?: string;
-  footage?: { src: string; start: number };
-  edit?: Edit;
-  plan?: GraphicsData;
-  motion?: MotionStyle;
-  /** Los acercamientos de la cámara sobre el video grabado; sin ellos, el encuadre original. */
-  camera?: TimedCameraMove[];
-};
-/**
- * `template` es la plantilla de video: el marco en un reel animado. `composition`, lo que el animador
- * escribió para ese reel, que el marco recibe en su lugar. `frames`, dónde va el frame clave de cada beat.
- */
-export type CompositionJob = {
-  /** Solo capturas de la composición, sin codificar video ni mezclar audio. */
-  scenes?: import('./domain.ts').Scene[];
-  /** Imagen de una versión anterior para cambiar solo la mezcla, sin pasar por HyperFrames. */
-  picture?: string;
-  mix?: import('./sounds.ts').AudioMix;
-  fps: string;
-  template: string;
-  /** Los tokens del perfil dueño de la plantilla: sus colores y fuentes. */
-  tokens: string;
-  data: CompositionData;
-  composition?: string;
-  animation?: CustomAnimation;
-  width: number;
-  height: number;
-  path: string;
-  frames: string[];
-  footage?: string;
-  /** La voz en off de un motion: se mezcla como la voz del video, bajo la que baja la música. */
-  voice?: string;
-  signal?: AbortSignal;
-};
 export type { Face, FrameInstant };
 /** El frame de un instante, a 1080×1920 y marcado (cuadrícula, zona segura, franja de subtítulos), con sus caras. */
 export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
@@ -79,26 +31,7 @@ export type MediaTools = {
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
   frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
-/**
- * Lo que verificó el render: un frame clave por beat (las rutas de `job.frames`, vacío en un reel grabado)
- * o los errores técnicos que lo impidieron (error de JavaScript, timeline sin registrar, duración distinta).
- */
-export type Verification = { frames: string[]; faces?: Face[][] } | { errors: string[] };
-export type Composer = (job: CompositionJob) => Promise<Verification>;
-
-/** El render de un reel encontró errores técnicos en la composición: el animador los puede corregir. */
-export class CompositionErrors extends Error {
-  readonly errors: string[];
-  constructor(errors: string[]) {
-    super(errors.join(' '));
-    this.errors = errors;
-  }
-}
-
 const FONT_WAIT_MS = 8000;
-/** Lo que puede diferir la duración del timeline de la del guion sin contar como error (redondeo de los beats). */
-const DURATION_TOLERANCE = 0.05;
-
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
@@ -180,24 +113,8 @@ font-family:var(--fuente,sans-serif);color:${dark ? '#fff' : '#111'};background:
 </style></head><body><img class="foto" src="${photo}" alt="">${text}</body></html>`;
 }
 
-export function compositionData(service: string, beats: Beat[], ctaWord: string): CompositionData {
-  let start = 0;
-  const timed = beats.map((beat) => {
-    const scene = { ...beat, start };
-    start = Math.round((start + beat.seconds) * 10) / 10;
-    return scene;
-  });
-  return { service, duration: start, beats: timed, cta_word: ctaWord };
-}
-
-const GSAP_TAG = /<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/gsap@[^"]*"><\/script>/;
-
 export function gsapPath(): string {
   return createRequire(import.meta.url).resolve('gsap/dist/gsap.min.js');
-}
-
-export function localGsap(html: string, replacement: string): string {
-  return html.replace(GSAP_TAG, () => replacement);
 }
 
 /**
@@ -220,28 +137,6 @@ export function withoutNetwork(html: string, offline = false): string {
     ? "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'"
     : NETWORK_POLICY;
   return html.replace(/<head[^>]*>/i, (head) => `${head}<meta http-equiv="Content-Security-Policy" content="${policy}">`);
-}
-
-/**
- * La plantilla de video con sus datos; en el marco, también con la composición en su lugar. Con video grabado y
- * acercamientos, también el script de la cámara: vista previa, boceto y render encuadran igual.
- */
-export function buildCompositionHtml(template: string, tokens: string, data: CompositionData, composition = ''): string {
-  // Las fuentes del plan van en su lugar de la plantilla, como reglas @font-face; no se repiten en los datos.
-  if (data.plan && !data.footage) template = template.replace(/<video\b[^>]*id="footage"[^>]*><\/video>/i, '');
-  const { fonts = '', ...plan } = data.plan ?? {};
-  const values: Record<string, string> = {
-    tokens,
-    composition,
-    fonts: fonts.replace(/<\//g, '<\\/'),
-    data: JSON.stringify(data.plan ? { ...data, plan } : data).replace(/</g, '\\u003c'),
-    duration: String(data.duration),
-    footage: data.footage?.src ?? '',
-    media_start: String(data.footage?.start ?? 0),
-  };
-  const page = template.replace(/\{\{(\w+)\}\}/g, (match, key: string) => values[key] ?? match);
-  const script = data.footage ? cameraScript(data.camera ?? []) : motionScript(data);
-  return script ? page.replace(/<\/body>/i, () => `<script>${script}</script></body>`) : page;
 }
 
 /** `waitUntil`: el reel no espera a que la red quede quieta; sus fuentes tienen el mismo tope que el resto. */
@@ -426,126 +321,6 @@ export function markFrames(executablePath: string | undefined, frames: { source:
     }
     return found;
   });
-}
-
-type Timelines = { __timelines?: Record<string, { duration?: () => number; paused?: () => boolean; seek: (time: number) => void } | undefined> };
-
-/** Muestrea en ambos sentidos. La misma posición del reloj debe producir los mismos píxeles. */
-export async function sampleAnimation(page: Page, { artifact, hash }: CustomAnimation, start: number) {
-  const { duration, timeline } = artifact;
-  const layers = timeline.map(({ from, to, w, h }) => ({ from, to, w, h }));
-  let middle: Buffer | undefined;
-  let first: Buffer | undefined;
-  for (const fraction of [0, 0.5, 0.99, 1, 0.5, 0]) {
-    const valid = await page.evaluate(async ({ hash, at, end, layers, fraction }) => {
-      const clock = (window as unknown as Timelines).__timelines?.main;
-      if (!clock?.seek || !clock.paused?.() || !clock.duration || clock.duration() + 0.0001 < end) return false;
-      const images = [...document.querySelectorAll<HTMLImageElement>('img[data-animation]')];
-      await Promise.all(images.map(image => image.decode()));
-      clock.seek(at);
-      return images.length === layers.length && images.every((image, i) => {
-        const { from, to, w, h } = layers[i];
-        const rect = image.getBoundingClientRect();
-        if (image.dataset.animation !== hash) return false;
-        const style = getComputedStyle(image);
-        if (fraction === 1) return style.visibility === 'hidden';
-        // Una traslación fraccionaria también redondea los bordes de la caja en Chromium.
-        const inside = (v: number, a: number, b = a) => v >= Math.min(a, b) - 0.01 && v <= Math.max(a, b) + 0.01;
-        const last = fraction === 0 ? from : to;
-        return style.visibility === 'visible' && style.opacity === '1' && inside(rect.width, w) && inside(rect.height, h)
-          && inside(rect.x, from.x, last.x) && inside(rect.y, from.y, last.y);
-      });
-    }, { hash, at: start + duration * fraction, end: start + duration, layers, fraction });
-    if (!valid) throw new Error('Falta el reloj o una capa no aparece en la zona prevista del fotograma de muestra.');
-    if (fraction === 1) continue;
-    const frame = await page.screenshot();
-    if (fraction === 0) {
-      if (first && !frame.equals(first)) throw new Error('El reloj no reproduce el primer fotograma de muestra.');
-      first = frame;
-    }
-    if (fraction === 0.99 && first?.equals(frame)) throw new Error('No se detecta movimiento en los fotogramas de muestra.');
-    if (fraction === 0.5) {
-      if (middle && !frame.equals(middle)) throw new Error('El reloj no reproduce el mismo fotograma de muestra.');
-      middle = frame;
-    }
-  }
-}
-
-/**
- * Verifica en el navegador la página de un reel animado (el marco con su composición y GSAP incrustado)
- * antes de renderizar el video: sin errores de JavaScript, con el timeline `main` registrado y con la
- * duración del guion. Si cumple, deja en `job.frames` el frame clave de cada beat (su punto medio) y los
- * devuelve; si no, devuelve los errores técnicos tal cual. La red la cierra la página (`withoutNetwork`)
- * y, por si la política fallara, aquí el navegador además corta toda petición salvo las de las fuentes.
- */
-export function verifyComposition(
-  executablePath: string | undefined,
-  html: string,
-  job: Pick<CompositionJob, 'data' | 'width' | 'height' | 'frames' | 'scenes' | 'animation'>,
-  background?: (at: number) => Promise<string>,
-): Promise<Verification> {
-  return withBrowser(executablePath, async (browser) => {
-    const page = await browser.newPage({ viewport: { width: job.width, height: job.height }, deviceScaleFactor: 1,
-      ...(job.animation && { offline: true, serviceWorkers: 'block' }) });
-    const errors: string[] = [];
-    page.on('pageerror', (error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
-    await page.route('**', (route) => {
-      const { protocol, hostname } = new URL(route.request().url());
-      return !job.animation && protocol === 'https:' && FONT_HOSTS.has(hostname) ? route.continue() : route.abort();
-    });
-    await load(page, html, 'domcontentloaded');
-    const duration = await page.evaluate(() => {
-      const timeline = (window as unknown as Timelines).__timelines?.main;
-      return typeof timeline?.duration === 'function' ? timeline.duration() : null;
-    });
-    if (duration === null) errors.push('El timeline main no está registrado en window.__timelines.');
-    else if (!Number.isFinite(duration) || Math.abs(duration - job.data.duration) > DURATION_TOLERANCE) {
-      errors.push(`El timeline dura ${Math.round(duration * 100) / 100} s; el guion dura ${job.data.duration} s.`);
-    }
-    if (errors.length) return { errors };
-    if (job.animation) await sampleAnimation(page, job.animation, job.data.beats[job.animation.artifact.beat - 1].start);
-    const detecting = job.scenes && job.data.footage ? await browser.newPage() : null;
-    if (detecting) await openFaceDetector(detecting);
-    const faces: Face[][] = [];
-    const instants = job.scenes?.map(scene => scene.at) ?? job.data.beats.map(beat => beat.start + beat.seconds / 2);
-    for (const [index, at] of instants.entries()) {
-      const scene = job.scenes?.[index];
-      if (scene && background) {
-        const safe = job.data.plan?.safe;
-        if (!safe) throw new Error('Falta la zona segura del boceto.');
-        await page.evaluate(async ({ src, safe, number }) => {
-          document.getElementById('scene-guide')?.remove();
-          if (src) {
-            const image = new Image();
-            image.src = src;
-            await image.decode();
-            image.id = 'footage';
-            const previous = document.getElementById('footage');
-            if (previous) previous.replaceWith(image);
-            else (document.getElementById('root') ?? document.body).prepend(image);
-          }
-          const guide = document.createElement('div');
-          guide.id = 'scene-guide';
-          guide.style.cssText = `position:fixed;z-index:2147483647;left:${safe.left}px;top:${safe.top}px;width:${safe.right-safe.left}px;height:${safe.bottom-safe.top}px;outline:4px dashed #00ffdb;box-shadow:0 0 0 5px #0008`;
-          const badge = document.createElement('span');
-          badge.style.cssText = 'position:absolute;bottom:100%;left:0;background:#101820;color:white;font:bold 42px sans-serif;padding:10px 24px';
-          badge.textContent = String(number);
-          guide.append(badge);
-          document.body.append(guide);
-        }, { src: await background(at), safe, number: scene.number });
-      }
-      await page
-        .evaluate((time) => {
-          // seek devuelve el timeline: no se devuelve a Node, que intentaría serializarlo.
-          (window as unknown as Timelines).__timelines?.main?.seek(time);
-        }, at)
-        .catch((error: Error) => errors.push(`Error de JavaScript en la página: ${error.message}`));
-      mkdirSync(dirname(job.frames[index]), { recursive: true });
-      const jpg = await page.screenshot({ path: job.frames[index], type: 'jpeg', quality: 85 });
-      if (detecting) faces.push(await detectFaces(detecting, 'data:image/jpeg;base64,' + jpg.toString('base64')));
-    }
-    return errors.length ? { errors } : { frames: job.frames, ...(detecting && { faces }) };
-  }, job.animation?.artifact.limits.validationMs);
 }
 
 export function chromiumRenderer(executablePath: string | undefined): Renderer {

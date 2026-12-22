@@ -4,7 +4,6 @@ import { Icon } from '../ui.tsx';
 import { Components } from './Components.tsx';
 import { Files } from './Files.tsx';
 import { Resources } from './Resources.tsx';
-import { SkillCatalog } from './SkillCatalog.tsx';
 import { Sounds } from './Sounds.tsx';
 import { Templates } from './Templates.tsx';
 
@@ -16,7 +15,7 @@ export const GENERAL = 'general';
  * un perfil se indica que es compartido y se ofrece abrirlo en General. Sin ámbito: las dos, cada archivo con el suyo.
  */
 export type LibraryTab =
-  | 'bases' | 'servicios' | 'research' | 'templates' | 'skills' | 'catalogo' | 'agents' | 'manifiesto' | 'redes'
+  | 'bases' | 'servicios' | 'research' | 'templates' | 'skills' | 'agents' | 'manifiesto' | 'redes'
   | 'sonidos' | 'iconos' | 'ilustraciones' | 'formas' | 'fuentes' | 'imagenes' | 'componentes';
 type TabSpec = { id: LibraryTab; label: string; only?: 'perfil' | 'general'; kinds?: readonly ResourceKind[] };
 
@@ -26,7 +25,6 @@ const TABS: TabSpec[] = [
   { id: 'research', label: 'Research', only: 'perfil' },
   { id: 'templates', label: 'Templates', only: 'perfil' },
   { id: 'skills', label: 'Skills' },
-  { id: 'catalogo', label: 'Catálogo de skills', only: 'general' },
   { id: 'agents', label: 'Agentes', only: 'general' },
   { id: 'manifiesto', label: 'Manifiesto', only: 'general' },
   { id: 'redes', label: 'Reglas de las redes', only: 'general' },
@@ -47,15 +45,13 @@ type Props = {
   onTab: (tab: LibraryTab) => void;
   initial?: string;
   services: string[];
-  sampling: boolean;
-  onSample: (name: string, content: string, service: string, profile?: string) => void;
 };
 
 /**
  * Un solo menú para documentos, skills, sonidos y recursos visuales. Al elegir General o un perfil se ve de dónde es
  * cada cosa y solo se gestiona lo de ese ámbito.
  */
-export function Library({ scope, onScope, tab, onTab, initial, services, sampling, onSample }: Props) {
+export function Library({ scope, onScope, tab, onTab, initial, services }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   useEffect(() => {
     api<Profile[]>('/profiles').then(setProfiles).catch(() => setProfiles([]));
@@ -101,16 +97,15 @@ export function Library({ scope, onScope, tab, onTab, initial, services, samplin
         ))}
       </nav>
       <div className="library-body" key={key}>
-        <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services}
-          sampling={sampling} onSample={onSample} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />
+        <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />
       </div>
     </section>
   );
 }
 
-function Section({ spec, scope, general, owner, initial, services, sampling, onSample, onGeneral, onProfile }: {
+function Section({ spec, scope, general, owner, initial, services, onGeneral, onProfile }: {
   spec: TabSpec; scope: string; general: boolean; owner: string; initial?: string; services: string[];
-  sampling: boolean; onSample: Props['onSample']; onGeneral: () => void; onProfile: () => void;
+  onGeneral: () => void; onProfile: () => void;
 }) {
   if (general && spec.only === 'perfil') {
     return (
@@ -135,9 +130,7 @@ function Section({ spec, scope, general, owner, initial, services, sampling, onS
   }
   switch (spec.id) {
     case 'templates':
-      return <Templates key={scope} profile={scope} services={services} sampling={sampling} onSample={onSample} />;
-    case 'catalogo':
-      return <SkillCatalog />;
+      return <Templates key={scope} profile={scope} services={services} />;
     case 'sonidos':
       return <Sounds />;
     case 'skills':

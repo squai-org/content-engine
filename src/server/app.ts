@@ -7,8 +7,6 @@ import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
-import { catalog, catalogExample } from './catalogo.ts';
-import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -44,7 +42,6 @@ import {
   type Planning,
   PLANNING_NUMBERS,
   type Publication,
-  SKILL_CATEGORIES,
   SQUAI,
   weekStart,
 } from './domain.ts';
@@ -52,11 +49,10 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import * as skills from './skill-editor.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, previewAnimation, previewComponent, renderSample, sampleTemplate } from './rendering.ts';
+import { preview, previewComponent } from './rendering.ts';
 import { type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
@@ -92,7 +88,7 @@ const TEXT_FIELDS = [
 ] as const;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
-/** Las correcciones de la preproducción que trae el cuerpo: guion, láminas y texto de cada beat. Null si no tienen forma. */
+/** Las correcciones de la preproducción que trae el cuerpo: guion, tomas, propuesta y láminas. Null si no tienen forma. */
 function preproductionEdit(body: Record<string, unknown>): lifecycle.PreproductionEdit | null {
   const edit: lifecycle.PreproductionEdit = {};
   const text = (value: unknown) => typeof value === 'string';
@@ -115,10 +111,6 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
     if (typeof propuesta !== 'object' || propuesta === null || Array.isArray(propuesta)) return null;
     if (!Object.entries(propuesta).every(([part, value]) => Object.hasOwn(PROPUESTA_LABEL, part) && text(value))) return null;
     edit.propuesta = propuesta as Partial<Propuesta>;
-  }
-  if (body.beats !== undefined) {
-    if (!Array.isArray(body.beats) || !body.beats.every(text)) return null;
-    edit.beats = body.beats as string[];
   }
   return edit;
 }
@@ -273,15 +265,6 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
-  // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
-  app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
-  app.put('/api/profiles/:id/skills', async (c) => {
-    const profile = profileOf(c).id;
-    const preferences = parsePreferences(catalogOptions(ctx), await c.req.json().catch(() => null));
-    if (typeof preferences === 'string') return c.json({ error: preferences }, 400);
-    store.setSkillPreferences(profile, preferences);
-    return c.json(store.getSkillPreferences(profile));
-  });
   app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
@@ -324,17 +307,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ missing: files.missingTemplates() });
   });
 
-  /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
-  // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.
-  const enginesOf = (profile: unknown) => {
-    const id = existing(typeof profile === 'string' ? profile : SQUAI.id).id;
-    const files = workspace.profile(id);
-    return { ...ctx, workspace: files, videoSelection: () => profileSelection(ctx, id, 'reel') };
-  };
-
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
-    const result = preview(enginesOf(body.profile), body.content ?? '', body.service ?? '');
+    const files = workspace.profile(existing(typeof body.profile === 'string' ? body.profile : SQUAI.id).id);
+    const result = preview(files, body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
@@ -350,32 +326,6 @@ export function createApp(ctx: Context): Hono {
     if (typeof body.content !== 'string') throw new InputError('Falta el código del componente.');
     const files = workspace.profile(existing(typeof body.profile === 'string' && body.profile !== 'general' ? body.profile : SQUAI.id).id);
     return c.json(previewComponent(body.content, files));
-  });
-
-  let sampling = false;
-
-  app.post('/api/templates/sample', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
-    const content = body.content ?? '';
-    const service = body.service ?? '';
-    const engines = enginesOf(body.profile);
-    const template = sampleTemplate(content);
-    if (!template) {
-      return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
-    }
-    // Con los mismos tokens, otro perfil puede tener otros recursos o no tener acceso a los de esta muestra.
-    const files = media.sample(`${body.profile ?? SQUAI.id}\n${engines.workspace.tokens()}\n${service}\n${content}`);
-    const url = media.url(files.video);
-    if (media.has(files.video)) return c.json({ url });
-    if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
-    sampling = true;
-    try {
-      await renderSample(engines, template, service, files);
-      media.pruneSamples();
-      return c.json({ url });
-    } finally {
-      sampling = false;
-    }
   });
 
   /** La red de la ruta, o 404 si no existe. */
@@ -612,35 +562,6 @@ export function createApp(ctx: Context): Hono {
     );
   });
 
-  app.post('/api/items/:id/music', async (c) => {
-    const body = c.req.raw.body as import('node:stream/web').ReadableStream | null;
-    return c.json(withChannels(await lifecycle.uploadMusic(ctx, c.req.param('id'), c.req.query('name') ?? '', body)), 201);
-  });
-  app.put('/api/items/:id/music', async (c) => {
-    const { music_id } = (await c.req.json()) as { music_id?: unknown };
-    if (typeof music_id !== 'string') return c.json({ error: 'Falta el tema elegido.' }, 400);
-    return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
-  });
-
-  // Una excepción de skills solo para esta pieza; `mode` null la devuelve a lo que hereda.
-  app.put('/api/items/:id/skills', async (c) => {
-    const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
-    return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
-  });
-
-  app.get('/api/items/:id/animation', (c) => {
-    const animation = store.getItem(c.req.param('id'))?.spec?.animation;
-    if (!animation || 'problem' in animation) return c.json({ error: 'No hay animación válida.' }, 404);
-    return c.json(previewAnimation(animation));
-  });
-  app.put('/api/items/:id/animation', async (c) => {
-    const { hash, accept } = ((await c.req.json()) ?? {}) as { hash?: unknown; accept?: unknown };
-    return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
-  });
-
-  app.post('/api/items/:id/sketch', async (c) =>
-    c.json(lifecycle.view(ctx, lifecycle.reviewSketch(ctx, c.req.param('id'), await c.req.json()))),
-  );
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
   app.post('/api/items/:id/approve-as-is', async (c) => c.json(lifecycle.view(ctx, await lifecycle.approveAsIs(ctx, c.req.param('id')))));
 
@@ -724,46 +645,6 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/sonidos/musica/:id', (c) => {
     sounds.removeMusic(ctx, c.req.param('id'));
     return c.json({ ok: true });
-  });
-
-  // El catálogo de skills: entradas, lo que el motor ejecuta de cada una y su ejemplo local. Sin llamar a Claude.
-  app.get('/api/catalogo', (c) =>
-    c.json({
-      categories: Object.entries(SKILL_CATEGORIES).map(([id, label]) => ({ id, label })),
-      capabilities: ctx.capabilities.map(({ id, description, formats }) => ({ id, description, formats })),
-      options: catalog(ctx.catalog, ctx.capabilities),
-    }),
-  );
-  app.get('/api/catalogo/:id/ejemplo', (c) => {
-    const example = catalogExample(ctx.catalog, c.req.param('id'));
-    if (!example) return c.notFound();
-    return c.body(new Uint8Array(example.content), 200, {
-      'Content-Type': TYPES[extname(example.name).toLowerCase()],
-      'X-Content-Type-Options': 'nosniff',
-    });
-  });
-
-  // La sección Skills: borrador, activación, referencias y su propio chat Claude (ADR 0004).
-  const skill = (c: { req: { param: (name: 'skill') => string } }) => c.req.param('skill');
-  app.get('/api/skills/:skill', (c) => c.json(skills.state(ctx, skill(c))));
-  app.post('/api/skills/:skill/borrador', (c) => c.json(skills.startDraft(ctx, skill(c)), 201));
-  app.put('/api/skills/:skill/borrador', async (c) => c.json(skills.edit(ctx, skill(c), await c.req.json())));
-  app.delete('/api/skills/:skill/borrador', (c) => c.json(skills.discardDraft(ctx, skill(c))));
-  app.post('/api/skills/:skill/restaurar', async (c) => c.json(skills.restore(ctx, skill(c), await c.req.json())));
-  app.post('/api/skills/:skill/activar', async (c) => c.json(skills.activate(ctx, skill(c), await c.req.json())));
-  app.post('/api/skills/:skill/referencias', bodyLimit({
-    maxSize: 200 * 1024 * 1024,
-    onError: (c) => c.json({ error: 'La referencia supera los 200 MB.' }, 413),
-  }), async (c) => c.json({ name: skills.addReference(ctx, skill(c), c.req.query('name') ?? '', new Uint8Array(await c.req.arrayBuffer())) }, 201));
-  app.get('/api/skills/:skill/chats', (c) => c.json(skills.chats(ctx, skill(c))));
-  app.post('/api/skills/:skill/chats', (c) => c.json(skills.startChat(ctx, skill(c)), 201));
-  app.get('/api/skills/:skill/chats/:chat', (c) => c.json(skills.conversation(ctx, skill(c), c.req.param('chat'))));
-  app.post('/api/skills/:skill/chats/:chat/turns', async (c) => c.json(skills.ask(ctx, skill(c), c.req.param('chat'), await c.req.json()), 202));
-  app.post('/api/skills/:skill/turns/:turn/cancel', (c) => c.json(skills.cancel(ctx, skill(c), c.req.param('turn'))));
-  app.post('/api/skills/:skill/turns/:turn/discard', (c) => c.json(skills.discard(ctx, skill(c), c.req.param('turn'))));
-  app.post('/api/skills/:skill/turns/:turn/apply', async (c) => {
-    const body = await c.req.json();
-    return c.json(skills.apply(ctx, skill(c), c.req.param('turn'), body.revision));
   });
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));

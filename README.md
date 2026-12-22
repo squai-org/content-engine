@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 ## Flujo
 
 1. El planner crea las ideas de la semana.
-2. El productor escribe el copy y genera las láminas, o el guion del reel (beats con rol narrativo) que el servidor valida, cronometra, anima y exporta en video.
+2. El productor escribe el copy y genera las láminas. En un video escribe primero el guion y una propuesta que la persona aprueba, y después compone el video con HyperFrames.
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
@@ -16,7 +16,7 @@ Cada ejecución de un agente se ve como una conversación, y se puede cancelar o
 - Node 22.18 o superior
 - Claude Code con sesión iniciada
 - Chromium
-- ffmpeg y ffprobe, para exportar los reels
+- ffmpeg y ffprobe, para exportar los videos
 - Cuenta profesional de Instagram y una app de Meta
 
 ## Desarrollo local
@@ -80,7 +80,7 @@ Si Meta no asigna ninguna cuenta, edita la misma configuración en Facebook Logi
 
 ## Templates
 
-Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`) y `formats` (`post`, `carrusel`, `story`, `reel`). La sección Templates lo muestra con contenido de muestra y permite editarlo con vista previa en vivo.
+Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`) y `formats` (`post`, `carrusel`). La sección Templates lo muestra con contenido de muestra y permite editarlo con vista previa en vivo.
 
 | Marcador | Contenido |
 | --- | --- |
@@ -92,8 +92,6 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 | `{{image_position}}` | Qué parte de la foto se ve: `center` o `N% center`. |
 | `{{align}}` | De qué lado va el texto: `left`, `right` o `center`. |
 | `{{lang}}` | Idioma del HTML, siempre `es`. |
-| `{{data}}`, `{{duration}}` | Solo reels: los datos del reel en JSON y su duración en segundos (ver Reels). |
-| `{{composition}}` | Solo el marco del reel animado: la composición que escribe el animador. |
 
 ### Foto de fondo
 
@@ -103,39 +101,30 @@ La persona puede subir su propia foto desde la ventana del post (`POST /api/item
 
 Tras el primer render de una plantilla con foto, el agente mira la imagen (pase visual) con el checklist de la skill y, si corrige la alineación o la posición, se renderiza una sola vez más. Si no pudo verla, la pieza queda con el primer render y un aviso de revisión visual pendiente.
 
-### Reels
+### Videos
 
-Los reels se exportan con [HyperFrames](https://github.com/heygen-com/hyperframes). El template es un HTML con una línea de tiempo de GSAP registrada en `window.__timelines` y lleva `<meta name="engine" content="hyperframes">`. HyperFrames codifica la imagen una sola vez. FFmpeg copia esa pista al MP4 final con audio AAC y `faststart`. Se comprueba la [salida estándar](GLOSSARY.md) al renderizar y antes de publicar en Instagram o LinkedIn. Instala `ffprobe` junto a `ffmpeg`.
+Motion, reel y story de video no usan plantilla. El productor escribe una carpeta de [HyperFrames](https://github.com/heygen-com/hyperframes) para cada pieza y el servidor la renderiza sin red, comprueba la [salida estándar](GLOSSARY.md) y guarda el MP4. Instala `ffprobe` junto a `ffmpeg`. La decisión está en el [ADR 0005](docs/adr/0005-video-con-composicion-nativa.md).
 
-El reel animado se hace con un marco: la plantilla que lleva `{{composition}}`, donde va la composición que el animador escribe para el guion. El marco recibe en `{{data}}` el objeto `service`, `duration`, `beats` (cada beat del guion con `role`, `text`, `visual`, `characters`, `cta`, `start` y `seconds`) y `cta_word`, y la duración total en `{{duration}}`. Los segundos de cada beat los calcula el servidor: 2,5 palabras por segundo, mínimo 1,5 s, +1 s si es un mecanismo o lleva personaje y al menos 3 s el cierre. El reel con video grabado usa una plantilla sin `{{composition}}`: recibe `beats` vacío y además `footage` y `edit`.
+Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 
-Antes del video, el servidor abre el marco con la composición en Chromium y verifica que no haya errores de JavaScript, que el timeline `main` exista y que dure lo que el guion; si falla, el animador corrige con el error exacto, hasta dos veces. Si sigue fallando en la primera producción, la pieza queda en error sin video pero con su guion y la última composición: se pasa a revisión y se pide un ajuste concreto del movimiento, o se vuelve a producir.
+| Qué | Dónde |
+| --- | --- |
+| Guion, tomas y propuesta que se aprueban | Skill `propuesta-de-composicion` |
+| Escenas, ritmo, textos, personajes y autorrevisión | Skill `composicion-hyperframes` |
+| Cortes, encuadre y subtítulos sobre una grabación | Skill `edicion-hyperframes` |
+| Búsqueda, licencia y mezcla de música y efectos | Skill `audio-de-la-pieza` |
+| Marca del perfil, cierre, efectos de sonido y música | `DESIGN.md` del perfil |
+| Duración por formato, zona segura y nivel de la voz | Bloque de valores de `sistema-de-video.md` |
 
-#### Workspace que ya existía
+Si falta una de esas skills, la pieza se detiene y dice cuál recuperar. En Biblioteca → General → Skills, crea la skill con ese nombre, abre su historial y restaura la versión anterior.
 
-El marco (`templates/reel-marco.html`) y la skill del animador (`.claude/skills/animador-reel`) son archivos iniciales: un workspace que no los tiene los recibe al arrancar, sin tocar lo demás. Si el manifiesto no tiene sección `## animador`, el animador recibe la del manifiesto inicial (su skill, `sistema-de-video.md` y los aprendizajes aprobados del reel). La plantilla vieja `reel-hyperframes.html` queda en el workspace pero ya no se ofrece para el reel animado; se puede borrar desde Archivos.
-
-Estos archivos de un workspace existente traen reglas del reel anterior al marco y se actualizan a mano desde Archivos (los del workspace de pruebas, en `tests/fixtures/workspace`, sirven de referencia):
-
-- `bases/sistema-de-video.md`: colores del marco por servicio, tono oscuro en tensión y mito, sin «palabra por palabra», sin el tope de 40 s, sin «texto siempre Midnight».
-- `bases/estrategia.md`: el reel animado va sin voz en off y la oferta en la escena de cierre.
-- La skill `video-reel`: el guion en beats (variante, roles, personajes) en lugar de escenas.
-- La skill `estrategia-parrilla`: el reel animado sin voz y la oferta en el cierre.
-
-En Templates, la vista previa de un reel tiene controles de reproducción, y «Exportar muestra» genera un MP4 de prueba. El aviso del render aparece en toda la app.
+La actualización 151 del workspace retira lo que solo usaba el motor de video anterior y conserva lo que cada perfil había cambiado. Los MP4 anteriores se siguen publicando y descargando.
 
 HyperFrames usa licencia Apache 2.0 y GSAP su licencia estándar sin costo.
 
-### Video grabado
+### Grabación y voz
 
-Un reel admite una grabación subida desde la pieza. Al subirla, el productor corre de nuevo y la ejecución hace cuatro pasos, visibles en el hilo de la pieza:
-
-1. Prepara el material a 1080×1920 en H.264 y conserva sus fps entre 23 y 60. Para otras tasas y para el reel animado usa 30 fps. El original se borra.
-2. Transcribe el audio palabra por palabra con Whisper local, a través de `hyperframes transcribe`.
-3. El agente recibe la transcripción y devuelve el plan de edición: recorte, correcciones, palabras resaltadas, título, animaciones y cierre.
-4. HyperFrames compone el video sobre la grabación.
-
-El reel grabado usa la biblioteca editable `componentes.html`. Declara tipos y campos en `#componentes` y los dibuja en `KINDS`. Recibe `footage` (fuente y corte), `edit` (palabras y subtítulos) y `plan` (gráficos en segundos, zona segura, paleta y recursos). En Skills se editan los SVG como `icono-nombre.svg` o `personaje-nombre.svg`. La actualización 130 instala la biblioteca, las fuentes y el catálogo.
+La persona sube desde la pieza la grabación de un reel o una story de video, o la voz en off de un motion. El servidor prepara el video a 1080×1920 en H.264, conserva sus fps entre 23 y 60 (para otras tasas usa 30) y nivela la voz. Después transcribe el audio palabra por palabra con Whisper local, a través de `hyperframes transcribe`, y el productor compone siguiendo esos tiempos.
 
 La primera transcripción compila whisper.cpp y descarga el modelo (unos 500 MB con `small`) en la carpeta del usuario del servicio. Necesita `cmake`, un compilador de C++ y salida a `huggingface.co`.
 
@@ -183,19 +172,19 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 
 ## Set de regresión
 
-Prueba un cambio de prompt, de bases, de manifiesto o de topes **antes** de llevarlo a producción. Corre el executor real (`claude`) sobre las piezas de `regression/fixtures`, con el workspace local (`$DATA_DIR/workspace`, por defecto `data/workspace`), y por cada pieza reporta las reglas en código que incumple la respuesta, el costo y la duración. Llama a Claude Code de verdad y gasta: es manual y no corre en CI (con `CI` definida se niega).
+Prueba un cambio de prompt, de bases, de manifiesto o de topes **antes** de llevarlo a producción. Corre el executor real (`claude`) sobre las piezas de `regression/fixtures`, con el workspace local (`$DATA_DIR/workspace`, por defecto `data/workspace`), y por cada pieza (posts y carruseles) reporta las reglas en código que incumple la respuesta, el costo y la duración. Llama a Claude Code de verdad y gasta: es manual y no corre en CI (con `CI` definida se niega).
 
 ```bash
 npm run regresion -- correr antes            # corrida "antes" (etiqueta libre)
 # ...cambia prompts, bases o manifiesto...
 npm run regresion -- correr despues
 npm run regresion -- comparar antes despues  # por pieza: incumplimientos y costo, antes → después
-npm run regresion -- correr prueba --solo post-learn-docentes,reel-detras-de-squai
+npm run regresion -- correr prueba --solo post-learn-docentes
 ```
 
-Cada corrida deja `regression/runs/<etiqueta>.md` (para la revisión humana rápida: incumplimientos, costo, duración y la respuesta completa) y `<etiqueta>.json` (lo que lee `comparar`). Úsalo también tras cambiar el modelo de un agente. Las fixtures marcadas `reconstruida` se armaron a mano a partir de piezas reales; reemplázalas por `produccion` al exportar piezas reales (mismo formato JSON, `transcript` opcional para reels con video grabado).
+Cada corrida deja `regression/runs/<etiqueta>.md` (para la revisión humana rápida: incumplimientos, costo, duración y la respuesta completa) y `<etiqueta>.json` (lo que lee `comparar`). Úsalo también tras cambiar el modelo de un agente. Las fixtures marcadas `reconstruida` se armaron a mano a partir de piezas reales; reemplázalas por `produccion` al exportar piezas reales (mismo formato JSON).
 
-Cada fixture mide al productor, salvo las que dicen `"agent": "revisor"`: esas traen la propuesta actual (`proposal`) y las anotaciones (`annotations`) y miden al revisor con sus topes y su esfuerzo (solo piezas con láminas, sin video grabado). Si existe `$DATA_DIR/content.db`, los prompts llevan los aprendizajes aprobados que aplican a cada pieza, como en producción; sin esa base van sin aprendizajes. Abrir la base aplica sus migraciones: usa una copia local, no la de producción.
+Cada fixture mide al productor, salvo las que dicen `"agent": "revisor"`: esas traen la propuesta actual (`proposal`) y las anotaciones (`annotations`) y miden al revisor con sus topes y su esfuerzo. Si existe `$DATA_DIR/content.db`, los prompts llevan los aprendizajes aprobados que aplican a cada pieza, como en producción; sin esa base van sin aprendizajes. Abrir la base aplica sus migraciones: usa una copia local, no la de producción.
 
 ## Pruebas
 

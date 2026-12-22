@@ -11,7 +11,7 @@ import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { duracionPorFormato } from '../src/server/workspace-updates/120-duracion-por-formato.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
-import { activate, approveWithMusic, copies, login, proposal, reelProposal, setup } from './support.ts';
+import { activate, copies, login, proposal, reelProposal, setup } from './support.ts';
 
 /** Con la aprobación automática apagada, la pieza se detiene en preproducción para que la persona apruebe. */
 function stopAtPreproduction(ctx: Context): void {
@@ -98,26 +98,8 @@ test('con la automatización prendida, post y carrusel pasan por preproducción 
   assert.ok(ctx.store.listLogs({}).some((entry) => entry.event === 'automatizacion.disparada' && entry.item_id === pieza.id));
 });
 
-/** El plan de edición que responde el productor para un reel grabado. */
-const edit = {
-  copies: copies('Un agente decide solo.'),
-  cta_word: 'LISTA',
-  template: 'componentes.html',
-  script: 'Guion corregido.',
-  trim: { start: 0.5, end: 15 },
-  fixes: [{ from: 11, to: 12, text: 'el agente' }],
-  graphics: [{ kind: 'tag', text: '¿Qué es un [[agente]]?', x: 540, y: 500, from: 0, to: 2 }],
-  learning: '',
-};
-
 test('un reel con video grabado necesita material: se detiene en preproducción aunque la automatización esté prendida', async () => {
-  const plans: unknown[] = [];
-  const { ctx, compositions, rendered } = setup(async (input) => {
-    if ('graphics' in ((input.schema as { properties?: object }).properties ?? {})) plans.push(input.prompt);
-    return structuredClone(edit);
-  });
-  // Este test mira el render final: el boceto se aprueba solo.
-  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
+  const { ctx, folderRenders, rendered } = setup(async () => ({}));
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
@@ -126,18 +108,17 @@ test('un reel con video grabado necesita material: se detiene en preproducción 
   const preproducido = ctx.store.getItem(reel.id) as Item;
   assert.equal(preproducido.status, 'preproduccion');
   assert.equal(preproducido.iteration, 0);
-  assert.equal(preproducido.spec?.script, 'Guion corregido.');
-  assert.equal(preproducido.spec?.edit?.graphics[0].text, '¿Qué es un [[agente]]?');
-  assert.equal(rendered.length + compositions.length, 0);
+  assert.equal(preproducido.spec?.script, reelProposal.script);
+  assert.equal(rendered.length + folderRenders.length, 0);
   assert.ok(!events(ctx, reel.id).some((event) => event.startsWith('aprobacion')));
 
-  await approveWithMusic(ctx, reel.id);
+  lifecycle.approve(ctx, reel.id);
   await ctx.queue.work();
   const producido = ctx.store.getItem(reel.id) as Item;
   assert.equal(producido.status, 'revision');
   assert.equal(producido.iteration, 1);
-  assert.equal(producido.spec?.script, 'Guion corregido.');
-  assert.equal(plans.length, 1);
+  assert.equal(producido.spec?.script, reelProposal.script);
+  assert.equal(folderRenders.length, 1);
 });
 
 function rejects(fn: () => unknown, code: number, message: RegExp): void {
@@ -248,7 +229,7 @@ test('la actualización 120 suma el rango de duración por formato de video al s
   assert.match(ctx.workspace.profile('luz').read('bases', VIDEO) ?? '', /^duracion\.story-video: 15 a 90$/m);
 });
 
-test('la duración objetivo de una pieza de video cae dentro del rango de su formato y reemplaza al rango del guion del motion', async () => {
+test('la duración objetivo de una pieza de video cae dentro del rango de su formato y reemplaza al rango en el encargo', async () => {
   const prompts: string[] = [];
   const { ctx } = setup(async ({ agent, prompt }) => {
     if (agent === 'productor') prompts.push(prompt);
@@ -267,11 +248,12 @@ test('la duración objetivo de una pieza de video cae dentro del rango de su for
   rejects(() => lifecycle.edit(ctx, reel.id, { target_seconds: 50 }), 400, /va de 30 a 45 s/);
   assert.equal(lifecycle.edit(ctx, reel.id, { target_seconds: 40 }).target_seconds, 40);
 
-  // Con duración objetivo, el guion del motion se ajusta a ella y no al rango del formato.
+  // Con duración objetivo, el encargo la pide en lugar del rango del formato.
   lifecycle.requestRun(ctx, 'produce', reel.id);
   await ctx.queue.work();
-  const sums = prompts.map((prompt) => /La suma va de [\d,]+ a [\d,]+ s/.exec(prompt)?.[0]).filter(Boolean);
-  assert.deepEqual(sums, ['La suma va de 30 a 45 s', 'La suma va de 38,3 a 41,8 s']);
+  assert.match(prompts[0], /Duración del formato: de 30 a 45 s\./);
+  assert.match(prompts[1], /Duración objetivo: 40 s\./);
+  assert.doesNotMatch(prompts[1], /Duración del formato/);
 });
 
 test('el planner propone la duración objetivo de cada motion dentro del rango', async () => {
@@ -326,45 +308,3 @@ test('por HTTP la persona corrige la preproducción, la duración y la aprueba',
   assert.equal((await call(`/api/items/${pieza.id}/approve`, 'POST')).status, 409);
 });
 
-test('al producir se comprueba el plan aprobado contra el factor vigente del perfil', async () => {
-  const { ctx, compositions } = setup(async () => ({
-    ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 220, y: 500, from: 0, to: 2 }],
-  }));
-  const reel = lifecycle.create(ctx, { title: 'Idea', format: 'reel', service: 'One' });
-  const media = mediaFolder(ctx.config);
-  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
-  await ctx.queue.work();
-  const files = ctx.workspace.profile('squai');
-  const video = files.read('bases', 'sistema-de-video.md')!;
-  files.write('bases', 'sistema-de-video.md', video.replace('graficos.sticker.factor: 1,5', 'graficos.sticker.factor: 2'), 'archivos');
-  await approveWithMusic(ctx, reel.id);
-  await ctx.queue.work();
-  assert.equal(compositions.length, 0);
-  assert.equal(ctx.store.getItem(reel.id)?.status, 'error');
-  assert.match(ctx.store.latestJob(reel.id)?.error ?? '', /320 px/);
-});
-
-test('la ubicación no puede reducir la zona reservada al sticker por debajo de su ancho real', async () => {
-  const prompts: string[] = [];
-  const { ctx, compositions } = setup(async (input) => {
-    const schema = (input.schema as { properties: object }).properties;
-    if ('learning' in schema) return { seen: true, boxes: [], problems: '', learning: '' };
-    if ('boxes' in schema) {
-      prompts.push(input.prompt);
-      return { seen: true, boxes: [{ element: 'grafico-1', x: 100, y: 400, w: prompts.length === 1 ? 170 : 240, h: 240 }], problems: '' };
-    }
-    return { ...edit, graphics: [{ kind: 'sticker', icon: 'bulb', size: 160, x: 450, y: 500, from: 0, to: 2 }] };
-  });
-  // Este test mira el render final: el boceto se aprueba solo.
-  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
-  const reel = lifecycle.create(ctx, { title: 'Idea', format: 'reel', service: 'One' });
-  const media = mediaFolder(ctx.config);
-  await lifecycle.replaceFootage(ctx, reel.id, () => media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
-  await ctx.queue.work();
-  await approveWithMusic(ctx, reel.id);
-  await ctx.queue.work();
-  assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /240×240/);
-  assert.deepEqual(compositions[0].data.plan?.elements[0].box, { x: 100, y: 400, w: 240, h: 240 });
-  assert.ok(compositions[0].data.plan?.assets['sticker/secundario/bulb']);
-});

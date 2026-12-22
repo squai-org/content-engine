@@ -3,22 +3,29 @@
  *
  * El servidor solo pide que la propuesta esté completa (`proposalGaps`) y la lleva, tal como la aprobó la persona, a
  * quien compone (`approvedProposalBrief`). Cómo se escribe cada parte lo dice la skill `propuesta-de-composicion`,
- * que instala la actualización 148; sin ella la pieza sigue la preproducción anterior.
+ * que instala la actualización 148; sin las skills de video la pieza no se produce (`missingSkillsMessage`).
  */
-import { NATIVE_SKILL } from './composicion.ts';
-import { durationKey, type Item, type Propuesta, PROPUESTA_LABEL, type Spec } from './domain.ts';
+import { AUDIO_SKILL, NATIVE_SKILL, RECORDED_SKILL } from './composicion.ts';
+import { type Item, type Propuesta, PROPUESTA_LABEL, recordsVideo, type Spec } from './domain.ts';
 
 export const PROPOSAL_SKILL = 'propuesta-de-composicion';
 
 type Skills = { read(kind: 'skills', name: string): string | null };
 
 /**
- * Si la preproducción de la pieza lleva propuesta de composición: es de video y su perfil tiene la skill que la guía y
- * la de composición nativa. En esas piezas la persona aprueba una sola vez: no elige música ni skills, ni acepta una
- * animación o un boceto.
+ * Las skills que le faltan al perfil para la pieza de video: las de componer (la composición en carpeta, el audio y,
+ * en una pieza que se graba, la edición sobre la grabación) y, mientras se preproduce, la de la propuesta.
  */
-export function proposesComposition(item: Pick<Item, 'format' | 'story_material' | 'footage' | 'voiceover'>, profile: Skills): boolean {
-  return durationKey(item) !== null && [PROPOSAL_SKILL, NATIVE_SKILL].every((name) => profile.read('skills', name) !== null);
+export function missingSkills(item: Pick<Item, 'format' | 'story_material' | 'footage' | 'voiceover'>, profile: Skills, approved = false): string[] {
+  const needed = [...(approved ? [] : [PROPOSAL_SKILL]), NATIVE_SKILL, AUDIO_SKILL, ...(recordsVideo(item) ? [RECORDED_SKILL] : [])];
+  return needed.filter((name) => !profile.read('skills', name)?.trim());
+}
+
+/** Cómo recuperar la producción de video sin esas skills: nunca se produce de otra forma. */
+export function missingSkillsMessage(names: string[]): string {
+  const list = names.map((name) => `«${name}»`).join(', ');
+  return `No se puede producir el video: ${names.length > 1 ? 'faltan las skills' : 'falta la skill'} ${list}. ` +
+    'En Biblioteca → General → Skills crea la skill con ese mismo nombre, abre su historial y restaura la versión anterior; después vuelve a intentarlo.';
 }
 
 const PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];

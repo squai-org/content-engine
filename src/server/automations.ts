@@ -61,17 +61,6 @@ export const DEFAULT_AUTOMATIONS: Omit<Hook, 'last_fired'>[] = [
     enabled: true,
   },
   {
-    id: 'aprobar-boceto',
-    name: 'Aprobar boceto',
-    trigger: 'status',
-    status: 'produciendo',
-    weekday: null,
-    time: null,
-    action: 'produce',
-    agent: 'productor',
-    enabled: false,
-  },
-  {
     id: 'aplicar-ajustes',
     name: 'Aplicar ajustes',
     trigger: 'status',
