@@ -1,0 +1,27 @@
+{
+  "title": "Qué es un agente",
+  "message": "Un agente decide.",
+  "pillar": "Educación",
+  "format": "reel",
+  "service": "One",
+  "funnel": "TOFU",
+  "cta": "Diagnóstico",
+  "hook": "",
+  "situation": "",
+  "scheduled_at": "",
+  "cta_word": "AGENTE",
+  "script": "Un agente es un programa que decide solo. Recibe un objetivo, elige los pasos y usa herramientas.",
+  "copies": [
+    {
+      "channel": "squai/instagram",
+      "copy": "Un agente decide solo.\n\nLista de espera en el perfil.",
+      "first_comment": ""
+    }
+  ],
+  "propuesta": {
+    "visual": "Fondo oscuro y una sola idea por cuadro.",
+    "animaciones": "Cada paso aparece cuando se nombra.",
+    "recursos": "Logo del perfil al cierre.",
+    "sonido": "Percusión suave y un golpe corto en cada paso."
+  }
+}

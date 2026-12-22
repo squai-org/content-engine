@@ -39,6 +39,8 @@ if (asked.skills) {
   // Componer escribe la carpeta de la pieza, la que nombra el encargo: una escena mínima que el render real acepta.
   const folder = asked.revision && /HyperFrames en la carpeta `([^`]+)`/.exec(prompt)?.[1];
   if (folder) writeFileSync(join(folder, 'index.html'), readFileSync(new URL('./respuestas/composicion.html', import.meta.url), 'utf8'));
+  // Una pieza que nace de su grabación va en el primer horario libre que lista el encargo.
+  if (asked.scheduled_at) answer.scheduled_at = /: (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(prompt)?.[1] ?? '';
   // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
   if (typeof answer.cta_word === 'string' && answer.cta_word) {
     answer.cta_word += Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
