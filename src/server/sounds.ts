@@ -10,6 +10,7 @@ import type { Context } from './context.ts';
 import { InputError, SISTEMA_DE_VIDEO, SOUND_KINDS, type Item, type SoundDetails, type SoundImport, type SoundKind, type Music, type MusicTags, type MusicTrack, type SoundEffect, type SoundLibrary, type Values } from './domain.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
 import type { VoiceLevels } from './render.ts';
+import { proposesComposition } from './preproduccion.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 
 type SoundsContext = Pick<Context, 'config' | 'store' | 'workspace'>;
@@ -46,9 +47,10 @@ export function audioMix(ctx: SoundsContext, item: Item, elements: { from: numbe
   const { values } = selection;
   const music = selection.on('musica');
   const track = music ? item.music_id && ctx.store.getMusic(item.music_id) : null;
-  if (music && !track) throw new Error('Elige la música de la pieza antes de producir.');
+  // Con propuesta de composición nadie elige la música: el motor anterior rinde sin cama hasta que el formato se componga en carpeta.
+  if (music && !track && !proposesComposition(item, perfilDePieza(ctx, item))) throw new Error('Elige la música de la pieza antes de producir.');
   const files = effectFiles(ctx);
-  const bed = music
+  const bed = track
     ? {
         bedDb: values.number('mezcla.cama-db'),
         duckDb: values.number('mezcla.ducking-db'),

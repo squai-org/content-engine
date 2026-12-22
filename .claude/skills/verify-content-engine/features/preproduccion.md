@@ -8,6 +8,7 @@ A new visual piece first goes through preproduction. The productor writes the sc
 - `pre-edit` lets the person edit each lámina (`kicker`, `title`, `body`), the script, and the copy.
 - `pre-approve` produces the piece from the edited preproduction.
 - `pre-redo` asks the productor for a new preproduction (`Rehacer preproducción`). This one is not scripted.
+- `pre-video` is the video preproduction (motion, reel, story de video): script, takes, composition proposal, and one approval, with no music, skill, animation, or sketch step.
 
 ## How to get to it (user POV)
 
@@ -26,6 +27,18 @@ Preconditions:
 - **Edit.** Fill textbox `title de la lámina 1`.
 - **Approve.** Click `Aprobar preproducción`. The banner reaches `En revisión`, with 4 rendered láminas.
 - **Second view.** Run `node $H api --run <id> GET api/items`. The piece has `"status":"revision"`, `iteration` 1, and `spec.slides[0].title` equal to the edited title.
+
+### Video preproduction (`pre-video`)
+
+Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/preproduccion-video.json` on a fresh `--agentes-falsos` instance. It takes several minutes, because the MP4 renders are real.
+
+- **Precondition.** Run `node $H api --run <id> POST api/workspace-updates/145/revert` first. With update 145 the productor looks for the music of the motion and the reel on real sources, which the fake agent cannot do, so the piece waits in the queue.
+- For each format it edits `Guion` and `Dirección visual`, checks that `Música de la pieza` and `Skills de video` are absent, and approves once.
+- The reel and the story de video start with `Preproducir`, because a piece that waits for material is not preproduced on its own, and stop at `Esperando material` with the approved proposal open. Uploading `samples/grabacion.mp4` starts production. The motion goes straight to production.
+- In `En revisión`, `Propuesta de composición aprobada` shows the edited text.
+- **Material before approval.** `recipes/preproduccion-video-material.json` (`OK 89 pasos`, on its own instance, same precondition) uploads the voice or the video before approving, and also starts a piece with `Desde video`. The edited text stays, and approving goes straight to `Produciendo`.
+- **Second view.** `GET api/items/<id>` has `spec.propuesta` as edited, one `aprobacion` event, and two `done` `produce` jobs.
+- The fake productor writes `scripts/respuestas/composicion.html`, and `hyperframes transcribe` returns fixed words, so this proves the flow and the render, not what the productor writes or what whisper hears.
 
 ## Gotchas
 
