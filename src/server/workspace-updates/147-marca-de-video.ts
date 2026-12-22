@@ -39,7 +39,8 @@ function vendoredFiles(skill: string): string[] {
 
 /** El DESIGN.md inicial de un perfil: el de Squai traslada su marca; los demás parten de uno genérico. */
 export function initialDesign(profile: string): string {
-  return assetText(profile === SQUAI.id ? '147-design-squai.md' : '147-design.md');
+  // Con saltos de Unix: el checkout puede traer el asset con CRLF y la comparación con el del perfil fallaría.
+  return assetText(profile === SQUAI.id ? '147-design-squai.md' : '147-design.md').replace(/\r\n/g, '\n');
 }
 
 /** La prosa del sistema de video que la persona cambió respecto del inicial; null si no lo cambió. */
