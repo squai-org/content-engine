@@ -62,6 +62,7 @@ import {
   recordsVideo,
   storyMaterial,
   takesVoice,
+  type SoundCredit,
   type SkillCategory,
   skillFormat,
   type SkillMode,
@@ -75,7 +76,7 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { type CompositionJob, storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
 import * as sketches from './sketch.ts';
-import { composesNatively } from './composicion.ts';
+import { composesNatively, compositionFolder } from './composicion.ts';
 import { proposesComposition } from './preproduccion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 import type { ReadableStream } from 'node:stream/web';
@@ -977,6 +978,8 @@ export async function publishDue(ctx: Context): Promise<void> {
     const current = ctx.store.getItem(item.id);
     if (current) settle(ctx, current);
   }
+  // Un video se limpia al confirmarse su último destino; aquí se retoma también la limpieza que quedó cortada.
+  purgeFinished(ctx, ctx.store.listItems({ status: 'publicada' }).filter((item) => durationKey(item) !== null));
 }
 
 /**
@@ -1111,7 +1114,8 @@ export function recover(ctx: Context): void {
 }
 
 /**
- * Borra la pieza: cancela su ejecución, y después su fila, su historial, sus medios, sus hojas de escenas y sus insumos.
+ * Borra la pieza: cancela su ejecución, y después su fila, su historial, sus medios, sus composiciones, sus hojas de
+ * escenas y sus insumos.
  * Todo enseguida: sin fila no hay publicación que reintentar ni versión que restaurar, que es lo que cuida la espera.
  */
 export async function remove(ctx: Context, id: string): Promise<void> {
@@ -1120,30 +1124,79 @@ export async function remove(ctx: Context, id: string): Promise<void> {
   if (active) await ctx.queue.cancel(active.id);
   ctx.store.deleteItem(id);
   mediaFolder(ctx.config).remove(id);
+  compositionFolder(ctx.config).remove(id);
   sketches.discard(ctx, { id });
   borrarInsumos(ctx, { id });
 }
 
 /**
- * Limpia las piezas que terminaron hace `FIN_DE_VIDA_MS`: publicadas en todos sus canales. Borra sus insumos, sus hojas
- * de escenas y todo medio suyo salvo el archivo que usan sus publicaciones, que sigue para reintentos y enlaces. Desde
- * entonces sus versiones no se reproducen. Corre en el ciclo diario; repetirla no cambia nada.
+ * Limpia las piezas que terminaron, publicadas en todos sus canales: un video enseguida, lo demás pasado
+ * `FIN_DE_VIDA_MS`. Corre en el ciclo diario y, para los videos, tras cada pasada del programador. Repetirla no cambia
+ * nada, y `cleaned_at` se guarda al final: una limpieza cortada a la mitad se retoma y termina igual.
  */
-export function purgeFinished(ctx: Context): string[] {
-  const until = ctx.now().getTime() - FIN_DE_VIDA_MS;
+export function purgeFinished(ctx: Context, items = ctx.store.listItems({ status: 'publicada' })): string[] {
   const cleaned: string[] = [];
-  for (const item of ctx.store.listItems()) {
-    if (item.status !== 'publicada' || !item.finished_at || item.cleaned_at || new Date(item.finished_at).getTime() > until) continue;
+  for (const item of items) {
+    if (item.status !== 'publicada' || !item.finished_at || item.cleaned_at) continue;
+    const video = durationKey(item) !== null;
+    if (!video && new Date(item.finished_at).getTime() > ctx.now().getTime() - FIN_DE_VIDA_MS) continue;
     if (ctx.store.listPublications(item.id).some((publication) => publication.status !== 'publicada')) continue;
-    borrarInsumos(ctx, item);
-    sketches.discard(ctx, item);
-    mediaFolder(ctx.config).keepOnly(item.id, [...item.assets, ...publicationAssets(ctx, item.id)]);
-    // Sin carpeta, la pieza ya no tiene insumos: lo que aún la mira (la vista) lee el perfil actual.
-    ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString(), insumos: null });
-    ctx.store.addEvent(item.id, 'limpieza', 'Se borraron sus insumos y archivos intermedios; queda el archivo publicado.');
-    cleaned.push(item.id);
+    if (video && busy(ctx, item.id)) continue;
+    try {
+      clean(ctx, item, video);
+      cleaned.push(item.id);
+    } catch (error) {
+      // Un archivo en uso no frena a las demás piezas: esta queda sin `cleaned_at` y se reintenta en la pasada siguiente.
+      ctx.log.error('limpieza', `No se terminó de limpiar "${item.title}": ${message(error)}`, { item_id: item.id });
+    }
   }
   return cleaned;
+}
+
+/**
+ * Borra los insumos, las hojas de escenas y los medios de la pieza salvo lo que recibió cada destino y lo que usa otra
+ * pieza. De un video borra además sus versiones y sus composiciones. Los registros van antes que los archivos: si se
+ * corta, la pieza no ofrece versiones vacías ni busca insumos que ya no están.
+ */
+function clean(ctx: Context, item: Item, video: boolean): void {
+  const media = mediaFolder(ctx.config);
+  const publications = ctx.store.listPublications(item.id);
+  const received = publications.length ? publications.flatMap((publication) => publication.assets ?? item.assets) : item.assets;
+  // Lo que muestra la pieza es algo que salió de verdad: un archivo que ningún destino recibió no se conserva.
+  const assets = video && !item.assets.every((asset) => received.includes(asset)) ? (publications[0].assets ?? item.assets) : item.assets;
+  const credits = video ? soundCredits(ctx, item, received) : [];
+  ctx.store.updateItem(item.id, { insumos: null, assets, ...(item.spec && credits.length ? { spec: { ...item.spec, credits } } : {}) });
+  if (video) ctx.store.deleteItemVersions(item.id);
+  borrarInsumos(ctx, item);
+  sketches.discard(ctx, item);
+  if (video) compositionFolder(ctx.config).remove(item.id);
+  media.keepOnly(item.id, [...assets, ...received, ...ctx.store.mediaSharedWithOthers(item.id)]);
+  ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString() });
+  ctx.store.addEvent(
+    item.id,
+    'limpieza',
+    video
+      ? 'Se borraron sus versiones, su material y sus archivos intermedios; queda el video que recibió cada destino.'
+      : 'Se borraron sus insumos y archivos intermedios; queda el archivo publicado.',
+  );
+}
+
+/**
+ * La procedencia de los sonidos de la pieza y de cada versión que recibió algún destino: un destino pudo salir con una
+ * versión anterior y otra música. Lo ya fijado por una limpieza cortada se conserva.
+ */
+function soundCredits(ctx: Context, item: Item, received: string[]): SoundCredit[] {
+  const media = mediaFolder(ctx.config);
+  const sent = ctx.store.listItemVersions(item.id).filter(({ iteration }) => received.includes(media.version(item.id, iteration).video));
+  const ids = [...sent, item].flatMap(({ spec, music_id }) => [...(spec?.sounds ?? []), ...(music_id ? [music_id] : [])]);
+  const credits = new Map((item.spec?.credits ?? []).map((credit) => [credit.id, credit]));
+  for (const id of ids) {
+    const track = credits.has(id) ? null : ctx.store.getMusic(id);
+    if (!track) continue;
+    const { title, author, source, license, attribution } = track;
+    credits.set(id, { id, title, author, source, license, attribution });
+  }
+  return [...credits.values()];
 }
 
 /** Un archivo que sube la persona: reemplaza los medios de la pieza o se agrega al final. */

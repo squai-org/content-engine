@@ -1072,6 +1072,12 @@ export function ItemModal({
                   Ver en {NETWORK_LABEL[shown.network]}
                 </a>
               )}
+              {/* Este canal salió con una versión anterior: su video no es el que muestra la pieza. */}
+              {shown.status === 'publicada' && shown.assets?.filter((asset) => isVideo(asset) && !item?.assets.includes(asset)).map((asset) => (
+                <a key={asset} className="link" href={`/media/${asset}`} target="_blank" rel="noreferrer">
+                  Ver el video que recibió este canal
+                </a>
+              ))}
               {shown.status === 'error' && (
                 <button type="button" onClick={() => retryPublication(shown)}>
                   <Icon name="refresh" size={12} />
@@ -1130,6 +1136,20 @@ export function ItemModal({
             </label>
           )}
 
+
+          {!!item?.spec?.credits?.length && (
+            <section className="field rules" aria-label="Sonidos del video">
+              <span>Sonidos del video</span>
+              <ul>
+                {item.spec.credits.map(({ id, title, author, license, attribution, source }) => (
+                  <li key={id}>
+                    {source ? <a className="link" href={source} target="_blank" rel="noreferrer">{title}</a> : <b>{title}</b>}{' '}
+                    <span className="muted">{[author, license || 'Licencia sin registrar', attribution].filter(Boolean).join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {can?.moves.includes('ajustes') && (
             <div className="field">

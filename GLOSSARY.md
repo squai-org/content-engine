@@ -107,8 +107,12 @@ El MP4 que se renderiza una vez para Instagram y LinkedIn. Mide 1080×1920 y usa
 _Avoid_: máster, versión 4K
 
 **Medios de la pieza**:
-Los archivos de una pieza: su material (el video grabado del reel o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones ni se recorta por su duración: si sale del rango del perfil, la pieza avisa y se usa entero; solo bloquean los límites de cada red.
+Los archivos de una pieza: su material (el video grabado del reel o la foto de fondo que sube la persona), la transcripción del video y las láminas o el video de cada versión. El material no se borra al limpiar versiones ni se recorta por su duración: si sale del rango del perfil, la pieza avisa y se usa entero; solo bloquean los límites de cada red. Al terminar la pieza solo queda lo que recibió cada destino (ver Limpieza).
 _Avoid_: assets, adjuntos, material (material es solo el video grabado o la foto de fondo)
+
+**Limpieza**:
+Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplificaciones. En un motion, un reel o una story de video corre al confirmarse el último destino: se borran sus versiones, composiciones, capturas, transcripciones, grabación o voz e insumos, y queda el MP4 que recibió cada destino (uno solo si lo comparten), con sus textos, enlaces, métricas, costes, aprendizajes y la procedencia y licencia de sus sonidos. Un destino con error, por reintentar o esperando reconexión conserva todo. Los demás formatos esperan tres días y conservan sus registros de versiones. Nunca toca la Biblioteca ni un archivo que use otra pieza, y si se corta se retoma sola.
+_Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
 La foto sobre la que se compone un post con plantilla con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
