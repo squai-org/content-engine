@@ -865,7 +865,9 @@ export function createApp(ctx: Context): Hono {
     if (!scope) return c.json(NO_KIND, 404);
     const content = scope.files.read(scope.kind, c.req.param('name'));
     if (content === null) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ name: c.req.param('name'), content });
+    // Una skill oficial muestra su origen y versión, y se lee sin poder editarla.
+    const official = scope.files.official(scope.kind, c.req.param('name'));
+    return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
   /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */

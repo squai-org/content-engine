@@ -43,6 +43,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
 
   // Sin estrategia (es opcional) ni servicios (es persona); sin contenido de relleno.
   assert.deepEqual(filesIn(join(ctx.workspace.root, 'bases/perfiles/jose-rico')).sort(), [
+    'DESIGN.md',
     'ficha.md',
     'icp.md',
     'personajes.md',
