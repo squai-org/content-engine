@@ -10,6 +10,8 @@ import {
   FORMAT_LABEL,
   FORMATS,
   type Format,
+  type Propuesta,
+  PROPUESTA_LABEL,
   fromZonedInput,
   graphicTexts,
   guionText,
@@ -88,6 +90,8 @@ type Fields = {
   target_seconds: string;
   /** La preproducción que la persona corrige antes de aprobar: guion, láminas y texto de cada beat. */
   script: string;
+  tomas: string;
+  propuesta: Propuesta;
   slides: Pick<Slide, 'kicker' | 'title' | 'body'>[];
   beats: string[];
 };
@@ -135,6 +139,8 @@ const PUBLICATION_LABEL: Record<PublicationStatus, string> = {
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
+const PROPUESTA_PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
+
 function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string): Fields {
   return {
     title: item?.title ?? '',
@@ -155,6 +161,8 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     conversions: item?.conversions == null ? '' : String(item.conversions),
     target_seconds: item?.target_seconds == null ? '' : String(item.target_seconds),
     script: item?.spec?.script ?? '',
+    tomas: item?.spec?.tomas ?? '',
+    propuesta: item?.spec?.propuesta ?? { visual: '', animaciones: '', recursos: '', sonido: '' },
     slides: (item?.spec?.slides ?? []).map(({ kicker, title, body }) => ({ kicker, title, body })),
     beats: (item?.spec?.guion?.beats ?? []).map((beat) => beat.text),
   };
@@ -257,14 +265,14 @@ export function ItemModal({
   }
 
   const payload = () => {
-    const { notes, conversions, target_seconds, script, slides, beats, ...rest } = fields;
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, beats, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
       scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
-      ...(preproducing && { script, slides, ...(item?.spec?.guion && { beats }) }),
+      ...(preproducing && { script, slides, ...(item?.spec?.guion && { beats }), ...(proposes && { tomas, propuesta }) }),
     };
   };
 
@@ -357,12 +365,14 @@ export function ItemModal({
   const status = item?.status;
   /** La preproducción está lista para corregirla: el productor ya la escribió y nadie la está cambiando. */
   const preproducing = status === 'preproduccion' && item?.spec != null && !!item?.allowed.content;
+  /** Su preproducción lleva propuesta de composición: se aprueba una sola vez, sin elegir nada más. */
+  const proposes = !!item?.composition_proposal;
   const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
   const locked = can ? !can.content : false;
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
-  const sketch = item?.status === 'produciendo' ? item.spec?.sketch : undefined;
+  const sketch = item?.status === 'produciendo' && !proposes ? item.spec?.sketch : undefined;
   const animation = item?.spec?.animation;
   const decideAnimation = (accept: boolean) => run(() => api(`/items/${itemId}/animation`, 'PUT', {
     accept, hash: animation && 'hash' in animation ? animation.hash : null,
@@ -545,6 +555,30 @@ export function ItemModal({
             </div>
           )}
 
+          {item?.spec?.propuesta && !preproducing && (
+            <details className="field" open={status === 'esperando-material'}>
+              <summary>Propuesta de composición aprobada</summary>
+              {status !== 'esperando-material' && guion && (
+                <div className="field">
+                  <span>Guion</span>
+                  <pre className="script">{guion}</pre>
+                </div>
+              )}
+              {item.spec.tomas && (
+                <div className="field">
+                  <span>Tomas</span>
+                  <pre className="script">{item.spec.tomas}</pre>
+                </div>
+              )}
+              {PROPUESTA_PARTS.map((part) => (
+                <div key={part} className="field">
+                  <span>{PROPUESTA_LABEL[part]}</span>
+                  <pre className="script">{item.spec?.propuesta?.[part]}</pre>
+                </div>
+              ))}
+            </details>
+          )}
+
           {status === 'preproduccion' && (
             <p className="banner working">
               {activeJob ? (
@@ -563,7 +597,7 @@ export function ItemModal({
                     ? 'Revisa el guion, el mensaje, el copy y los campos. Al aprobar, el motion quedará esperando tu voz en off leyendo el guion.'
                     : `Revisa el guion, el mensaje, el copy y los campos. Al aprobar, ${item.format === 'story' ? 'la story' : 'el reel'} quedará esperando tu grabación.`
               ) : (
-                'Preproducción: revisa y corrige guion, mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.'
+                `Preproducción: revisa y corrige guion, ${proposes ? 'propuesta de composición, ' : ''}mensaje, copy y campos. Al aprobar, la pieza se produce con lo que dejes aquí.`
               )}
             </p>
           )}
@@ -632,7 +666,7 @@ export function ItemModal({
             </section>
           )}
 
-          {item && animation && (
+          {item && animation && !proposes && (
             <section className="sound-track glass" aria-label="Animación personalizada">
               <strong>Animación personalizada</strong>
               {'problem' in animation ? (
@@ -719,6 +753,28 @@ export function ItemModal({
                   <textarea rows={4} value={fields.script} onChange={(event) => set('script', event.target.value)} />
                 </label>
               )}
+              {proposes && item && (recordsVideo(item) || fields.tomas) && (
+                <label className="field">
+                  <span>Tomas</span>
+                  <textarea rows={3} value={fields.tomas} onChange={(event) => set('tomas', event.target.value)} />
+                </label>
+              )}
+            </details>
+          )}
+
+          {preproducing && proposes && (
+            <details className="field" open>
+              <summary>Propuesta de composición</summary>
+              {PROPUESTA_PARTS.map((part) => (
+                <label key={part} className="field">
+                  <span>{PROPUESTA_LABEL[part]}</span>
+                  <textarea
+                    rows={3}
+                    value={fields.propuesta[part]}
+                    onChange={(event) => set('propuesta', { ...fields.propuesta, [part]: event.target.value })}
+                  />
+                </label>
+              ))}
             </details>
           )}
 
@@ -1183,7 +1239,7 @@ export function ItemModal({
             )}
             {can?.approve && (
               <button type="button" className="primary" disabled={savingMusic || (can.music && !item?.music_id) ||
-                !!item?.skills?.some((choice) => choice.problem) || (!!animation && ('problem' in animation || !animation.accepted))} onClick={() => approve()}>
+                !!item?.skills?.some((choice) => choice.problem) || (!proposes && !!animation && ('problem' in animation || !animation.accepted))} onClick={() => approve()}>
                 <Icon name="check" size={14} />
                 {can.as_is ? 'Producir la imagen' : 'Aprobar preproducción'}
               </button>

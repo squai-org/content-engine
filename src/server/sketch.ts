@@ -5,6 +5,8 @@ import type { Context } from './context.ts';
 import type { Face, Item, Sketch } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { mediaFolder } from './media.ts';
+import { perfilDePieza } from './insumos.ts';
+import { proposesComposition } from './preproduccion.ts';
 import { CompositionErrors, type CompositionJob } from './render.ts';
 
 export type Sheet = { sketch: Sketch; job: CompositionJob; faces: Face[][] };
@@ -36,12 +38,14 @@ export async function present(ctx: Context, item: Item, { sketch, job }: Sheet, 
   writeFileSync(join(folder(ctx, item), sketch.id + '.json'), JSON.stringify({ version, job: { ...job, signal: undefined } }));
   ctx.store.addEvent(item.id, 'boceto', `Hoja de escenas generada (${sketch.scenes.length}).`);
   const hook = ctx.store.getHook('aprobar-boceto');
-  sketch.approved = !!hook?.enabled;
+  // Con propuesta de composición la única aprobación es la de la preproducción: el boceto no detiene la pieza.
+  const confirmed = proposesComposition(item, perfilDePieza(ctx, item));
+  sketch.approved = confirmed || !!hook?.enabled;
   // La spec de la pieza sigue siendo la aprobada (o la de su última versión) hasta que el render final guarde la nueva.
   const current = ctx.store.getItem(item.id)!;
   const saved = ctx.store.updateItem(item.id, { spec: { ...(current.spec ?? version.spec), sketch } });
   if (!sketch.approved) return saved.status === 'produciendo' ? saved : ctx.store.setStatus(saved.id, 'produciendo', null);
-  ctx.store.addEvent(item.id, 'aprobacion-boceto', 'Boceto aprobado por la automatización.');
+  if (!confirmed) ctx.store.addEvent(item.id, 'aprobacion-boceto', 'Boceto aprobado por la automatización.');
   return resume(ctx, saved, job.signal);
 }
 

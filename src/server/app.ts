@@ -18,6 +18,8 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
+  type Propuesta,
+  PROPUESTA_LABEL,
   diffLines,
   InputError,
   inTaxonomy,
@@ -103,6 +105,16 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
     const valid = Array.isArray(slides) && slides.every((slide) => slide && typeof slide === 'object' && ['kicker', 'title', 'body'].every((key) => text(slide[key])));
     if (!valid) return null;
     edit.slides = (slides as Record<string, string>[]).map(({ kicker, title, body: content }) => ({ kicker, title, body: content }));
+  }
+  if (body.tomas !== undefined) {
+    if (!text(body.tomas)) return null;
+    edit.tomas = body.tomas as string;
+  }
+  if (body.propuesta !== undefined) {
+    const { propuesta } = body;
+    if (typeof propuesta !== 'object' || propuesta === null || Array.isArray(propuesta)) return null;
+    if (!Object.entries(propuesta).every(([part, value]) => Object.hasOwn(PROPUESTA_LABEL, part) && text(value))) return null;
+    edit.propuesta = propuesta as Partial<Propuesta>;
   }
   if (body.beats !== undefined) {
     if (!Array.isArray(body.beats) || !body.beats.every(text)) return null;
