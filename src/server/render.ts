@@ -74,6 +74,8 @@ export type MediaTools = {
    */
   normalizeVoice: (source: string, target: string, levels: VoiceLevels, signal?: AbortSignal) => Promise<number>;
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
+  /** La medición del audio de un video, en texto: el nivel por tramos cortos, para que el productor la compruebe. */
+  listen: (path: string, signal?: AbortSignal) => Promise<string>;
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
   frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };

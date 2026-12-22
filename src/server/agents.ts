@@ -132,6 +132,7 @@ import {
   CAMERA_TRANSITIONS,
   type CameraMove,
   type Point,
+  type MusicTrack,
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import {
@@ -161,7 +162,7 @@ import { gsapPath } from './render.ts';
 import { EFFECTS_DIR } from './workspace.ts';
 import { VIDEO_ASSETS } from './graficos.ts';
 import { REVIEW_SERVER, reviewServer, type McpServer } from './revision.ts';
-import { composeAndRender, compositionFolder, composesNatively, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
+import { composeAndRender, compositionFolder, composesNatively, RenderFailure, searchesAudio, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
 import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
@@ -2969,16 +2970,152 @@ const NATIVE_SCHEMA = {
 };
 type NativeAnswer = { copies: ChannelCopy[]; revision: string };
 
-/** Lo que el servidor deja preparado en la carpeta: GSAP, la música de Sonidos, los efectos y los recursos de video. */
-function stagingOf(ctx: Context, item: Item, voice?: Voice): Staging {
+/**
+ * Lo que el servidor deja preparado en la carpeta: GSAP, la música, los efectos y los recursos de video. Sin búsqueda
+ * de audio va todo Sonidos; con ella, solo los sonidos elegidos (`chosen`) junto a los efectos del workspace.
+ */
+function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[] | null, voice?: Voice): Staging {
   const media = mediaFolder(ctx.config);
+  const local = (tracks: MusicTrack[]) => tracks.map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file));
+  const workspaceEffects = [...sounds.effectFiles(ctx).values()].map((file) => ({ file: join(ctx.workspace.root, EFFECTS_DIR, file) }));
   return {
     gsap: gsapPath(),
-    music: ctx.store.listMusic().map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file)),
-    effects: [...sounds.effectFiles(ctx).values()].map((file) => join(ctx.workspace.root, EFFECTS_DIR, file)),
+    music: local(chosen ? chosen.filter((track) => track.kind !== 'efecto') : ctx.store.listMusic()),
+    effects: [...workspaceEffects, ...(chosen ? local(chosen.filter((track) => track.kind === 'efecto')) : [])],
     resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: owner(ctx, item).commonResources() },
     voice: voice && { file: voice.path, transcript: voice.transcript },
   };
+}
+
+// Audio de la pieza (skill audio-de-la-pieza): el productor elige en Sonidos o propone candidatos externos; el
+// servidor solo descarga de las fuentes autorizadas, registra la procedencia y le cuenta lo que falló.
+
+/** Turnos de búsqueda por ejecución. Si ninguno consigue música, la cola reintenta más tarde con lo aprendido. */
+const SEARCH_TURNS = 3;
+/** Buscar sí tiene red, pero no escribe: la descarga la hace el servidor, fuera de la carpeta de composición. */
+const SEARCH_TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch'];
+const CANDIDATE_SCHEMA = {
+  type: 'object',
+  properties: {
+    url: { type: 'string' },
+    kind: { type: 'string', enum: ['musica', 'efecto'] },
+    title: { type: 'string' },
+    description: { type: 'string' },
+    tags: { type: 'array', items: { type: 'string' } },
+    author: { type: 'string' },
+    license: { type: 'string' },
+    attribution: { type: 'string' },
+    mood: { type: 'string' },
+    bpm: { type: ['number', 'null'] },
+    duration: { type: ['number', 'null'] },
+  },
+  required: ['url', 'kind', 'title', 'author', 'license', 'attribution'],
+  additionalProperties: false,
+};
+const SEARCH_SCHEMA = {
+  type: 'object',
+  properties: { local: { type: 'array', items: { type: 'string' } }, imports: { type: 'array', items: CANDIDATE_SCHEMA }, notas: { type: 'string' } },
+  required: ['local', 'imports', 'notas'],
+  additionalProperties: false,
+};
+type Candidate = {
+  url: string; kind: 'musica' | 'efecto'; title: string; description?: string; tags?: string[];
+  author: string; license: string; attribution: string; mood?: string; bpm?: number | null; duration?: number | null;
+};
+type SearchAnswer = { local: string[]; imports: Candidate[]; notas: string };
+
+function catalogBrief(ctx: Context): string {
+  const all = ctx.store.listSounds();
+  if (!all.length) return 'Sonidos está vacío.';
+  const line = (track: MusicTrack) => [
+    `- ${track.id} · ${track.kind === 'efecto' ? 'efecto' : 'música'} · ${track.title}`,
+    track.tags.length ? `etiquetas: ${track.tags.join(', ')}` : '',
+    track.mood ? `ánimo: ${track.mood}` : '',
+    track.duration ? `${Math.round(track.duration)} s` : '',
+    track.bpm ? `${track.bpm} BPM` : '',
+    track.author ? `autor: ${track.author}` : '',
+    track.license ? `licencia: ${track.license}` : '',
+  ].filter(Boolean).join(' · ');
+  return `Catálogo de Sonidos:\n${all.map(line).join('\n')}`;
+}
+
+function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]): string {
+  const guion = item.spec ? guionText(item.spec).trim() : '';
+  const previous = item.spec?.sounds ?? [];
+  return [
+    contextBrief(ctx, agent, item, item.profile_id, true),
+    `Pieza:\n${itemBrief(item)}`,
+    guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
+    previous.length ? `Sonidos de la versión anterior: ${previous.join(', ')}.` : '',
+    'Consigue la música de fondo y los efectos de esta pieza siguiendo la skill audio-de-la-pieza.',
+    catalogBrief(ctx),
+    `Fuentes externas autorizadas para descargar: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`,
+    notes.length ? `Lo que ya falló en búsquedas anteriores de esta pieza:\n${notes.map((note) => `- ${note}`).join('\n')}` : '',
+    'Responde en `local` los ids de Sonidos elegidos, en `imports` los candidatos externos con su licencia comprobada en origen y en `notas` qué buscaste.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Los sonidos de la pieza: turnos de búsqueda hasta que haya música. Cada fallo (consulta vacía, fuente caída,
+ * candidato sin licencia) vuelve al productor como nota y queda guardado; sin música tras los turnos, la ejecución
+ * falla sin entregar nada y la cola la reanuda con esas notas. Nunca se pide música a la persona.
+ */
+async function soundsFor(run: Run, item: Item, agent: string): Promise<MusicTrack[]> {
+  const { ctx } = run;
+  const folder = compositionFolder(ctx.config);
+  const notes = folder.searchNotes(item.id);
+  for (let turn = 1; turn <= SEARCH_TURNS; turn++) {
+    const answer = await ask<SearchAnswer>(run, searchPrompt(ctx, agent, item, notes), SEARCH_SCHEMA, { agent, tools: SEARCH_TOOLS });
+    const found: string[] = [];
+    const tried: string[] = [];
+    for (const id of answer?.local ?? []) {
+      if (ctx.store.listSounds().some((track) => track.id === id)) found.push(id);
+      else tried.push(`${id} no está en Sonidos.`);
+    }
+    for (const candidate of answer?.imports ?? []) {
+      if (!candidate.license?.trim()) {
+        tried.push(`Descartado ${candidate.url}: sin licencia verificable.`);
+        continue;
+      }
+      try {
+        const { url, ...input } = candidate;
+        found.push((await sounds.importFromSource(ctx, url, input)).id);
+      } catch (error) {
+        tried.push(`No se pudo usar ${candidate.url}: ${(error as Error).message}`);
+      }
+    }
+    const chosen = ctx.store.listSounds().filter((track) => found.includes(track.id));
+    for (const note of tried) log(run, 'step', 'Búsqueda de audio', note);
+    if (chosen.some((track) => track.kind !== 'efecto')) {
+      folder.keepSearchNotes(item.id, []);
+      log(run, 'step', 'Audio elegido', chosen.map((track) => track.title).join(', '));
+      return chosen;
+    }
+    notes.push(...tried, `Búsqueda sin música utilizable${answer?.notas ? `: ${answer.notas}` : '.'}`);
+    folder.keepSearchNotes(item.id, notes);
+  }
+  throw new Error(`Todavía no hay música para la pieza tras ${SEARCH_TURNS} búsquedas; se retoma desde la cola. Último fallo: ${notes.at(-1)}`);
+}
+
+const LISTEN_SCHEMA = {
+  type: 'object',
+  properties: { aprobado: { type: 'boolean' }, revision: { type: 'string' } },
+  required: ['aprobado', 'revision'],
+  additionalProperties: false,
+};
+
+/** El productor comprueba el audio del MP4 contra su composición; si no lo aprueba, vuelve a componer con su nota. */
+async function listenRender(run: Run, item: Item, agent: string, dir: string, output: string): Promise<string> {
+  const measured = await run.ctx.media.listen(output, run.signal);
+  const answer = await ask<{ aprobado: boolean; revision: string }>(run, [
+    `Pieza:\n${itemBrief(item)}`,
+    `Comprueba el audio del MP4 renderizado de tu composición en \`${dir}\`, siguiendo la skill audio-de-la-pieza.`,
+    measured,
+    'Responde `aprobado` y, en `revision`, qué comprobaste o qué hay que corregir.',
+  ].join('\n\n'), LISTEN_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs: [dir] });
+  if (!answer?.aprobado) throw new RenderFailure(`Al comprobar el audio del MP4: ${answer?.revision ?? 'sin revisión'}`);
+  return answer.revision;
 }
 
 const STAGED_LABEL: Record<StagedResource['kind'], string> = { script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', voz: 'Voz en off', transcripcion: 'Transcripción de la voz' };
@@ -3046,14 +3183,17 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
   const dir = folder.work(item.id);
   // Con voz en off, la voz nivelada y su transcripción local van a la carpeta; el productor decide tiempos y mezcla.
   const voice = takesVoice(item) ? await prepareVoice(run, item) : undefined;
-  const staged = folder.stage(item.id, stagingOf(ctx, item, voice));
+  const audio = searchesAudio(owner(ctx, item));
+  const chosen = audio ? await soundsFor(run, item, agent) : null;
+  const staged = folder.stage(item.id, stagingOf(ctx, item, chosen, voice));
   let delivered: NativeAnswer | null = null;
+  let heard = '';
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
   const copies: ChannelCopy[] = [];
   const updated = await lifecycle.recordVersion(ctx, item, {
     copies,
     cta_word: item.cta_word,
-    spec: { ...(item.spec as Spec), template: '' },
+    spec: { ...(item.spec as Spec), template: '', ...(chosen ? { sounds: chosen.map((track) => track.id) } : {}) },
     render: async (files) => {
       const output = files.path(files.video);
       const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
@@ -3073,7 +3213,10 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
             });
             return { answer, review: String(answer?.revision ?? '') };
           },
-          render: (from) => ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) }),
+          render: async (from) => {
+            await ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) });
+            if (audio) heard = await listenRender(run, item, agent, from, output);
+          },
         });
         delivered = turn.answer;
         copies.push(...copiesFor(channelsOf(ctx, item), turn.answer.copies));
@@ -3087,7 +3230,7 @@ async function produceInFolder(run: Run, item: Item): Promise<Item> {
     },
   }, run.signal);
   const answer = delivered as NativeAnswer | null;
-  if (answer) folder.deliver(item.id, updated.iteration, answer.revision);
+  if (answer) folder.deliver(item.id, updated.iteration, heard ? `${answer.revision}\n\nAudio del MP4: ${heard}` : answer.revision);
   log(run, 'step', 'Composición lista', `Versión ${updated.iteration}`);
   return updated;
 }

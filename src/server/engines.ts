@@ -167,6 +167,8 @@ function headlessShell(config: Pick<Config, 'headlessShellPath'>): string | unde
 }
 
 const execute = promisify(execFile);
+/** El tramo, en segundos, de la medición de audio que recibe el productor. */
+const LISTEN_WINDOW_S = 0.5;
 
 async function probe(config: Config, path: string, entries: string[], signal?: AbortSignal) {
   const ffprobe = join(dirname(config.ffmpegPath), 'ffprobe');
@@ -265,6 +267,25 @@ export function mediaTools(config: Config): MediaTools {
         throw new Error(`No pude leer la voz en off subida: ${result.output.trim().slice(-400)}`);
       }
       return measure(config, target, 'audio', signal);
+    },
+
+    async listen(path, signal) {
+      const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);
+      if (!streams) return 'El MP4 no tiene pista de audio: está en silencio.';
+      const { stdout } = await execute(config.ffmpegPath, [
+        '-hide_banner', '-loglevel', 'error', '-i', path, '-vn',
+        '-af', `aresample=48000,asetnsamples=n=${LISTEN_WINDOW_S * 48000}:p=0,astats=metadata=1:reset=1,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-`,
+        '-f', 'null', '-',
+      ], { signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
+      const lines: string[] = [];
+      let at = 0;
+      for (const line of stdout.split(/\r?\n/)) {
+        const time = /pts_time:([\d.]+)/.exec(line);
+        if (time) at = Number(time[1]);
+        const level = /RMS_level=(-?[\d.]+|-inf)/.exec(line);
+        if (level) lines.push(`${at.toFixed(1)} s: ${level[1] === '-inf' ? 'silencio' : `${Math.round(Number(level[1]))} dB`}`);
+      }
+      return `Nivel RMS del audio del MP4 por tramos de ${LISTEN_WINDOW_S} s:\n${lines.join('\n')}`;
     },
 
     async transcribe(path, signal) {
