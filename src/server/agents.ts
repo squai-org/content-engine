@@ -1,42 +1,29 @@
 import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { copyFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
+import * as automations from './automations.ts';
 import * as channels from './channels.ts';
-import * as sketches from './sketch.ts';
 import * as lifecycle from './lifecycle.ts';
 import {
   type AgentSettings,
   type AppliedRule,
-  canActivate,
-  carriesMusic,
+  type Propuesta,
   type Channel,
   DAY_MS,
-  type Music,
   annotationLabel,
   annotationList,
   annotationUnit,
   appliedRules,
-  asksText,
-  type Beat,
   type ChannelCopy,
   channelId,
   copyViolations,
-  boxViolations,
-  graphicElement,
-  graphicTexts,
-  enumerated,
-  buildEdit,
   CANVAS,
-  type CaptionRules,
-  wordClock,
-  compositionViolations,
   conversionsSummary,
   designBrief,
   designRules,
   type DesignRules,
   ctaWordViolations,
-  type EditPlan,
   FIGURES_EVENT,
   FORMATS,
   formatsFor,
@@ -48,54 +35,35 @@ import {
   formatFits,
   isVisual,
   type Format,
-  type Guion,
-  type GuionRules,
-  guionRules,
   guionText,
   decimal,
   durationKey,
-  withTargetSeconds,
-  guionTimingBrief,
-  guionViolations,
   type Insights,
   type Item,
   isConnected,
   type Job,
   localClock,
   normalizeCtaWord,
-  normalizeGuion,
   SISTEMA_DE_DISENO,
   SISTEMA_DE_VIDEO,
-  type CatalogOption,
-  SKILL_CATEGORIES,
-  type SkillCategory,
-  skillFormat,
   normalizeNewItem,
-  normalizePlan,
   onlyRecompose,
+  onlyCopy,
   NETWORK_LABEL,
   type Performance,
   PERFORMANCE_DIMENSIONS,
   type PerformanceDimension,
   percent,
-  type Placeable,
-  placeables,
-  type PlacedBox,
-  placedBoxes,
-  placementInstants,
   type Profile,
-  planBoxes,
-  sameBoxes,
-  planViolations,
   hasBackdrop,
   FinalError,
   hasRecordedVideo,
+  hasVoice,
   recordsVideo,
+  storyMaterial,
   takesVoice,
-  voicedBeats,
   producedAs,
   highlightViolations,
-  visualEmojiViolations,
   photoViolations,
   slideViolations,
   rankedLine,
@@ -113,54 +81,32 @@ import {
   photoTextViolations,
   type SafeZone,
   type StoryTextRules,
-  type VideoZone,
   screenZone,
-  videoZone,
   storyTextRules,
   TEXT_TONES,
   type TextTone,
   type Box,
   type Transcript,
-  unrequestedBeatChanges,
-  type Annotation,
-  withBoxes,
   unrequestedSlideChanges,
   type Usage,
   withRegenerated,
-  CAMERA_TRANSITIONS,
-  type CameraMove,
-  type Point,
+  type MusicTrack,
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
-import {
-  type ComponentLibrary,
-  componentLibrary,
-  graphicsBrief,
-  graphicsData,
-  type GraphicsRules,
-  graphicsRules,
-  graphicsSchema,
-  graphicsViolations,
-  withDefaults,
-  type TimedGraphic,
-  ctaViolations,
-  planTexts,
-  timedGraphics,
-} from './graficos.ts';
 import * as learnings from './learnings.ts';
-import { automaticMenu, catalogOptions, pieceChoices, pieceSelection, resolvePiece, selectionCaptions, skillsBrief, validProposals, type VideoSelection } from './seleccion.ts';
-import { animationAllowed, animationBrief, animationSchema, prepareAnimation } from './animacion.ts';
-import { cameraRules, type CameraRules, cameraViolations, faceFocus, faceProblems, framingAt, peakInstants, timedCamera } from './camara.ts';
-import { outputRate } from './video-output.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
+import { gsapPath } from './render.ts';
+import { EFFECTS_DIR, VIDEO_ASSETS } from './workspace.ts';
+import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
+import { REVIEW_SERVER, reviewServer, type McpServer } from './revision.ts';
+import { composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
-import { characterViolations, charactersBrief, motionPlan, rotation, type CharacterRules } from './motion.ts';
-import { characterCatalog, compositionCharacterViolations, guionCharacterViolations } from './characters.ts';
-import { type CompositionData, compositionData, CompositionErrors, type CompositionJob, type MarkedFrame, storyPhotoHtml } from './render.ts';
-import { type Content, render, videoJob, type Rendered, type RenderOptions, type Template } from './rendering.ts';
-import type { TemplateInfo, Workspace } from './workspace.ts';
-import { adaptadoresCambiados, ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
+import { type MarkedFrame, storyPhotoHtml } from './render.ts';
+import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
+import type { TemplateInfo } from './workspace.ts';
+import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
@@ -179,6 +125,13 @@ export type ExecutorInput = AgentSettings & {
   cwd: string;
   /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
   dirs?: string[];
+  /**
+   * La única carpeta donde el agente puede escribir (la de la composición de su pieza). Con ella el adapter
+   * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
+   */
+  writable?: string;
+  /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
+  servers?: McpServer[];
   noTools?: boolean;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
@@ -248,49 +201,6 @@ const PROPOSAL_SCHEMA = {
   additionalProperties: false,
 };
 
-/**
- * El guion de un motion: reemplaza a las láminas; el servidor calcula los segundos de cada beat. Las
- * variantes y los roles son los del sistema de video del perfil.
- */
-const guionSchema = (rules: GuionRules) => ({
-  type: 'object',
-  properties: {
-    variant: { type: 'string', enum: Object.keys(rules.variants) },
-    beats: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          role: { type: 'string', enum: rules.roles },
-          text: { type: 'string' },
-          visual: { type: 'string' },
-          characters: { type: 'array', items: { type: 'string' } },
-          cta: { type: 'string' },
-        },
-        required: ['role', 'text', 'visual', 'characters', 'cta'],
-        additionalProperties: false,
-      },
-    },
-  },
-  required: ['variant', 'beats'],
-  additionalProperties: false,
-});
-
-const reelProperties = (rules: GuionRules) => ({
-  copies: COPIES_SCHEMA,
-  rules: RULES_SCHEMA,
-  cta_word: { type: 'string' },
-  guion: guionSchema(rules),
-});
-const REEL_REQUIRED = ['copies', 'rules', 'cta_word', 'guion'];
-
-const reelSchema = (rules: GuionRules) => ({
-  type: 'object',
-  properties: reelProperties(rules),
-  required: REEL_REQUIRED,
-  additionalProperties: false,
-});
-
 /** El aprendizaje que propone el revisor y el alcance que sugiere: lo aprueba una persona. */
 const LEARNING_PROPERTIES = {
   learning: { type: 'string' },
@@ -304,28 +214,6 @@ const REVISION_SCHEMA = {
   additionalProperties: false,
 };
 
-/** Qué piden las anotaciones de un reel: lo visual (solo se rehace la composición) o el texto y la estructura (se rehace el guion y la composición). */
-const REVISION_SCOPES = ['visual', 'texto'] as const;
-type RevisionScope = (typeof REVISION_SCOPES)[number];
-
-const reelRevisionSchema = (rules: GuionRules) => ({
-  type: 'object',
-  properties: { ...reelProperties(rules), ...LEARNING_PROPERTIES, scope: { type: 'string', enum: [...REVISION_SCOPES] } },
-  required: [...REEL_REQUIRED, 'learning', 'learning_scope', 'scope'],
-  additionalProperties: false,
-});
-
-/**
- * La pieza se escribe con un guion por beats: el motion, que se anima desde él, y el reel que todavía espera su
- * video, cuyo guion es lo que la persona graba. Las demás piezas sin video grabado van con láminas.
- */
-const animatesGuion = (item: Item) => item.format === 'motion' || (recordsVideo(item) && !hasRecordedVideo(item));
-
-/** Las reglas del guion de la pieza, con la duración de su formato: las del sistema de video de su perfil dueño. */
-function guionRulesOf(ctx: PiezaContext, item: Item): GuionRules {
-  return withTargetSeconds(guionRules(owner(ctx, item).values(SISTEMA_DE_VIDEO), durationKey(item) ?? undefined), item.target_seconds);
-}
-
 /** Las reglas de copy y láminas de la pieza: las del sistema de diseño de su perfil dueño. */
 function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
   return designRules(owner(ctx, item).values(SISTEMA_DE_DISENO));
@@ -335,12 +223,6 @@ function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
 function designBriefOf(ctx: PiezaContext, item: Item): string {
   const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
   return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
-}
-
-/** El esquema de la propuesta de la pieza, o el de la revisión con `revising`. */
-function proposalSchema(ctx: PiezaContext, item: Item, revising = false): object {
-  if (animatesGuion(item)) return revising ? reelRevisionSchema(guionRulesOf(ctx, item)) : reelSchema(guionRulesOf(ctx, item));
-  return revising ? REVISION_SCHEMA : PROPOSAL_SCHEMA;
 }
 
 /** Lo que responde el pase visual: si vio el render y la composición con la que debe quedar. */
@@ -357,81 +239,6 @@ const LOOK_SCHEMA = {
   required: ['seen', 'align', 'position', 'problems'],
   additionalProperties: false,
 };
-
-/** Lo que responde el animador al mirar los frames: si los vio, la composición con la que debe quedar y qué aprendió. */
-type ReelLook = { seen: boolean; composition: string; problems: string; learning: string };
-
-const REEL_LOOK_SCHEMA = {
-  type: 'object',
-  properties: {
-    seen: { type: 'boolean' },
-    composition: { type: 'string' },
-    problems: { type: 'string' },
-    learning: { type: 'string' },
-  },
-  required: ['seen', 'composition', 'problems', 'learning'],
-  additionalProperties: false,
-};
-
-const INDEX = { type: 'integer', minimum: 0 };
-const EDIT_PROPERTIES = {
-  copies: COPIES_SCHEMA,
-  rules: RULES_SCHEMA,
-  cta_word: { type: 'string' },
-  script: { type: 'string' },
-  trim: {
-    type: 'object',
-    properties: { start: { type: 'number' }, end: { type: 'number' } },
-    required: ['start', 'end'],
-    additionalProperties: false,
-  },
-  fixes: {
-    type: 'array',
-    items: {
-      type: 'object',
-      properties: { from: INDEX, to: INDEX, text: { type: 'string' } },
-      required: ['from', 'to', 'text'],
-      additionalProperties: false,
-    },
-  },
-};
-const EDIT_REQUIRED = ['copies', 'rules', 'cta_word', 'script', 'trim', 'fixes', 'graphics'];
-const CAMERA_SCHEMA = {
-  type: 'array',
-  items: {
-    type: 'object',
-    properties: {
-      from: INDEX,
-      to: INDEX,
-      focus: {
-        anyOf: [
-          { type: 'string', enum: ['rostro'] },
-          { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'], additionalProperties: false },
-        ],
-      },
-      scale: { type: 'number' },
-      transition: { type: 'string', enum: [...CAMERA_TRANSITIONS] },
-    },
-    required: ['from', 'to', 'focus', 'scale', 'transition'],
-    additionalProperties: false,
-  },
-};
-
-/**
- * El plan del reel grabado: copy, corte, subtítulos, los gráficos con los tipos y campos de la biblioteca de componentes
- * y, si la pieza lleva cámara, sus acercamientos. Sin cámara el plan no los tiene: el video conserva su encuadre.
- */
-const editSchema = ({ library, rules, camera }: Pick<FootagePlanning, 'library' | 'rules' | 'camera'>, revising: boolean) => ({
-  type: 'object',
-  properties: {
-    ...EDIT_PROPERTIES,
-    graphics: graphicsSchema(library, rules),
-    ...(camera ? { camera: CAMERA_SCHEMA } : {}),
-    ...(revising ? LEARNING_PROPERTIES : {}),
-  },
-  required: [...EDIT_REQUIRED, ...(camera ? ['camera'] : []), ...(revising ? ['learning', 'learning_scope'] : [])],
-  additionalProperties: false,
-});
 
 const PLAN_SCHEMA = {
   type: 'object',
@@ -478,11 +285,9 @@ const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-/** Una propuesta: con láminas o, en un motion, con guion (sin láminas ni `script`). */
-type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string; guion?: Guion };
+type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string };
 type ProposedLearning = { learning?: string; learning_scope?: string };
-type Revision = Proposal & ProposedLearning & { scope?: RevisionScope };
-type EditProposal = EditPlan & ProposedLearning & { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; script: string };
+type Revision = Proposal & ProposedLearning;
 type Plan = { items: Record<string, unknown>[]; research: string };
 
 function itemBrief(item: Item): string {
@@ -492,6 +297,7 @@ function itemBrief(item: Item): string {
       mensaje: item.message,
       pilar: item.pillar,
       formato: item.format,
+      material: storyMaterial(item) ?? undefined,
       servicio: item.service,
       etapa: item.funnel,
       cta: item.cta,
@@ -505,7 +311,7 @@ function itemBrief(item: Item): string {
 }
 
 /** Lo que hace falta para armar los prompts: la ejecución real y el set de regresión lo cumplen. */
-export type PromptContext = Pick<Context, 'workspace'> & Partial<Pick<Context, 'catalog' | 'capabilities'>> & {
+export type PromptContext = Pick<Context, 'workspace'> & {
   config: Pick<Context['config'], 'timezone'> & Partial<Pick<Context['config'], 'dataDir'>>;
   now: Context['now'];
   /** De donde salen los aprendizajes aprobados y los canales de la pieza; el set de regresión no tiene canales. */
@@ -518,21 +324,15 @@ export type PromptContext = Pick<Context, 'workspace'> & Partial<Pick<Context, '
  * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. Van al
  * principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id, free = false): string {
+function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id): string {
   const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
   const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
-  // Las skills del catálogo llegan solo elegidas: las aprobadas o, antes de aprobar, las que quedarían al aprobar.
-  // La composición libre del motion sigue la skill del animador y el sistema de video, no los componentes del catálogo.
-  const choices = item && !free ? pieceChoices(ctx, item) : null;
-  const chosen = choices ? skillsBrief(choices) : '';
-  if (!bases.length && !skills.length && !chosen) return '';
+  if (!bases.length && !skills.length) return '';
   return [
     'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
-    // Las reglas técnicas se leen del bloque de valores. La prosa anterior puede exigir efectos desactivados.
-    ...bases.filter(base => !choices || base.name !== SISTEMA_DE_VIDEO.document).map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
-    ...skills.filter(skill => !choices || !['animador-reel', 'graficos-sobre-video', 'diseno-sonoro'].includes(skill.name)).map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
-    chosen,
+    ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
+    ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
   ].filter(Boolean).join('\n\n');
 }
 
@@ -649,7 +449,6 @@ function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: Reg
 
 function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed): string {
   if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
-  if (durationKey(item)) return 'El motor compone el video según las skills seleccionadas. No elijas una plantilla.';
   if (composesOnPhoto(item)) return STORY_PHOTO_BRIEF;
   const names = owner(ctx, item).templatesFor(need).map(template => template.name);
   return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ para este formato: ${names.length ? names.join(', ') : 'ninguno'}.`;
@@ -717,20 +516,6 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
   ].join(' ');
 }
 
-/** Los personajes que puede declarar el guion de un motion: el servidor valida que existan. */
-function guionCharacterBrief(ctx: PromptContext, item: Item): string {
-  if (!animatesGuion(item)) return '';
-  return [
-    guionTimingBrief(guionRulesOf(ctx, item)),
-    takesVoice(item)
-      ? 'Voz en off: la persona graba su voz leyendo el texto de cada beat y, en el cierre, el cta. Escríbelo para decirse en voz alta; la voz grabada define la duración final.'
-      : '',
-    pieceSelection(ctx, item).on('graficos')
-      ? 'En characters usa identificadores del catálogo o deja la lista vacía. Alterna personas humanas con ambos ojos visibles. Catálogo: ' + owner(ctx, item).videoCatalog().characters.join(', ')
-      : 'Sin gráficos, deja characters vacío.',
-  ].join('\n\n');
-}
-
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
@@ -739,7 +524,6 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(ctx, item, recent),
@@ -754,18 +538,9 @@ const ONLY_ANNOTATED = [
   'En learning, el aprendizaje de esta corrección o vacío si no hay; en learning_scope, a qué piezas aplica: global, formato o servicio.',
 ].join(' ');
 
-const reelRevisionBrief = (rules: GuionRules) => [
-  'Esta pieza es un motion: el número de una anotación es el beat del guion, desde 1. Clasifica las anotaciones en `scope`:',
-  '- visual: todas piden movimiento o lo visual (tamaño o posición de un personaje, ritmo de una animación, transiciones, colores). El guion queda igual, palabra por palabra: solo se rehace la composición, que escribe el animador con tus anotaciones.',
-  '- texto: alguna pide cambiar el texto, el orden o la estructura de los beats. Cambia solo los beats anotados (con una anotación general, los que toque) y deja los demás igual, palabra por palabra; después el animador rehace la composición.',
-  'Una anotación general la clasificas tú; si mezcla las dos cosas, es texto.',
-  `Si el guion actual no cabe entre ${String(rules.seconds.min).replace('.', ',')} y ${String(rules.seconds.max).replace('.', ',')} s, recorta o junta los beats que haga falta, aunque no tengan anotación.`,
-].join('\n');
-
-/** La propuesta actual que ve el revisor. La composición del animador no: el revisor no la escribe. */
+/** La propuesta actual que ve el revisor. */
 function currentProposal(ctx: PromptContext, item: Item): string {
-  const { composition: _composition, animation: _animation, ...spec } = item.spec ?? ({} as Spec);
-  return JSON.stringify({ copies: channelsOf(ctx, item), ...spec }, null, 2);
+  return JSON.stringify({ copies: channelsOf(ctx, item), ...item.spec }, null, 2);
 }
 
 function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
@@ -778,14 +553,12 @@ function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: str
     `Propuesta actual:\n${currentProposal(ctx, item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
     templatesBrief(ctx, item, templateNeed(item)),
-    guionCharacterBrief(ctx, item),
     backdropBrief(ctx, item),
     photoSearchBrief(ctx, item),
     ctaBrief(ctx, item, recent),
     designBriefOf(ctx, item),
     rulesBrief(item),
     ONLY_ANNOTATED,
-    animatesGuion(item) ? reelRevisionBrief(guionRulesOf(ctx, item)) : '',
     onlyRecompose(item.annotations) ? recomposeBrief(ctx, item) : '',
     'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
@@ -835,26 +608,6 @@ function channelScoped<T extends { copies: ChannelCopy[] }>(item: Item, current:
   return { ...output, copies };
 }
 
-/** Si las anotaciones son solo visuales: las generales las clasifica el revisor; una del copy, del guion o de un beat es de texto. */
-const askedVisual = (item: Item, output: Revision): boolean => !asksText(item.annotations) && output.scope === 'visual';
-
-/**
- * La revisión de un motion. Si las anotaciones son solo visuales el guion, el copy y la palabra de
- * CTA son los actuales: el servidor toma del revisor solo las reglas y el aprendizaje. Con una de texto o
- * estructura, la respuesta tal cual.
- */
-function guionScoped(item: Item, current: ChannelCopy[], output: Revision): Revision {
-  if (!askedVisual(item, output) || !item.spec?.guion) return output;
-  return {
-    ...output,
-    copies: current,
-    cta_word: item.cta_word,
-    template: item.spec.template,
-    rules: mergedRules(item.spec.rules, output.rules),
-    guion: item.spec.guion,
-  };
-}
-
 function regeneratePrompt(ctx: Context, agent: string, item: Item, target: RegenerationTarget): string {
   const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
   const annotations = item.annotations.filter((annotation) => annotation.target === target);
@@ -878,128 +631,6 @@ function regeneratePrompt(ctx: Context, agent: string, item: Item, target: Regen
 function transcriptBrief(transcript: Transcript): string {
   const lines = transcript.words.map((word, index) => `${index}\t${word.start.toFixed(2)}\t${word.text}`);
   return `Duración del video: ${transcript.duration.toFixed(1)} s.\nTranscripción (índice, inicio, palabra):\n${lines.join('\n')}`;
-}
-
-/**
- * Con qué se planifica un video con gráficos (reel grabado, story de video y motion): la plantilla de video grabado
- * del perfil dueño, su biblioteca de componentes y lo que lleva la pieza según su selección de skills: las reglas de
- * gráficos y de personajes, los subtítulos y los efectos, con los valores de cada skill elegida, y el catálogo de
- * íconos y personajes del workspace. Una función que la pieza no lleva no se pide ni reserva espacio.
- */
-type FootagePlanning = {
-  /** Los efectos de la biblioteca que el plan puede usar; ninguno si la pieza va sin efectos sonoros. */
-  effects: string[];
-  sound: boolean;
-  template: Template;
-  library: ComponentLibrary;
-  /** Las reglas de los gráficos; null si la pieza va sin gráficos. */
-  rules: GraphicsRules | null;
-  /** Lo que se reserva en el lienzo: la zona segura y lo que piden las funciones que lleva la pieza. */
-  zone: VideoZone;
-  /** Las reglas de líneas de los subtítulos; null si la pieza va sin subtítulos. */
-  captions: CaptionRules | null;
-  catalog: ReturnType<ProfileFiles['videoCatalog']>;
-  characters: CharacterRules;
-  /** Hasta cuánto y cómo se acerca la cámara; null si la pieza no lleva cámara o no tiene video que acercar (motion). */
-  camera: CameraRules | null;
-  selection: VideoSelection;
-};
-
-function footagePlanning(ctx: PromptContext, item: Item): FootagePlanning {
-  const profile = owner(ctx, item);
-  const selection = pieceSelection(ctx, item);
-  const template = profile.videoRenderer(selection.on('graficos'), item.format === 'motion');
-  const { on, values } = selection;
-  // La franja se reserva solo si la pieza lleva subtítulos, con la de la opción elegida.
-  const captions = selectionCaptions(selection);
-  const zone = videoZone(values, { subtitulos: Boolean(captions), graficos: on('graficos') });
-  return {
-    template,
-    effects: on('sonido') ? [...sounds.effectFiles(ctx).keys()] : [],
-    sound: on('sonido'),
-    library: isFrame(template) ? { common: {}, kinds: {}, fonts: [], sample: [] } : componentLibrary(template.html),
-    rules: on('graficos') ? graphicsRules(values, item.service, zone) : null,
-    zone,
-    captions,
-    catalog: on('graficos') ? profile.videoCatalog() : { icons: [], characters: [] },
-    // El set de regresión no tiene piezas: sin piezas recientes, ningún protagonista se repite.
-    characters: on('graficos') ? rotation(item, ctx.store?.listItems?.() ?? [], values) : { height: null, recent: [], window: 0 },
-    camera: on('camara') && item.format !== 'motion' ? cameraRules(values) : null,
-    selection,
-  };
-}
-
-/** Lo que se le dice al productor de la cámara: cómo pedir acercamientos sobre el video grabado. */
-const cameraBrief = (camera: CameraRules | null) =>
-  !camera ? '' : [
-    'Zoom de cámara: en `camera`, los acercamientos sobre el video grabado según la skill de cámara elegida. Los gráficos y los subtítulos no se acercan: quedan encima, en su lugar.',
-    '- `from` y `to`: índices de palabra de la transcripción, como en los gráficos. Los acercamientos no se superponen.',
-    `- \`focus\`: «rostro» para la cara de quien habla en ese momento, o un punto {x, y} del lienzo ${CANVAS.width}×${CANVAS.height} que queda fijo.`,
-    `- \`scale\`: más de 1 y hasta ${camera.maxScale}.`,
-    `- \`transition\`: suave entra y sale en ${camera.ramp} s; puntual salta al encuadre y vuelve de golpe.`,
-    '- Un acercamiento que saque la cara de la zona segura, de los botones o de los subtítulos se omite. Deja la lista vacía si la idea no pide énfasis.',
-  ].join('\n');
-
-/** Lo que se le dice al productor de los efectos: los de la biblioteca, o que la pieza va sin ellos. */
-const effectsBrief = ({ sound, effects }: Pick<FootagePlanning, 'sound' | 'effects'>, motion = false) =>
-  !sound ? 'Esta pieza va sin efectos sonoros: omite sfx.'
-    : effects.length ? `${motion ? 'Elige efectos sfx' : 'Efectos sonoros de la biblioteca para sfx'}: ${effects.join(', ')}` : 'Sin efectos disponibles: omite sfx.';
-
-const planningBrief = (planning: FootagePlanning) =>
-  [graphicsBrief(planning.library, planning.rules, planning.catalog), charactersBrief(planning.characters), effectsBrief(planning), cameraBrief(planning.camera)]
-    .filter(Boolean).join('\n');
-
-/** Lo que se planifica del reel grabado según lo que lleva: siempre el corte; los subtítulos, los gráficos y la cámara, si van. */
-const editParts = ({ captions, rules, camera }: FootagePlanning) =>
-  ['el corte', captions ? 'los subtítulos' : '', rules ? 'el plan de gráficos' : '', camera ? 'los acercamientos de cámara' : '']
-    .filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' y $1');
-
-function editPrompt(ctx: PromptContext, agent: string, item: Item, transcript: Transcript, recent: string[], planning: FootagePlanning): string {
-  return [
-    contextBrief(ctx, agent, item),
-    `Planifica la edición de este reel a partir del video grabado, con un copy por canal: ${editParts(planning)}. Aplica tus skills y las de este mensaje.`,
-    `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service], owner(ctx, item)),
-    channelsBrief(ctx, item),
-    transcriptBrief(transcript),
-    approvedGuionBrief(item),
-    templatesBrief(ctx, item, templateNeed(item)),
-    planningBrief(planning),
-    ctaBrief(ctx, item, recent),
-    designBriefOf(ctx, item),
-    rulesBrief(item),
-    'Devuelve solo el JSON pedido.',
-  ].filter(Boolean).join('\n\n');
-}
-
-/** El guion aprobado en la preproducción que la persona leyó al grabar: el plan de edición parte de él. */
-function approvedGuionBrief(item: Item): string {
-  if (!item.approved_at || !item.spec) return '';
-  const text = guionText(item.spec).trim();
-  return text ? `Guion aprobado que la persona leyó al grabar; el copy y la palabra de CTA ya están aprobados:\n${text}` : '';
-}
-
-function editRevisePrompt(ctx: Context, agent: string, item: Item, transcript: Transcript, planning: FootagePlanning): string {
-  return [
-    contextBrief(ctx, agent, item),
-    'Aplica las anotaciones del revisor humano a la edición de este reel grabado. Aplica tus skills y las de este mensaje.',
-    `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service], owner(ctx, item)),
-    channelsBrief(ctx, item),
-    transcriptBrief(transcript),
-    `Edición actual:\n${JSON.stringify({ copies: channelsOf(ctx, item), template: item.spec?.template, script: item.spec?.script, ...(item.spec?.edit?.graphics ? withBoxes(item.spec.edit) : {}), ...(item.spec?.edit?.camera?.length ? { camera: item.spec.edit.camera } : {}) }, null, 2)}`,
-    `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
-    templatesBrief(ctx, item, templateNeed(item)),
-    planningBrief(planning),
-    graphicsOnly(item.annotations)
-      ? 'Las anotaciones apuntan a gráficos del plan por número (el gráfico N es el elemento N de `graphics`, desde 1): rehaz solo esos gráficos y devuelve los demás, el corte y los subtítulos tal cual.'
-      : '',
-    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
-    designBriefOf(ctx, item),
-    rulesBrief(item),
-    ONLY_ANNOTATED,
-    'Devuelve solo el JSON pedido.',
-  ].filter(Boolean).join('\n\n');
 }
 
 export function nextWeek(now: Date, timezone: string): { from: string; to: string } {
@@ -1254,12 +885,12 @@ export function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
-/** `agent`: quien responde, si no es el agente de la ejecución (el animador, dentro de la producción). */
+/** `agent`: quien responde, si no es el agente de la ejecución. */
 function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools }: { agent?: string; dirs?: string[]; tools?: string[] } = {},
+  { agent = run.job.agent, dirs, tools, writable, servers }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string; servers?: McpServer[] } = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   return run.ctx.executor({
@@ -1270,6 +901,8 @@ function ask<T>(
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
+    ...(writable ? { writable } : {}),
+    ...(servers ? { servers } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -1321,28 +954,17 @@ function slidesOf(proposal: Proposal): Slide[] {
   return normalizeSlides(Array.isArray(proposal.slides) ? proposal.slides : []);
 }
 
-/** Las reglas en código que debe cumplir una propuesta de láminas; vacío si sirve. */
 function proposalProblems(
   format: Format,
   output: Proposal,
   recent: string[],
   design: DesignRules,
   requiresWord: boolean,
-  guion: GuionRules | null,
-  characters: string[] | null,
   photo?: { backdrop: boolean },
 ): string[] {
   const slides = slidesOf(output);
   const problems = [...copiesProblems(output.copies, design), ...slideViolations(format, slides, design)];
   if (photo) problems.push(...photoViolations(slides, photo.backdrop, design));
-  if (guion) {
-    const beats = normalizeGuion(output.guion, guion);
-    problems.push(
-      ...guionViolations(beats, guion),
-      ...visualEmojiViolations(beats.beats.map((beat) => `${beat.text} ${beat.cta}`).join(' '), design),
-      ...(characters ? guionCharacterViolations(beats, characters) : []),
-    );
-  }
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord));
   return problems;
 }
@@ -1358,45 +980,6 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
   return (output) => ({ ...output, copies: copiesFor(channels, output.copies) });
 }
 
-/** Lo que dice el reel grabado: la transcripción y el guion aprobado; con eso se decide si una criatura está mencionada. */
-const saidIn = (item: Item, transcript: Transcript) => [transcript.words.map((word) => word.text).join(' '), item.spec ? guionText(item.spec) : ''].join(' ');
-
-/**
- * Las reglas en código que debe cumplir un plan de edición de video grabado; vacío si sirve. Los gráficos se
- * validan contra la biblioteca de componentes de la plantilla y el sistema de video del perfil.
- */
-function editProblems(
-  output: EditProposal,
-  transcript: Transcript,
-  recent: string[],
-  design: DesignRules,
-  requiresWord: boolean,
-  planning: FootagePlanning,
-  said: string,
-): string[] {
-  const plan = normalizePlan(output, transcript);
-  const graphics = Array.isArray(output.graphics) ? output.graphics : [];
-  const filled = graphics.flatMap((graphic) => {
-    const kind = planning.library.kinds[graphic?.kind];
-    return kind ? [withDefaults(graphic, kind, planning.library.common)] : [];
-  });
-  return [
-    ...copiesProblems(output.copies, design),
-    ...planViolations(plan, design),
-    ...(Array.isArray(output.graphics) ? output.graphics : []).flatMap((graphic) =>
-      !graphic?.sfx ? [] : !planning.sound ? ['Esta pieza va sin efectos sonoros: quita sfx.'] : planning.effects.includes(String(graphic.sfx)) ? [] : [`Efecto sfx desconocido: ${graphic.sfx}.`]),
-    ...graphicsViolations(Array.isArray(output.graphics) ? output.graphics : [], planning.library, planning.rules, {
-      catalog: planning.catalog,
-      words: transcript.words.length,
-      said,
-    }),
-    ...characterViolations(filled, planning.characters),
-    ...cameraViolations(output.camera, planning.camera, transcript.words.length),
-    ...(requiresWord && planning.rules ? ctaViolations(timedGraphics(transcript, plan, planning.library), output.cta_word, planning.rules.ctaSeconds) : []),
-    ...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord),
-  ];
-}
-
 /**
  * Lo que respalda una cifra de la pieza: la ficha de su servicio (sin lo que nunca se afirma ni los
  * datos vencidos) y las bases que mantiene una persona. No cuentan las fichas de otros servicios,
@@ -1410,20 +993,11 @@ function figureSources(ctx: PromptContext, item: Item): string[] {
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
-function proposalFigures(ctx: PromptContext, item: Item, output: Proposal, guion: GuionRules | null): Figure[] {
+function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
   const slides = slidesOf(output)
     .filter((slide) => !slide.source?.trim())
     .map((slide) => [slide.kicker, slide.title, slide.body, slide.note].join('\n'));
-  const beats = output.guion && guion ? normalizeGuion(output.guion, guion).beats.map((beat) => `${beat.text}\n${beat.cta}`) : [];
-  return unsupportedFigures([...output.copies.map((copy) => copy.copy), output.script ?? '', ...slides, ...beats], figureSources(ctx, item));
-}
-
-/** Cifras sin respaldo de un plan de edición. Lo que dice la persona en el video grabado también las respalda. */
-function editFigures(ctx: PromptContext, item: Item, output: EditProposal, transcript: Transcript): Figure[] {
-  const plan = normalizePlan(output, transcript);
-  const texts = [...output.copies.map((copy) => copy.copy), output.script ?? '', ...plan.fixes.map((fix) => fix.text), ...planTexts(plan)];
-  const said = transcript.words.map((word) => word.text).join(' ');
-  return unsupportedFigures(texts, [...figureSources(ctx, item), said]);
+  return unsupportedFigures([...output.copies.map((copy) => copy.copy), output.script ?? '', ...slides], figureSources(ctx, item));
 }
 
 const figuresProblem = (figures: Figure[]) =>
@@ -1465,7 +1039,6 @@ function proposalReview<T extends Proposal>(
   scope: (output: T) => T = withCopies(ctx, item),
   target: RegenerationTarget | null = null,
 ): Review<T> {
-  const guion = animatesGuion(item) ? guionRulesOf(ctx, item) : null;
   const design = designRulesOf(ctx, item);
   const requiresWord = typeof target !== 'number' && ctx.workspace.requiresCtaWord(item);
   return {
@@ -1477,34 +1050,14 @@ function proposalReview<T extends Proposal>(
         recentCtaWords,
         design,
         requiresWord,
-        guion,
-        guion && pieceSelection(ctx, item).on('graficos') ? owner(ctx, item).videoCatalog().characters : null,
         photoRules(ctx, item, proposal),
       );
     },
     figures: (output) => {
       const proposal = scope(output);
-      return proposalFigures(ctx, item, target === null ? proposal : regeneratedPart(proposal, target), guion);
+      return proposalFigures(ctx, item, target === null ? proposal : regeneratedPart(proposal, target));
     },
-    version: (output) => proposalFigures(ctx, item, scope(output), guion),
-  };
-}
-
-/** `scope` recorta la respuesta, ya con un copy por canal, a lo que se guarda. */
-function editReview(
-  ctx: PromptContext,
-  item: Item,
-  transcript: Transcript,
-  recentCtaWords: string[],
-  planning: FootagePlanning,
-  scope: (output: EditProposal) => EditProposal = (output) => output,
-): Review<EditProposal> {
-  const copies = withCopies<EditProposal>(ctx, item);
-  const design = designRulesOf(ctx, item);
-  const said = saidIn(item, transcript);
-  return {
-    rules: (output) => editProblems(scope(copies(output)), transcript, recentCtaWords, design, ctx.workspace.requiresCtaWord(item), planning, said),
-    figures: (output) => editFigures(ctx, item, scope(copies(output)), transcript),
+    version: (output) => proposalFigures(ctx, item, scope(output)),
   };
 }
 
@@ -1528,33 +1081,17 @@ async function askVersion<T>(
   return output;
 }
 
-/**
- * Lo que se le pide al productor para producir una pieza, y cómo se revisa lo que responde. Con
- * `transcript` la pieza es un reel con video grabado y se le pide el plan de edición. Lo comparte
- * la ejecución real y el set de regresión (regression.ts), para que midan lo mismo.
- */
+/** Lo que recibe el productor para una pieza de láminas y la revisión en código de su respuesta. */
 export function productionRequest(
   ctx: PromptContext,
   agent: string,
   item: Item,
-  transcript?: Transcript,
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
-  if (transcript) {
-    const planning = footagePlanning(ctx, item);
-    const check = problemsOf(editReview(ctx, item, transcript, recentCtaWords, planning));
-    const schema = editSchema(planning, false);
-    return {
-      prompt: withContract(editPrompt(ctx, agent, item, transcript, recentCtaWords, planning), schema),
-      schema,
-      check: (output) => check(output as EditProposal),
-    };
-  }
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(ctx, item);
   return {
-    prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), schema),
-    schema,
+    prompt: withContract(producePrompt(ctx, agent, item, recentCtaWords), PROPOSAL_SCHEMA),
+    schema: PROPOSAL_SCHEMA,
     check: (output) => check(output as Proposal),
   };
 }
@@ -1570,10 +1107,9 @@ export function revisionRequest(
   recentCtaWords: string[] = [],
 ): { prompt: string; schema: object; check: (output: unknown) => string[] } {
   const check = problemsOf(proposalReview(ctx, item, recentCtaWords));
-  const schema = proposalSchema(ctx, item, true);
   return {
-    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), schema),
-    schema,
+    prompt: withContract(revisePrompt(ctx, agent, item, recentCtaWords), REVISION_SCHEMA),
+    schema: REVISION_SCHEMA,
     check: (output) => check(output as Revision),
   };
 }
@@ -1601,7 +1137,7 @@ async function propose<T extends Proposal>(
     tools: photoSearchTools(run, item),
   });
   const output = scoped(answer);
-  return { ...output, slides: slidesOf(output), ...(animatesGuion(item) ? { guion: normalizeGuion(output.guion, guionRulesOf(run.ctx, item)) } : {}) };
+  return { ...output, slides: slidesOf(output) };
 }
 
 async function prepareFootage(run: Run, item: Item): Promise<{ video: string; transcript: Transcript }> {
@@ -1645,488 +1181,6 @@ async function prepareVoice(run: Run, item: Item): Promise<Voice> {
   return { path: media.path(voice), transcript };
 }
 
-/** Si todas las anotaciones apuntan a gráficos del plan por número: entonces solo esos gráficos se rehacen. */
-const graphicsOnly = (annotations: Annotation[]): boolean =>
-  annotations.length > 0 && annotations.every((annotation) => typeof annotation.target === 'number');
-
-/**
- * El plan anterior con solo los gráficos anotados tomados de la respuesta: el corte, las correcciones, el guion, la palabra de CTA y los demás gráficos quedan como estaban. Si la respuesta omite un gráfico, se conserva el anterior.
- */
-function graphicScoped(item: Item, previous: EditPlan, output: EditProposal): EditProposal {
-  const asked = new Set(item.annotations.map((annotation) => annotation.target));
-  const answered = Array.isArray(output.graphics) ? output.graphics : [];
-  const graphics = withBoxes(previous).graphics.map((graphic, index) =>
-    asked.has(index + 1) ? answered[index] ?? graphic : graphic,
-  );
-  return {
-    ...output,
-    trim: previous.trim,
-    fixes: previous.fixes,
-    graphics,
-    ...(previous.camera ? { camera: previous.camera } : {}),
-    script: item.spec?.script ?? output.script,
-    cta_word: item.cta_word || output.cta_word,
-  };
-}
-
-/** Pide el plan de edición del video grabado sobre su transcripción y lo revisa con las reglas de siempre. */
-async function askEdit(run: Run, item: Item, transcript: Transcript, revising: boolean): Promise<EditProposal> {
-  const { ctx } = run;
-  const planning = footagePlanning(ctx, item);
-  const prompt = revising
-    ? editRevisePrompt(ctx, run.job.agent, item, transcript, planning)
-    : editPrompt(ctx, run.job.agent, item, transcript, recentCtaWords(ctx, item), planning);
-  const current = channelsOf(ctx, item);
-  const fullLength = lifecycle.exceededRange(ctx, item, transcript.duration);
-  const previous = item.spec?.edit;
-  const scope = (output: EditProposal) => {
-    let plan = revising ? channelScoped(item, current, output) : output;
-    if (!revising && item.iteration === 0 && item.approved_at) plan = { ...plan, cta_word: item.cta_word };
-    if (revising && previous?.graphics && graphicsOnly(item.annotations)) plan = graphicScoped(item, previous, plan);
-    return fullLength ? { ...plan, trim: { start: 0, end: transcript.duration } } : plan;
-  };
-  const answer = await askVersion<EditProposal>(run, item, {
-    prompt,
-    schema: editSchema(planning, revising),
-    failure: 'La edición incumple reglas',
-    review: editReview(ctx, item, transcript, recentCtaWords(ctx, item), planning, scope),
-  });
-  return scope(withCopies<EditProposal>(ctx, item)(answer));
-}
-
-/** Edita el video grabado: con `approved`, el plan aprobado en la preproducción; sin él, uno nuevo del agente. */
-async function editFootage(run: Run, item: Item, revising: boolean, approved?: EditProposal): Promise<{ updated: Item; output: EditProposal }> {
-  const { ctx } = run;
-  const { video, transcript } = await prepareFootage(run, item);
-  const plan = approved ?? (await askEdit(run, item, transcript, revising));
-  // El video llegó después de aprobar la preproducción: el plan es nuevo, el copy y la palabra de CTA son los aprobados.
-  const output = item.spec?.sketch
-    ? { ...plan, template: item.spec.template, copies: channelsOf(ctx, item), cta_word: item.cta_word }
-    : !approved && !revising && item.iteration === 0 && item.approved_at
-    ? { ...plan, copies: channelsOf(ctx, item), cta_word: item.cta_word }
-    : plan;
-  const planning = footagePlanning(ctx, item);
-  const { template, library, rules, captions, zone } = planning;
-  // Las reglas, los SVG o la biblioteca pueden haber cambiado desde la preproducción.
-  if (approved) {
-    const problems = graphicsViolations(approved.graphics, library, rules, {
-      catalog: planning.catalog, words: transcript.words.length, said: saidIn(item, transcript),
-    });
-    problems.push(...ctaViolations(timedGraphics(transcript, approved, library), item.cta_word, rules?.ctaSeconds ?? null));
-    problems.push(...cameraViolations(approved.camera ?? [], planning.camera, transcript.words.length));
-    if (problems.length) throw new FinalError(`El plan aprobado ya no es válido: ${problems.join(' ')}`);
-  }
-  const previous = item.spec?.edit;
-  const scoped = revising && previous?.graphics && graphicsOnly(item.annotations);
-  const changed = new Set(item.annotations.map(({ target }) => target));
-  const preserve = (next: EditPlan): EditPlan => {
-    if (!scoped || !previous) return next;
-    const graphics = next.graphics.map((graphic, index) => changed.has(index + 1) ? graphic : previous.graphics[index]);
-    return { ...next, graphics };
-  };
-  const framed = await frameCamera(run, item, video, transcript, normalizePlan(output, transcript), planning);
-  const placement = await placeTexts(run, item, video, transcript, framed, planning);
-  // El pase visual puede cambiar los rectángulos del plan: la versión se guarda como quedó.
-  const spec: Spec = { template: template.name, slides: [], script: output.script ?? '', edit: placement.plan, rules: appliedRules(output.rules) };
-  const read = drawingReader(owner(ctx, item));
-  const warned = new Set<string>();
-  // El puerto de composición recibe el plan: los gráficos en segundos con sus stickers, personajes y fuentes.
-  const draw = async (candidate: EditPlan) => {
-    const plan = preserve(candidate);
-    const boxes = renderableBoxes(plan, placement);
-    const numbers: number[] = [];
-    const omitted: number[] = [];
-    const elements = withBoxes(plan, boxes).graphics.flatMap((graphic, index) => {
-      if (!graphic.box && placement.elements.some(entry => entry.element === graphicElement(index))) {
-        omitted.push(index);
-        return [];
-      }
-      const timed = timedGraphics(transcript, { ...plan, graphics: [graphic] }, library);
-      if (timed.length) numbers.push(index + 1);
-      return timed;
-    });
-    const omission = omissionWarning(plan, omitted, elements, timedGraphics(transcript, plan, library), wordFor(ctx, item, { cta_word: output.cta_word ?? '' }), rules?.ctaSeconds ?? null);
-    if (omission && !warned.has(omission)) {
-      warned.add(omission);
-      pending(run, item, 'Gráficos omitidos', omission);
-    }
-    const content: Content = {
-      service: item.service,
-      mix: sounds.audioMix(ctx, item, elements, planning.selection),
-      footage: {
-        ...buildEdit(transcript, plan, captions),
-        start: plan.trim.start,
-        graphics: graphicsData(library, rules, zone, elements, read),
-        camera: planning.camera ? timedCamera(transcript, plan, planning.camera) : [],
-        path: mediaFolder(ctx.config).path(video),
-      },
-    };
-    const files = mediaFolder(ctx.config).version(item.id, item.iteration + 1);
-    const job = await videoJob({ ...ctx, workspace: owner(ctx, item) }, template, content, files, run.signal);
-    return { ...await sketches.capture(ctx, item, job, numbers), plan };
-  };
-  const recorded = await footageLook(run, item, placement, draw);
-  spec.edit = recorded.plan;
-  const updated = await sketches.present(ctx, item, recorded, {
-    copies: output.copies, music_id: item.music_id, cta_word: wordFor(ctx, item, output), spec,
-  });
-  return { updated, output };
-}
-
-/** Lo que responde el paso de ubicación: si vio los frames y un rectángulo libre por texto. */
-type Placement = { seen: boolean; boxes: PlacedBox[]; problems: string };
-
-const PLACEMENT_SCHEMA = {
-  type: 'object',
-  properties: {
-    seen: { type: 'boolean' },
-    boxes: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          element: { type: 'string' },
-          x: { type: 'integer' },
-          y: { type: 'integer' },
-          w: { type: 'integer' },
-          h: { type: 'integer' },
-        },
-        required: ['element', 'x', 'y', 'w', 'h'],
-        additionalProperties: false,
-      },
-    },
-    problems: { type: 'string' },
-  },
-  required: ['seen', 'boxes', 'problems'],
-  additionalProperties: false,
-};
-
-
-/** Las marcas de cada frame que miran la ubicación y el pase visual del reel grabado. */
-const frameMarks = ({ safe, captions }: VideoZone) =>
-  `Cada frame es un JPG de ${CANVAS.width}×${CANVAS.height} con una cuadrícula cada 100 px rotulada, la zona segura sombreada (fuera de x ${safe.left}–${safe.right}, y ${safe.top}–${safe.bottom})${captions ? ` y la franja de subtítulos marcada (y ${captions.top}–${captions.bottom})` : ''}. Cada cara detectada lleva su caja en verde y sus puntos: ojos, nariz y boca en rojo, orejas en azul.`;
-
-/** Los textos a ubicar con su tipo, su tamaño mínimo y sus frames; `extra` agrega líneas de cada texto antes de los frames. */
-function elementList(elements: Placeable[], frames: MarkedFrame[], extra: (element: Placeable) => string[] = () => []): string {
-  return elements
-    .map((element) => {
-      const { min } = element;
-      return [
-        `- \`${element.element}\` (${element.kind}, mínimo ${min.w}×${min.h}): ${element.text}`,
-        ...extra(element),
-        ...frames.filter((frame) => frame.element === element.element).map((frame) => `  - ${frame.at.toFixed(2)} s: \`${frame.path}\``),
-      ].join('\n');
-    })
-    .join('\n');
-}
-
-function placementPrompt(ctx: Context, agent: string, item: Item, elements: Placeable[], frames: MarkedFrame[], zone: VideoZone): string {
-  return [
-    contextBrief(ctx, agent, item),
-    'Ubica los textos de este reel grabado sobre el video. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` los 3 frames de cada texto (inicio, mitad y final de su tiempo en pantalla). ${frameMarks(zone)}`,
-    `Textos:\n${elementList(elements, frames)}`,
-    [
-      'Para cada texto devuelve en `boxes` un rectángulo `{element, x, y, w, h}` en px del lienzo, libre en sus 3 frames:',
-      ...boxRules(item, zone),
-    ].join('\n'),
-    'En `problems`, lo que dificultó ubicar en una frase; vacío si nada.',
-    'Si no pudiste ver los frames, responde `seen` en false y `boxes` vacío: no inventes rectángulos.',
-  ].filter(Boolean).join('\n\n');
-}
-
-/** Las reglas de un rectángulo, las mismas al ubicar y al revisar el render; con «qué no tapar» si la pieza lo trae. */
-function boxRules(item: Item, { safe, captions, buttons, ctaY, bounce, float }: VideoZone): string[] {
-  return [
-    `- Dentro de la zona segura: x ≥ ${safe.left}, x + w ≤ ${safe.right}, y ≥ ${safe.top}, y + h ≤ ${safe.bottom}.`,
-    captions ? `- Sin tocar la franja de subtítulos (y ${captions.top}–${captions.bottom}).` : '',
-    '- Con al menos el tamaño mínimo de su tipo; más grande si el texto es largo y hay espacio.',
-    '- Evita la caja de la cara completa en los tres frames. Nunca quites un texto.',
-    `- Reserva el rebote (multiplica ancho y alto por ${bounce} desde el centro) y el flote (±${float} px) en todas las comprobaciones.`,
-    `- Evita la columna de botones (x ≥ ${buttons.left}, y ≥ ${buttons.top}).${ctaY !== null ? ` Centra el CTA en (${CANVAS.width / 2}, ${ctaY}).` : ''}`,
-    item.keep_visible.trim() ? `- Además de la cara, no tapes: ${item.keep_visible.trim()}.` : '',
-  ].filter(Boolean);
-}
-
-/**
- * El encuadre de los acercamientos: mira el video original donde cada uno llega a su escala, resuelve el foco
- * `rostro` en la cara más grande y omite, con aviso, los que no encuentran cara o sacan una de la zona segura, de los
- * botones o de los subtítulos. Los que quedan llevan su foco en px. Si el paso falla, el video conserva su encuadre.
- */
-async function frameCamera(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { camera, zone }: FootagePlanning): Promise<EditPlan> {
-  const { ctx } = run;
-  const moves = plan.camera ?? [];
-  if (!camera || !moves.length) return { ...plan, camera: [] };
-  const center = { x: CANVAS.width / 2, y: CANVAS.height / 2 };
-  // Cada acercamiento en segundos (con un foco provisorio si es al rostro); fuera del corte no se aplica.
-  const timed = moves.map((move) => timedCamera(transcript, { ...plan, camera: [{ ...move, focus: move.focus === 'rostro' ? center : move.focus }] }, camera)[0]);
-  const instants = timed.flatMap((move, index) => (move ? peakInstants(move).map((at) => ({ element: `camara-${index + 1}`, at: Math.round((plan.trim.start + at) * 100) / 100 })) : []));
-  if (!instants.length) return { ...plan, camera: [] };
-  const folder = join(ctx.config.dataDir, 'cache', 'camara', randomUUID());
-  try {
-    const frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), instants, folder, zone, run.signal);
-    const omitted: string[] = [];
-    const kept = moves.flatMap((move, index): CameraMove[] => {
-      if (!timed[index]) return [];
-      const seen = frames.filter((frame) => frame.element === `camara-${index + 1}`);
-      const focus = move.focus === 'rostro' ? faceFocus(seen[0]?.faces ?? []) : move.focus;
-      const problems = !focus ? ['no se ve un rostro al que acercarse'] : [...new Set(seen.flatMap((frame) => faceProblems(frame.faces, { scale: move.scale, ...focus }, zone)))];
-      if (problems.length) {
-        omitted.push(`acercamiento ${index + 1} (${problems.join('; ')})`);
-        return [];
-      }
-      return [{ ...move, focus: focus as Point }];
-    });
-    if (omitted.length) pending(run, item, 'Acercamientos omitidos', enumerated(omitted), '; el video conserva su encuadre en esos tramos');
-    const detail = kept.map((move) => `${move.scale}× ${move.transition} hacia (${(move.focus as Point).x}, ${(move.focus as Point).y}), palabras ${move.from}–${move.to}`).join('; ');
-    if (kept.length) {
-      log(run, 'step', 'Encuadre', detail);
-      ctx.store.addEvent(item.id, 'camara', `${kept.length} acercamiento(s): ${detail}.`);
-    }
-    return { ...plan, camera: kept };
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    ctx.log.error('camara.error', `No se comprobó el encuadre: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
-    pending(run, item, 'Acercamientos omitidos', 'falló la comprobación del encuadre', '; el video conserva su encuadre original');
-    return { ...plan, camera: [] };
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
-
-/** El plan ubicado, sus textos, los frames del material que miró el paso de ubicación (con sus caras) y la zona con que se valida. */
-type PlacedPlan = { plan: EditPlan; elements: Placeable[]; frames: MarkedFrame[]; zone: VideoZone };
-
-/**
- * Por qué se omiten gráficos del render: cuáles no tienen una posición segura y si con eso el video pierde el logo
- * o la palabra de CTA durante su mínimo; vacío si no se omite ninguno.
- */
-function omissionWarning(plan: EditPlan, omitted: number[], drawn: TimedGraphic[], planned: TimedGraphic[], word: string, seconds: number | null): string {
-  const cta = seconds !== null && word ? seconds : null;
-  if (!omitted.length) return '';
-  const names = omitted.map((index) => {
-    const graphic = plan.graphics[index];
-    const text = graphicTexts(graphic).join(' · ');
-    return `${graphicElement(index)} (${graphic.kind}${text ? ` «${text}»` : ''})`;
-  });
-  const lost = [
-    planned.some((graphic) => graphic.kind === 'lockup') && !drawn.some((graphic) => graphic.kind === 'lockup') ? 'el video queda sin el logo' : '',
-    cta !== null && !ctaViolations(planned, word, cta).length && ctaViolations(drawn, word, cta).length
-      ? `la palabra de CTA «${word}» ya no se ve ${decimal(cta)} s`
-      : '',
-  ].filter(Boolean);
-  return [`${enumerated(names)} no ${omitted.length > 1 ? 'tienen' : 'tiene'} una posición fija segura`, ...lost].join('; ');
-}
-
-/** Si falló la ubicación, solo se dibujan posiciones originales con espacio libre comprobado. */
-function renderableBoxes(plan: EditPlan, { elements, zone, frames }: PlacedPlan): Map<string, Box> {
-  const boxes = new Map<string, Box>();
-  plan.graphics.forEach((graphic, index) => {
-    const element = graphicElement(index);
-    const entry = elements.find(candidate => candidate.element === element);
-    if (!entry) return;
-    const { w, h } = entry.min;
-    const centered = graphic.kind === 'cta' && zone.ctaY !== null;
-    const x = centered || graphic.x === undefined ? CANVAS.width / 2 : Number(graphic.x);
-    const y = centered ? Number(zone.ctaY) : Number(graphic.y);
-    const box = graphic.box ?? { x: x - w / 2, y: y - h / 2, w, h };
-    if (![box.x, box.y].every(Number.isFinite)) return;
-    boxes.set(element, box);
-    if (boxViolations([entry], boxes, zone, frames).length) boxes.delete(element);
-  });
-  return boxes;
-}
-
-/**
- * El paso de ubicación: el motor de footage saca 3 frames marcados por texto, el agente los mira y
- * devuelve un rectángulo libre por texto, que se valida con reintento. Devuelve el plan con los
- * rectángulos; si el agente no vio los frames, sus rectángulos siguen inválidos o el paso falla, el
- * plan queda sin rectángulos (posiciones fijas de la plantilla) y el aviso queda en el historial.
- */
-async function placeTexts(run: Run, item: Item, video: string, transcript: Transcript, plan: EditPlan, { library, rules, zone, camera }: FootagePlanning): Promise<PlacedPlan> {
-  const { ctx } = run;
-  const elements = !rules ? [] : placeables(transcript, plan, graphic => {
-    const { box, sticker, fields } = library.kinds[graphic.kind];
-    if (!box || !sticker) return box;
-    const width = Math.ceil(Number(graphic[sticker] ?? fields[sticker].fallback) * rules.sticker.factor);
-    return { w: Math.max(box.w, width), h: Math.max(box.h, width) };
-  });
-  if (!elements.length) return { plan, elements, frames: [], zone };
-  const folder = join(ctx.config.dataDir, 'cache', 'ubicacion', randomUUID());
-  let frames: MarkedFrame[] = [];
-  const pend = (reason: string): PlacedPlan => {
-    // Los gráficos sin posición fija segura no se dibujan: el render avisa cuáles y qué se pierde.
-    pending(run, item, 'Ubicación pendiente', reason, '; los textos quedan en sus posiciones fijas');
-    return { plan: withBoxes(plan), elements, frames, zone };
-  };
-  try {
-    log(run, 'step', 'Ubicando los textos', `${elements.length} textos, 3 frames cada uno.`);
-    // Los textos se ubican sobre el encuadre que tendrá el render en cada instante, con sus caras ahí.
-    const moves = camera ? timedCamera(transcript, plan, camera) : [];
-    const instants = placementInstants(elements).map((instant) => (moves.length ? { ...instant, framing: framingAt(moves, instant.at - plan.trim.start) } : instant));
-    frames = await ctx.media.frames(mediaFolder(ctx.config).path(video), instants, folder, zone, run.signal);
-    const { answers, problems } = await askChecked<Placement>(run, {
-      prompt: placementPrompt(ctx, run.job.agent, item, elements, frames, zone),
-      schema: PLACEMENT_SCHEMA,
-      dirs: [folder],
-      failure: 'La ubicación incumple reglas',
-      check: (answer) => (answer?.seen === true ? boxViolations(elements, placedBoxes(answer.boxes), zone, frames) : []),
-    });
-    const output = answers[answers.length - 1];
-    if (output?.seen !== true) return pend('el agente no pudo ver los frames');
-    if (problems.length) return pend(`los rectángulos incumplen reglas (${problems.join(' ')})`);
-    const detail = `${elements.length} textos ubicados según el video.${output.problems ? ` ${output.problems}` : ''}`;
-    log(run, 'step', 'Ubicación', detail);
-    ctx.store.addEvent(item.id, 'ubicacion', detail);
-    return { plan: withBoxes(plan, placedBoxes(output.boxes)), elements, frames, zone };
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    ctx.log.error('ubicacion.error', `No se ubicaron los textos: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
-    return pend('falló el paso de ubicación');
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
-
-/** Lo que responde el editor al mirar el render del reel grabado: si lo vio, los rectángulos corregidos y qué aprendió. */
-type FootageLook = { seen: boolean; boxes: PlacedBox[]; problems: string; learning: string };
-
-const FOOTAGE_LOOK_SCHEMA = {
-  type: 'object',
-  properties: {
-    seen: { type: 'boolean' },
-    boxes: PLACEMENT_SCHEMA.properties.boxes,
-    problems: { type: 'string' },
-    learning: { type: 'string' },
-  },
-  required: ['seen', 'boxes', 'problems', 'learning'],
-  additionalProperties: false,
-};
-
-/** Lo que devuelven los pases visuales del reel; cómo redactar el aprendizaje lo dicen las skills del agente. */
-const LOOK_ANSWER = [
-  'En `problems`, lo que viste mal en una frase; vacío si nada. En `learning`, el aprendizaje de este error o vacío si no hay.',
-  'Si no pudiste ver los frames, responde `seen` en false: no digas que se ven bien.',
-].join('\n\n');
-
-function footageLookPrompt(ctx: Context, agent: string, item: Item, { plan, elements, zone }: PlacedPlan, frames: MarkedFrame[]): string {
-  const current = planBoxes(plan);
-  const box = (element: Placeable) => {
-    const own = current.get(element.element);
-    return [`  - Rectángulo actual: ${own ? JSON.stringify(own) : 'ninguno (posición fija de la plantilla)'}`];
-  };
-  return [
-    contextBrief(ctx, agent, item),
-    'Revisión visual del boceto del reel grabado. Aplica tus skills y las de este mensaje.',
-    `Mira con \`Read\` la hoja de escenas numeradas. El borde marca la zona segura.`,
-    `Escenas:\n${frames.map(f => `- ${f.element}: \`${f.path}\``).join('\n')}\n${elementList(elements, [], box)}`,
-    'Repasa sobre lo que ves el checklist del pase visual del reel grabado de tus skills.',
-    [
-      'Si algo falla, devuelve en `boxes` todos los rectángulos `{element, x, y, w, h}` corregidos, uno por texto; si todo está bien, deja `boxes` vacío. Solo cambias rectángulos: no cambias los textos ni los tiempos. Cada rectángulo:',
-      ...boxRules(item, zone),
-    ].join('\n'),
-    LOOK_ANSWER,
-  ].filter(Boolean).join('\n\n');
-}
-
-/** El agente revisa las mismas capturas que verá la persona. Las caras vienen del material. */
-async function footageLook(
-  run: Run, item: Item, placement: PlacedPlan,
-  draw: (plan: EditPlan) => Promise<sketches.Sheet & { plan: EditPlan }>,
-) {
-  const { ctx } = run;
-  const { plan, elements, zone } = placement;
-  const first = await draw(plan);
-  const frames = first.sketch.scenes.map(({ number, at, asset }, index) => ({
-    element: graphicElement(number - 1), at, path: mediaFolder(ctx.config).path(asset), faces: first.faces[index] ?? [],
-  }));
-  const faces = [...placement.frames, ...frames];
-  return visualPass<FootageLook, typeof first>(run, item, first, {
-    ask: () => askChecked<FootageLook>(run, {
-      prompt: footageLookPrompt(ctx, run.job.agent, item, placement, frames),
-      schema: FOOTAGE_LOOK_SCHEMA,
-      dirs: [dirname(frames[0].path)],
-      failure: 'La revisión visual incumple reglas',
-      check: (answer) => {
-        if (answer?.seen !== true) return [];
-        if (answer.boxes?.length) return boxViolations(elements, placedBoxes(answer.boxes), zone, faces);
-        const current = renderableBoxes(plan, placement);
-        return boxViolations(elements.filter(entry => current.has(entry.element)), current, zone, faces);
-      },
-    }),
-    invalid: (problems) => `los rectángulos corregidos incumplen reglas (${problems.join(' ')})`,
-    redraw: (output) => {
-      // Solo cuentan los rectángulos de textos que existen: el resto se descarta.
-      const boxes = placedBoxes(output.boxes);
-      const corrected = withBoxes(plan, boxes);
-      if (!boxes.size || sameBoxes(planBoxes(corrected), planBoxes(plan))) return null;
-      return () => draw(corrected);
-    },
-    unchanged: 'Los rectángulos quedan igual.',
-    redrawn: 'Rectángulos corregidos y renderizados de nuevo.',
-  });
-}
-
-/** Lo que responde un agente al mirar los frames de un render: si los vio, lo que vio mal y qué aprendió. */
-type RenderLook = { seen: boolean; problems: string; learning: string };
-
-/**
- * Lo común al pase visual de un reel, animado o grabado, sobre su primer render: el agente mira frames
- * del render (`ask`, con su validación y reintento) y, si su respuesta cambia algo (`redraw`), se
- * renderiza una sola vez más, en sus propios archivos. Si no vio los frames, la corrección sigue
- * inválida, el pase falla o el segundo render se cae, queda `first` con el aviso de revisión pendiente.
- * Un error generalizable queda como aprendizaje pendiente de formato. Nunca hay más de dos renders.
- */
-async function visualPass<A extends RenderLook, R>(
-  run: Run,
-  item: Item,
-  first: R,
-  pass: {
-    ask: () => Promise<{ answers: A[]; problems: string[] }>;
-    /** El motivo del aviso cuando la corrección sigue inválida tras el reintento. */
-    invalid: (problems: string[]) => string;
-    /** El segundo render si la respuesta cambia algo; null si todo queda igual. */
-    redraw: (output: A) => (() => Promise<R>) | null;
-    /** Lo que queda en el historial cuando nada cambia y cuando la corrección se renderizó. */
-    unchanged: string;
-    redrawn: string;
-  },
-): Promise<R> {
-  const { ctx } = run;
-  const pend = (reason: string) => {
-    pending(run, item, 'Revisión visual pendiente', reason);
-    return first;
-  };
-  const done = (detail: string, result: R) => {
-    log(run, 'step', 'Revisión visual', detail);
-    ctx.store.addEvent(item.id, 'revision-visual', detail);
-    return result;
-  };
-  let output: A;
-  try {
-    const { answers, problems } = await pass.ask();
-    output = answers[answers.length - 1];
-    if (output?.seen !== true) return pend('el agente no pudo ver los frames');
-    if (problems.length) return pend(pass.invalid(problems));
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    ctx.log.error('revision-visual.error', `No se hizo la revisión visual: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
-    return pend('falló el pase del agente');
-  }
-  const learning = learnings.propose(ctx, item, output.learning ?? '', 'formato');
-  if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
-  const redraw = pass.redraw(output);
-  if (!redraw) return done(pass.unchanged, first);
-  let second: R;
-  try {
-    second = await redraw();
-  } catch (error) {
-    if (run.signal?.aborted) throw error;
-    return pend('la corrección no se pudo renderizar');
-  }
-  return done(`${output.problems} ${pass.redrawn}`.trim(), second);
-}
-
 /** Deja en el log del trabajo y como aviso en el historial que un paso quedó pendiente: `${step}: ${reason}${then}.` */
 function pending(run: Run, item: Item, step: string, reason: string, then = ''): void {
   log(run, 'step', step, reason);
@@ -2141,65 +1195,31 @@ function renderOptions(run: Run): RenderOptions {
   return { signal: run.signal, onStep: (name, detail) => log(run, 'step', name, detail) };
 }
 
-/**
- * El render de la versión con los tokens del perfil dueño, que deja su error en los registros:
- * composición si la plantilla es de video, render si son láminas.
- */
 function rendered(run: Run, item: Item, template: Template, content: Content): (files: Files) => Promise<Rendered> {
-  const event = template.engine === 'hyperframes' ? 'composicion.error' : 'render.error';
   return (files) =>
-    logged(run, event, `No se renderizó con ${template.name || 'el motor de video'}`, () =>
+    logged(run, 'render.error', `No se renderizó con ${template.name}`, () =>
       render({ ...run.ctx, workspace: owner(run.ctx, item) }, template, content, files, renderOptions(run)),
     );
 }
 
-/**
- * Guarda la propuesta como versión nueva. Con `rerender` en false conserva los medios actuales y, en un
- * motion, su composición.
- */
 async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
   const { ctx } = run;
-  const planning = proposal.guion ? footagePlanning(ctx, item) : null;
-  const template = planning ? planning.template : !composesOnPhoto(item) && proposal.slides.length
+  const template = !composesOnPhoto(item) && proposal.slides.length
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
     : null;
-  const ctaWord = wordFor(ctx, item, proposal);
-  // Con voz en off, cada beat dura lo que la voz tarda en decirlo.
-  const voice = proposal.guion && template && rerender && takesVoice(item) ? await prepareVoice(run, item) : undefined;
-  const guion = voice && proposal.guion ? { ...proposal.guion, beats: voicedBeats(proposal.guion.beats, voice.transcript) } : proposal.guion;
-  // El render puede cambiar la versión (la composición del animador, la de la foto del pase visual): se guarda como quedó.
+  // El render puede cambiar la versión (la composición de la foto del pase visual): se guarda como quedó.
   const spec: Spec = {
     template: template?.name ?? '',
     slides: [...proposal.slides],
     script: proposal.script ?? '',
     rules: appliedRules(proposal.rules),
-    ...(guion ? { guion } : {}),
-    ...(guion && item.spec?.composition ? { composition: item.spec.composition } : {}),
-    ...(guion && item.spec?.animation && (!rerender || approvedAnimation(item)) && { animation: item.spec.animation }),
   };
-  const reel = guion && template && planning ? { run, item, template, beats: guion.beats, ctaWord, voice, planning } : null;
   const draw = template && rerender
-    ? reel
-      ? async (files: Files) => {
-          const animated = await animatedRender(reel, files);
-          spec.composition = animated.composition;
-          return animated.assets;
-        }
-      : lookedRender(run, item, template, spec.slides)
+    ? lookedRender(run, item, template, spec.slides)
     : composesOnPhoto(item) && rerender && spec.slides.length
       ? photoTextRender(run, item, spec.slides)
       : undefined;
-  const version = { copies: proposal.copies, cta_word: ctaWord, spec };
-  try {
-    return await lifecycle.recordVersion(ctx, item, { ...version, render: draw }, run.signal);
-  } catch (error) {
-    // La primera producción de un reel que no se pudo renderizar guarda igual su guion y su última
-    // composición, sin video: la persona pide un ajuste concreto y el animador parte de ahí.
-    if (error instanceof UnrenderedComposition && item.iteration === 0 && !run.signal?.aborted) {
-      await lifecycle.recordVersion(ctx, item, { ...version, spec: { ...spec, composition: error.composition }, render: async () => [] });
-    }
-    throw error;
-  }
+  return lifecycle.recordVersion(ctx, item, { copies: proposal.copies, cta_word: wordFor(ctx, item, proposal), spec, render: draw }, run.signal);
 }
 
 /** Lo que responde el productor al ubicar el texto de una story de foto: si vio la foto, el rectángulo, el tono y qué dificultó. */
@@ -2309,296 +1329,8 @@ function photoTextRender(run: Run, item: Item, slides: Slide[]): (files: Files) 
   };
 }
 
-/** El agente que escribe la composición de un motion: corre dentro de la ejecución del productor o del revisor. */
-const ANIMATOR = 'animador';
-
-/** Lo que responde el animador al escribir la composición. */
-type CompositionAnswer = { composition: string };
-
 /** La voz en off de un motion lista para mezclar: el archivo nivelado y su transcripción con tiempos por palabra. */
 type Voice = { path: string; transcript: Transcript };
-
-/** Un motion que el animador compone y el servidor renderiza; con voz en off, sus beats ya siguen la voz. */
-type ReelJob = { run: Run; item: Item; template: Template; beats: Beat[]; ctaWord: string; planning: FootagePlanning; voice?: Voice };
-
-/** El render de un motion junto con la composición con que se hizo. */
-type ComposedReel = Rendered & { composition: string };
-
-/** El reel no se pudo renderizar ni tras las correcciones automáticas; trae la última composición. */
-class UnrenderedComposition extends FinalError {
-  readonly composition: string;
-
-  constructor(message: string, composition: string) {
-    super(message);
-    this.composition = composition;
-  }
-}
-
-/**
- * Un marco de motion recibe la composición libre del animador (HTML, SVG y GSAP) en `{{composition}}`; la biblioteca
- * de componentes recibe un plan JSON de gráficos.
- */
-const isFrame = (template: Template) => template.html.includes('{{composition}}');
-
-/** Las reglas de una composición del animador: las del HTML y, si las cumple, que sus personajes y logos existan o que su plan sirva. */
-function animatorViolations(reel: ReelJob, composition: unknown): string[] {
-  const problems = compositionViolations(composition);
-  if (problems.length) return problems;
-  return isFrame(reel.template)
-    ? compositionCharacterViolations(composition as string)
-    : motionPlan(composition as string, reelData(reel), reel.planning).problems;
-}
-
-const reelData = (reel: ReelJob): CompositionData => compositionData(reel.item.service, reel.beats, reel.ctaWord);
-
-function approvedAnimation(item: Item) {
-  const animation = item.spec?.animation;
-  return animation && 'artifact' in animation && animation.accepted ? animation : undefined;
-}
-
-/** Un dibujo del plan es obligatorio. Las fuentes del motor tienen alternativas locales. */
-function drawingReader(profile: ProfileFiles) {
-  return (path: string) => {
-    const bytes = profile.videoAsset(path);
-    if (!bytes && path.endsWith('.svg')) throw new FinalError(`Falta el recurso de video ${path}.`);
-    return bytes;
-  };
-}
-
-/** Renderiza la composición del reel dentro de su marco, en `files`. */
-async function renderReel(reel: ReelJob, composition: string, files: Files): Promise<ComposedReel> {
-  const { planning, run, item } = reel;
-  const free = isFrame(reel.template);
-  const { elements } = free ? { elements: [] } : motionPlan(composition, reelData(reel), planning);
-  const graphics = free ? undefined : graphicsData(planning.library, planning.rules, planning.zone, elements, drawingReader(owner(run.ctx, item)));
-  const content = {
-    service: item.service, beats: reel.beats, composition, cta_word: reel.ctaWord, graphics, mix: sounds.audioMix(run.ctx, item, elements, planning.selection),
-    animation: approvedAnimation(item),
-    motion: planning.selection.motion,
-    // Los subtítulos del motion siguen los tiempos de la voz, con las reglas de la opción aprobada.
-    ...(reel.voice ? { voice: { path: reel.voice.path, edit: buildEdit(reel.voice.transcript, normalizePlan({}, reel.voice.transcript), planning.captions).edit } } : {}),
-  };
-  try {
-    return { ...(await rendered(reel.run, reel.item, reel.template, content)(files)), composition };
-  } catch (error) {
-    // El animador no puede corregir el artefacto ya aprobado. Evita repetir el mismo fallo en la cola.
-    if (content.animation && !run.signal?.aborted) {
-      throw new FinalError(`Falló el motion con animación personalizada. ${message(error)} Puedes usar solo componentes y reintentar.`);
-    }
-    throw error;
-  }
-}
-
-const COMPOSITION_SCHEMA = {
-  type: 'object',
-  properties: { composition: { type: 'string' } },
-  required: ['composition'],
-  additionalProperties: false,
-};
-
-/** Lo que el animador corrige: su composición anterior y los errores técnicos exactos de su render. */
-type Correction = { composition: string; errors: string[] };
-
-/** Las correcciones técnicas automáticas que tiene el animador antes de que el reel quede en error. */
-const MAX_CORRECTIONS = 2;
-
-const MARCO_BRIEF = [
-  'Cómo funciona el marco:',
-  '- Ya pone el lienzo de 1080×1920, los colores del servicio, las fuentes y la escena de cierre (la marca del perfil si el marco la trae, la llamada a la acción y la palabra de CTA), que entra al empezar el beat de cierre y queda hasta el final. No la dibujes.',
-  '- Tu composición va dentro del marco, antes del cierre. Anima sobre `MARCO.timeline`, el timeline GSAP pausado que el marco registra: no crees otro ni lo reproduzcas.',
-  '- Cada beat entra en su corte: `MARCO.beats[i].start` es el segundo en que empieza y `seconds` lo que dura. `MARCO.duration` es lo que dura el reel.',
-  '- `MARCO.write(elemento, texto)` escribe el texto del beat con su resaltado `[[ ]]`. `MARCO.service` trae los colores del servicio (`main`, `main3`, `hl`).',
-  '- Personajes: declara cada uno con `<peep character="sofi" poses="pie-senala-1 pie-brazos-cruzados-1" faces="sorpresa alegria" id="sofi"></peep>` (también `accessory`, `class`, `style`); el servidor lo reemplaza por un SVG en línea. Sus poses son todas del mismo tipo (pie, sentado o busto); la primera pose y la primera cara son las visibles al empezar. Grupos: `.peep-shape`, `.peep-body`, `.peep-pose[data-pose]`, `.peep-head`, `.peep-face[data-face]`, `.peep-accessory`.',
-  '- Muévelos con `MARCO.peep`: `tilt(el, grados, t)` inclina la cabeza en el cuello (±8° como máximo), `face(el, cara, t)` cambia la cara, `pose(el, pose, t, { fade })` cambia la pose con corte o fundido, `enter(el, t, "bounce" | "mask")` lo hace entrar. Las extremidades no se animan.',
-  '- Logos de herramientas: `<tool-logo name="claude"></tool-logo>` (solo referencia nominal, sin alterarlo).',
-  '- Helpers de movimiento sobre el timeline, como dice tu skill: `MARCO.reveal`, `MARCO.swap`, `MARCO.morph`, `MARCO.circle`, `MARCO.push`, `MARCO.count` y `MARCO.draw`.',
-  '- El tono es del marco: oscuro en los beats de tensión o de mito y claro en los demás. Pinta el fondo de cada beat con `var(--bg)` y su texto con `var(--fg)`.',
-  '- Sin scripts externos, sin URLs, sin `fetch` ni `import`.',
-  '- composition: el fragmento de HTML, SVG y `<script>` con GSAP que va dentro del marco.',
-].join('\n');
-
-function correctionBrief(correction?: Correction): string {
-  if (!correction) return '';
-  return [
-    'Tu composición anterior falló al renderizar con estos errores técnicos:',
-    ...correction.errors.map((error) => `- ${error}`),
-    'Corrígelos y devuelve la composición completa. Tu composición anterior:',
-    correction.composition,
-  ].join('\n');
-}
-
-/** En un ajuste, la composición actual y las anotaciones de la persona: el animador cambia lo que piden, no empieza de cero. */
-function adjustmentBrief(item: Item, free = false): string {
-  if (!item.annotations.length || !item.spec?.composition) return '';
-  // Un plan de componentes no se ajusta dentro del marco: se compone de nuevo con las anotaciones.
-  if (free && item.spec.composition.trim().startsWith('[')) {
-    return [
-      `Anotaciones de la persona, por beat o en general:\n${annotationList(item.annotations, 'Beat')}`,
-      'La versión anterior no se compuso en el marco: escribe la composición completa y atiende estas anotaciones de movimiento y de lo visual. Las de texto ya están en el guion de este mensaje.',
-    ].join('\n\n');
-  }
-  return [
-    `Composición actual:\n${item.spec.composition}`,
-    `Anotaciones de la persona, por beat o en general:\n${annotationList(item.annotations, 'Beat')}`,
-    'Ajusta la composición actual a las anotaciones de movimiento y de lo visual, y deja igual lo que no tocan. Las de texto ya están en el guion de este mensaje.',
-  ].join('\n\n');
-}
-
-/** Con voz en off, el animador sincroniza las ideas clave con lo que dice la voz, palabra por palabra. */
-function voiceBrief(voice?: Voice): string {
-  if (!voice) return '';
-  return [
-    'Voz en off: la persona leyó el guion con su voz y la voz define la duración; cada beat ya empieza en el segundo en que la voz dice su texto (alineado con la transcripción).',
-    'El texto en pantalla son las ideas clave sincronizadas con la voz, no la transcripción literal: muéstralas cuando la voz las dice.',
-    `Palabras de la voz con el segundo en que empiezan: ${voice.transcript.words.map((word) => `${word.text} ${word.start}`).join(' · ')}`,
-  ].join('\n');
-}
-
-/** La composición libre dentro del marco del perfil, como la escribía el animador antes de la biblioteca de componentes. */
-function framePrompt(reel: ReelJob, correction?: Correction): string {
-  const { item, run: { ctx } } = reel;
-  const data = reelData(reel);
-  return [
-    contextBrief(ctx, ANIMATOR, item, undefined, true),
-    'Escribe la composición de este reel animado. Aplica tu skill y las bases de este mensaje.',
-    `Pieza:\n${itemBrief(item)}`,
-    `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
-    voiceBrief(reel.voice),
-    MARCO_BRIEF,
-    characterCatalog(),
-    adjustmentBrief(item, true),
-    correctionBrief(correction),
-    'Devuelve solo el JSON pedido.',
-  ].filter(Boolean).join('\n\n');
-}
-
-function animatePrompt(reel: ReelJob, correction?: Correction): string {
-  if (isFrame(reel.template)) return framePrompt(reel, correction);
-  const { item, run: { ctx }, planning } = reel;
-  const { library, rules, catalog, zone } = planning;
-  const data = reelData(reel);
-  const animation = approvedAnimation(item);
-  return [
-    contextBrief(ctx, ANIMATOR, item),
-    'Escribe la composición de este motion. Aplica tu skill y las bases de este mensaje.',
-    `Pieza:\n${itemBrief(item)}`,
-    `Guion del reel: ${data.duration} s en total. Cada beat con el segundo en que empieza (start) y lo que dura (seconds):\n${JSON.stringify(data.beats)}`,
-    voiceBrief(reel.voice),
-    animation
-      ? 'Reserva espacio para esta animación ya aprobada. El servidor la añade al inicio del beat. No la dupliques: ' +
-        JSON.stringify({ ...animation.artifact, timeline: animation.artifact.timeline.map(({ png, ...layer }) => layer) })
-      : '',
-    graphicsBrief(library, rules, catalog, true),
-    charactersBrief(reel.planning.characters),
-    'Palabra de CTA: ' + (data.cta_word || 'ninguna') + '.',
-    rules ? 'Reserva rebote ×' + zone.bounce + ' y flote ±' + zone.float + ' px.' : '',
-    effectsBrief(planning, true),
-    adjustmentBrief(item),
-    correctionBrief(correction),
-    'Devuelve solo el JSON pedido.',
-  ].filter(Boolean).join('\n\n');
-}
-
-/**
- * Pide la composición al animador y la revisa; si sigue incumpliendo tras el reintento, la ejecución
- * falla de una vez con el motivo: reintentarla entera volvería a pagar al animador por lo mismo.
- */
-async function animate(reel: ReelJob, correction?: Correction): Promise<string> {
-  // Sin gráficos la biblioteca muestra el guion directamente.
-  if (!reel.planning.rules && !isFrame(reel.template)) return '[]';
-  const failure = 'La composición incumple reglas';
-  const { answers, problems } = await askChecked<CompositionAnswer>(reel.run, {
-    agent: ANIMATOR,
-    prompt: animatePrompt(reel, correction),
-    schema: COMPOSITION_SCHEMA,
-    failure,
-    check: (output) => animatorViolations(reel, output?.composition),
-  });
-  if (problems.length) throw new FinalError(`${failure}: ${problems.join(' ')}`);
-  return answers[answers.length - 1].composition;
-}
-
-/**
- * El motion renderizado y verificado: el animador escribe la composición para los beats del guion
- * y el servidor la renderiza dentro del marco. Si el render encuentra errores técnicos, el animador los
- * recibe tal cual y corrige, hasta `MAX_CORRECTIONS` veces, cada una en el historial; si persisten, la
- * ejecución falla de una vez con el motivo y la última composición. Devuelve el render con su
- * composición: sus assets y el frame clave de cada beat.
- */
-async function verifiedAnimation(reel: ReelJob, files: Files): Promise<ComposedReel> {
-  const { run, item } = reel;
-  let correction: Correction | undefined;
-  for (let corrections = 0; ; corrections += 1) {
-    const composition = await animate(reel, correction);
-    try {
-      return await renderReel(reel, composition, files);
-    } catch (error) {
-      if (!(error instanceof CompositionErrors) || run.signal?.aborted) throw error;
-      const errors = error.errors.join(' ');
-      if (corrections === MAX_CORRECTIONS) {
-        throw new UnrenderedComposition(
-          `El reel no se pudo renderizar tras ${MAX_CORRECTIONS} correcciones automáticas: ${errors} Pasa la pieza a revisión y pide un ajuste concreto del movimiento, o vuelve a producirla.`,
-          composition,
-        );
-      }
-      const detail = `Corrección automática ${corrections + 1} de ${MAX_CORRECTIONS}: ${errors}`;
-      log(run, 'step', 'Corrección técnica', detail);
-      run.ctx.store.addEvent(item.id, 'correccion', detail);
-      correction = { composition, errors: error.errors };
-    }
-  }
-}
-
-/** El motion renderizado, verificado y, tras un pase visual sobre sus frames, corregido a lo más una vez. */
-async function animatedRender(reel: ReelJob, files: Files): Promise<ComposedReel> {
-  return reelLook(reel, files, await verifiedAnimation(reel, files));
-}
-
-function reelLookPrompt(reel: ReelJob, { composition, frames }: ComposedReel): string {
-  const { beats } = reelData(reel);
-  return [
-    contextBrief(reel.run.ctx, ANIMATOR, reel.item, undefined, isFrame(reel.template)),
-    `Revisión visual del motion. Mira con \`Read\` el frame clave de cada beat (JPG de 1080×1920, tomado a mitad del beat):\n${frames.map((frame, index) => `- Beat ${index + 1} (empieza en ${beats[index]?.start ?? 0} s): \`${frame}\``).join('\n')}`,
-    `Composición actual:\n${composition}`,
-    'Repasa sobre lo que ves el checklist del pase visual del motion de tus skills.',
-    'Si algo falla, devuelve en `composition` la composición completa corregida; si todo está bien, déjala vacía. Cambias solo lo visual: el guion no cambia.',
-    LOOK_ANSWER,
-  ].join('\n\n');
-}
-
-/**
- * El pase visual del reel: el animador mira los frames del render y, si corrige la composición, se
- * valida y se renderiza una sola vez más. Si no vio los frames, propuso una composición inválida o la
- * corrección no se pudo renderizar (por cualquier motivo), el reel queda con el primer render y el aviso
- * de revisión pendiente. La corrección se renderiza en sus propios archivos: el primer render no se toca
- * hasta que ella sale bien. Un error generalizable queda como aprendizaje pendiente de reel. Nunca hay
- * más de dos renders.
- */
-async function reelLook(reel: ReelJob, files: Files, first: ComposedReel): Promise<ComposedReel> {
-  const { run, item } = reel;
-  const current = first.composition;
-  return visualPass<ReelLook, ComposedReel>(run, item, first, {
-    ask: () =>
-      askChecked<ReelLook>(run, {
-        agent: ANIMATOR,
-        prompt: reelLookPrompt(reel, first),
-        schema: REEL_LOOK_SCHEMA,
-        dirs: first.frames.length ? [dirname(first.frames[0])] : [],
-        failure: 'La revisión visual incumple reglas',
-        check: (answer) => {
-          if (answer.seen !== true || !answer.composition?.trim()) return [];
-          return animatorViolations(reel, answer.composition);
-        },
-      }),
-    invalid: () => 'el agente propuso una composición que incumple reglas',
-    redraw: (output) => {
-      const composition = output.composition?.trim() ? output.composition : current;
-      return composition === current ? null : () => renderReel(reel, composition, files.retake());
-    },
-    unchanged: 'La composición queda igual.',
-    redrawn: 'Composición corregida y renderizada de nuevo.',
-  });
-}
 
 /**
  * El render de las láminas. Con foto de fondo, el agente mira el primer render y, si corrige la
@@ -2681,171 +1413,83 @@ function requireItem(ctx: Context, job: Job): Item {
   return item;
 }
 
-/** El esquema de la respuesta del productor al proponer música: `count` temas distintos de la biblioteca, por id. */
-const musicSchema = (ids: string[], count: number) => ({
+type VideoPreproduction = { copies: ChannelCopy[]; rules: AppliedRule[]; cta_word: string; script: string; tomas: string; propuesta: Propuesta };
+
+const VIDEO_PREPRODUCTION_SCHEMA = {
   type: 'object',
-  properties: { music: { type: 'array', items: { type: 'string', enum: ids }, minItems: count, maxItems: count, uniqueItems: true } },
-  required: ['music'],
+  properties: { copies: COPIES_SCHEMA, rules: RULES_SCHEMA, cta_word: { type: 'string' }, script: { type: 'string' }, tomas: { type: 'string' }, propuesta: PROPUESTA_SCHEMA },
+  required: ['copies', 'rules', 'cta_word', 'script', 'tomas', 'propuesta'],
   additionalProperties: false,
-});
+};
 
-/** Un tema de la biblioteca como lo lee el productor: id, título y sus etiquetas. */
-function musicLine(track: Music): string {
-  const tags = [track.mood || 'sin ánimo', track.duration ? `${decimal(track.duration)} s` : 'duración desconocida', track.bpm ? `${track.bpm} BPM` : ''];
-  return `- ${track.id}: ${track.title} (${tags.filter(Boolean).join(', ')})`;
+/** El material de la persona del que parte la propuesta: lo que ya grabó, o lo que va a grabar después de aprobarla. */
+async function proposalMaterial(run: Run, item: Item): Promise<string> {
+  if (hasRecordedVideo(item)) return `La persona ya grabó su video; la pieza se compone sobre él.\n${transcriptBrief((await prepareFootage(run, item)).transcript)}`;
+  if (recordsVideo(item)) return 'La persona grabará su video después de aprobar, con este guion y estas tomas.';
+  if (hasVoice(item)) return `La persona ya grabó su voz en off; la pieza sigue esa voz.\n${transcriptBrief((await prepareVoice(run, item)).transcript)}`;
+  if (takesVoice(item)) return 'La persona grabará su voz en off leyendo el guion después de aprobar.';
+  return 'La pieza no lleva grabación ni voz de la persona.';
 }
 
-/** Los temas propuestos que existen en la biblioteca, sin repetir y hasta `count`. */
-const proposedMusic = (music: unknown, library: Music[], count: number): string[] =>
-  [...new Set(Array.isArray(music) ? music : [])].filter((id) => library.some((track) => track.id === id)).slice(0, count);
-
-/**
- * El productor propone la música de una pieza que la lleva: tantos temas de la biblioteca como dice el sistema de
- * video del perfil, según el ánimo y la duración de la pieza. Con la biblioteca vacía no hay qué proponer: la
- * persona sube un tema desde la pieza.
- */
-async function proposeMusic(run: Run, item: Item, spec: Spec, seconds: number | null): Promise<string[]> {
-  const { ctx } = run;
-  // La selección con las skills que el productor acaba de proponer: sin música, no hay temas que proponer.
-  if (!carriesMusic(item)) return [];
-  const selection = pieceSelection(ctx, { ...item, spec });
-  if (!selection.on('musica')) return [];
-  const library = sounds.music(ctx);
-  if (!library.length) return [];
-  const count = Math.min(library.length, selection.values.number('musica.propuestas'));
-  const text = spec.guion ? spec.guion.beats.map((beat) => beat.text).join(' ') : spec.script;
-  const prompt = [
-    `Propón la música de fondo de la pieza «${item.title}» (${item.format}): elige ${count} temas de la biblioteca de sonidos que acompañen su ánimo y su duración, del más adecuado al menos. La persona elige uno escuchándolos.`,
-    `Mensaje: ${item.message || 'sin mensaje'}`,
-    text ? `Guion: ${text}` : '',
-    seconds ? `Duración de la pieza: ${decimal(seconds)} s. Prefiere temas que duren al menos eso.` : '',
-    `Biblioteca (id: título (ánimo, duración, BPM)):\n${library.map(musicLine).join('\n')}`,
-    `Responde en music los ids de los ${count} temas, sin repetir.`,
+function videoPreproductionPrompt(ctx: Context, agent: string, item: Item, material: string): string {
+  const files = owner(ctx, item);
+  const range = lifecycle.durationRange(ctx, item);
+  const current = [item.spec ? guionText(item.spec).trim() : '', proposalText(item.spec)].filter(Boolean).join('\n');
+  return [
+    contextBrief(ctx, agent, item),
+    'Escribe la preproducción de este video: guion, tomas, propuesta de composición, un copy por canal y la palabra de CTA. La persona la edita y la aprueba una sola vez.',
+    proposalInstructions(files),
+    `Pieza:\n${itemBrief(item)}`,
+    material,
+    item.target_seconds ? `Duración objetivo: ${item.target_seconds} s.` : range ? `Duración del formato: de ${range.min} a ${range.max} s.` : '',
+    current ? `Preproducción actual, con lo que corrigió la persona. Parte de ella:\n${current}` : '',
+    sheetBrief(ctx, [item.service], files),
+    channelsBrief(ctx, item),
+    ctaBrief(ctx, item, recentCtaWords(ctx, item)),
+    rulesBrief(item),
+    'Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
-  const schema = musicSchema(library.map((track) => track.id), count);
-  const { answers } = await askChecked<{ music?: unknown }>(run, {
-    prompt: withContract(prompt, schema),
-    schema,
-    failure: 'La música propuesta no sirve',
-    check: (output) => {
-      const valid = proposedMusic(output?.music, library, count).length;
-      return valid === count ? [] : [`Propón ${count} temas distintos de la biblioteca, por id.`];
-    },
-  });
-  // Lo que sirva de la última respuesta: la persona igual puede elegir otro tema o subir uno.
-  return proposedMusic(answers[answers.length - 1]?.music, library, count);
-}
-
-/** El esquema de la elección de skills: por función, una opción de su menú y el motivo. */
-const skillsSchema = (menu: Partial<Record<SkillCategory, CatalogOption[]>>) => ({
-  type: 'object',
-  properties: {
-    skills: {
-      type: 'object',
-      properties: Object.fromEntries(Object.entries(menu).map(([category, options]) => [category, {
-        type: 'object',
-        properties: { option: { type: 'string', enum: (options ?? []).map((option) => option.id) }, reason: { type: 'string', minLength: 1 } },
-        required: ['option', 'reason'],
-        additionalProperties: false,
-      }])),
-      required: Object.keys(menu),
-      additionalProperties: false,
-    },
-  },
-  required: ['skills'],
-  additionalProperties: false,
-});
-
-/**
- * El productor elige en la misma preproducción una skill por función según la idea, entre las que el motor ejecuta
- * en el formato, y dice por qué. Ve solo la descripción de cada opción: las instrucciones llegan al aprobar. Elige
- * en todas las funciones con opciones, para que la persona pueda pasar una a automático sin pedir otra preproducción.
- * Sin opciones ejecutables no hay pregunta.
- */
-async function proposeSkills(run: Run, item: Item, spec: Spec): Promise<Spec> {
-  const format = skillFormat(item);
-  const menu = format ? automaticMenu(catalogOptions(run.ctx), format) : {};
-  if (!format || !Object.keys(menu).length) return spec;
-  const text = spec.guion ? spec.guion.beats.map((beat) => beat.text).join(' ') : spec.script;
-  const prompt = [
-    `Elige las skills de video de la pieza «${item.title}» (${format}): una opción por función, la que mejor sirva a su idea, y explica en reason por qué en una frase para la persona que aprueba.`,
-    `Mensaje: ${item.message || 'sin mensaje'}`,
-    text ? `Guion: ${text}` : '',
-    Object.entries(menu).map(([category, options]) =>
-      `${SKILL_CATEGORIES[category as SkillCategory]} (${category}):\n${(options ?? []).map((option) => `- ${option.id}: ${option.description}`).join('\n')}`,
-    ).join('\n\n'),
-    'Responde en skills un objeto con cada función y su opción por id.',
-  ].filter(Boolean).join('\n\n');
-  const schema = skillsSchema(menu);
-  const { answers } = await askChecked<{ skills?: unknown }>(run, {
-    prompt: withContract(prompt, schema),
-    schema,
-    failure: 'Las skills elegidas no sirven',
-    check: (output) => {
-      const missing = Object.keys(menu).filter((category) => !(category in validProposals(output?.skills, menu)));
-      return missing.length ? [`Elige una opción de su lista y su motivo en: ${missing.join(', ')}.`] : [];
-    },
-  });
-  // Lo que sirva de la última respuesta: una función sin elección lo dice en la pieza y la persona puede fijarla.
-  return { ...spec, skill_proposals: validProposals(answers[answers.length - 1]?.skills, menu) };
-}
-
-/** La duración de una pieza para elegir su música: la objetivo, la del guion o la del video grabado. */
-function pieceSeconds(item: Item, spec: Spec, transcript?: Transcript): number | null {
-  if (item.target_seconds) return item.target_seconds;
-  if (spec.guion) return spec.guion.beats.reduce((total, beat) => total + beat.seconds, 0);
-  return transcript?.duration ?? null;
 }
 
 /**
- * Preproduce la pieza: el productor escribe guion o láminas, copy y palabra de CTA, sin renderizar. Con video
- * grabado, el plan de edición sobre la transcripción. Si la pieza lleva música, propone temas de la biblioteca.
- * Devuelve la pieza tal como quedó: produciendo si la automatización la aprobó, en preproducción si espera a la
- * persona.
+ * Preproduce un video con propuesta de composición: guion, tomas y propuesta en texto, sin plan, skills ni música por
+ * elegir. El servidor solo comprueba que no falte ninguna parte.
  */
+async function preproduceProposal(run: Run, item: Item): Promise<Item> {
+  const { ctx, job } = run;
+  const { answers, problems } = await askChecked<VideoPreproduction>(run, {
+    prompt: videoPreproductionPrompt(ctx, job.agent, item, await proposalMaterial(run, item)),
+    schema: VIDEO_PREPRODUCTION_SCHEMA,
+    failure: 'La preproducción quedó incompleta',
+    check: (output) => [
+      ...(String(output?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
+      ...proposalGaps(output?.propuesta),
+    ],
+  });
+  if (problems.length) throw new Error(`La preproducción quedó incompleta: ${problems.join(' ')}`);
+  const output = answers[answers.length - 1];
+  const spec: Spec = {
+    template: '',
+    slides: [],
+    script: output.script.trim(),
+    tomas: String(output.tomas ?? '').trim(),
+    propuesta: normalizeProposal(output.propuesta),
+    rules: appliedRules(output.rules),
+  };
+  const copies = copiesFor(channelsOf(ctx, item), output.copies);
+  return lifecycle.recordPreproduction(ctx, job, item, { copies, cta_word: wordFor(ctx, item, output), spec }, run.signal);
+}
+
+/** Escribe la preproducción de la pieza: un video, su guion y su propuesta de composición; lo demás, láminas y copy. */
 async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
-  if (hasRecordedVideo(item)) {
-    const { transcript } = await prepareFootage(run, item);
-    // Las skills se eligen antes del plan: el plan pide solo lo que la pieza lleva, con los valores de cada skill.
-    const said = transcript.words.map((word) => word.text).join(' ');
-    const { skill_proposals } = await proposeSkills(run, item, { template: '', slides: [], script: said });
-    const chosen = { ...item, spec: { ...(item.spec ?? { template: '', slides: [], script: '' }), skill_proposals } };
-    const output = await askEdit(run, chosen, transcript, false);
-    const edit = normalizePlan(output, transcript);
-    const spec: Spec = { template: '', slides: [], script: output.script ?? '', edit, rules: appliedRules(output.rules), ...(skill_proposals ? { skill_proposals } : {}) };
-    const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec, transcript));
-    return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
-  }
-  let prompt = producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item));
-  let schema = proposalSchema(ctx, item);
-  const choices = item.format === 'motion' ? resolvePiece(ctx, item) : null;
-  const custom = item.format === 'motion' && ctx.capabilities.some(c => c.id === 'composicion-gsap' && c.formats.includes('motion'))
-    && animationAllowed(choices);
-  if (custom) {
-    const options = automaticMenu(catalogOptions(ctx), 'motion').animaciones ?? [];
-    prompt += '\n\n' + animationBrief(owner(ctx, item), options.map(o => o.id + ': ' + o.description), choices);
-    const base = reelSchema(guionRulesOf(ctx, item));
-    schema = { ...base, properties: { ...base.properties, animation: animationSchema }, required: [...base.required, 'animation'] };
-  }
-  const output = await propose<Proposal & { animation?: unknown }>(run, item, prompt, schema);
-  const { guion } = output;
-  const spec = await proposeSkills(run, item, {
-    template: durationKey(item) ? '' : output.template ?? '',
-    slides: [...output.slides],
-    script: output.script ?? '',
-    rules: appliedRules(output.rules),
-    ...(guion ? { guion } : {}),
-  });
-  if (custom && guion && output.animation != null) {
-    spec.animation = await prepareAnimation(output.animation, guion.beats, owner(ctx, item),
-      ctx.config.headlessShellPath ?? ctx.config.chromiumPath, resolvePiece(ctx, { ...item, spec }));
-  }
-  const music = await proposeMusic(run, item, spec, pieceSeconds(item, spec));
-  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec, music }, run.signal);
+  if (durationKey(item) !== null) return preproduceProposal(run, item);
+  const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA);
+  const spec: Spec = { template: output.template ?? '', slides: [...output.slides], script: output.script ?? '', rules: appliedRules(output.rules) };
+  return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec }, run.signal);
 }
 
-/** La preproducción aprobada como propuesta: lo que se produce sin pedirlo de nuevo al productor. */
+/** Lo que aprobó la persona en la preproducción, como propuesta para producir la primera versión. */
 function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal {
   return {
     copies: channelsOf(ctx, item),
@@ -2854,29 +1498,27 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
     template: spec.template,
     slides: spec.slides,
     script: spec.script,
-    ...(spec.guion ? { guion: spec.guion } : {}),
   };
 }
 
-/** El plan de edición aprobado en la preproducción de un reel grabado, con su copy y su palabra de CTA. */
-function approvedEdit(ctx: PromptContext, item: Item, spec: Spec & { edit: EditPlan }): EditProposal {
-  return { ...spec.edit, copies: channelsOf(ctx, item), rules: spec.rules ?? [], cta_word: item.cta_word, template: spec.template, script: spec.script };
-}
-
-/**
- * Avisa lo que falta de los insumos aprobados de la pieza y los adaptadores de render que cambiaron desde que se
- * fijaron: lo que falta no se sustituye por lo actual del perfil.
- */
 function warnInsumos(ctx: Context, item: Item): void {
   const missing = ausentes(ctx, item);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', `Faltan en los insumos aprobados: ${missing.join(', ')}. No se sustituyen por la versión actual.`);
-  const changed = adaptadoresCambiados(ctx, item);
-  if (changed.length) ctx.store.addEvent(item.id, 'aviso', `Cambiaron desde la aprobación los adaptadores de render: ${changed.join(', ')}.`);
+}
+
+/** La pieza con las skills de video que necesita; sin ellas la ejecución termina con cómo recuperarlas, sin reintentos. */
+function withVideoSkills(ctx: Context, item: Item): Item {
+  try {
+    return lifecycle.requireVideoSkills(ctx, item);
+  } catch (error) {
+    if (error instanceof lifecycle.LifecycleError) throw new FinalError(error.message);
+    throw error;
+  }
 }
 
 /**
- * Reproduce una versión guardada: su plan final con sus insumos y sin Claude. Ni selección nueva de skills, ni
- * propuesta, ni pase visual: el mismo plan sobre los mismos insumos da el mismo render. Queda como versión nueva.
+ * Vuelve a producir una versión guardada, sin Claude y con los insumos con que se hizo. De un video se recupera el MP4
+ * tal como se entregó, sin componer ni renderizar otra vez y aunque Biblioteca haya cambiado después.
  */
 async function reproduce(run: Run, item: Item, iteration: number): Promise<void> {
   const { ctx } = run;
@@ -2884,58 +1526,426 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   if (!version) throw new FinalError(`La pieza no tiene guardada la versión ${iteration}.`);
   const { spec } = version;
   const source: Item = { ...item, spec, insumos: version.insumos, music_id: version.music_id };
-  warnInsumos(ctx, source);
-  const saved = version.replay ? leerReproduccion(ctx, source, version.replay) : null;
-  const record = (render: (files: Files) => Promise<string[]>, replay?: lifecycle.Version['replay']) =>
-    lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render, replay }, run.signal);
+  const record = (render: (files: Files) => Promise<string[]>, extra: Pick<lifecycle.Version, 'replay'> & { copies?: ChannelCopy[] } = {}) =>
+    lifecycle.recordVersion(ctx, source, { copies: [], cta_word: source.cta_word, spec, music_id: version.music_id, render, ...extra }, run.signal);
   let updated: Item;
-  if (saved?.compose) {
-    // El reel grabado (o su remezcla): la composición final con el corte, el encuadre y la ubicación que decidió Claude.
-    const job = saved.compose;
+  if (durationKey(source) !== null) {
+    const folder = compositionFolder(ctx.config);
+    const delivered = folder.delivery(item.id, iteration);
+    const media = mediaFolder(ctx.config);
+    const video = folder.deliveredVideo(item.id, iteration) ?? media.path(media.version(item.id, iteration).video);
+    if (!existsSync(video)) throw new FinalError(`Ya no se conserva el MP4 de la versión ${iteration}, que se hizo con el motor de video anterior. Pide ajustes para componer una versión nueva desde su guion.`);
+    if (delivered) folder.restore(item.id, iteration);
     updated = await record(async (files) => {
-      const result = await ctx.compose({ ...job, signal: run.signal, path: files.path(files.video), frames: files.frames(saved.frames).map(files.path) });
-      if ('errors' in result) throw new CompositionErrors(result.errors);
+      copyFileSync(video, files.path(files.video));
       return [files.video];
-    }, { compose: { ...job, path: '', frames: [] } });
-  } else if (spec.edit) {
-    throw new FinalError(`La versión ${iteration} no guardó su composición final: no se reproduce sin Claude.`);
+    }, { copies: delivered?.copies ?? [] });
+    if (delivered) folder.deliver(item.id, updated.iteration, { review: delivered.review, copies: delivered.copies, video, from: iteration });
   } else if (composesOnPhoto(source)) {
+    warnInsumos(ctx, source);
     // La story de foto: su foto de fondo con el texto en la caja y el tono que eligió Claude, guardados en el plan.
-    if (!saved?.backdrop) throw new FinalError(`La versión ${iteration} no guardó su foto de fondo: no se reproduce.`);
-    const backdrop = saved.backdrop;
+    const backdrop = version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
+    if (!backdrop) throw new FinalError(`La versión ${iteration} no guardó su foto de fondo: no se reproduce.`);
     const tokens = owner(ctx, source).tokens();
     updated = await record(async (files) => {
       const assets = files.images(1);
       await ctx.renderer([{ html: storyPhotoHtml(readBackdrop(backdrop), tokens, spec.slides[0]), width: CANVAS.width, height: CANVAS.height, path: files.path(assets[0]) }]);
       return assets;
-    }, { backdrop });
+    }, { replay: { backdrop } });
   } else {
-    updated = await reproducePlan(run, source, iteration, record);
+    warnInsumos(ctx, source);
+    const template = withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
+    updated = await record(async (files) =>
+      (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets);
   }
   log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
 }
 
-/** Las láminas y el motion se reproducen de su plan con los insumos de la pieza: ninguna decisión queda fuera del plan. */
-async function reproducePlan(
-  run: Run,
-  source: Item,
-  iteration: number,
-  record: (render: (files: Files) => Promise<string[]>) => Promise<Item>,
-): Promise<Item> {
+// ---------------------------------------------------------------------------------------------------------------
+// Composición nativa (composicion.ts): el productor escribe una carpeta HyperFrames y el servidor la renderiza.
+// Aquí solo se arma el encargo del productor y se coordina el ciclo; las reglas creativas están en sus skills.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Turnos del productor para dejar una carpeta que renderice, contando las correcciones por diagnóstico. */
+const NATIVE_ATTEMPTS = 3;
+/**
+ * Componer no da red ni consola: leer, buscar, cargar skills y escribir en la carpeta de la pieza, más las operaciones
+ * de revisión de HyperFrames sobre esa carpeta (revision.ts), que llegan como servidor MCP.
+ */
+const NATIVE_TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'];
+const NATIVE_SCHEMA = {
+  type: 'object',
+  properties: { copies: COPIES_SCHEMA, revision: { type: 'string' } },
+  required: ['copies', 'revision'],
+  additionalProperties: false,
+};
+/** Al corregir, el productor también propone el aprendizaje de la corrección, si lo hay. */
+const NATIVE_REVISION_SCHEMA = {
+  ...NATIVE_SCHEMA,
+  properties: { ...NATIVE_SCHEMA.properties, learning: { type: 'string' }, learning_scope: { type: 'string', enum: ['global', 'formato', 'servicio'] } },
+  required: [...NATIVE_SCHEMA.required, 'learning', 'learning_scope'],
+};
+type NativeAnswer = { copies: ChannelCopy[]; revision: string } & ProposedLearning;
+
+/**
+ * Lo que el servidor deja preparado en la carpeta: GSAP, la música, los efectos y los recursos de video. Sin búsqueda
+ * de audio va todo Sonidos; con ella, solo los sonidos elegidos (`chosen`) junto a los efectos del workspace.
+ */
+function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[], material: Pick<Staging, 'voice' | 'recording'> = {}): Staging {
+  const media = mediaFolder(ctx.config);
+  const local = (tracks: MusicTrack[]) => tracks.map((track) => ({ title: track.title, file: media.path(track.file) })).filter((track) => existsSync(track.file));
+  const workspaceEffects = [...sounds.effectFiles(ctx).values()].map((file) => ({ file: join(ctx.workspace.root, EFFECTS_DIR, file) }));
+  const profile = owner(ctx, item);
+  return {
+    gsap: gsapPath(),
+    music: local(chosen.filter((track) => track.kind !== 'efecto')),
+    effects: [...workspaceEffects, ...local(chosen.filter((track) => track.kind === 'efecto'))],
+    resources: { root: join(ctx.workspace.root, VIDEO_ASSETS), files: profile.commonResources() },
+    components: profile.list('componentes').map((name) => ({ name, content: profile.read('componentes', name) ?? '' })),
+    ...material,
+  };
+}
+
+// Audio de la pieza (skill audio-de-la-pieza): el productor elige en Sonidos o propone candidatos externos; el
+// servidor solo descarga de las fuentes autorizadas, registra la procedencia y le cuenta lo que falló.
+
+/** Turnos de búsqueda por ejecución. Si ninguno consigue música, la cola reintenta más tarde con lo aprendido. */
+const SEARCH_TURNS = 3;
+/** Buscar sí tiene red, pero no escribe: la descarga la hace el servidor, fuera de la carpeta de composición. */
+const SEARCH_TOOLS = ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch'];
+const CANDIDATE_SCHEMA = {
+  type: 'object',
+  properties: {
+    url: { type: 'string' },
+    kind: { type: 'string', enum: ['musica', 'efecto'] },
+    title: { type: 'string' },
+    description: { type: 'string' },
+    tags: { type: 'array', items: { type: 'string' } },
+    author: { type: 'string' },
+    license: { type: 'string' },
+    attribution: { type: 'string' },
+    mood: { type: 'string' },
+    bpm: { type: ['number', 'null'] },
+    duration: { type: ['number', 'null'] },
+  },
+  required: ['url', 'kind', 'title', 'author', 'license', 'attribution'],
+  additionalProperties: false,
+};
+const SEARCH_SCHEMA = {
+  type: 'object',
+  properties: { local: { type: 'array', items: { type: 'string' } }, imports: { type: 'array', items: CANDIDATE_SCHEMA }, notas: { type: 'string' }, sin_musica: { type: 'boolean' } },
+  required: ['local', 'imports', 'notas'],
+  additionalProperties: false,
+};
+type Candidate = {
+  url: string; kind: 'musica' | 'efecto'; title: string; description?: string; tags?: string[];
+  author: string; license: string; attribution: string; mood?: string; bpm?: number | null; duration?: number | null;
+};
+type SearchAnswer = { local: string[]; imports: Candidate[]; notas: string; sin_musica?: boolean };
+
+function catalogBrief(ctx: Context): string {
+  const all = ctx.store.listSounds();
+  if (!all.length) return 'Sonidos está vacío.';
+  const line = (track: MusicTrack) => [
+    `- ${track.id} · ${track.kind === 'efecto' ? 'efecto' : 'música'} · ${track.title}`,
+    track.tags.length ? `etiquetas: ${track.tags.join(', ')}` : '',
+    track.mood ? `ánimo: ${track.mood}` : '',
+    track.duration ? `${Math.round(track.duration)} s` : '',
+    track.bpm ? `${track.bpm} BPM` : '',
+    track.author ? `autor: ${track.author}` : '',
+    track.license ? `licencia: ${track.license}` : '',
+  ].filter(Boolean).join(' · ');
+  return `Catálogo de Sonidos:\n${all.map(line).join('\n')}`;
+}
+
+function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]): string {
+  const guion = item.spec ? guionText(item.spec).trim() : '';
+  const previous = item.spec?.sounds ?? [];
+  return [
+    contextBrief(ctx, agent, item),
+    `Pieza:\n${itemBrief(item)}`,
+    guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    approvedProposalBrief(item),
+    item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
+    item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
+    previous.length ? `Sonidos de la versión anterior: ${previous.join(', ')}.` : '',
+    'Consigue la música de fondo y los efectos de esta pieza siguiendo la skill audio-de-la-pieza.',
+    catalogBrief(ctx),
+    `Fuentes externas autorizadas para descargar: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`,
+    notes.length ? `Lo que ya falló en búsquedas anteriores de esta pieza:\n${notes.map((note) => `- ${note}`).join('\n')}` : '',
+    'Responde en `local` los ids de Sonidos elegidos, en `imports` los candidatos externos con su licencia comprobada en origen y en `notas` qué buscaste. Pon `sin_musica` en true solo si la marca del perfil o la propuesta aprobada piden un video sin música.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * Los sonidos de la pieza: turnos de búsqueda hasta que haya música, o ninguna si la marca o la propuesta la
+ * descartan. Cada fallo (consulta vacía, fuente caída,
+ * candidato sin licencia) vuelve al productor como nota y queda guardado; sin música tras los turnos, la ejecución
+ * falla sin entregar nada y la cola la reanuda con esas notas. Nunca se pide música a la persona.
+ */
+async function soundsFor(run: Run, item: Item, agent: string): Promise<MusicTrack[]> {
   const { ctx } = run;
-  const spec = source.spec as Spec;
-  if (spec.guion && !spec.composition) throw new FinalError(`La versión ${iteration} no guardó su composición: no se reproduce sin el animador.`);
-  const planning = spec.guion ? footagePlanning(ctx, source) : null;
-  const template = planning?.template ?? withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
-  const draw = spec.guion && planning
-    ? async (files: Files) => {
-        const voice = takesVoice(source) ? await prepareVoice(run, source) : undefined;
-        const reel = { run, item: source, template, beats: spec.guion!.beats, ctaWord: source.cta_word, voice, planning };
-        return (await renderReel(reel, spec.composition!, files)).assets;
+  const folder = compositionFolder(ctx.config);
+  const notes = folder.searchNotes(item.id);
+  for (let turn = 1; turn <= SEARCH_TURNS; turn++) {
+    const answer = await ask<SearchAnswer>(run, searchPrompt(ctx, agent, item, notes), SEARCH_SCHEMA, { agent, tools: SEARCH_TOOLS });
+    const found: string[] = [];
+    const tried: string[] = [];
+    for (const id of answer?.local ?? []) {
+      if (ctx.store.listSounds().some((track) => track.id === id)) found.push(id);
+      else tried.push(`${id} no está en Sonidos.`);
+    }
+    for (const candidate of answer?.imports ?? []) {
+      if (!candidate.license?.trim()) {
+        tried.push(`Descartado ${candidate.url}: sin licencia verificable.`);
+        continue;
       }
-    : async (files: Files) =>
-        (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets;
-  return record(draw);
+      try {
+        const { url, ...input } = candidate;
+        found.push((await sounds.importFromSource(ctx, url, input)).id);
+      } catch (error) {
+        tried.push(`No se pudo usar ${candidate.url}: ${(error as Error).message}`);
+      }
+    }
+    const chosen = ctx.store.listSounds().filter((track) => found.includes(track.id));
+    for (const note of tried) log(run, 'step', 'Búsqueda de audio', note);
+    if (answer?.sin_musica || chosen.some((track) => track.kind !== 'efecto')) {
+      folder.keepSearchNotes(item.id, []);
+      log(run, 'step', 'Audio elegido', chosen.map((track) => track.title).join(', ') || 'Sin música, como pide la marca o la propuesta');
+      return chosen;
+    }
+    notes.push(...tried, `Búsqueda sin música utilizable${answer?.notas ? `: ${answer.notas}` : '.'}`);
+    folder.keepSearchNotes(item.id, notes);
+  }
+  throw new Error(`Todavía no hay música para la pieza tras ${SEARCH_TURNS} búsquedas; se retoma desde la cola. Último fallo: ${notes.at(-1)}`);
+}
+
+const LISTEN_SCHEMA = {
+  type: 'object',
+  properties: { aprobado: { type: 'boolean' }, revision: { type: 'string' } },
+  required: ['aprobado', 'revision'],
+  additionalProperties: false,
+};
+
+/** El productor comprueba el audio del MP4 contra su composición; si no lo aprueba, vuelve a componer con su nota. */
+async function listenRender(run: Run, item: Item, agent: string, dir: string, output: string): Promise<string> {
+  const measured = await run.ctx.media.listen(output, run.signal);
+  const answer = await ask<{ aprobado: boolean; revision: string }>(run, [
+    `Pieza:\n${itemBrief(item)}`,
+    `Comprueba el audio del MP4 renderizado de tu composición en \`${dir}\`, siguiendo la skill audio-de-la-pieza.`,
+    measured,
+    'Responde `aprobado` y, en `revision`, qué comprobaste o qué hay que corregir.',
+  ].join('\n\n'), LISTEN_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs: [dir] });
+  if (!answer?.aprobado) throw new RenderFailure(`Al comprobar el audio del MP4: ${answer?.revision ?? 'sin revisión'}`);
+  return answer.revision;
+}
+
+const STAGED_LABEL: Record<StagedResource['kind'], string> = {
+  script: 'Script', musica: 'Música', efecto: 'Efecto', recurso: 'Recurso', componente: 'Componente de Biblioteca', voz: 'Voz en off',
+  grabacion: 'Grabación de la persona (con su voz)',
+  transcripcion: 'Transcripción local con tiempos por palabra, en segundos del audio',
+};
+
+function stagedBrief(staged: StagedResource[]): string {
+  const lines = staged.map(({ kind, path, title }) => `- ${STAGED_LABEL[kind]}: \`${path}\`${title ? ` (${title})` : ''}`);
+  return `Recursos locales ya copiados en la carpeta, por ruta relativa:\n${lines.join('\n')}`;
+}
+
+/** Los hechos de la voz en off: la grabación, su duración real y sus palabras con tiempos. Las decisiones son del productor. */
+function nativeVoiceBrief(voice?: Voice): string {
+  if (!voice) return '';
+  const words = voice.transcript.words.map((word) => `${word.text} ${word.start}-${word.end}`).join(' · ');
+  return [
+    `Voz en off de la persona: dura ${voice.transcript.duration} s en total y es la grabación completa, ya nivelada, en \`audio/voz/\`.`,
+    `Transcripción con el segundo en que empieza y termina cada palabra (también en \`audio/voz/transcripcion.json\`): ${words}`,
+  ].join('\n');
+}
+
+function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null, references: PreparedReferences | null = null, voice?: Voice): string {
+  const guion = item.spec ? guionText(item.spec).trim() : '';
+  return [
+    contextBrief(ctx, agent, item),
+    todayBrief(ctx),
+    `Pieza:\n${itemBrief(item)}`,
+    guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
+    approvedProposalBrief(item),
+    item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
+    item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
+    channelsBrief(ctx, item),
+    [
+      `Compón esta pieza como una composición nativa de HyperFrames en la carpeta \`${dir}\`.`,
+      'Es la única carpeta donde puedes escribir; si ya tiene trabajo tuyo, parte de él.',
+      `La entrada es \`${dir}/index.html\`, de ${CANVAS.width}×${CANVAS.height}. Usa rutas relativas a la carpeta.`,
+      'El render no tiene red: todo lo que use la composición debe estar en la carpeta.',
+      `Antes de entregar revisa tu composición con las herramientas \`${REVIEW_SERVER}\` (lint, check, snapshot, audio), como indica tu skill de composición.`,
+    ].join(' '),
+    stagedBrief(staged),
+    nativeVoiceBrief(voice),
+    references ? referencesBrief(references) : '',
+    diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
+    'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
+    item.annotations.length
+      ? `${currentCopiesBrief(ctx, item)}\n\n${NATIVE_LEARNING}`
+      : item.approved_at && item.iteration === 0
+        ? currentCopiesBrief(ctx, item, 'Copy de cada canal que aprobó la persona con la preproducción:')
+        : '',
+  ].filter(Boolean).join('\n\n');
+}
+
+const NATIVE_LEARNING =
+  'En `learning`, lo generalizable de esta corrección que convendría aplicar en otros encargos, o vacío si no hay; en `learning_scope`, a qué piezas aplicaría: global, formato o servicio. Queda pendiente hasta que la persona lo apruebe.';
+
+function currentCopiesBrief(ctx: Context, item: Item, title = 'Copy actual de cada canal. El de un canal sin anotación de copy se conserva tal cual:'): string {
+  const lines = channelsOf(ctx, item).map(({ channel, copy }) => `<copy canal="${channel}">\n${copy}\n</copy>`);
+  return `${title}\n${lines.join('\n')}`;
+}
+
+/** Corregir solo el copy de un video, con las anotaciones de la persona o, sin ellas, otra versión del copy. */
+function nativeCopyPrompt(ctx: Context, agent: string, item: Item): string {
+  const annotated = item.annotations.length > 0;
+  return [
+    contextBrief(ctx, agent, item),
+    todayBrief(ctx),
+    `Pieza:\n${itemBrief(item)}`,
+    annotated ? `Anotaciones de la persona sobre el copy:\n${annotationList(item.annotations, 'Escena')}` : '',
+    channelsBrief(ctx, item),
+    currentCopiesBrief(ctx, item),
+    `${annotated ? 'Corrige solo el copy anotado' : 'Escribe otra versión del copy de cada canal'}, sin tocar la composición ni el video: el MP4 se conserva.`,
+    'Responde el copy de cada canal y, en `revision`, qué cambiaste.',
+    NATIVE_LEARNING,
+  ].filter(Boolean).join('\n\n');
+}
+
+/** El copy corregido por canal: el que no pidió ninguna anotación queda como estaba. */
+function correctedCopies(item: Item, current: ChannelCopy[], answered: ChannelCopy[]): ChannelCopy[] {
+  const asked = (channel: string) => item.annotations.some((annotation) => annotation.target === 'guion' || annotation.target === 'copy' || annotation.target === channel);
+  return answered.map((copy) => (asked(copy.channel) ? copy : (current.find((before) => before.channel === copy.channel) ?? copy)));
+}
+
+const videoOf = (item: Item): string | undefined => item.assets.find((asset) => asset.endsWith('.mp4'));
+
+/** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
+async function correctCopy(run: Run, item: Item, scope = correctedCopies): Promise<void> {
+  const { ctx } = run;
+  const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
+  const folder = compositionFolder(ctx.config);
+  const current = channelsOf(ctx, item);
+  const answer = await ask<NativeAnswer>(run, nativeCopyPrompt(ctx, agent, item), NATIVE_REVISION_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'] });
+  const copies = scope(item, current, copiesFor(current, answer.copies));
+  const previous = folder.delivery(item.id, item.iteration);
+  const updated = await lifecycle.recordVersion(ctx, item, { copies, cta_word: item.cta_word, spec: item.spec as Spec }, run.signal);
+  const video = videoOf(updated);
+  // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
+  if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
+  if (item.annotations.length) proposeLearning(run, item, answer);
+  log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
+}
+
+/** Otra versión del copy de un video, con la anotación del copy si la hay; las demás anotaciones quedan para los ajustes. */
+const regenerateCopy = (run: Run, item: Item): Promise<void> =>
+  correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, (_item, _current, answered) => answered);
+
+/** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
+function progressLog(run: Run): (percent: number, stage: string) => void {
+  let shown = -1;
+  return (percent, stage) => {
+    const step = Math.floor(percent / 10);
+    if (step <= shown) return;
+    shown = step;
+    log(run, 'step', `Render ${Math.round(percent)}%`, stage);
+  };
+}
+
+/**
+ * Produce la pieza en su carpeta: prepara los recursos, el productor compone, el servidor renderiza y guarda la
+ * versión con el MP4, el copy por canal y la carpeta entregada. Un render que no se corrige deja la pieza en error
+ * con el diagnóstico; la carpeta queda para que el reintento parta de ella.
+ */
+async function produceInFolder(run: Run, piece: Item): Promise<Item> {
+  const { ctx } = run;
+  // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
+  const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
+  const folder = compositionFolder(ctx.config);
+  let item = piece;
+  const correcting = item.status === 'ajustes' && item.annotations.length > 0;
+  const current = channelsOf(ctx, item);
+  const schema = correcting ? NATIVE_REVISION_SCHEMA : NATIVE_SCHEMA;
+  const dir = folder.work(item.id);
+  const material: Pick<Staging, 'voice' | 'recording'> = {};
+  let voice: Voice | undefined;
+  if (hasRecordedVideo(item)) {
+    // La grabación se normaliza y se transcribe en local una sola vez; la pieza queda apuntando al video normalizado.
+    const { video, transcript } = await prepareFootage(run, item);
+    item = ctx.store.getItem(item.id) ?? item;
+    material.recording = { video: mediaFolder(ctx.config).path(video), transcript };
+  } else if (takesVoice(item)) {
+    // Con voz en off, la voz nivelada y su transcripción local van a la carpeta; el productor decide tiempos y mezcla.
+    voice = await prepareVoice(run, item);
+    material.voice = { file: voice.path, transcript: voice.transcript };
+  }
+  const chosen = await soundsFor(run, item, agent);
+  const staged = folder.stage(item.id, stagingOf(ctx, item, chosen, material));
+  let delivered: NativeAnswer | null = null;
+  let heard = '';
+  // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
+  const copies: ChannelCopy[] = [];
+  const updated = await lifecycle.recordVersion(ctx, item, {
+    copies,
+    cta_word: item.cta_word,
+    spec: { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) },
+    render: async (files) => {
+      const output = files.path(files.video);
+      const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
+      try {
+        const turn = await composeAndRender<NativeAnswer>({
+          folder,
+          item,
+          attempts: NATIVE_ATTEMPTS,
+          compose: async (diagnostic) => {
+            if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
+            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), schema, {
+              agent,
+              tools: NATIVE_TOOLS,
+              writable: dir,
+              ...(references?.references.length ? { dirs: [references.dir] } : {}),
+              servers: [reviewServer(ctx.config, dir)],
+            });
+            return { answer, review: String(answer?.revision ?? '') };
+          },
+          render: async (from) => {
+            await ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) });
+            heard = await listenRender(run, item, agent, from, output);
+          },
+        });
+        delivered = turn.answer;
+        const answered = copiesFor(current, turn.answer.copies);
+        copies.push(...(correcting ? correctedCopies(item, current, answered) : answered));
+      } catch (error) {
+        if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
+        throw error;
+      } finally {
+        references?.cleanup();
+      }
+      return [files.video];
+    },
+  }, run.signal);
+  const answer = delivered as NativeAnswer | null;
+  if (answer) {
+    const video = videoOf(updated);
+    const review = heard ? `${answer.revision}
+
+Audio del MP4: ${heard}` : answer.revision;
+    folder.deliver(item.id, updated.iteration, { review, copies, video: video ? mediaFolder(ctx.config).path(video) : null });
+    if (correcting) proposeLearning(run, item, answer);
+  }
+  log(run, 'step', 'Composición lista', `Versión ${updated.iteration}`);
+  return updated;
+}
+
+/** El aprendizaje que propuso el productor al corregir queda pendiente: no cambia ninguna instrucción activa. */
+function proposeLearning(run: Run, item: Item, answer: ProposedLearning): void {
+  const learning = learnings.propose(run.ctx, item, answer.learning ?? '', answer.learning_scope);
+  if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
 }
 
 async function produce(run: Run): Promise<void> {
@@ -2943,36 +1953,26 @@ async function produce(run: Run): Promise<void> {
   let item = requireItem(ctx, job);
   // Con destino, producir reproduce esa versión guardada.
   if (job.target !== null) return item.status === 'produciendo' && typeof job.target === 'number' ? reproduce(run, item, job.target) : undefined;
+  item = withVideoSkills(ctx, item);
   if (item.status === 'produciendo') warnInsumos(ctx, item);
   if (item.status === 'preproduccion') {
     item = await preproduce(run, item);
     if (item.status === 'preproduccion') return log(run, 'step', 'Preproducción lista', 'Espera la aprobación de la persona.');
   }
   if (item.status !== 'produciendo') return;
-  if (item.spec?.sketch) {
-    const { approved, notes } = item.spec.sketch;
-    if (approved) await sketches.resume(ctx, item, run.signal);
-    else if (notes.length && hasRecordedVideo(item)) {
-      // La hoja anotada se rehace con las skills aprobadas de la pieza.
-      const spec = { ...sketches.pendingSpec(ctx, item), sketch: item.spec.sketch, skills: item.spec.skills };
-      await editFootage(run, { ...item, spec, annotations: notes }, true);
-    }
+  if (durationKey(item) !== null) {
+    await produceInFolder(run, item);
     return;
   }
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
   const approved = item.iteration === 0 && item.approved_at ? item.spec : null;
-  // Un plan aprobado antes de la biblioteca de componentes no trae gráficos: se pide uno nuevo.
-  const approvedPlan = approved?.edit && Array.isArray(approved.edit.graphics) ? approved.edit : null;
-  const updated = hasRecordedVideo(item)
-    ? (await editFootage(run, item, false, approvedPlan ? approvedEdit(ctx, item, { ...approved!, edit: approvedPlan }) : undefined)).updated
-    : await applyProposal(
-        run,
-        item,
-        approved
-          ? approvedProposal(ctx, item, approved)
-          : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), proposalSchema(ctx, item)),
-      );
-  if (updated.spec?.sketch) return log(run, 'step', 'Boceto listo', 'Espera la aprobación de la persona.');
+  const updated = await applyProposal(
+    run,
+    item,
+    approved
+      ? approvedProposal(ctx, item, approved)
+      : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
+  );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
 
@@ -2989,7 +1989,6 @@ function mergedRules(previous: unknown, added: unknown): AppliedRule[] {
   return rules.filter((rule, index) => rules.findIndex((other) => other.base === rule.base && other.rule === rule.rule) === index);
 }
 
-/** Regenera solo `target` con el revisor; el resto de la propuesta y sus reglas aplicadas quedan tal cual. */
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
   const current: Proposal = {
     copies: channelsOf(run.ctx, item),
@@ -2998,13 +1997,12 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
     template: item.spec?.template ?? '',
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
-    ...(item.spec?.guion ? { guion: item.spec.guion } : {}),
   };
   const proposal = await propose<Proposal>(
     run,
     item,
     regeneratePrompt(run.ctx, run.job.agent, item, target),
-    proposalSchema(run.ctx, item),
+    PROPOSAL_SCHEMA,
     (output) => ({
       ...withRegenerated(current, { copies: output.copies, cta_word: output.cta_word ?? '', slides: slidesOf(output) }, target),
       rules: mergedRules(current.rules, output.rules),
@@ -3016,82 +2014,36 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
 
-/** Conserva la pista de imagen. La voz sale del material, nunca del MP4 que ya incluye la cama anterior. */
-async function remix(run: Run, item: Item) {
-  const { ctx, signal } = run;
-  const plan = item.spec?.edit;
-  if (!plan || !item.spec || !item.assets[0]) throw new FinalError('Falta la versión grabada que se va a remezclar.');
-  const { video, transcript } = await prepareFootage(run, item);
-  const media = mediaFolder(ctx.config);
-  const footage = media.path(video);
-  const selection = pieceSelection(ctx, item);
-  const { duration, edit } = buildEdit(transcript, plan, selectionCaptions(selection));
-  const clock = wordClock(transcript, plan);
-  const effects = (plan.graphics ?? []).filter(g => clock(g.to, 'end') > 0 && clock(g.from) < duration)
-    .map(g => ({ from: Math.max(0, clock(g.from)), sfx: g.sfx }));
-  const mix = sounds.audioMix(ctx, item, effects, selection);
-  const job: CompositionJob = {
-    picture: media.path(item.assets[0]), footage, mix,
-    fps: outputRate(await ctx.media.frameRate(footage, signal)),
-    template: '', tokens: '', width: CANVAS.width, height: CANVAS.height,
-    path: '', frames: [],
-    data: { service: item.service, beats: [], duration, edit, footage: { src: '', start: plan.trim.start } },
-  };
-  await lifecycle.recordVersion(ctx, item, {
-    copies: [], spec: item.spec, cta_word: item.cta_word, music_id: item.music_id, replay: { compose: job },
-    async render(files) {
-      const result = await ctx.compose({ ...job, signal, path: files.path(files.video) });
-      if ('errors' in result) throw new CompositionErrors(result.errors);
-      return [files.video];
-    },
-  }, signal);
-}
-
 async function revise(run: Run): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
   if (item.status !== 'ajustes') return;
   warnInsumos(ctx, item);
+  // Las anotaciones de un video van al mismo productor, que corrige su carpeta o solo el copy.
+  if (durationKey(item) !== null) {
+    if (job.target === 'copy') await regenerateCopy(run, item);
+    else if (onlyCopy(item.annotations) && videoOf(item)) await correctCopy(run, item);
+    else await produceInFolder(run, withVideoSkills(ctx, item));
+    return;
+  }
   if (job.target !== null) return regenerate(run, item, job.target);
-  let proposed: ProposedLearning;
-  if (hasRecordedVideo(item)) {
-    const music = item.annotations.find(a => a.target === 'musica');
-    const selected = music ? { ...item, music_id: music.text, annotations: item.annotations.filter(a => a !== music) } : item;
-    if (music && !selected.annotations.length) return remix(run, selected);
-    proposed = (await editFootage(run, selected, true)).output;
-  } else {
-    // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
-    // El copy de un canal cambia solo si una anotación lo pide.
-    const current = channelsOf(ctx, item);
-    const scope = animatesGuion(item)
-      ? (output: Revision) => guionScoped(item, current, output)
-      : onlyRecompose(item.annotations)
-        ? (output: Revision) => recomposed(item, current, output, designRulesOf(ctx, item))
-        : (output: Revision) => output;
-    const revision = await propose<Revision>(
-      run,
-      item,
-      revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
-      proposalSchema(ctx, item, true),
-      (output) => channelScoped(item, current, scope(output)),
-    );
-    if (animatesGuion(item)) {
-      const visual = askedVisual(item, revision);
-      log(run, 'step', visual ? 'Ajuste visual' : 'Ajuste de texto', visual ? 'Solo se rehace la composición; el guion queda igual.' : 'Se rehacen los beats anotados y la composición.');
-    }
-    await applyProposal(run, item, revision);
-    const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
-    if (unrequested.length) {
-      ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
-    }
-    const beats = unrequestedBeatChanges(item.spec?.guion?.beats ?? [], revision.guion?.beats ?? [], item.annotations);
-    if (beats.length) {
-      ctx.store.addEvent(item.id, 'aviso', `El revisor cambió beats sin anotación: ${beats.join(', ')}.`);
-    }
-    proposed = revision;
+  // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
+  // El copy de un canal cambia solo si una anotación lo pide.
+  const current = channelsOf(ctx, item);
+  const revision = await propose<Revision>(
+    run,
+    item,
+    revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
+    REVISION_SCHEMA,
+    (output) => channelScoped(item, current, onlyRecompose(item.annotations) ? recomposed(item, current, output, designRulesOf(ctx, item)) : output),
+  );
+  await applyProposal(run, item, revision);
+  const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
+  if (unrequested.length) {
+    ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
   }
   // El aprendizaje queda pendiente de aprobación: no cambia ninguna base.
-  const learning = learnings.propose(ctx, item, proposed.learning ?? '', proposed.learning_scope);
+  const learning = learnings.propose(ctx, item, revision.learning ?? '', revision.learning_scope);
   log(run, 'step', 'Ajustes aplicados', learning ? `Aprendizaje pendiente: ${learning.text}` : '');
 }
 
@@ -3217,13 +2169,14 @@ const piecePlanSchema = (formats: Format[], need: MaterialNeed) => {
       ...Object.fromEntries(fields.map((field) => [field, { type: 'string' }])),
       format: { type: 'string', enum: formats },
       copies: COPIES_SCHEMA,
+      ...(need === 'video' ? { propuesta: PROPUESTA_SCHEMA } : {}),
     },
-    required: [...fields, 'format', 'copies'],
+    required: [...fields, 'format', 'copies', ...(need === 'video' ? ['propuesta'] : [])],
     additionalProperties: false,
   };
 };
 
-type PiecePlan = Record<string, unknown> & { copies: ChannelCopy[]; script?: string; kicker?: string; text?: string; body?: string; cta_word?: string };
+type PiecePlan = Record<string, unknown> & { copies: ChannelCopy[]; propuesta?: Propuesta; script?: string; kicker?: string; text?: string; body?: string; cta_word?: string };
 
 /** Un horario libre como lo lee el planner: día, fecha y hora local, y el instante exacto que debe copiar. */
 function slotLine(iso: string, timezone: string): string {
@@ -3272,6 +2225,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
     contextBrief(ctx, run.job.agent, null, item.profile_id),
     `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
     ...materialBrief(material),
+    material.need === 'video' ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
     ...taxonomyBrief(ctx, taxonomy, files),
     `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     withWord.length
@@ -3303,8 +2257,9 @@ function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }
     else if (free.length && !free.some((slot) => slot.slice(0, 16) === scheduled_at.slice(0, 16))) {
       problems.push('scheduled_at no es un hueco libre de la planificación: copia uno de la lista.');
     } else if (new Date(scheduled_at) <= ctx.now()) problems.push('scheduled_at ya pasó.');
-    if (material.need === 'video' && !String(output.script ?? '').trim()) problems.push('Falta el guion en script.');
-    if (material.need === 'foto' && !String(output.text ?? '').trim()) problems.push('Falta el texto de la foto en text.');
+    // De un video solo se comprueba que esté completo: el guion, el copy y la CTA los guían las skills.
+    if (material.need === 'video') return [...problems, ...(String(output.script ?? '').trim() ? [] : ['Falta el guion en script.']), ...proposalGaps(output.propuesta)];
+    if (!String(output.text ?? '').trim()) problems.push('Falta el texto de la foto en text.');
     if (ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta: input.item.cta ?? '' }) && !normalizeCtaWord(String(output.cta_word ?? ''))) {
       problems.push('La CTA pide palabra: falta cta_word.');
     }
@@ -3321,9 +2276,9 @@ async function pieceMaterial(run: Run, item: Item): Promise<PieceMaterial> {
   throw new FinalError(`Una pieza de formato ${item.format} no nace de un material.`);
 }
 
-/** El guion del video o la lámina con el texto que va encima de la foto, como quedan en la preproducción. */
+/** El guion y la propuesta de la pieza que nace de un video, o el texto sobre la foto. */
 function plannedSpec(output: PiecePlan, need: MaterialNeed): Spec {
-  if (need === 'video') return { template: '', slides: [], script: String(output.script ?? '').trim(), rules: [] };
+  if (need === 'video' && output.propuesta) return { template: '', slides: [], script: String(output.script ?? '').trim(), rules: [], propuesta: normalizeProposal(output.propuesta) };
   const slides = normalizeSlides([{ kicker: String(output.kicker ?? '').trim(), title: String(output.text ?? '').trim(), body: String(output.body ?? '').trim() }]);
   return { template: '', slides, script: '', rules: [] };
 }
@@ -3336,7 +2291,7 @@ function plannedSpec(output: PiecePlan, need: MaterialNeed): Spec {
  */
 async function planPiece(run: Run): Promise<void> {
   const { ctx } = run;
-  const item = requireItem(ctx, run.job);
+  const item = withVideoSkills(ctx, requireItem(ctx, run.job));
   const profile = ctx.store.getProfile(item.profile_id);
   if (!profile) throw new Error('El perfil de la pieza ya no existe.');
   const material = await pieceMaterial(run, item);
@@ -3360,12 +2315,10 @@ async function planPiece(run: Run): Promise<void> {
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   const planned: Item = { ...item, ...fields };
-  const spec = await proposeSkills(run, planned, plannedSpec(output, material.need));
-  const music = await proposeMusic(run, planned, spec, material.need === 'video' ? material.transcript.duration : null);
   lifecycle.recordPiecePlan(
     ctx,
     item,
-    { fields, spec, music, cta_word: wordFor(ctx, planned, { cta_word: String(output.cta_word ?? '') }), copies: copiesFor(channelsOf(ctx, item), output.copies) },
+    { fields, spec: plannedSpec(output, material.need), cta_word: wordFor(ctx, planned, { cta_word: String(output.cta_word ?? '') }), copies: copiesFor(channelsOf(ctx, item), output.copies) },
     run.signal,
   );
   log(run, 'step', 'Pieza completada', `${fields.format} · ${fields.title} · ${fields.scheduled_at}`);

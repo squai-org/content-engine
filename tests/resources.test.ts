@@ -3,8 +3,6 @@ import { readFileSync, rmSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { resourceKey, type VisualResource } from '../src/server/domain.ts';
-import { mediaFolder } from '../src/server/media.ts';
-import { renderSample, sampleTemplate } from '../src/server/rendering.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { headlessShell, login, setup } from './support.ts';
 
@@ -23,7 +21,7 @@ function upload(kind: string, files: File[], metadata: Record<string, string> = 
 }
 
 async function instance(t: TestContext) {
-  const { ctx, compositions } = setup(async () => assert.fail('No debe llamar a Claude'), { CHROMIUM_PATH: chromiumPath ?? '' });
+  const { ctx } = setup(async () => assert.fail('No debe llamar a Claude'), { CHROMIUM_PATH: chromiumPath ?? '' });
   t.after(() => rmSync(ctx.config.dataDir, { recursive: true, force: true }));
   const app = createApp(ctx);
   const cookie = await login(app);
@@ -35,15 +33,30 @@ async function instance(t: TestContext) {
     assert.equal(response.status, 201, JSON.stringify(result));
     return result as VisualResource[];
   }
-  return { app, ctx, compositions, request, save };
+  return { app, ctx, request, save };
 }
 
-test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista de video y composición', browser, async t => {
-  const { app, ctx, request, save, compositions } = await instance(t);
+test('las referencias de un recurso son las que lo citan como recurso, no cualquier texto que contenga su id', browser, async t => {
+  const { ctx, request, save } = await instance(t);
+  const [drawing] = await save(library(), upload('icono', [icon('green')]));
+  const key = resourceKey(drawing);
+  const profile = ctx.workspace.profile('squai');
+  profile.write('templates', 'usa.html', `<img src="recurso:${key}">`, 'archivos');
+  profile.write('templates', 'menciona.html', `<p>${drawing.id}x</p><img src="recurso:${drawing.id}0-v1">`, 'archivos');
+  const spec = (text: string) => ({ ...ctx.store.createItem({ title: '' }).spec, script: text }) as never;
+  const uses = ctx.store.createItem({ title: 'Usa' });
+  ctx.store.updateItem(uses.id, { spec: spec(`recurso:${key}`) });
+  const mentions = ctx.store.createItem({ title: 'Menciona' });
+  ctx.store.updateItem(mentions.id, { spec: spec(`${drawing.id} recurso:${drawing.id}0-v1`) });
+  const references = await (await request(`${library()}/${drawing.id}/references`)).json();
+  assert.deepEqual(references.sort(), ['Pieza · Usa', 'usa.html', 'usa.html · v1']);
+});
+
+test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML', browser, async t => {
+  const { app, ctx, request, save } = await instance(t);
   assert.equal((await app.request(library())).status, 401);
   assert.equal((await request(library('nadie'))).status, 404);
   assert.equal((await request('/api/profiles', { name: 'Lago', type: 'empresa', copyFrom: 'squai' })).status, 201);
-  const template = readFileSync('src/server/initial/componentes.html', 'utf8');
   for (const [id, color, family] of [['squai', 'red', 'familjen-grotesk'], ['lago', 'blue', 'atkinson-hyperlegible-next']]) {
     const other = id === 'squai' ? 'lago' : 'squai';
     const profile = ctx.workspace.profile(id);
@@ -53,9 +66,9 @@ test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista d
     const key = resourceKey(drawing);
     const file = resourceKey(face);
     const listed = await (await request(library(id))).json();
-    assert.deepEqual(listed.resources, [drawing, face]);
-    assert.ok(profile.videoCatalog().icons.includes(key));
-    assert.ok(!ctx.workspace.profile(other).videoCatalog().icons.includes(key));
+    assert.deepEqual(listed.resources, [{ ...drawing, scope: 'perfil' }, { ...face, scope: 'perfil' }]);
+    assert.ok(profile.videoAsset(`icons/${key}.svg`));
+    assert.throws(() => ctx.workspace.profile(other).videoAsset(`icons/${key}.svg`), /no encontrada en este perfil/);
     assert.equal((await request(`${library(other)}/${key}`)).status, 404);
     assert.equal((await request(`${library(other)}?replace=${drawing.id}`, upload('icono', [icon('pink')]))).status, 404);
     const response = await request(`${library(id)}/${key}`);
@@ -65,19 +78,11 @@ test('dos perfiles usan sus propios iconos y fuentes homónimos en HTML, vista d
     const drawingBytes = Buffer.from(await response.arrayBuffer());
     assert.match(drawingBytes.toString(), new RegExp(color));
     const content = `<meta name="size" content="1080x1080"><meta name="formats" content="post"><style>@font-face{src:url(recurso:${file})}</style><img src="recurso:${key}">`;
-    const video = template.replace('"bulb"', JSON.stringify(key)).replace('familjen-grotesk-latin-700-normal.woff2', file + '.woff2');
-    for (const html of [content, video]) {
-      const result = await request('/api/templates/preview', { profile: id, content: html });
-      const { slides } = await result.json();
-      assert.ok(slides[0].includes(drawingBytes.toString('base64')));
-      assert.ok(slides[0].includes(font.toString('base64')));
-      assert.equal((await request('/api/templates/preview', { profile: other, content: html })).status, 404);
-    }
-    await renderSample({ ...ctx, workspace: profile }, sampleTemplate(video)!, '', mediaFolder(ctx.config).sample(id));
-    const plan = compositions.at(-1)!.data.plan!;
-    assert.ok(plan.assets['icono/' + key].includes(drawingBytes.toString('base64')));
-    assert.equal(plan.assets['sticker/secundario/' + key], plan.assets['icono/' + key]);
-    assert.ok(plan.fonts.includes(font.toString('base64')));
+    const result = await request('/api/templates/preview', { profile: id, content });
+    const { slides } = await result.json();
+    assert.ok(slides[0].includes(drawingBytes.toString('base64')));
+    assert.ok(slides[0].includes(font.toString('base64')));
+    assert.equal((await request('/api/templates/preview', { profile: other, content })).status, 404);
   }
 });
 
@@ -101,7 +106,7 @@ test('un paquete conserva sus condiciones y cada versión sigue resolviendo tras
   assert.equal((await request(target, undefined, 'DELETE')).status, 409);
   assert.equal((await request(target + '?confirm=true', undefined, 'DELETE')).status, 200);
   const restarted = createWorkspace(ctx.workspace.root).profile('squai');
-  assert.deepEqual(restarted.resources.list(), [second]);
+  assert.deepEqual(restarted.resources.list(), [{ ...second, scope: 'perfil' }]);
   assert.equal(restarted.videoAsset(`peeps/${original}.svg`)?.toString(), bytes);
   assert.ok(restarted.resources.embed(html).includes(Buffer.from(bytes).toString('base64')));
   assert.equal(await (await request(`${path}/${original}`)).text(), bytes);
@@ -129,7 +134,7 @@ test('rechaza HTML, SVG activo, fuentes e imágenes dañadas sin publicar paquet
   }
   const replacement = await request(`${path}?replace=${first.id}`, upload('logo', [new File(['<html/>'], 'logo.svg')]));
   assert.equal(replacement.status, 400);
-  assert.deepEqual((await (await request(path)).json()).resources, [first]);
+  assert.deepEqual((await (await request(path)).json()).resources, [{ ...first, scope: 'perfil' }]);
 });
 
 test('admite fotos, SVG y copias independientes del catálogo común', browser, async t => {

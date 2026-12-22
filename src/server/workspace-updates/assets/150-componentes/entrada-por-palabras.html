@@ -1,0 +1,23 @@
+<!--
+Entrada por palabras: un título cuyas palabras entran una a una con power3.out. Cada palabra es un span con la clase "palabra".
+Montaje: <div id="entrada-por-palabras" data-composition-id="entrada-por-palabras" data-composition-src="componentes/entrada-por-palabras.html" data-start="0" data-duration="3" data-track-index="2" data-width="1080" data-height="1920"></div>
+Cambia el texto editando los spans de esta copia; con voz en off, ajusta el segundo de cada palabra a sus tiempos.
+-->
+<template>
+  <style>
+    #entrada-por-palabras { position: absolute; inset: 0; }
+    #entrada-por-palabras .titulo {
+      position: absolute; left: 90px; right: 90px; top: 640px; text-align: center; color: #0A0C1A;
+      font: 700 120px/1.08 "Familjen Grotesk", sans-serif;
+    }
+    #entrada-por-palabras .palabra { display: inline-block; margin: 0 0.12em; }
+  </style>
+  <div id="entrada-por-palabras" data-composition-id="entrada-por-palabras" data-width="1080" data-height="1920">
+    <div class="titulo"><span class="palabra">Tu</span><span class="palabra">equipo</span><span class="palabra">merece</span><span class="palabra">menos</span><span class="palabra">copiar</span><span class="palabra">y</span><span class="palabra">pegar</span></div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#entrada-por-palabras .palabra', { y: 70, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: 'power3.out', stagger: 0.16 }, 0.1);
+    window.__timelines["entrada-por-palabras"] = tl;
+  </script>
+</template>

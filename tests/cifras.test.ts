@@ -113,30 +113,3 @@ test('un dato de la ficha con la vigencia vencida no respalda una cifra', async 
   assert.equal(vencido.prompts.length, 2);
   assert.match(vencido.prompts[1].prompt, /Cifras sin respaldo.*"20%"/);
 });
-
-test('la verificación cubre el plan de edición de un reel con video grabado', async () => {
-  const prompts: string[] = [];
-  const { ctx } = setup(async ({ prompt, schema }) => {
-    // Solo los prompts del plan de edición: el paso de ubicación no lleva cifras.
-    if (!('boxes' in ((schema as { properties?: object }).properties ?? {}))) prompts.push(prompt);
-    return {
-      copies: copies('Tesis.'),
-      template: 'componentes.html',
-      script: 'Guion corregido.',
-      trim: { start: 0.5, end: 15 },
-      fixes: [],
-            cta_word: 'AGENTE',
-  graphics: [{ kind: 'tag', text: 'Un [[agente]] te ahorra 8 horas', x: 540, y: 500, from: 0, to: 2 }],
-    };
-  });
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  const item = ctx.store.createItem({ title: 'Agentes', format: 'reel', service: 'One' });
-  await app.request(`/api/items/${item.id}/footage?name=a.mov`, { method: 'POST', headers, body: 'video' });
-  // Con video grabado la preproducción es obligatoria: el plan se revisa al preproducir, se elige la música y se aprueba.
-  await produceNew(ctx, item.id);
-  assert.equal(prompts.length, 2);
-  assert.match(prompts[1], /Cifras sin respaldo[^\n]*"8 horas"/);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'produciendo');
-  assert.equal(ctx.store.listEvents(item.id).find((event) => event.kind === 'cifras')?.detail, '8 horas');
-});

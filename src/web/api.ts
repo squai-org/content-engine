@@ -1,10 +1,9 @@
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
+  Propuesta,
   ResourceKind,
   VisualResource,
-  Allowed,
-  CatalogOption,
   AppView,
   Annotation,
   AnnotationTarget,
@@ -19,30 +18,19 @@ export type {
   Hook,
   InsightsView,
   ItemChannel,
-  ItemEvent,
   FileLink,
   ItemView,
   Job,
   JobEvent,
   Learning,
   LearningScope,
-  JobStatus,
   LogEntry,
   LogLevel,
   MediaInsight,
   MissingTemplate,
   Music,
   SoundLibrary,
-  SkillCatalogView,
-  SkillCategory,
-  SkillChoice,
-  SkillFormat,
-  SkillMode,
-  SkillPreferences,
-  ProfileSkillPreferences,
-  Performance,
   PerformanceDimension,
-  PerformanceGroup,
   RankedPiece,
   Planning,
   PlannerProfiles,
@@ -52,19 +40,12 @@ export type {
   ProfileType,
   Publication,
   PublicationStatus,
-  ServerSample,
   ServerSnapshot,
   Slide,
-  Slot,
   Status,
   Taxonomy,
   Usage,
   VersionOrigin,
-  TemplateChat,
-  SkillConversation,
-  SkillState,
-  SkillTurn,
-  Box,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
 export {
@@ -77,16 +58,17 @@ export {
   DAY_MS,
   FORMATS,
   fromZonedInput,
-  graphicTexts,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
   hasVoice,
+  PROPUESTA_LABEL,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
   takesVoice,
   inGrid,
+  instant,
   interactionsOf,
   isVideo,
   isVideoFormat,
@@ -103,6 +85,7 @@ export {
   SQUAI,
   toZonedInput,
   zonedToUtc,
+  durationKey,
 } from '../server/domain.ts';
 
 export type Engine = 'nativo' | 'hyperframes';
@@ -115,9 +98,6 @@ export type TemplatePreview = {
   duration?: number;
   slides: string[];
 };
-/** Una página de la vista previa de una plantilla visual: la lámina del diseño, su HTML lleno y los obligatorios vacíos. */
-export type VisualPreviewPage = { slide: string; label: string; html: string; missing: string[] };
-export type Notice = { id: number; text: string; busy?: boolean; error?: boolean; video?: string };
 export const STATUS_LABEL: Record<Status, string> = {
   idea: 'Idea',
   preproduccion: 'Preproducción',
@@ -215,9 +195,8 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
 }
 
 /** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
-export async function uploadMusic(file: File, itemId?: string): Promise<void> {
-  const path = itemId ? `/api/items/${itemId}/music` : '/api/sonidos/musica';
-  const response = await fetch(`${path}?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+export async function uploadMusic(file: File): Promise<void> {
+  const response = await fetch(`/api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
   await uploaded(response);
 }
 

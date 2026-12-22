@@ -68,8 +68,6 @@ test('la actualización 117 agrega las skills al manifiesto sin tocar lo demás 
   assert.ok(context('productor', 'reel-grabado').includes('pase-visual'));
   assert.ok(context('productor', 'reel-grabado').includes('aprendizajes'));
   assert.ok(context('revisor', 'post').includes('aprendizajes'));
-  assert.ok(context('animador', 'reel').includes('animador-reel'), 'el animador conserva su skill');
-  assert.ok(context('animador', 'reel').includes('pase-visual'));
 
   revertWorkspaceUpdate(ctx, 117);
   assert.doesNotMatch(readFileSync(join(root, MANIFEST), 'utf8'), /fichas-de-servicio|pase-visual/);
@@ -79,7 +77,7 @@ test('la actualización 117 agrega las skills al manifiesto sin tocar lo demás 
 /** Cuántas veces aparece `text` en `prompt`: una regla que llega por su skill no se repite fuera de ella. */
 const count = (prompt: string, text: string) => prompt.split(text).length - 1;
 
-test('cada agente recibe por sus skills la palabra de CTA, el aprendizaje, el rendimiento y el pase visual', async () => {
+test('cada agente recibe por sus skills la palabra de CTA y el rendimiento', async () => {
   const { ctx, prompts } = await withRules((agent) =>
     agent === 'planner' ? { items: [], research: '' } : agent === 'productor' ? structuredClone(reelProposal) : { ...proposal, learning: '' },
   );
@@ -97,10 +95,4 @@ test('cada agente recibe por sus skills la palabra de CTA, el aprendizaje, el re
   const producer = of('productor');
   assert.match(producer, /<skill nombre="palabra-de-cta">/);
   assert.equal(count(producer, 'se la piden al lector'), 1);
-
-  const look = of('animador', 'Revisión visual del motion');
-  assert.match(look, /<skill nombre="pase-visual">/);
-  assert.match(look, /<skill nombre="aprendizajes">/);
-  assert.equal(count(look, '¿Hay elementos encimados que no deberían estarlo?'), 1);
-  assert.equal(count(look, 'Resúmelo en una frase, sin cifras.'), 1);
 });

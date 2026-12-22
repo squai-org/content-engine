@@ -1,10 +1,7 @@
 import { readFileSync } from 'node:fs';
 import {
   type BodyType,
-  findToolLogo,
-  logoTags,
   PEEP_ATTRIBUTES,
-  peepTags,
   type Part,
   type Peep,
   resolvePeep,
@@ -60,7 +57,7 @@ const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quo
 const translate = ([x, y]: number[]) => `translate(${x} ${y})`;
 const hidden = (visible: boolean) => (visible ? '' : ' style="visibility:hidden;opacity:0"');
 
-/** Los atributos que el animador puso en el `<peep>` y no son del personaje: van al SVG. */
+/** Los atributos del `<peep>` que no son del personaje: van al SVG. */
 function passthrough(attributes: Record<string, string>, extraClass: string): string {
   const own = Object.entries(attributes).filter(([name]) => !PEEP_ATTRIBUTES.includes(name) && !['class', 'name', 'style'].includes(name));
   const classes = [extraClass, attributes.class].filter(Boolean).join(' ');
@@ -90,34 +87,6 @@ function peepSvg(peep: Peep, attributes: Record<string, string>, key: string, lo
     peep.accessory ? group('peep-accessory', ` data-accessory="${peep.accessory.id}"`, peep.accessory, ACCESSORY_AT) : '',
     '</g></g></svg>',
   ].join('');
-}
-
-function logoSvg(logo: Part, attributes: Record<string, string>): string {
-  const svg = read(`logos/${logo.file}`);
-  const style = attributes.style ? ` style="${escape(attributes.style)}"` : '';
-  return svg.replace('<svg', `<svg ${passthrough(attributes, 'tool-logo')}${style} data-logo="${logo.id}" role="img" aria-label="${escape(logo.description)}"`);
-}
-
-/**
- * La composición con sus personajes y logos ensamblados como SVG en línea. Un nombre que no existe es un
- * error: la composición ya pasó por `compositionViolations` antes de llegar aquí.
- */
-export function assembleCharacters(composition: string): string {
-  let index = 0;
-  let html = composition;
-  for (const tag of peepTags(composition)) {
-    const peep = resolvePeep(tag);
-    if (Array.isArray(peep)) throw new Error(peep.join(' '));
-    index += 1;
-    const svg = peepSvg(peep, tag.attributes, `peep${index}`);
-    html = html.replace(tag.source, () => svg);
-  }
-  for (const tag of logoTags(composition)) {
-    const logo = findToolLogo(tag.attributes.name ?? '');
-    if (!logo) throw new Error(`No existe el logo "${tag.attributes.name ?? ''}".`);
-    html = html.replace(tag.source, () => logoSvg(logo, tag.attributes));
-  }
-  return html;
 }
 
 /** Un personaje de marca del perfil, de `personajes.md`: las partes de Open Peeps con que se arma. */

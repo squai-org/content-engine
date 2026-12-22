@@ -5,7 +5,7 @@ description: Drive content-engine (the "Contenido" web app plus its Hono API) th
 
 # Verify content-engine
 
-The surface is one web app ("Contenido", React from `src/web`, served by the Hono server in `src/server`) plus its JSON API under `/api`. A user logs in with a password, creates and reviews pieces in Calendario and Revisión, edits workspace documents, and configures automations. Agents (planner, productor, revisor, animador) run as `claude` subprocesses from a queue.
+The surface is one web app ("Contenido", React from `src/web`, served by the Hono server in `src/server`) plus its JSON API under `/api`. A user logs in with a password, creates and reviews pieces in Calendario and Revisión, edits workspace documents, and configures automations. Agents (planner, productor, revisor) run as `claude` subprocesses from a queue.
 
 Everything goes through one helper, run from the repo root:
 
@@ -36,7 +36,7 @@ Prerequisite: `npm install` has run in this checkout. Playwright's Chromium must
 Two modes, and the feature map names which one each feature needs:
 
 - **Bare** (default): the server creates its initial workspace, which has no templates, and `claude` is disabled. Agent jobs fail with `spawn ce-verify-sin-claude ENOENT` and spend nothing. Pieces stay in `idea`.
-- **`--agentes-falsos`**: `data/workspace` starts as a copy of `tests/fixtures/workspace`, which has real templates. The server runs with `node --import scripts/claude-falso-hook.mjs src/server/index.ts`. The hook changes only one thing: when the server spawns the binary `ce-verify-claude-falso`, it runs `scripts/claude-falso.mjs` instead. That script answers in Claude's stream-json with `scripts/respuestas/<agente>.json` (productor and revisor today), and with an error naming the agent when no answer exists. The rest is the real code path, including the Chromium render. This mocks only the `claude` subprocess boundary, so it proves app flows, not what agents write.
+- **`--agentes-falsos`**: `data/workspace` starts as a copy of `tests/fixtures/workspace`, which has real templates. The server runs with `node --import scripts/claude-falso-hook.mjs src/server/index.ts`. The hook changes only one thing: when the server spawns the binary `ce-verify-claude-falso`, it runs `scripts/claude-falso.mjs` instead. That script answers in Claude's stream-json with `scripts/respuestas/<agente>.json` (or `<agente>-propuesta`, `-composicion` and `-marca` for the steps that ask for something else), and with an error naming the agent when no answer exists. The rest is the real code path, including the Chromium render. This mocks only the `claude` subprocess boundary, so it proves app flows, not what agents write.
 
 Safety defaults:
 
@@ -84,6 +84,8 @@ A recipe is a JSON array of one-key steps, run in order by Playwright at 1440×9
 | `{"confirm": true}` | Accept the next `window.confirm`, or dismiss it with `false`. A string answers a `window.prompt` with that text. Put it right before the click that raises the dialog |
 | `{"press": "Enter"}` | Keyboard |
 | `{"drag": L+by}` | Press `L` at `from` (fractions of its box, the center by default), move by `by: [dx, dy]` screen px in `steps` moves (20), and release. `browse.log` lists the `/api` requests made while moving and in the 1.5 s after release |
+| `{"size": [390, 844]}` | Resize the page |
+| `{"reach": L}` | Every visible, enabled control inside `L` can be scrolled into view and nothing covers it, and the page has no horizontal overflow. Run it once per `size`; `browse.log` lists the count and any problem |
 | `{"wait": 500}` | Fixed delay. Use it only when nothing observable changes |
 | `{"shot": "f/x.png"}`, `{"aria": "f/x.txt"}` | Screenshot or ARIA snapshot, written under `evidence/` |
 

@@ -1,5 +1,7 @@
 # Selección de skills de video y reproducción del resultado aprobado
 
+**Reemplazado en parte por el [ADR 0005](0005-video-con-composicion-nativa.md).** Se retiraron el catálogo, los adaptadores y la selección por función. Sigue vigente «Salidas por publicación»: cada publicación queda vinculada al archivo aprobado de su versión.
+
 Decisión aprobada para el [proyecto de edición y producción visual](https://github.com/squai-org/content-engine/issues/120). La implementación se sigue en sus subissues.
 
 ## Contexto

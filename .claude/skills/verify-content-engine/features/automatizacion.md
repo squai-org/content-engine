@@ -1,6 +1,6 @@
 # Automatización
 
-A user sees the automatic agents (Parrilla semanal, Informe semanal, Producir propuesta, Aprobar preproducción, Aprobar boceto, Aplicar ajustes). For each one they can choose the agent, the weekday and time for weekly ones, switch it on or off, and run a weekly one now. The same view sets which profiles the planner plans and each profile's pieces per week and publishing slots.
+A user sees the automatic agents (Parrilla semanal, Informe semanal, Producir propuesta, Aprobar preproducción, Aplicar ajustes). For each one they can choose the agent, the weekday and time for weekly ones, switch it on or off, and run a weekly one now. The same view sets which profiles the planner plans and each profile's pieces per week and publishing slots.
 
 ## Sub-features
 
@@ -18,10 +18,10 @@ A user sees the automatic agents (Parrilla semanal, Informe semanal, Producir pr
 
 Preconditions:
 
-- A fresh instance. Every default automation starts on except `Aprobar boceto`.
+- A fresh instance. Every default automation starts on.
 
-- **View.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/automatizacion.json`. It ends with `OK 5 pasos`, and `automatizacion/01-vista.aria.txt` lists the six automations and `Planificar Squai`.
-- **Toggle.** The switches are unlabeled checkboxes in list order: Parrilla semanal (0), Informe semanal (1), Producir propuesta (2), Aprobar preproducción (3), Aprobar boceto (4), Aplicar ajustes (5). In the UI, use `{"click":{"role":"checkbox","nth":2,"within":{"role":"main"}}}` for Producir propuesta. Check the result with `node $H api --run <id> GET api/hooks`, which shows `"enabled":false` for `producir-propuesta`. The equivalent API call is `PATCH api/hooks/producir-propuesta '{"enabled":false}'`.
+- **View.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/automatizacion.json`. It ends with `OK 5 pasos`, and `automatizacion/01-vista.aria.txt` lists the five automations and `Planificar Squai`.
+- **Toggle.** The switches are unlabeled checkboxes in list order: Parrilla semanal (0), Informe semanal (1), Producir propuesta (2), Aprobar preproducción (3), Aplicar ajustes (4). In the UI, use `{"click":{"role":"checkbox","nth":2,"within":{"role":"main"}}}` for Producir propuesta. Check the result with `node $H api --run <id> GET api/hooks`, which shows `"enabled":false` for `producir-propuesta`. The equivalent API call is `PATCH api/hooks/producir-propuesta '{"enabled":false}'`.
 - **Fire.** Click the first `Ejecutar ahora` (Parrilla semanal), or run `POST api/hooks/parrilla-semanal/fire`, which returns `{"ok":true}`. `GET api/queue` shows a `plan` job for agent `planner`.
 
 ## Gotchas

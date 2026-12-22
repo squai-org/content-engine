@@ -1,12 +1,11 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type FileLink, type ItemView, type Notice, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
-import { Icon, Modal, Toasts } from './ui.tsx';
+import { type AppStatus, api, type FileLink, type ItemView, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { Icon } from './ui.tsx';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
-import { Files } from './views/Files.tsx';
 import { Learnings } from './views/Learnings.tsx';
-import { ProfilePicker } from './views/ProfilePicker.tsx';
+import { GENERAL, Library, type LibraryTab } from './views/Library.tsx';
 import { Profiles } from './views/Profiles.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
 import { Queue } from './views/Queue.tsx';
@@ -14,9 +13,6 @@ import { Review } from './views/Review.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 import { Server } from './views/Server.tsx';
 import { Settings } from './views/Settings.tsx';
-import { SkillCatalog } from './views/SkillCatalog.tsx';
-import { Sounds } from './views/Sounds.tsx';
-import { Templates } from './views/Templates.tsx';
 
 type View =
   | 'calendario'
@@ -24,16 +20,7 @@ type View =
   | 'aprendizajes'
   | 'analitica'
   | 'perfiles'
-  | 'bases'
-  | 'servicios'
-  | 'research'
-  | 'templates'
-  | 'skills'
-  | 'catalogo'
-  | 'agents'
-  | 'manifiesto'
-  | 'redes'
-  | 'sonidos'
+  | 'biblioteca'
   | 'cola'
   | 'automatizacion'
   | 'ajustes'
@@ -56,16 +43,7 @@ const NAV: { group: string; entries: Entry[] }[] = [
     group: 'Biblioteca',
     entries: [
       { id: 'perfiles', label: 'Perfiles', icon: 'users', tone: 'teal' },
-      { id: 'bases', label: 'Documentos', icon: 'doc', tone: 'orange' },
-      { id: 'servicios', label: 'Fichas de servicio', icon: 'doc', tone: 'green' },
-      { id: 'research', label: 'Research semanal', icon: 'doc', tone: 'blue' },
-      { id: 'templates', label: 'Templates', icon: 'layout', tone: 'purple' },
-      { id: 'skills', label: 'Skills', icon: 'sparkle', tone: 'yellow' },
-      { id: 'catalogo', label: 'Catálogo de skills', icon: 'layout', tone: 'green' },
-      { id: 'agents', label: 'Agentes', icon: 'agent', tone: 'teal' },
-      { id: 'manifiesto', label: 'Manifiesto de contexto', icon: 'doc', tone: 'indigo' },
-      { id: 'redes', label: 'Reglas de las redes', icon: 'doc', tone: 'pink' },
-      { id: 'sonidos', label: 'Sonidos', icon: 'play', tone: 'orange' },
+      { id: 'biblioteca', label: 'Biblioteca', icon: 'layout', tone: 'purple' },
     ],
   },
   {
@@ -134,30 +112,8 @@ export function App() {
   const [file, setFile] = useState<string | undefined>(undefined);
   // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
   const [library, setLibrary] = useState(SQUAI.id);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
-  const [notices, setNotices] = useState<Notice[]>([]);
-  const [watching, setWatching] = useState<string | null>(null);
-
-  const dismiss = useCallback((id: number) => {
-    setNotices((current) => current.filter((notice) => notice.id !== id));
-  }, []);
-
-  const renderSample = useCallback(
-    async (name: string, content: string, service: string, profile?: string) => {
-      const id = Date.now();
-      const put = (notice: Omit<Notice, 'id'>) =>
-        setNotices((current) => [...current.filter((entry) => entry.id !== id), { id, ...notice }]);
-      put({ text: `Renderizando la muestra de ${name}. Puede tardar un minuto.`, busy: true });
-      try {
-        const { url } = await api<{ url: string }>('/templates/sample', 'POST', { content, service, profile });
-        put({ text: `La muestra de ${name} está lista.`, video: url });
-      } catch (failure) {
-        put({ text: (failure as Error).message, error: true });
-      }
-    },
-    [],
-  );
-
   const refresh = useCallback(async () => {
     try {
       setItems(await api<ItemView[]>('/items'));
@@ -196,7 +152,7 @@ export function App() {
 
   const signedIn = status !== null;
   useEffect(() => {
-    if (!signedIn) return;
+    if (!signedIn || library === GENERAL) return;
     api<Taxonomy>(`/profiles/${library}/taxonomy`)
       .then((taxonomy) => setLibraryServices(taxonomy.services))
       .catch(() => setLibraryServices([]));
@@ -222,12 +178,12 @@ export function App() {
 
   const showFile = ({ kind, name, profile = SQUAI.id }: FileLink) => {
     close();
-    setLibrary(profile);
+    setLibrary(kind === 'redes' ? GENERAL : profile);
     setFile(name);
-    setView(kind);
+    setLibraryTab(kind);
+    setView('biblioteca');
   };
 
-  const picker = <ProfilePicker value={library} onChange={setLibrary} />;
 
   return (
     <div className="shell">
@@ -286,59 +242,33 @@ export function App() {
         {view === 'perfiles' && (
           <Profiles
             taxonomy={status.taxonomy}
-            sampling={notices.some((notice) => notice.busy)}
-            onSample={renderSample}
             onOpenItem={open}
             onTaxonomySaved={boot}
             onChannelsChanged={boot}
             returned={connection}
           />
         )}
-        {view === 'bases' && (
-          <Files kind="bases" title="Documentos" extension=".md" initial={file} profile={library} picker={picker} />
-        )}
-        {view === 'servicios' && (
-          <Files kind="servicios" title="Fichas de servicio" extension=".md" initial={file} profile={library} picker={picker} />
-        )}
-        {view === 'research' && (
-          <Files kind="research" title="Research semanal" extension=".md" initial={file} profile={library} picker={picker} />
-        )}
-        {view === 'templates' && (
-          <Templates
-            key={library}
-            profile={library}
-            profilePicker={picker}
+        {view === 'biblioteca' && (
+          <Library
+            scope={library}
+            onScope={(next) => {
+              setFile(undefined);
+              setLibrary(next);
+            }}
+            tab={libraryTab}
+            onTab={(next) => {
+              setFile(undefined);
+              setLibraryTab(next);
+            }}
+            initial={file}
             services={libraryServices}
-            sampling={notices.some((notice) => notice.busy)}
-            onSample={renderSample}
           />
         )}
-        {view === 'skills' && <Files kind="skills" title="Skills" extension="" profile={library} picker={picker} />}
-        {view === 'catalogo' && <SkillCatalog />}
-        {view === 'agents' && <Files kind="agents" title="Agentes" extension=".md" />}
-        {view === 'manifiesto' && <Files kind="manifiesto" title="Manifiesto de contexto" extension=".md" />}
-        {view === 'redes' && <Files kind="redes" title="Reglas de las redes" extension=".md" initial={file} />}
-        {view === 'sonidos' && <Sounds />}
         {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
         {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
         {view === 'ajustes' && <Settings />}
         {view === 'servidor' && <Server logs={logs} />}
       </main>
-      <Toasts notices={notices} onDismiss={dismiss} onOpen={(notice) => setWatching(notice.video ?? null)} />
-      {watching && (
-        <Modal onClose={() => setWatching(null)}>
-          <header className="sheet-head">
-            <b>Video de muestra</b>
-            <div className="spacer" />
-            <button type="button" className="round" aria-label="Cerrar" onClick={() => setWatching(null)}>
-              <Icon name="close" size={14} />
-            </button>
-          </header>
-          <div className="sheet-video">
-            <video src={watching} controls autoPlay playsInline />
-          </div>
-        </Modal>
-      )}
       {(selected !== null || draft !== null) && (
         <ItemModal
           key={selected ?? 'nuevo'}

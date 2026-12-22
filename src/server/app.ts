@@ -1,14 +1,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { extname, join, normalize, resolve } from 'node:path';
+import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
-import { catalog, catalogExample } from './catalogo.ts';
-import { catalogOptions, parsePreferences, profileSelection } from './seleccion.ts';
 import * as channels from './channels.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
@@ -18,6 +16,8 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
+  type Propuesta,
+  PROPUESTA_LABEL,
   diffLines,
   InputError,
   inTaxonomy,
@@ -42,7 +42,6 @@ import {
   type Planning,
   PLANNING_NUMBERS,
   type Publication,
-  SKILL_CATEGORIES,
   SQUAI,
   weekStart,
 } from './domain.ts';
@@ -50,11 +49,11 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import * as skills from './skill-editor.ts';
 import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
-import { preview, previewAnimation, renderSample, sampleTemplate } from './rendering.ts';
-import { validateResources } from './resources.ts';
+import { preview, previewComponent } from './rendering.ts';
+import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const COOKIE = 'ce_session';
@@ -89,7 +88,7 @@ const TEXT_FIELDS = [
 ] as const;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 
-/** Las correcciones de la preproducción que trae el cuerpo: guion, láminas y texto de cada beat. Null si no tienen forma. */
+/** Las correcciones de la preproducción que trae el cuerpo: guion, tomas, propuesta y láminas. Null si no tienen forma. */
 function preproductionEdit(body: Record<string, unknown>): lifecycle.PreproductionEdit | null {
   const edit: lifecycle.PreproductionEdit = {};
   const text = (value: unknown) => typeof value === 'string';
@@ -103,9 +102,15 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
     if (!valid) return null;
     edit.slides = (slides as Record<string, string>[]).map(({ kicker, title, body: content }) => ({ kicker, title, body: content }));
   }
-  if (body.beats !== undefined) {
-    if (!Array.isArray(body.beats) || !body.beats.every(text)) return null;
-    edit.beats = body.beats as string[];
+  if (body.tomas !== undefined) {
+    if (!text(body.tomas)) return null;
+    edit.tomas = body.tomas as string;
+  }
+  if (body.propuesta !== undefined) {
+    const { propuesta } = body;
+    if (typeof propuesta !== 'object' || propuesta === null || Array.isArray(propuesta)) return null;
+    if (!Object.entries(propuesta).every(([part, value]) => Object.hasOwn(PROPUESTA_LABEL, part) && text(value))) return null;
+    edit.propuesta = propuesta as Partial<Propuesta>;
   }
   return edit;
 }
@@ -140,6 +145,7 @@ function sendFile(c: Request, root: string, relative: string): Response | null {
 export function createApp(ctx: Context): Hono {
   const { config, store, workspace } = ctx;
   const media = mediaFolder(config);
+  const compositions = compositionFolder(config);
   const app = new Hono();
   const secure = config.publicUrl.startsWith('https://');
 
@@ -259,15 +265,6 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
-  // Las preferencias de skills de video del perfil, por formato y por red: valen para sus piezas futuras.
-  app.get('/api/profiles/:id/skills', (c) => c.json(store.getSkillPreferences(profileOf(c).id)));
-  app.put('/api/profiles/:id/skills', async (c) => {
-    const profile = profileOf(c).id;
-    const preferences = parsePreferences(catalogOptions(ctx), await c.req.json().catch(() => null));
-    if (typeof preferences === 'string') return c.json({ error: preferences }, 400);
-    store.setSkillPreferences(profile, preferences);
-    return c.json(store.getSkillPreferences(profile));
-  });
   app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
   app.get('/api/slots/next', (c) => {
@@ -316,17 +313,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ missing: files.missingTemplates() });
   });
 
-  /** Con qué se renderiza la vista previa o la muestra de un template del perfil: sus tokens. */
-  // La vista previa de una plantilla de video usa los valores de las skills que el perfil fija para el reel.
-  const enginesOf = (profile: unknown) => {
-    const id = existing(typeof profile === 'string' ? profile : SQUAI.id).id;
-    const files = workspace.profile(id);
-    return { ...ctx, workspace: files, videoSelection: () => profileSelection(ctx, id, 'reel') };
-  };
-
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
-    const result = preview(enginesOf(body.profile), body.content ?? '', body.service ?? '');
+    const files = workspace.profile(existing(typeof body.profile === 'string' ? body.profile : SQUAI.id).id);
+    const result = preview(files, body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
         { error: 'Al template le faltan las etiquetas meta "size" y "formats".' },
@@ -336,30 +326,12 @@ export function createApp(ctx: Context): Hono {
     return c.json(result);
   });
 
-  let sampling = false;
-
-  app.post('/api/templates/sample', async (c) => {
-    const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
-    const content = body.content ?? '';
-    const service = body.service ?? '';
-    const engines = enginesOf(body.profile);
-    const template = sampleTemplate(content);
-    if (!template) {
-      return c.json({ error: 'Solo los templates de reel generan un video de muestra.' }, 400);
-    }
-    // Con los mismos tokens, otro perfil puede tener otros recursos o no tener acceso a los de esta muestra.
-    const files = media.sample(`${body.profile ?? SQUAI.id}\n${engines.workspace.tokens()}\n${service}\n${content}`);
-    const url = media.url(files.video);
-    if (media.has(files.video)) return c.json({ url });
-    if (sampling) return c.json({ error: 'Ya hay una muestra renderizándose. Espera a que termine.' }, 409);
-    sampling = true;
-    try {
-      await renderSample(engines, template, service, files);
-      media.pruneSamples();
-      return c.json({ url });
-    } finally {
-      sampling = false;
-    }
+  /** La vista previa aislada de un componente de Biblioteca con los tokens y recursos del perfil (squai si no viene). */
+  app.post('/api/componentes/preview', async (c) => {
+    const body = (await c.req.json()) as { content?: unknown; profile?: unknown };
+    if (typeof body.content !== 'string') throw new InputError('Falta el código del componente.');
+    const files = workspace.profile(existing(typeof body.profile === 'string' && body.profile !== 'general' ? body.profile : SQUAI.id).id);
+    return c.json(previewComponent(body.content, files));
   });
 
   /** La red de la ruta, o 404 si no existe. */
@@ -478,6 +450,48 @@ export function createApp(ctx: Context): Hono {
     } satisfies ItemView);
   });
 
+  /**
+   * La entrega de una versión compuesta en carpeta (composicion.ts): los archivos de la carpeta autónoma, la revisión
+   * que escribió el productor, los textos por canal y el MP4 de esa versión. Sin `version`, la actual. 404 si esa
+   * versión no se compuso en carpeta.
+   */
+  app.get('/api/items/:id/composicion', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = c.req.query('version') ? Number(c.req.query('version')) : item.iteration;
+    const delivery = Number.isInteger(iteration) ? compositions.delivery(item.id, iteration) : null;
+    if (!delivery) return c.json({ error: 'Esta versión no tiene una composición en carpeta.' }, 404);
+    const current = iteration === item.iteration ? item.assets.find((asset) => asset.endsWith('.mp4')) : undefined;
+    const video = current ? media.url(current) : delivery.video ? `/api/items/${item.id}/composicion/video?version=${iteration}` : null;
+    return c.json({ ...delivery, video });
+  });
+
+  /** El MP4 guardado de una versión compuesta en carpeta, para compararla con otras. */
+  app.get('/api/items/:id/composicion/video', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = Number(c.req.query('version'));
+    const path = Number.isInteger(iteration) ? compositions.deliveredVideo(item.id, iteration) : null;
+    const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
+    if (!sent) return c.json({ error: 'No existe.' }, 404);
+    sent.headers.set('Content-Type', 'video/mp4');
+    return sent;
+  });
+
+  /** Un archivo de la carpeta entregada, solo dentro de ella. */
+  app.get('/api/items/:id/composicion/archivo', (c) => {
+    const item = store.getItem(c.req.param('id'));
+    if (!item) return c.json({ error: 'No existe.' }, 404);
+    const iteration = c.req.query('version') ? Number(c.req.query('version')) : item.iteration;
+    const path = Number.isInteger(iteration) ? compositions.deliveredFile(item.id, iteration, c.req.query('path') ?? '') : null;
+    const sent = path ? sendFile(c, dirname(path), basename(path)) : null;
+    if (!sent) return c.json({ error: 'No existe.' }, 404);
+    // El HTML lo escribió un agente: se ve como documento aislado, sin scripts ni acceso a la sesión de la app.
+    sent.headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
+    sent.headers.set('X-Content-Type-Options', 'nosniff');
+    return sent;
+  });
+
   /** La pieza con sus publicaciones y los canales que puede activar. */
   function withChannels(item: Item): ItemView {
     return {
@@ -556,35 +570,6 @@ export function createApp(ctx: Context): Hono {
     );
   });
 
-  app.post('/api/items/:id/music', async (c) => {
-    const body = c.req.raw.body as import('node:stream/web').ReadableStream | null;
-    return c.json(withChannels(await lifecycle.uploadMusic(ctx, c.req.param('id'), c.req.query('name') ?? '', body)), 201);
-  });
-  app.put('/api/items/:id/music', async (c) => {
-    const { music_id } = (await c.req.json()) as { music_id?: unknown };
-    if (typeof music_id !== 'string') return c.json({ error: 'Falta el tema elegido.' }, 400);
-    return c.json(withChannels(lifecycle.chooseMusic(ctx, c.req.param('id'), music_id)));
-  });
-
-  // Una excepción de skills solo para esta pieza; `mode` null la devuelve a lo que hereda.
-  app.put('/api/items/:id/skills', async (c) => {
-    const { category, mode } = ((await c.req.json().catch(() => null)) ?? {}) as { category?: unknown; mode?: unknown };
-    return c.json(withChannels(lifecycle.chooseSkill(ctx, c.req.param('id'), category, mode ?? null)));
-  });
-
-  app.get('/api/items/:id/animation', (c) => {
-    const animation = store.getItem(c.req.param('id'))?.spec?.animation;
-    if (!animation || 'problem' in animation) return c.json({ error: 'No hay animación válida.' }, 404);
-    return c.json(previewAnimation(animation));
-  });
-  app.put('/api/items/:id/animation', async (c) => {
-    const { hash, accept } = ((await c.req.json()) ?? {}) as { hash?: unknown; accept?: unknown };
-    return c.json(withChannels(lifecycle.reviewAnimation(ctx, c.req.param('id'), hash, accept)));
-  });
-
-  app.post('/api/items/:id/sketch', async (c) =>
-    c.json(lifecycle.view(ctx, lifecycle.reviewSketch(ctx, c.req.param('id'), await c.req.json()))),
-  );
   app.post('/api/items/:id/approve', (c) => c.json(lifecycle.view(ctx, lifecycle.approve(ctx, c.req.param('id')))));
   app.post('/api/items/:id/approve-as-is', async (c) => c.json(lifecycle.view(ctx, await lifecycle.approveAsIs(ctx, c.req.param('id')))));
 
@@ -649,6 +634,12 @@ export function createApp(ctx: Context): Hono {
   });
 
   app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.get('/api/sonidos/buscar', (c) => c.json(sounds.search(ctx, { q: c.req.query('q'), kind: c.req.query('tipo') })));
+  app.get('/api/sonidos/musica/:id/procedencia', (c) => c.json(sounds.provenance(ctx, c.req.param('id'))));
+  app.post('/api/sonidos/importar', async (c) => {
+    const { url, ...rest } = (await c.req.json()) as Record<string, unknown>;
+    return c.json(await sounds.importFromSource(ctx, url, rest as never), 201);
+  });
   app.put('/api/sonidos/animos', async (c) => c.json(sounds.saveMoods(ctx, ((await c.req.json()) as { moods?: unknown }).moods)));
   app.get('/api/sonidos/efectos/:name', (c) => {
     const name = c.req.param('name');
@@ -656,52 +647,12 @@ export function createApp(ctx: Context): Hono {
     return response ?? c.notFound();
   });
   app.post('/api/sonidos/musica', async (c) =>
-    c.json(await sounds.addMusic(ctx, c.req.query('name') ?? '', c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
+    c.json(await sounds.importSound(ctx, { ...c.req.query(), name: c.req.query('name') ?? '' }, c.req.raw.body as import('node:stream/web').ReadableStream | null), 201),
   );
   app.patch('/api/sonidos/musica/:id', async (c) => c.json(sounds.tagMusic(ctx, c.req.param('id'), await c.req.json())));
   app.delete('/api/sonidos/musica/:id', (c) => {
     sounds.removeMusic(ctx, c.req.param('id'));
     return c.json({ ok: true });
-  });
-
-  // El catálogo de skills: entradas, lo que el motor ejecuta de cada una y su ejemplo local. Sin llamar a Claude.
-  app.get('/api/catalogo', (c) =>
-    c.json({
-      categories: Object.entries(SKILL_CATEGORIES).map(([id, label]) => ({ id, label })),
-      capabilities: ctx.capabilities.map(({ id, description, formats }) => ({ id, description, formats })),
-      options: catalog(ctx.catalog, ctx.capabilities),
-    }),
-  );
-  app.get('/api/catalogo/:id/ejemplo', (c) => {
-    const example = catalogExample(ctx.catalog, c.req.param('id'));
-    if (!example) return c.notFound();
-    return c.body(new Uint8Array(example.content), 200, {
-      'Content-Type': TYPES[extname(example.name).toLowerCase()],
-      'X-Content-Type-Options': 'nosniff',
-    });
-  });
-
-  // La sección Skills: borrador, activación, referencias y su propio chat Claude (ADR 0004).
-  const skill = (c: { req: { param: (name: 'skill') => string } }) => c.req.param('skill');
-  app.get('/api/skills/:skill', (c) => c.json(skills.state(ctx, skill(c))));
-  app.post('/api/skills/:skill/borrador', (c) => c.json(skills.startDraft(ctx, skill(c)), 201));
-  app.put('/api/skills/:skill/borrador', async (c) => c.json(skills.edit(ctx, skill(c), await c.req.json())));
-  app.delete('/api/skills/:skill/borrador', (c) => c.json(skills.discardDraft(ctx, skill(c))));
-  app.post('/api/skills/:skill/restaurar', async (c) => c.json(skills.restore(ctx, skill(c), await c.req.json())));
-  app.post('/api/skills/:skill/activar', async (c) => c.json(skills.activate(ctx, skill(c), await c.req.json())));
-  app.post('/api/skills/:skill/referencias', bodyLimit({
-    maxSize: 200 * 1024 * 1024,
-    onError: (c) => c.json({ error: 'La referencia supera los 200 MB.' }, 413),
-  }), async (c) => c.json({ name: skills.addReference(ctx, skill(c), c.req.query('name') ?? '', new Uint8Array(await c.req.arrayBuffer())) }, 201));
-  app.get('/api/skills/:skill/chats', (c) => c.json(skills.chats(ctx, skill(c))));
-  app.post('/api/skills/:skill/chats', (c) => c.json(skills.startChat(ctx, skill(c)), 201));
-  app.get('/api/skills/:skill/chats/:chat', (c) => c.json(skills.conversation(ctx, skill(c), c.req.param('chat'))));
-  app.post('/api/skills/:skill/chats/:chat/turns', async (c) => c.json(skills.ask(ctx, skill(c), c.req.param('chat'), await c.req.json()), 202));
-  app.post('/api/skills/:skill/turns/:turn/cancel', (c) => c.json(skills.cancel(ctx, skill(c), c.req.param('turn'))));
-  app.post('/api/skills/:skill/turns/:turn/discard', (c) => c.json(skills.discard(ctx, skill(c), c.req.param('turn'))));
-  app.post('/api/skills/:skill/turns/:turn/apply', async (c) => {
-    const body = await c.req.json();
-    return c.json(skills.apply(ctx, skill(c), c.req.param('turn'), body.revision));
   });
 
   app.get('/api/profiles', (c) => c.json(store.listProfiles()));
@@ -713,48 +664,75 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
 
-  const library = '/api/profiles/:id/resources';
-  app.get(library, c => {
-    const profile = workspace.profile(profileOf(c).id);
-    return c.json({ resources: profile.resources.list(), common: profile.commonResources() });
-  });
-  app.get(`${library}/:key`, c => {
-    const { resource, bytes } = workspace.profile(profileOf(c).id).resources.read(c.req.param('key'));
-    return c.body(bytes, 200, {
-      'Content-Type': resource.mime,
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'Cache-Control': 'private, immutable, max-age=31536000',
+  /**
+   * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una
+   * sustituye y retira solo lo suyo; la del perfil también lista y lee lo general, marcado con su ámbito.
+   */
+  type Scoped = { resources: ResourceLibrary; common: () => string[]; asset: (path: string) => Buffer | null; references: (id: string) => string[] };
+  function resourceRoutes(library: string, scoped: (c: Request) => Scoped) {
+    app.get(library, c => {
+      const { resources, common } = scoped(c);
+      return c.json({ resources: resources.list().map(row => ({ scope: 'general', ...row })), common: common() });
     });
-  });
-  app.post(library, bodyLimit({
-    maxSize: 50 * 1024 * 1024,
-    onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
-  }), async c => {
-    const profile = workspace.profile(profileOf(c).id);
-    const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
-    const common = form.get('common');
-    if (typeof common === 'string' && common) {
-      if (!profile.commonResources().includes(common)) throw new InputError('Recurso común desconocido.');
-      const bytes = profile.videoAsset(common);
-      if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
-      form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
-      form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
-    }
-    const uploads = await validateResources(form, config.chromiumPath);
-    return c.json(profile.resources.save(uploads, c.req.query('replace')), 201);
-  });
-  function references(c: Request) {
-    const profile = profileOf(c).id;
-    const id = c.req.param('resource')!;
-    const items = store.listItems().filter(item => item.profile_id === profile && JSON.stringify(item.spec).includes(id));
-    return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)];
+    app.get(`${library}/:key`, c => {
+      const { resource, bytes } = scoped(c).resources.read(c.req.param('key'));
+      return c.body(bytes, 200, {
+        'Content-Type': resource.mime,
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': 'private, immutable, max-age=31536000',
+      });
+    });
+    app.post(library, bodyLimit({
+      maxSize: 50 * 1024 * 1024,
+      onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
+    }), async c => {
+      const { resources, common: commons, asset } = scoped(c);
+      const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
+      const common = form.get('common');
+      if (typeof common === 'string' && common) {
+        if (!commons().includes(common)) throw new InputError('Recurso común desconocido.');
+        const bytes = asset(common);
+        if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
+        form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
+        form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
+      }
+      const uploads = await validateResources(form, config.chromiumPath);
+      return c.json(resources.save(uploads, c.req.query('replace')), 201);
+    });
+    app.get(`${library}/:resource/references`, c => c.json(scoped(c).references(c.req.param('resource'))));
+    app.delete(`${library}/:resource`, c => {
+      const { resources, references } = scoped(c);
+      const id = c.req.param('resource');
+      if (references(id).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
+      resources.retire(id);
+      return c.json({ ok: true });
+    });
   }
-  app.get(`${library}/:resource/references`, c => c.json(references(c)));
-  app.delete(`${library}/:resource`, c => {
-    if (references(c).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
-    workspace.profile(profileOf(c).id).resources.retire(c.req.param('resource'));
-    return c.json({ ok: true });
+  /** Dónde se usa un recurso: templates de los perfiles indicados y sus piezas. */
+  function resourceUses(id: string, profiles: string[]): string[] {
+    const many = profiles.length > 1;
+    return profiles.flatMap(profile => {
+      const label = many ? `${store.getProfile(profile)?.name ?? profile} · ` : '';
+      const items = store.listItems().filter(item => item.profile_id === profile && citesResource(JSON.stringify(item.spec), id));
+      return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)].map(use => label + use);
+    });
+  }
+  resourceRoutes('/api/resources', () => ({
+    resources: workspace.generalResources,
+    common: () => [],
+    asset: () => null,
+    references: id => resourceUses(id, store.listProfiles().map(profile => profile.id)),
+  }));
+  resourceRoutes('/api/profiles/:id/resources', c => {
+    const id = profileOf(c).id;
+    const profile = workspace.profile(id);
+    return {
+      resources: profile.resources,
+      common: () => profile.commonResources(),
+      asset: path => profile.videoAsset(path),
+      references: resource => resourceUses(resource, [id]),
+    };
   });
 
   /**
@@ -764,10 +742,19 @@ export function createApp(ctx: Context): Hono {
   const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
     const kind = c.req.param('kind') ?? '';
     if (!isKind(kind)) return null;
-    const profile = existing(c.req.query('profile') ?? SQUAI.id);
+    // `general` es la Biblioteca General; un perfil indicado crea sus skills nuevas en el perfil.
+    const asked = c.req.query('profile');
+    if (asked === 'general') return { kind, files: workspace.files(null) };
+    const profile = existing(asked ?? SQUAI.id);
     if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
-    return { kind, files: workspace.files(profile.id) };
+    return { kind, files: workspace.files(profile.id, asked !== undefined) };
   };
+  /** El ámbito de cada archivo de un tipo, para distinguir lo general de lo del perfil. */
+  app.get('/api/file-scopes/:kind', (c) => {
+    const scope = filesOf(c);
+    if (!scope) return c.json(NO_KIND, 404);
+    return c.json(Object.fromEntries(scope.files.list(scope.kind).map(name => [name, scope.files.scope(scope.kind, name)])));
+  });
   const NO_KIND = { error: 'Tipo inválido.' };
 
   app.get('/api/workspace-updates', (c) => c.json(store.listWorkspaceUpdates()));
@@ -787,7 +774,9 @@ export function createApp(ctx: Context): Hono {
     if (!scope) return c.json(NO_KIND, 404);
     const content = scope.files.read(scope.kind, c.req.param('name'));
     if (content === null) return c.json({ error: 'No existe.' }, 404);
-    return c.json({ name: c.req.param('name'), content });
+    // Una skill oficial muestra su origen y versión, y se lee sin poder editarla.
+    const official = scope.files.official(scope.kind, c.req.param('name'));
+    return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
   /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */

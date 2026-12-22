@@ -2,35 +2,41 @@
 // `claude` falso del arnés de verificación: responde con la respuesta guardada del agente
 // (respuestas/<agente>.json) en el mismo stream-json que el CLI real. Sin respuesta guardada, el
 // resultado es un error que nombra al agente. Solo se usa con `launch --agentes-falsos`.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const agent = args[args.indexOf('--agent') + 1] ?? '';
 const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}');
 const asked = schema.properties ?? {};
-// Un guion por beats (motion, reel o story de video antes de grabar) y la marca del perfil tienen su propia respuesta guardada.
-const file = new URL(`./respuestas/${agent}${asked.guion ? '-guion' : asked.brand ? '-marca' : ''}.json`, import.meta.url);
-/** La elección de skills de la preproducción: la primera opción de cada función, con un motivo. */
-const skillsChoice = (properties) => ({
-  skills: Object.fromEntries(Object.entries(properties).map(([category, field]) => [
-    category,
-    { option: field.properties.option.enum[0], reason: `claude falso: ${field.properties.option.enum[0]} sirve a la idea.` },
-  ])),
-});
+// Un encargo largo llega por stdin en vez de ir tras -p, como lo manda el servidor en Windows.
+const after = args[args.indexOf('-p') + 1] ?? '';
+const prompt = after && !after.startsWith('--') ? after : readFileSync(0, 'utf8');
+// La preproducción de un video, su composición y la marca del perfil tienen su propia respuesta guardada.
+const file = new URL(`./respuestas/${agent}${asked.propuesta ? '-propuesta' : asked.revision && !asked.aprobado ? '-composicion' : asked.brand ? '-marca' : ''}.json`, import.meta.url);
+/** El audio de un video: la primera música de Sonidos que lista el encargo, y el MP4 que se escucha, aprobado. */
+const audio = asked.imports
+  ? { local: [/^- (\S+) · música · /m.exec(prompt)?.[1]].filter(Boolean), imports: [], notas: 'claude falso: la primera de Sonidos.' }
+  : asked.aprobado ? { aprobado: true, revision: 'claude falso: audio aprobado.' } : null;
 const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 // Un pedido al diseñador que dice «(lento)» tarda unos segundos: da tiempo a editar mientras responde.
-if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(args[args.indexOf('-p') + 1] ?? '')) await new Promise((done) => setTimeout(done, 6000));
+if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(prompt)) await new Promise((done) => setTimeout(done, 6000));
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
-if (asked.skills) {
+if (audio) {
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
-    result: 'Skills elegidas.', structured_output: skillsChoice(asked.skills.properties ?? {}) });
+    result: 'Audio.', structured_output: audio });
 } else if (!existsSync(file)) {
   line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: `claude falso: no hay respuesta guardada para el agente ${agent}` });
 } else {
   const answer = JSON.parse(readFileSync(file, 'utf8'));
+  // Componer escribe la carpeta de la pieza, la que nombra el encargo: una escena mínima que el render real acepta.
+  const folder = asked.revision && /HyperFrames en la carpeta `([^`]+)`/.exec(prompt)?.[1];
+  if (folder) writeFileSync(join(folder, 'index.html'), readFileSync(new URL('./respuestas/composicion.html', import.meta.url), 'utf8'));
+  // Una pieza que nace de su grabación va en el primer horario libre que lista el encargo.
+  if (asked.scheduled_at) answer.scheduled_at = /: (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(prompt)?.[1] ?? '';
   // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
   if (typeof answer.cta_word === 'string' && answer.cta_word) {
     answer.cta_word += Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');

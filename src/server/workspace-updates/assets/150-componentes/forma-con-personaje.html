@@ -1,0 +1,26 @@
+<!--
+Forma con personaje: una forma plana del color del servicio con un personaje de Open Peeps aprobado encima, de unos 470px de alto.
+Montaje: <div id="forma-con-personaje" data-composition-id="forma-con-personaje" data-composition-src="componentes/forma-con-personaje.html" data-start="1" data-duration="4" data-track-index="2" data-width="1080" data-height="1920" data-variable-values='{"color":"#8A8EF9"}'></div>
+Cambia el src de la imagen por otro personaje de recursos/peeps/ y, si quieres otra silueta, la forma por una de Biblioteca → Formas.
+-->
+<template>
+  <style>
+    #forma-con-personaje { position: absolute; inset: 0; }
+    #forma-con-personaje .forma {
+      position: absolute; left: 50%; top: 1010px; width: 560px; height: 560px; margin-left: -280px;
+      border-radius: 46% 54% 50% 50% / 55% 45% 55% 45%; background: var(--color, #8A8EF9);
+    }
+    #forma-con-personaje .personaje { position: absolute; left: 50%; top: 900px; height: 470px; transform: translateX(-50%); }
+  </style>
+  <div id="forma-con-personaje" data-composition-id="forma-con-personaje" data-width="1080" data-height="1920"
+    data-composition-variables='[{"id":"color","type":"color","label":"Color del servicio","default":"#8A8EF9"}]'>
+    <div class="forma"></div>
+    <img class="personaje" src="recursos/peeps/peep-standing-2.svg" alt="">
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo('#forma-con-personaje .forma', { scale: 0, rotation: -20 }, { scale: 1, rotation: 0, duration: 0.55, ease: 'back.out(1.6)' }, 0.1);
+    tl.fromTo('#forma-con-personaje .personaje', { y: 80, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: 'back.out(2)' }, 0.35);
+    window.__timelines["forma-con-personaje"] = tl;
+  </script>
+</template>

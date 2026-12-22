@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import * as automations from '../src/server/automations.ts';
 import type { Context } from '../src/server/context.ts';
 import { carriesMusic, type Item, type ItemView, type Job, type Usage, type Word } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
-import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, approveWithMusic, copies, login, reelProposal, setup, transcript } from './support.ts';
+import { activate, copies, login, reelProposal, setup } from './support.ts';
 
 const usage = (cost_usd: number): Usage => ({
   cost_usd,
@@ -37,20 +34,6 @@ const pieza = (scheduled_at: string) => ({
   cta_word: '',
   copies: copies('Copy que propone el planner desde el video.'),
 });
-
-/** El plan de edición del productor sobre el video grabado. */
-const edit = {
-  copies: copies('Copy que el productor escribe de nuevo.'),
-  cta_word: '',
-  template: 'componentes.html',
-  script: 'Guion del video.',
-  trim: { start: 0.5, end: 15 },
-  fixes: [],
-  graphics: [{ kind: 'tag', text: 'IA', x: 540, y: 500, from: 8, to: 9 }],
-  learning: '',
-};
-
-const editing = (input: ExecutorInput) => 'graphics' in ((input.schema as { properties?: object }).properties ?? {});
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);
 
 // Domingo 15 de noviembre de 2026, 18:30 en Bogotá. Los horarios del perfil: lunes y miércoles a las 09:00.
@@ -60,18 +43,15 @@ const WEDNESDAY = '2026-11-18T14:00:00.000Z';
 
 async function world(answers: (input: ExecutorInput, call: number) => unknown, transcribe?: () => Promise<Word[]>) {
   const prompts: string[] = [];
+  const composed: string[] = [];
   const result = setup(async (input) => {
-    const skills = (input.schema as { properties?: { skills?: { properties: Record<string, { properties: { option: { enum: string[] } } }> } } }).properties?.skills;
-    // Quien preproduce elige la primera opción de cada función, con su motivo.
-    if (skills) return { skills: Object.fromEntries(Object.entries(skills.properties).map(([category, schema]) => [category, { option: schema.properties.option.enum[0], reason: 'La idea lo pide.' }])) };
     if (input.agent === 'planner') {
       prompts.push(input.prompt);
       input.onUsage?.(usage(0.25));
       return answers(input, prompts.length);
     }
-    // Una pieza sin gráficos recibe un plan sin ellos.
-    const graphics = (input.schema as { properties?: { graphics?: { maxItems?: number } } }).properties?.graphics;
-    return editing(input) ? structuredClone(graphics?.maxItems === 0 ? { ...edit, graphics: [] } : edit) : structuredClone(reelProposal);
+    if (input.writable) composed.push(input.prompt);
+    return structuredClone(reelProposal);
   }, {}, transcribe ? { transcribe } : {});
   result.clock.set(NOW);
   activate(result.ctx);
@@ -86,13 +66,11 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown, t
   result.ctx.store.createItem({ title: 'Ya programada', format: 'post', scheduled_at: MONDAY });
   const upload = (name = 'clip.mov', profile = 'squai') =>
     request(`/api/items/from-video?name=${name}&profile=${profile}`, { method: 'POST', body: new Blob(['video']).stream(), duplex: 'half' } as RequestInit);
-  return { ...result, prompts, request, upload };
+  return { ...result, prompts, composed, request, upload };
 }
 
 test('una pieza nace de un video sin título: el planner por pieza la completa, la ubica en un hueco libre y al aprobar se produce sin esperar material', async () => {
-  const { ctx, compositions, prompts, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
-  // Este test mira el render final: el boceto se aprueba solo.
-  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
+  const { ctx, folderRenders, prompts, composed, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
 
   const created = await upload();
   assert.equal(created.status, 201);
@@ -132,14 +110,14 @@ test('una pieza nace de un video sin título: el planner por pieza la completa, 
   assert.equal(moved.status, 200);
   assert.equal(ctx.store.getItem(nueva.id)?.scheduled_at, '2026-11-19T15:00:00.000Z');
 
-  const aprobada = await approveWithMusic(ctx, nueva.id);
+  const aprobada = lifecycle.approve(ctx, nueva.id);
   assert.equal(aprobada.status, 'produciendo', 'el video ya está: no espera material');
   await ctx.queue.work();
   const producida = ctx.store.getItem(nueva.id) as Item;
   assert.equal(producida.status, 'revision');
   assert.equal(producida.iteration, 1);
-  assert.equal(compositions.length, 1);
-  assert.equal(ctx.store.listPublications(nueva.id)[0].copy, 'Copy que propone el planner desde el video.');
+  assert.equal(folderRenders.length, 1);
+  assert.ok(composed[0].includes('Copy que propone el planner desde el video.'), 'quien compone recibe el copy aprobado');
   assert.ok(!events(ctx, nueva.id).some((event) => event.includes('esperando-material')));
 });
 
@@ -211,29 +189,3 @@ test('desde un video el planner elige entre reel y story de video; la story qued
   assert.ok(carriesMusic(completa), 'la story de video lleva música como el reel');
 });
 
-test('con una sola transcripción la persona cambia el estilo de subtítulos que eligió Claude y la producción no vuelve a transcribir', async () => {
-  let transcriptions = 0;
-  const { ctx, compositions, upload } = await world(() => pieza(WEDNESDAY), async () => (transcriptions += 1, transcript));
-  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 140));
-  automations.edit(ctx, 'aprobar-boceto', { enabled: true });
-  const { id } = (await (await upload()).json()) as ItemView;
-  await ctx.queue.work();
-  assert.equal(transcriptions, 1, 'el planner por pieza transcribe el video al llegar');
-  const subtitles = () => (lifecycle.view(ctx, ctx.store.getItem(id) as Item).skills ?? []).find((choice) => choice.category === 'subtitulos');
-  assert.equal(subtitles()?.option, 'subtitulos-editorial');
-  assert.match(subtitles()?.reason ?? '', /Claude la eligió según la idea/);
-
-  lifecycle.chooseSkill(ctx, id, 'subtitulos', 'fijo:subtitulos-karaoke');
-  assert.equal(subtitles()?.option, 'subtitulos-karaoke');
-  lifecycle.approve(ctx, id);
-  while (await ctx.queue.work());
-  const produced = ctx.store.getItem(id) as Item;
-  assert.equal(produced.status, 'revision', produced.error ?? '');
-  assert.equal(transcriptions, 1, 'producir con otro estilo usa la misma transcripción');
-  const [job] = compositions;
-  assert.equal(job.data.edit?.style, 'karaoke');
-  // Las palabras son las de la transcripción dentro del corte del plan (0,5 a 15 s): «sola» (15–15,8) queda fuera.
-  assert.deepEqual(job.data.edit?.words.map((word) => word.text), transcript.slice(0, -1).map((word) => word.text));
-  assert.equal(job.data.edit?.words[0].start, 0.5);
-  assert.deepEqual(job.data.plan?.captions, { top: 1420, bottom: 1500 });
-});

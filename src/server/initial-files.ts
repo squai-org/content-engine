@@ -1,21 +1,13 @@
 // Solo se crea lo que falta. La composición de video vive en el motor y no requiere archivos en Templates.
 
-import { readFileSync } from 'node:fs';
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
 import { addValues } from './valores.ts';
-import { GUION_VALUES } from './workspace-updates/115-valores-del-guion.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
-import { DURATION_VALUES } from './workspace-updates/120-duracion-por-formato.ts';
-import { GRAPHICS_VALUES, initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
-import { MOTION_VALUES, PERSONAJES } from './workspace-updates/136-motion-componentes.ts';
+import { initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
+import { PERSONAJES } from './workspace-updates/136-motion-componentes.ts';
 import { motionControls } from './workspace-updates/139-paquete-squai.ts';
-import { MIX_VALUES } from './workspace-updates/133-diseno-sonoro.ts';
-import { withMusic } from './workspace-updates/123-musica-de-la-pieza.ts';
-import { PLACEMENT_VALUES } from './workspace-updates/132-ubicacion.ts';
-import { SUBTITLE_VALUES } from './workspace-updates/131-subtitulos-karaoke.ts';
 import { STORY_TEXT_VALUES } from './workspace-updates/137-valores-story-y-planner.ts';
-
-const initial = (name: string) => readFileSync(new URL(`./initial/${name}`, import.meta.url), 'utf8');
+import { currentVideoSystem, designWithOptions, factoryVideoSystem } from './workspace-updates/documentos-de-video.ts';
 
 const agent = (
   name: string,
@@ -52,8 +44,10 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
-    [`${dir}/sistema-de-video.md`]: addValues(addValues(withMusic(addValues(addValues(base('Sistema de video', 'Reglas de formato, texto y movimiento de los reels.'), GUION_VALUES), DURATION_VALUES)), GRAPHICS_VALUES), SUBTITLE_VALUES + '\n' + PLACEMENT_VALUES + '\n' + MIX_VALUES + '\n' + MOTION_VALUES),
+    [`${dir}/sistema-de-video.md`]: currentVideoSystem(factoryVideoSystem()),
     [`${dir}/personajes.md`]: PERSONAJES,
+    // La marca de video del perfil: Squai traslada la suya; los demás nacen sin reglas ajenas.
+    [`${dir}/DESIGN.md`]: designWithOptions(id),
   };
 }
 
@@ -74,27 +68,13 @@ export const INITIAL_FILES: Record<string, string> = {
     'productor',
     'Convierte una idea de la parrilla en una propuesta con copy y pieza visual.',
     30,
-    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. Para un reel animado entregas el guion en beats. Si la pieza trae un video grabado, entregas el plan de edición sobre su transcripción.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
+    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. En un video escribes su preproducción o compones su carpeta de HyperFrames, según lo que pida el mensaje.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
   ),
   '.claude/agents/revisor.md': agent(
     'revisor',
     'Aplica las anotaciones del revisor humano a una propuesta existente.',
     20,
     'Eres el editor de la marca.\n\nRecibes una propuesta y las anotaciones de una persona. Cambias solo lo que piden las anotaciones y conservas el resto igual.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Si una anotación contradice las bases, gana la anotación.',
-  ),
-  '.claude/agents/animador.md': agent(
-    'animador',
-    'Compone el motion a partir del guion con la biblioteca de componentes.',
-    30,
-    'Escribe el plan de gráficos del motion en segundos del guion con la biblioteca del perfil. Sigue la skill animador-reel. Incluye el cierre. Devuelve solo la respuesta pedida, sin escribir archivos.',
-    { tools: 'Read, Glob, Grep, Skill', model: 'claude-opus-5-5' },
-  ),
-  '.claude/agents/editor-skills.md': agent(
-    'editor-skills',
-    'Edita o crea una skill del catálogo de video desde el chat de la sección Skills.',
-    10,
-    'Eres el editor de las skills de video del catálogo.\n\nRecibes el borrador de una skill (su SKILL.md), lo que el motor puede ejecutar, la conversación y, a veces, frames de un video de referencia. Respondes con un mensaje breve y, si corresponde, el SKILL.md completo propuesto; quien edita decide si lo aplica.\n\nDe un video de referencia describes ritmo, composición y estilo como instrucciones creativas. Solo pides capacidades que el motor tiene; si la referencia necesita otra, lo dices en el mensaje. No escribes archivos.',
-    { tools: 'Read, Glob, Grep' },
   ),
   'contexto/manifiesto.md': `# Manifiesto de contexto
 
@@ -124,7 +104,6 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 `,
   [`${squai}/estrategia.md`]: base('Estrategia de contenido', 'Objetivo, ruta, ritmo semanal, pilares, llamadas a la acción y reglas.'),
   ...profileFiles(SQUAI.id),
-  '.claude/skills/animador-reel/SKILL.md': initial('animador-reel.md'),
   'redes/instagram.md': `# Instagram
 
 Reglas de la red, iguales para todos los perfiles que publican en ella.

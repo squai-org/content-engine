@@ -43,6 +43,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
 
   // Sin estrategia (es opcional) ni servicios (es persona); sin contenido de relleno.
   assert.deepEqual(filesIn(join(ctx.workspace.root, 'bases/perfiles/jose-rico')).sort(), [
+    'DESIGN.md',
     'ficha.md',
     'icp.md',
     'personajes.md',
@@ -129,12 +130,4 @@ test('un perfil creado por el asistente nace con la taxonomía vacía y la plani
   const empty = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
   assert.deepEqual((await call<Taxonomy>('/profiles/acme/taxonomy')).data, empty);
   assert.deepEqual((await call<Planning>('/profiles/acme/planning')).data, INITIAL_PLANNING);
-});
-
-test('un perfil nuevo compone video sin la marca de Squai; squai conserva la suya', async () => {
-  const { call, ctx } = await client();
-  assert.equal((await call('/profiles', 'POST', { name: 'Ana', type: 'persona' })).status, 201);
-  assert.doesNotMatch(ctx.workspace.profile('ana').videoRenderer().html, /squai\.io|@heysquai|aria-label="Squai"/);
-  assert.deepEqual(ctx.workspace.profile('ana').templatesFor({ format: 'motion' }), []);
-  assert.match(ctx.workspace.profile('squai').videoRenderer().html, /aria-label="Squai"/);
 });

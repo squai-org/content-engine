@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import type { Context } from './context.ts';
 import { InputError, type ProfileIdentity, type ProfileSkillPreferences } from './domain.ts';
-import { historyPath, VERSIONS_DIR } from './workspace.ts';
+import { filesUnder, historyPath, VERSIONS_DIR } from './workspace.ts';
 
 type UpdateContext = Pick<Context, 'workspace' | 'store' | 'log'>;
 type Content = string | Uint8Array;
@@ -12,8 +12,12 @@ export type WorkspaceUpdate = {
   apply(files: {
     profiles: ProfileIdentity[];
     read(path: string): string | null;
+    /** El archivo tal cual, para copiar uno que puede no ser texto. */
+    bytes(path: string): Buffer | null;
     write(path: string, content: Content): void;
     remove(path: string): void;
+    /** Los archivos dentro de una carpeta del workspace, con su ruta completa; vacío si no existe. */
+    list(dir: string): string[];
     /** Las preferencias de skills de video de un perfil: se respaldan como los archivos y la reversión las devuelve. */
     preferences: {
       read(profile: string): ProfileSkillPreferences;
@@ -113,8 +117,10 @@ export function applyWorkspaceUpdates(ctx: UpdateContext, updates: readonly Work
       update.apply({
         profiles: store.listProfiles(),
         read: path => snapshot(targetPath(workspace.root, path))?.toString('utf8') ?? null,
+        bytes: path => snapshot(targetPath(workspace.root, path)),
         write: change,
         remove: path => change(path, null),
+        list: dir => (targetPath(workspace.root, dir), filesUnder(workspace.root, dir)),
         preferences: {
           read: profile => store.getSkillPreferences(profile),
           write(profile, preferences) {

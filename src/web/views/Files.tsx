@@ -7,7 +7,20 @@ import { History } from './History.tsx';
  * `initial` es el archivo que se abre al entrar, si existe; sin él, el primero. `profile`: de quién son; sin él, de
  * squai. `picker`: el selector de perfil, en la barra.
  */
-type Props = { kind: string; title: string; extension: string; initial?: string; profile?: string; picker?: React.ReactNode };
+type Props = {
+  kind: string;
+  title: string;
+  extension: string;
+  initial?: string;
+  profile?: string;
+  picker?: React.ReactNode;
+  /**
+   * En la Biblioteca: dónde se crea un archivo nuevo («General» o el perfil). Marca cada archivo con su ámbito y, desde
+   * un perfil, deja los generales en solo lectura.
+   */
+  owner?: string;
+};
+const SCOPE_LABEL: Record<string, string> = { general: 'General', perfil: 'Perfil' };
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
@@ -71,21 +84,26 @@ const META_LABEL: Record<string, string> = {
 };
 
 export function FileList({ entries, current, onOpen }: {
-  entries: { id: string; name: string }[];
+  /** `scope`, si se indica, dice de quién es: General o el perfil. */
+  entries: { id: string; name: string; scope?: string }[];
   current: string | null;
   onOpen: (id: string) => void;
 }) {
   return (
     <div className="file-list">
-      {entries.map(({ id, name }) => (
+      {entries.map(({ id, name, scope }) => (
         <button key={id} type="button" className={`file-item${id === current ? ' active' : ''}`} onClick={() => onOpen(id)}>
           <Icon name="doc" size={15} />
           <span>{name}</span>
+          {scope && <small className="scope-tag">{scope}</small>}
         </button>
       ))}
     </div>
   );
 }
+
+/** La procedencia de una skill oficial instalada por una actualización del workspace. */
+type OfficialSkill = { origin: string; version: string; revision: string; license: string };
 
 export function useFiles(kind: string, profile?: string) {
   const at = useCallback((name = '') => inProfile(`/files/${kind}${name && `/${name}`}`, profile), [kind, profile]);
@@ -94,11 +112,13 @@ export function useFiles(kind: string, profile?: string) {
   const [content, setContent] = useState('');
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
+  const [official, setOfficial] = useState<OfficialSkill | null>(null);
 
   const open = useCallback(
     async (name: string) => {
-      const file = await api<{ content: string }>(at(name));
+      const file = await api<{ content: string; official?: OfficialSkill }>(at(name));
       setCurrent(name);
+      setOfficial(file.official ?? null);
       setContent(file.content);
       setSaved(file.content);
     },
@@ -122,6 +142,7 @@ export function useFiles(kind: string, profile?: string) {
 
   const close = () => {
     setCurrent(null);
+    setOfficial(null);
     setContent('');
     setSaved('');
   };
@@ -131,6 +152,7 @@ export function useFiles(kind: string, profile?: string) {
     current,
     content,
     setContent,
+    official,
     error,
     dirty: content !== saved,
     loadList,
@@ -142,16 +164,21 @@ export function useFiles(kind: string, profile?: string) {
         await api(at(current ?? ''), 'PUT', { content });
         setSaved(content);
       }),
-    create: (extension: string, initial = '') =>
-      guard(async () => {
-        const typed = window.prompt('Nombre en minúsculas, con guiones');
+    /** Devuelve el nombre creado; null si se canceló o falló. */
+    create: async (extension: string, initial = '', owner?: string): Promise<string | null> => {
+      let created: string | null = null;
+      await guard(async () => {
+        const typed = window.prompt(`${owner ? `Se guardará en ${owner}. ` : ''}Nombre en minúsculas, con guiones`);
         if (!typed) return;
         const base = typed.trim().toLowerCase();
         const name = extension && !base.includes('.') ? `${base}${extension}` : base;
         await api(at(name), 'PUT', { content: initial });
         await loadList();
         await open(name);
-      }),
+        created = name;
+      });
+      return created;
+    },
     remove: () =>
       guard(async () => {
         if (!current || !window.confirm(`¿Eliminar ${current}?`)) return;
@@ -211,8 +238,13 @@ function WorkspaceUpdates({ dirty, onReverted }: { dirty: boolean; onReverted: (
   );
 }
 
-export function Files({ kind, title, extension, initial, profile, picker }: Props) {
+export function Files({ kind, title, extension, initial, profile, picker, owner }: Props) {
   const files = useFiles(kind, profile);
+  const [scopes, setScopes] = useState<Record<string, string>>({});
+  // Desde un perfil, lo general se lee pero se gestiona desde General.
+  const general = !!owner && profile !== 'general' && !!files.current && scopes[files.current] === 'general';
+  // Las skills oficiales de HyperFrames se leen en cualquier ámbito: llegan con las actualizaciones del workspace.
+  const locked = general || !!files.official;
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
@@ -224,6 +256,7 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
     setMode('vista');
     setEditing(null);
     const list = await loadList();
+    if (owner) setScopes(await api<Record<string, string>>(inProfile(`/file-scopes/${kind}`, profile)).catch(() => ({})));
     const first = preferred && list.includes(preferred) ? preferred : list[0];
     if (first) await open(first);
   }
@@ -298,7 +331,7 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
             </button>
           </div>
         )}
-        {files.current && (
+        {files.current && !locked && (
           <Segmented
             value={mode}
             options={[
@@ -317,17 +350,17 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
             Historial
           </button>
         )}
-        {files.current && (
+        {files.current && !locked && (
           <button type="button" className="destructive" onClick={files.remove}>
             <Icon name="trash" size={14} />
             Eliminar
           </button>
         )}
-        <button type="button" onClick={() => files.create(extension)}>
+        <button type="button" onClick={async () => { const created = await files.create(extension, '', owner); if (owner && created) await loadFiles(created); }}>
           <Icon name="plus" size={14} />
           Nuevo
         </button>
-        {files.current && (
+        {files.current && !locked && (
           <button type="button" className="primary" disabled={!files.dirty} onClick={files.save}>
             {files.dirty ? 'Guardar' : 'Guardado'}
           </button>
@@ -336,7 +369,7 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
       <WorkspaceUpdates dirty={files.dirty || !!editing} onReverted={() => loadFiles(files.current ?? undefined)} />
       <div className="split">
         <FileList
-          entries={files.names.map(id => ({ id, name: id.replace(/\.md$/, '') }))}
+          entries={files.names.map(id => ({ id, name: id.replace(/\.md$/, ''), scope: owner ? SCOPE_LABEL[scopes[id]] : undefined }))}
           current={files.current}
           onOpen={name => {
             if (files.dirty && !window.confirm('Hay cambios sin guardar. ¿Salir?')) return;
@@ -345,7 +378,7 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
           }}
         />
         {!files.current && <p className="empty">Nada seleccionado.</p>}
-        {files.current && mode === 'editar' && (
+        {files.current && mode === 'editar' && !locked && (
           <textarea
             className="editor"
             style={{ zoom }}
@@ -355,9 +388,16 @@ export function Files({ kind, title, extension, initial, profile, picker }: Prop
             onKeyDown={saveKey}
           />
         )}
-        {files.current && mode === 'vista' && (
+        {files.current && (mode === 'vista' || locked) && (
           <div className="reader">
-            <article style={{ zoom }}>
+            {files.official && (
+              <p className="muted scope-note">
+                Skill oficial de HyperFrames {files.official.version} (revisión {files.official.revision.slice(0, 7)}, {files.official.license}), de{' '}
+                <a href={files.official.origin} target="_blank" rel="noreferrer">{files.official.origin.replace(/^https:\/\//, '')}</a>. Solo lectura: se actualiza con el workspace.
+              </p>
+            )}
+            <article style={{ zoom }} className={locked ? 'locked' : undefined} inert={locked || undefined}>
+              {general && <p className="muted scope-note">Es general: lo usan todos los perfiles y se edita desde General.</p>}
               {(meta.length > 0 || editing?.at === 'meta') &&
                 (editing?.at === 'meta' ? (
                   field(true)

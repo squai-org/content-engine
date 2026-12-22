@@ -12,6 +12,8 @@ import {
   type ItemEvent,
   type ItemVersion,
   type MusicTrack,
+  type SoundDetails,
+  type SoundImport,
   type MusicTags,
   type Job,
   type JobEvent,
@@ -32,14 +34,9 @@ import {
   type ProfileIdentity,
   type ProfileSkillPreferences,
   type RegenerationTarget,
-  type SkillPreferences,
   SQUAI,
   type Spec,
   type Status,
-  type TemplateChat,
-  type SkillDraft,
-  type SkillTurn,
-  type TurnStatus,
   type Usage,
   type WorkspaceUpdateInfo,
   isBackdropFile,
@@ -197,6 +194,16 @@ CREATE TABLE IF NOT EXISTS music (
   source TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sound_imports (
+  id TEXT PRIMARY KEY,
+  sound_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  author TEXT NOT NULL DEFAULT '',
+  license TEXT NOT NULL DEFAULT '',
+  attribution TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS carousel_drafts (
   profile_id TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -250,6 +257,7 @@ CREATE TABLE IF NOT EXISTS visual_template_turns (
   finished_at TEXT
 );
 CREATE INDEX IF NOT EXISTS visual_template_turns_chat ON visual_template_turns (chat_id);
+-- skill_drafts, skill_chats y skill_turns eran del catálogo retirado (ADR 0005): se conservan sus filas, ya no se leen.
 CREATE TABLE IF NOT EXISTS skill_drafts (
   skill TEXT PRIMARY KEY,
   text TEXT NOT NULL,
@@ -364,7 +372,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -396,8 +404,6 @@ const ITEM_COLUMNS = [
   'approved_at',
   'target_seconds',
   'music_id',
-  'music_options',
-  'skill_overrides',
   'insumos',
   'finished_at',
   'cleaned_at',
@@ -411,8 +417,6 @@ function toItem(row: Row): Item {
     spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
-    music_options: JSON.parse(row.music_options as string) as string[],
-    skill_overrides: JSON.parse(row.skill_overrides as string) as SkillPreferences,
     voiceover: row.voiceover === 1,
   };
 }
@@ -445,6 +449,13 @@ function toMusic(row: Row): MusicTrack {
     bpm: row.bpm === null ? null : Number(row.bpm),
     duration: row.duration === null ? null : Number(row.duration),
     source: String(row.source),
+    kind: row.kind === 'efecto' ? 'efecto' : 'musica',
+    description: String(row.description),
+    tags: JSON.parse(String(row.tags)) as string[],
+    author: String(row.author),
+    license: String(row.license),
+    attribution: String(row.attribution),
+    hash: String(row.hash),
     created_at: String(row.created_at),
   };
 }
@@ -552,6 +563,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La música de la pieza y sus propuestas: columnas nuevas, vacías en las piezas de antes.
   addColumn(db, 'items', 'music_id', 'TEXT');
   addColumn(db, 'items', 'music_options', "TEXT NOT NULL DEFAULT '[]'");
+  // La biblioteca de sonidos guarda también efectos y la procedencia: columnas nuevas, con los temas de antes como música.
+  addColumn(db, 'music', 'kind', "TEXT NOT NULL DEFAULT 'musica'");
+  addColumn(db, 'music', 'description', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'tags', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(db, 'music', 'author', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'license', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'attribution', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'music', 'hash', "TEXT NOT NULL DEFAULT ''");
   // El selector de la story: foto o video. Las stories de antes quedan como story de foto.
   addColumn(db, 'items', 'story_material', "TEXT NOT NULL DEFAULT 'foto'");
   // La voz en off del motion: los motion de antes quedan sin voz.
@@ -580,6 +599,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   });
   // Con las publicaciones ya completas, la pieza suelta lo que ahora vive en ellas.
   if (legacy) dropColumns(db, 'items', LEGACY_ITEM_COLUMNS);
+  // Las publicaciones de antes no tienen salida propia: la toman de la pieza al enviarse.
+  addColumn(db, 'publications', 'assets', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -612,7 +633,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   function listPublications(itemId: string): Publication[] {
     return db
       .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
-      .all(itemId) as unknown as Publication[];
+      .all(itemId)
+      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null }) as unknown as Publication);
   }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
@@ -785,7 +807,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         const value = patch[column];
         sets.push(`${column} = ?`);
         if (column === 'spec') params.push(value ? JSON.stringify(value) : null);
-        else if (column === 'assets' || column === 'annotations' || column === 'music_options' || column === 'skill_overrides') params.push(JSON.stringify(value));
+        else if (column === 'assets' || column === 'annotations') params.push(JSON.stringify(value));
         else if (column === 'voiceover') params.push(value ? 1 : 0);
         else params.push(value as string | number | null);
       }
@@ -856,7 +878,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
       const columns: string[] = PUBLICATION_COLUMNS.filter((column) => column in patch);
-      const values: (string | number | null)[] = columns.map(column => patch[column as keyof PublicationPatch] ?? null);
+      const values: (string | number | null)[] = columns.map(column =>
+        column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
       if (network === 'linkedin' && patch.permalink) {
         columns.push('published_account');
         values.push(listChannels(profile).find(channel => channel.network === network)?.accountId ?? null);
@@ -879,6 +902,24 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         version.replay,
         now(),
       );
+    },
+
+    /** Borra los registros de versiones de la pieza. */
+    deleteItemVersions(itemId: string): void {
+      db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(itemId);
+    },
+
+    /** Los archivos de la carpeta de medios de la pieza que también usa otra pieza, como salida, material o publicación. */
+    mediaSharedWithOthers(itemId: string): string[] {
+      const folder = `${itemId}/`;
+      const rows = db
+        .prepare(
+          `SELECT assets FROM items WHERE id != ?1 AND instr(assets, ?2) > 0
+           UNION ALL SELECT json_array(footage) FROM items WHERE id != ?1 AND instr(footage, ?2) > 0
+           UNION ALL SELECT assets FROM publications WHERE item_id != ?1 AND instr(assets, ?2) > 0`,
+        )
+        .all(itemId, folder) as { assets: string }[];
+      return rows.flatMap((row) => JSON.parse(row.assets) as string[]).filter((asset) => asset.startsWith(folder));
     },
 
     /** Las versiones guardadas de la pieza, de la primera a la última. */
@@ -1047,8 +1088,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.exec('DELETE FROM job_events WHERE job_id NOT IN (SELECT id FROM jobs)');
     },
 
+    /** Las automatizaciones. `aprobar-boceto` era del motor de video anterior: su fila se conserva, pero ya no corre. */
     listHooks(): Hook[] {
-      return (db.prepare('SELECT * FROM hooks ORDER BY rowid').all() as Row[]).map(toHook);
+      return (db.prepare("SELECT * FROM hooks WHERE id <> 'aprobar-boceto' ORDER BY rowid").all() as Row[]).map(toHook);
     },
 
     /** Inserta las que falten; las que ya existen quedan como están. */
@@ -1073,8 +1115,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     getHook(id: string): Hook | null {
-      const row = db.prepare('SELECT * FROM hooks WHERE id = ?').get(id) as Row | undefined;
-      return row ? toHook(row) : null;
+      return this.listHooks().find((hook) => hook.id === id) ?? null;
     },
 
     updateHook(
@@ -1280,9 +1321,32 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('UPDATE workspace_updates SET reverted = ? WHERE number = ?').run(now(), number);
     },
 
-    /** Los temas de la biblioteca de sonidos, del más nuevo al más viejo. */
+    /** Los temas de música de la biblioteca de sonidos, del más nuevo al más viejo. */
     listMusic(): MusicTrack[] {
+      return this.listSounds().filter((sound) => sound.kind === 'musica');
+    },
+
+    /** Todos los sonidos importados, música y efectos, del más nuevo al más viejo. */
+    listSounds(): MusicTrack[] {
       return (db.prepare('SELECT * FROM music ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toMusic);
+    },
+
+    setSoundHash(id: string, hash: string): void {
+      db.prepare('UPDATE music SET hash = ? WHERE id = ?').run(hash, id);
+    },
+
+    /** Anota de dónde llegó una importación; el mismo contenido importado dos veces suma dos anotaciones. */
+    addSoundImport(soundId: string, origin: Omit<SoundImport, 'id' | 'sound_id' | 'created_at'>): void {
+      db.prepare('INSERT INTO sound_imports (id, sound_id, name, source, author, license, attribution, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(randomUUID(), soundId, origin.name, origin.source, origin.author, origin.license, origin.attribution, now());
+    },
+
+    soundImports(soundId: string): SoundImport[] {
+      return (db.prepare('SELECT * FROM sound_imports WHERE sound_id = ? ORDER BY created_at, rowid').all(soundId) as Row[])
+        .map((row) => ({
+          id: String(row.id), sound_id: String(row.sound_id), name: String(row.name), source: String(row.source), author: String(row.author),
+          license: String(row.license), attribution: String(row.attribution), created_at: String(row.created_at),
+        }));
     },
 
     getMusic(id: string): MusicTrack | null {
@@ -1290,20 +1354,28 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row ? toMusic(row) : null;
     },
 
-    addMusic(file: string, title: string): MusicTrack {
+    addMusic(file: string, title: string, details: Partial<MusicTags & SoundDetails & { hash: string }> = {}): MusicTrack {
       const id = randomUUID();
-      db.prepare('INSERT INTO music (id, file, title, created_at) VALUES (?, ?, ?, ?)').run(id, file, title, now());
+      db.prepare(
+        `INSERT INTO music (id, file, title, mood, bpm, duration, source, kind, description, tags, author, license, attribution, hash, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id, file, title, details.mood ?? '', details.bpm ?? null, details.duration ?? null, details.source ?? '', details.kind ?? 'musica',
+        details.description ?? '', JSON.stringify(details.tags ?? []), details.author ?? '', details.license ?? '', details.attribution ?? '',
+        details.hash ?? '', now(),
+      );
       return toMusic(db.prepare('SELECT * FROM music WHERE id = ?').get(id) as Row);
     },
 
-    tagMusic(id: string, tags: Partial<MusicTags>): void {
-      const fields = Object.keys(tags) as (keyof MusicTags)[];
+    tagMusic(id: string, tags: Partial<MusicTags & SoundDetails>): void {
+      const fields = Object.keys(tags) as (keyof (MusicTags & SoundDetails))[];
       if (!fields.length) return;
       db.prepare(`UPDATE music SET ${fields.map((field) => `${field} = ?`).join(', ')} WHERE id = ?`)
-        .run(...fields.map((field) => tags[field] ?? null), id);
+        .run(...fields.map((field) => (field === 'tags' ? JSON.stringify(tags.tags ?? []) : tags[field] ?? null)), id);
     },
 
     removeMusic(id: string): void {
+      db.prepare('DELETE FROM sound_imports WHERE sound_id = ?').run(id);
       db.prepare('DELETE FROM music WHERE id = ?').run(id);
     },
 
@@ -1355,7 +1427,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(planningKey(profile), planning);
     },
 
-    /** Las preferencias de skills de video del perfil; un perfil nuevo no tiene ninguna y todo queda en automático. */
+    /** Las preferencias del catálogo retirado (ADR 0005): solo las leen y las escriben las actualizaciones del workspace. */
     getSkillPreferences(profile: string): ProfileSkillPreferences {
       return { formats: {}, networks: {}, ...getSetting<Partial<ProfileSkillPreferences>>(`skills:${profile}`, {}) };
     },
@@ -1371,82 +1443,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
-    },
-
-    getSkillDraft(skill: string): SkillDraft | null {
-      const row = db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row | undefined;
-      return row ? ({ ...row } as unknown as SkillDraft) : null;
-    },
-
-    /**
-     * Guarda el texto del borrador si sigue en la revisión `from` (null: no hay borrador). Devuelve el borrador
-     * nuevo, o null si otro cambio llegó antes.
-     */
-    saveSkillDraft(skill: string, text: string, from: number | null, restoredFrom: number | null = null): SkillDraft | null {
-      const at = now();
-      const { changes } = from === null
-        ? db.prepare('INSERT OR IGNORE INTO skill_drafts (skill, text, revision, restored_from, updated_at) VALUES (?, ?, 1, ?, ?)').run(skill, text, restoredFrom, at)
-        : db.prepare('UPDATE skill_drafts SET text = ?, revision = revision + 1, restored_from = ?, updated_at = ? WHERE skill = ? AND revision = ?')
-          .run(text, restoredFrom, at, skill, from);
-      return changes ? ({ ...(db.prepare('SELECT * FROM skill_drafts WHERE skill = ?').get(skill) as Row) } as unknown as SkillDraft) : null;
-    },
-
-    deleteSkillDraft(skill: string): void {
-      db.prepare('DELETE FROM skill_drafts WHERE skill = ?').run(skill);
-    },
-
-    listSkillChats(skill: string, id: string | null = null): TemplateChat[] {
-      return db
-        .prepare(
-          `SELECT c.id, c.created_at, c.updated_at,
-             coalesce((SELECT request FROM skill_turns WHERE chat_id = c.id ORDER BY id LIMIT 1), '') AS title
-           FROM skill_chats c WHERE c.skill = ? AND (? IS NULL OR c.id = ?) ORDER BY c.updated_at DESC, c.rowid DESC`,
-        )
-        .all(skill, id, id).map((row) => ({ ...row })) as TemplateChat[];
-    },
-
-    createSkillChat(skill: string): TemplateChat {
-      const id = randomUUID();
-      const at = now();
-      db.prepare('INSERT INTO skill_chats (id, skill, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, skill, at, at);
-      return { id, title: '', created_at: at, updated_at: at };
-    },
-
-    listSkillTurns(chat: string): SkillTurn[] {
-      return (db.prepare('SELECT * FROM skill_turns WHERE chat_id = ? ORDER BY id').all(chat) as Row[]).map((row) => ({ ...row }) as unknown as SkillTurn);
-    },
-
-    /** El turno `id` si es de una conversación de esa skill. */
-    getSkillTurn(skill: string, id: number): SkillTurn | null {
-      const row = db
-        .prepare('SELECT t.* FROM skill_turns t JOIN skill_chats c ON c.id = t.chat_id WHERE t.id = ? AND c.skill = ?')
-        .get(id, skill) as Row | undefined;
-      return row ? ({ ...row } as unknown as SkillTurn) : null;
-    },
-
-    addSkillTurn(chat: string, request: string, revision: number, reference: string | null): SkillTurn {
-      const at = now();
-      const { lastInsertRowid } = db
-        .prepare('INSERT INTO skill_turns (chat_id, request, reference, revision, status, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(chat, request, reference, revision, 'running', at);
-      db.prepare('UPDATE skill_chats SET updated_at = ? WHERE id = ?').run(at, chat);
-      return { ...(db.prepare('SELECT * FROM skill_turns WHERE id = ?').get(lastInsertRowid) as Row) } as unknown as SkillTurn;
-    },
-
-    /** Cambia el turno si sigue en `from`, como los de la plantilla: cancelar y responder no se pisan. */
-    updateSkillTurn(id: number, from: TurnStatus, changes: Partial<Pick<SkillTurn, 'status' | 'reply' | 'proposal' | 'error' | 'progress'>>): boolean {
-      const values: Row = { ...changes };
-      if (changes.status && changes.status !== 'running') values.finished_at = now();
-      const columns = Object.keys(values);
-      if (!columns.length) return false;
-      const { changes: count } = db
-        .prepare(`UPDATE skill_turns SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE id = ? AND status = ?`)
-        .run(...(Object.values(values) as (string | number | null)[]), id, from);
-      return count > 0;
-    },
-
-    addSkillTurnCost(id: number, usd: number): void {
-      db.prepare('UPDATE skill_turns SET cost_usd = cost_usd + ? WHERE id = ?').run(usd, id);
     },
 
     close(): void {

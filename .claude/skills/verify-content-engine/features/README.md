@@ -9,7 +9,7 @@ This directory is the maintained source for verifying what a content-engine user
   - `--agentes-falsos`: the `tests/fixtures/workspace` workspace, which has templates, and a fake `claude` that answers from `scripts/respuestas/<agente>.json`. Pieces go through preproducción, production (a real Chromium render), and revisión. It spends nothing.
 - `node $H doctor --run <id>` passes every check.
 - The `squai` profile is active, with the seeded `Squai · Instagram @verify_squai` channel. With `--bare` it is inactive and rejects new pieces.
-- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `animador`, `planner`, `productor`, `revisor`.
+- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `planner`, `productor`, `revisor`.
 - A recipe that changes an automation leaves it changed on that instance. Run every recipe on a fresh instance, or run the full list in the order of the index below on one `--agentes-falsos` instance (`preproduccion` last).
 
 ## Driving conventions
@@ -42,13 +42,11 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Perfiles](./perfiles.md) covers creating a profile and its Canales and Taxonomía tabs. Either mode.
 - [Templates](./templates.md) covers the template previews and the `Diseño` and `Código` tabs. `--agentes-falsos`.
 - [Sonidos](./sonidos.md) covers uploading a music track and the moods and effects. Either mode.
-- [Sección Skills](./skills-referencias.md) covers a skill draft, its Claude chat with a reference video, a refused activation, and a failed analysis that keeps the draft. `--agentes-falsos`.
-- [Marca del perfil](./marca.md) covers the brand editor with its Claude chat and references, publishing to `tokens.css`, a local exception and restore inheritance in a template, and copying a template to another profile. `--agentes-falsos`.
 - [Ajustes](./ajustes.md) covers storing the LinkedIn app credentials. Either mode.
 - [Servidor y registros](./servidor-registros.md) covers machine gauges and filtered logs. Either mode.
 - [Analítica y aprendizajes](./analitica-aprendizajes.md) covers the error state without Instagram and the empty learnings. Either mode.
 - [Desde foto y desde video](./desde-foto.md) covers creating a story from an uploaded photo. `--agentes-falsos`.
-- [Preproducción](./preproduccion.md) covers stopping in preproducción, editing the script, and approving it. `--agentes-falsos`. Run it last.
+- [Preproducción](./preproduccion.md) covers stopping in preproducción, editing the script, approving it, the three video formats up to their MP4, and recovering a missing video skill. `--agentes-falsos`. Run it last.
 - [Cola y agentes](./cola-agentes.md) covers requesting an agent run and watching its job. API steps plus a Cola check, with no recipe file.
 
 ## Not verified here
@@ -57,5 +55,5 @@ These need real Claude, real network accounts, or material and models this harne
 
 - What agents write (quality of the copy, láminas, scripts, learnings). The fake agents return canned answers.
 - Connecting a channel (Meta or LinkedIn OAuth), a real publish, and real metrics in Analítica.
-- `Desde video`, recorded-video reels, voice-over, subtitles, and motion rendering. These need real footage, ffmpeg normalization, transcription, and HyperFrames runs.
+- How a video looks and sounds. The fake productor delivers a canned HyperFrames folder; the render, the recording and the voice are real. Look at real compositions with `node --test tests/motion-nativo-render.test.ts tests/revision-real.test.ts tests/componentes-render.test.ts`.
 - The planner on Windows (`spawn ENAMETOOLONG`, see [Desde foto](./desde-foto.md)), and approving or archiving learnings.

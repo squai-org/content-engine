@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
 import { RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
+import type { McpServer } from './revision.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -176,13 +177,49 @@ export const UNTRUSTED_READS = [
  * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
  * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`.
  */
+/** Las herramientas que escriben archivos: solo existen con carpeta de escritura, y solo para esa carpeta. */
+const WRITE_TOOLS = ['Write', 'Edit'];
+/** Las que salen a la red: nunca con carpeta de escritura (la composición no tiene red). */
+const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
+
+/** Una carpeta absoluta como patrón de regla de permisos de Claude Code (`//c/ruta/**` en Windows, `//ruta/**` si no). */
+export function absoluteRule(dir: string): string {
+  const posix = dir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const drive = /^([a-z]):\//i.exec(posix);
+  return `/${drive ? `/${drive[1].toLowerCase()}${posix.slice(2)}` : posix}/**`;
+}
+
+/**
+ * Con `writable`, el agente compone en esa carpeta: Write y Edit solo ahí, lectura solo del workspace (cwd) y de esa
+ * carpeta, sin red ni consola, y `dontAsk` niega sin preguntar todo lo que las reglas no permiten.
+ */
+function writableArgs(tools: string[], writable: string, readable: string[] = []): { available: string[]; rules: string[]; flags: string[] } {
+  const available = tools.filter((tool) => (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool));
+  const folder = absoluteRule(writable);
+  const rules = [
+    ...(available.some((tool) => ['Read', 'Glob', 'Grep'].includes(tool)) ? ['Read(./**)', `Read(${folder})`, ...readable.map((dir) => `Read(${absoluteRule(dir)})`)] : []),
+    ...(available.some((tool) => WRITE_TOOLS.includes(tool)) ? [`Edit(${folder})`] : []),
+    ...available.filter((tool) => !['Read', 'Glob', 'Grep', ...WRITE_TOOLS].includes(tool)),
+  ];
+  return { available, rules, flags: ['--permission-mode', 'dontAsk', '--add-dir', writable] };
+}
+
+/** `--mcp-config` en línea: cada servidor por stdio con su comando fijo. */
+function mcpConfig(servers: McpServer[]) {
+  return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
+}
+
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [] }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers'> &
     AgentSettings,
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
-  const allowed = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
+  const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
+  const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable, dirs) : null;
+  const available = scoped?.available ?? safe;
+  const mcp = noTools ? [] : servers;
+  const allowed = [...(scoped?.rules ?? safe), ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
     prompt,
@@ -201,9 +238,12 @@ export function claudeArgs(
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
     // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
+    ...(scoped?.flags ?? []),
     ...(dirs.length ? ['--add-dir', ...dirs] : []),
+    // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
+    ...(mcp.length ? ['--strict-mcp-config', '--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
     '--tools',
-    allowed.join(','),
+    available.join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),

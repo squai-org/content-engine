@@ -42,7 +42,8 @@ test('Templates abre el HTML original de foto y carrusel en Diseño y Código si
       if (/^\/api\/(visual-templates|carousels|brand)\b/.test(pathname) ||
           (pathname.startsWith('/api/files/templates') && request.method() !== 'GET')) unexpected.push(pathname);
     });
-    await button('Templates').click();
+    await button('Biblioteca').click();
+    await page.getByRole('tab', { name: 'Templates', exact: true }).click();
     for (const name of templates) {
       const original = files.read('templates', name)!;
       const history = files.versions('templates', name);

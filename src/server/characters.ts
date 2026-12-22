@@ -5,7 +5,6 @@
  */
 
 import { readFileSync } from 'node:fs';
-import type { Guion } from './domain.ts';
 
 /** El tipo de cuerpo de una pose: cada uno tiene su lienzo y su lugar para la cabeza. */
 export type BodyType = 'pie' | 'sentado' | 'busto';
@@ -163,15 +162,6 @@ export const BEARDS: Part[] = [
 /** Catálogo inicial para interpretar composiciones históricas sin perfil. */
 export const BRAND_CHARACTERS: BrandCharacter[] = JSON.parse(readFileSync(new URL('./workspace-updates/assets/136-personajes.md', import.meta.url), 'utf8'));
 
-/** Los logos de herramientas, solo como referencia nominal: se muestran tal cual, nunca como protagonistas. */
-export const TOOL_LOGOS: Part[] = [
-  { id: 'claude', file: 'claude-color.svg', description: 'símbolo de Claude' },
-  { id: 'claude-texto', file: 'claude-text.svg', description: 'la palabra Claude' },
-  { id: 'gemini', file: 'gemini-color.svg', description: 'símbolo de Gemini' },
-  { id: 'gemini-texto', file: 'gemini-text.svg', description: 'la palabra Gemini' },
-  { id: 'openai', file: 'openai.svg', description: 'símbolo de OpenAI' },
-];
-
 const byId = <T extends { id: string }>(list: T[], id: string): T | undefined => list.find((entry) => entry.id === id);
 /** El nombre de un personaje de marca sin mayúsculas ni tildes: "Tomás" y "tomas" son el mismo. */
 const plain = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
@@ -181,51 +171,10 @@ export const findPose = (id: string) => byId(POSES, id);
 export const findAccessory = (id: string) => byId(ACCESSORIES, id);
 export const findHead = (id: string) => byId(HEADS, id);
 export const findBeard = (id: string) => byId(BEARDS, id);
-export const findToolLogo = (id: string) => byId(TOOL_LOGOS, id);
-
 const characterNames = () => BRAND_CHARACTERS.map((entry) => entry.id).join(', ');
 
-/**
- * Lo que un beat del guion dice de sus personajes: un identificador, solo o con una cara o una pose del
- * catálogo. Vacío si existe todo.
- */
-function characterEntryViolations(entry: string, names: string[]): string[] {
-  const [name, ...rest] = entry.split(':');
-  const wanted = rest.join(':').trim();
-  if (!names.includes(plain(name))) return [`No existe el personaje "${name.trim()}". Usa el catálogo del perfil.`];
-  if (wanted && !findFace(wanted) && !findPose(wanted)) {
-    return [`"${wanted}" no es una cara ni una pose del catálogo de personajes. Escribe "${name.trim()}: <cara o pose>".`];
-  }
-  return [];
-}
-
-/** Los personajes que declaran los beats del guion; vacío si existen todos. */
-export function guionCharacterViolations(guion: Guion, names: string[]): string[] {
-  return guion.beats.flatMap((beat, index) =>
-    beat.characters.flatMap((entry) => characterEntryViolations(entry, names).map((problem) => `El beat ${index + 1} (${beat.role}): ${problem}`)),
-  );
-}
-
-/** Un `<peep>` que el animador declaró en la composición, con sus atributos tal como llegaron. */
+/** Un `<peep>` con sus atributos tal como llegaron. */
 export type PeepTag = { source: string; attributes: Record<string, string> };
-/** Un `<tool-logo>` que el animador declaró en la composición. */
-export type LogoTag = { source: string; attributes: Record<string, string> };
-
-const PEEP_TAG = /<peep\b([^>]*?)(?:\/>|>\s*<\/peep\s*>)/gi;
-const LOGO_TAG = /<tool-logo\b([^>]*?)(?:\/>|>\s*<\/tool-logo\s*>)/gi;
-const ATTRIBUTE = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
-
-function attributesOf(text: string): Record<string, string> {
-  const attributes: Record<string, string> = {};
-  for (const match of text.matchAll(ATTRIBUTE)) attributes[match[1].toLowerCase()] = (match[2] ?? match[3] ?? match[4] ?? '').trim();
-  return attributes;
-}
-
-const tags = (composition: string, pattern: RegExp) =>
-  [...composition.matchAll(pattern)].map((match) => ({ source: match[0], attributes: attributesOf(match[1]) }));
-export const peepTags = (composition: string): PeepTag[] => tags(composition, PEEP_TAG);
-export const logoTags = (composition: string): LogoTag[] => tags(composition, LOGO_TAG);
-
 /** Una lista de nombres separados por espacios o comas. */
 const idList = (value = '') => value.split(/[\s,]+/).filter(Boolean);
 /** Los atributos que no son del personaje: pasan tal cual al SVG (id, class, style, data-*). */
@@ -265,33 +214,3 @@ export function resolvePeep({ attributes }: PeepTag): Peep | string[] {
   return { head, beard, accessory, poses: known, faces: faces as Part[], type: known[0].type };
 }
 
-/** Las reglas de los personajes y logos que declara una composición; vacío si existen todos. */
-export function compositionCharacterViolations(composition: string): string[] {
-  const peeps = peepTags(composition).flatMap((tag) => {
-    const resolved = resolvePeep(tag);
-    return Array.isArray(resolved) ? resolved : [];
-  });
-  const logos = logoTags(composition)
-    .filter((tag) => !findToolLogo(tag.attributes.name ?? ''))
-    .map((tag) => `No existe el logo "${tag.attributes.name ?? ''}". Logos: ${TOOL_LOGOS.map((entry) => entry.id).join(', ')}.`);
-  return [...peeps, ...logos];
-}
-
-const listing = (parts: Part[]) => parts.map((entry) => `- \`${entry.id}\`: ${entry.description}`).join('\n');
-
-/** El catálogo de personajes que reciben el productor y el animador de un reel. */
-export function characterCatalog(): string {
-  const brand = BRAND_CHARACTERS.map((entry) => {
-    const extras = [entry.beard && `barba \`${entry.beard}\``, entry.accessory && `accesorio \`${entry.accessory}\``].filter(Boolean);
-    return `- \`${entry.id}\` (${entry.name}): ${entry.description}. Cabeza \`${entry.head}\`${extras.length ? `, ${extras.join(', ')}` : ''}.`;
-  });
-  return [
-    'Catálogo de personajes (Open Peeps, CC0). Línea oscura y relleno blanco sobre una forma redondeada con el color del servicio.',
-    `Personajes de marca (cabeza y pelo fijos):\n${brand.join('\n')}`,
-    `Caras (una por expresión):\n${listing(FACES)}`,
-    `Poses (pie y sentado: cuerpo entero; busto: medio cuerpo; las extremidades no se animan):\n${listing(POSES)}`,
-    `Accesorios:\n${listing(ACCESSORIES)}`,
-    `Para una persona que no es de marca, en el <peep> de la composición: head (cabeza con pelo) en lugar de character y, si quieres, beard. Cabezas: ${HEADS.map((entry) => entry.id).join(', ')}. Barbas: ${BEARDS.map((entry) => entry.id).join(', ')}.`,
-    `Logos de herramientas (solo referencia nominal, máximo uno por beat, sin alterarlos):\n${listing(TOOL_LOGOS)}`,
-  ].join('\n\n');
-}

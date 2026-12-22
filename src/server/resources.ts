@@ -164,12 +164,42 @@ export function resourceRefs(text: string): string[] {
   return [...new Set([...text.matchAll(/recurso:([\da-f-]+-v\d+)/g)].map((match) => match[1]))];
 }
 
+/** Si un texto cita alguna versión del recurso `id` con `recurso:<id>-v<n>`. */
+export function citesResource(text: string, id: string): boolean {
+  return resourceRefs(text).some((ref) => ref.slice(0, ref.lastIndexOf('-v')) === id);
+}
+
 function embedWith(read: Read) {
   return (html: string): string =>
     html.replace(/recurso:([\da-f-]+-v\d+)/g, (_, key: string) => {
       const { resource, bytes } = read(key);
       return `data:${resource.mime};base64,${bytes.toString('base64')}`;
     });
+}
+
+/**
+ * La biblioteca vista desde un perfil: la suya, que es la única que gestiona, y la general, que solo lee. Cada
+ * recurso dice su ámbito; una clave que no es del perfil se busca en la general.
+ */
+export function layeredLibrary(own: ResourceLibrary, general: ResourceLibrary): ResourceLibrary {
+  const read: Read = (key) => {
+    try {
+      return own.read(key);
+    } catch (error) {
+      if (error instanceof InputError && error.code === 404) return general.read(key);
+      throw error;
+    }
+  };
+  return {
+    read,
+    list: () => [
+      ...own.list().map((row) => ({ ...row, scope: 'perfil' as const })),
+      ...general.list().map((row) => ({ ...row, scope: 'general' as const })),
+    ],
+    save: (uploads, id) => own.save(uploads, id),
+    retire: (id) => own.retire(id),
+    embed: embedWith(read),
+  };
 }
 
 /**
