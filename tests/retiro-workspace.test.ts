@@ -121,6 +121,25 @@ test('lo que el perfil personalizó se conserva: valores y preferencias en DESIG
   assert.equal(read('.claude/skills/mi-rotulo/SKILL.md'), '---\nname: mi-rotulo\ndescription: Rótulo propio\n---\n\nUn rótulo a la izquierda.\n');
 });
 
+test('una entrada propia del catálogo pasa a Skills con todos sus archivos, y revertir la devuelve entera', () => {
+  const { ctx, read, write } = installed();
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff, 0xfe, 0x01]);
+  const root = ctx.workspace.root;
+  write('catalogo/mi-rotulo/SKILL.md', '---\nname: mi-rotulo\ndescription: Rótulo propio\n---\n\nUsa componente.html.\n');
+  write('catalogo/mi-rotulo/componente.html', '<div class="rotulo"></div>');
+  write('catalogo/mi-rotulo/ejemplos/ejemplo.png', '');
+  writeFileSync(join(root, 'catalogo/mi-rotulo/ejemplos/ejemplo.png'), png);
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  assert.equal(read('.claude/skills/mi-rotulo/componente.html'), '<div class="rotulo"></div>');
+  assert.deepEqual(readFileSync(join(root, '.claude/skills/mi-rotulo/ejemplos/ejemplo.png')), png);
+  assert.equal(read('catalogo/mi-rotulo/componente.html'), null);
+  revertWorkspaceUpdate(ctx, RETIRED);
+  assert.equal(read('catalogo/mi-rotulo/componente.html'), '<div class="rotulo"></div>');
+  assert.deepEqual(readFileSync(join(root, 'catalogo/mi-rotulo/ejemplos/ejemplo.png')), png);
+  assert.equal(read('.claude/skills/mi-rotulo/componente.html'), null);
+  assert.equal(read('.claude/skills/mi-rotulo/ejemplos/ejemplo.png'), null);
+});
+
 test('una skill de Biblioteca con el mismo nombre no se pisa: la del catálogo queda donde estaba', () => {
   const { ctx, read, write } = installed();
   write('.claude/skills/mi-rotulo/SKILL.md', 'La que ya existía.');
