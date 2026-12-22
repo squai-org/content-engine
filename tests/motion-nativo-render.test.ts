@@ -208,3 +208,48 @@ window.__timelines = window.__timelines || {}; window.__timelines.root = tl;</sc
   assert.ok(spoken.mean > before.mean + 3, `voz ${spoken.mean} dB frente a música ${before.mean} dB`);
   assert.ok(effect.max > after.max + 3, `efecto ${effect.max} dB frente a música ${after.max} dB`);
 });
+
+test('una story de video compuesta sobre la grabación sale vertical, con la voz de la grabación, el subtítulo y la música', real, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-story-'));
+  mkdirSync(join(dir, 'grabacion'), { recursive: true });
+  mkdirSync(join(dir, 'audio', 'musica'), { recursive: true });
+  copyFileSync(gsap, join(dir, 'gsap.min.js'));
+  // La grabación: 6 s en azul con un tono como voz, como la dejaría la persona.
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x2040c0:s=1080x1920:d=6:r=30', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=6',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', join(dir, 'grabacion', 'video.mp4')]);
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-ar', '48000', '-ac', '2', join(dir, 'audio', 'musica', 'tema.wav')]);
+  // Un corte: del segundo 1 al 5 de la grabación, con su voz, subtítulo arriba y música baja.
+  writeFileSync(join(dir, 'index.html'), `<!doctype html>
+<html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:#000}
+video{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover}
+.subtitulo{position:absolute;left:0;right:0;top:300px;text-align:center;font:bold 120px sans-serif;color:#fff}
+</style></head><body>
+<div id="root" data-composition-id="root" data-start="0" data-duration="4" data-width="1080" data-height="1920">
+  <video id="a" class="clip" src="grabacion/video.mp4" data-start="0" data-media-start="1" data-duration="4" data-has-audio="true"></video>
+  <p id="sub" class="subtitulo clip" data-start="0" data-duration="4">Hola</p>
+  <audio src="audio/musica/tema.wav" data-start="0" data-duration="4" data-volume="0.1"></audio>
+</div>
+<script src="gsap.min.js"></script>
+<script>
+const tl = gsap.timeline({ paused: true });
+tl.from('#sub', { opacity: 0, duration: 0.3 }, 0);
+window.__timelines = window.__timelines || {}; window.__timelines.root = tl;
+</script></body></html>`);
+  const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
+  await folderRenderer(config())({ dir, output, onProgress: () => {} });
+
+  const probe = JSON.parse(execFileSync(ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', output], { encoding: 'utf8' })) as { streams: { codec_type: string; width?: number; height?: number }[]; format: { duration: string } };
+  const stream = probe.streams.find((entry) => entry.codec_type === 'video');
+  assert.equal(stream?.width, 1080);
+  assert.equal(stream?.height, 1920);
+  assert.ok(probe.streams.some((entry) => entry.codec_type === 'audio'), 'el MP4 conserva el audio');
+  assert.ok(Math.abs(Number(probe.format.duration) - 4) < 0.3, probe.format.duration);
+  // Se ve la grabación (azul) bajo el subtítulo, y se oye su voz por encima de la música.
+  const [r, g, b] = colorAt(output, 2);
+  assert.ok(b > 120 && b > r * 2 && b > g, `grabación ${r},${g},${b}`);
+  const [, , top] = execFileSync(ffmpeg, ['-loglevel', 'error', '-ss', '2', '-i', output, '-frames:v', '1', '-vf', 'crop=1080:120:0:310,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+  assert.ok(top > b - 5, `el subtítulo aclara la franja (${top} frente a ${b})`);
+  const voice = volume(output, 1, 3);
+  assert.ok(voice.mean > -30, `voz de la grabación ${voice.mean} dB`);
+});
