@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
-import { RenderFailure } from '../src/server/composicion.ts';
+import { compositionFolder, RenderFailure } from '../src/server/composicion.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { folderRenderer } from '../src/server/engines.ts';
+import { folderRenderer, mediaTools } from '../src/server/engines.ts';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const tools = (() => {
@@ -135,4 +135,40 @@ test('una composición que HyperFrames no puede renderizar devuelve un diagnóst
   const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
   await assert.rejects(folderRenderer(config())({ dir, output }), (error) => error instanceof RenderFailure && /duration/i.test(error.message));
   assert.ok(!existsSync(output));
+});
+
+test('la música y el efecto elegidos, preparados en la carpeta, suenan en el MP4 real y el productor recibe su medición', real, async () => {
+  const cfg = config();
+  const sources = mkdtempSync(join(tmpdir(), 'ce-sonidos-'));
+  // Lo que se habría importado a Sonidos: una pista de 3 s y un golpe corto.
+  const music = join(sources, 'importado.wav');
+  const hit = join(sources, 'golpe.wav');
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=3', '-ar', '48000', '-ac', '2', music]);
+  execFileSync(ffmpeg, ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'anoisesrc=d=0.3:a=0.9', '-ar', '48000', '-ac', '2', hit]);
+  const folder = compositionFolder(cfg);
+  const dir = folder.work('pieza');
+  const staged = folder.stage('pieza', { gsap, music: [{ title: 'Pulso suave', file: music }], effects: [{ title: 'Golpe', file: hit }], resources: { root: sources, files: [] } });
+  const track = staged.find((resource) => resource.kind === 'musica')?.path;
+  const effect = staged.find((resource) => resource.kind === 'efecto')?.path;
+  assert.equal(track, 'audio/musica/pulso-suave.wav');
+  assert.equal(effect, 'audio/efectos/golpe.wav');
+  writeFileSync(join(dir, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:1080px;height:1920px;background:#202020}</style></head><body>
+<div id="root" data-composition-id="root" data-start="0" data-duration="3" data-width="1080" data-height="1920">
+  <div class="clip" data-start="0" data-duration="3" style="font:bold 120px sans-serif;color:#fff">Sonido</div>
+  <audio src="${track}" data-start="0" data-duration="3" data-volume="0.2"></audio>
+  <audio src="${effect}" data-start="1.5" data-duration="0.3" data-volume="1"></audio>
+</div>
+<script src="gsap.min.js"></script>
+<script>window.__timelines = { root: gsap.timeline({ paused: true }).to({}, { duration: 3 }) };</script></body></html>`);
+  const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
+  await folderRenderer(cfg)({ dir, output });
+
+  const measured = await mediaTools(cfg).listen(output);
+  const levels = [...measured.matchAll(/([\d.]+) s: (-?\d+) dB/g)].map((match) => ({ at: Number(match[1]), db: Number(match[2]) }));
+  assert.ok(levels.length >= 5, measured);
+  // La música suena de principio a fin y el golpe destaca en su instante.
+  for (const { at, db } of levels.filter((level) => level.at < 2.5)) assert.ok(db > -45, `${at} s: ${db} dB`);
+  const music1 = levels.find((level) => level.at === 0.5)!.db;
+  const atHit = levels.find((level) => level.at === 1.5)!.db;
+  assert.ok(atHit > music1 + 3, measured);
 });
