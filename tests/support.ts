@@ -205,6 +205,7 @@ export function setup(
     frames?: MediaTools['frames'];
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
+    listen?: MediaTools['listen'];
     catalog?: CatalogSource[];
     capabilities?: readonly CapabilityAdapter[];
   } = {},
@@ -296,6 +297,7 @@ export function setup(
       // La voz en off normalizada dura lo que su transcripción, más un respiro al final.
       normalizeVoice: ports.voice ?? (async () => 16),
       transcribe: ports.transcribe ?? (async () => transcript),
+      listen: ports.listen ?? (async () => 'Nivel RMS del audio del MP4 por tramos de 0.5 s:\n0.0 s: -24 dB\n0.5 s: -18 dB'),
       // Los frames marcados, donde el motor los dejaría, sin caras.
       frames:
         ports.frames ??
