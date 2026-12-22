@@ -33,12 +33,22 @@ export function composesNatively(item: Pick<Item, 'format'>, profile: { read(kin
   return item.format === 'motion' && profile.read('skills', NATIVE_SKILL) !== null;
 }
 
+/** La skill con la que el productor consigue el audio de la pieza y comprueba el del MP4 (actualización 145). */
+export const AUDIO_SKILL = 'audio-de-la-pieza';
+
+/** Con la skill de audio en el perfil, el productor busca la música y los efectos de la pieza en vez de recibir todo Sonidos. */
+export function searchesAudio(profile: { read(kind: 'skills', name: string): string | null }): boolean {
+  return profile.read('skills', AUDIO_SKILL) !== null;
+}
+
 /** El archivo de entrada que HyperFrames renderiza en la carpeta. */
 export const ENTRY = 'index.html';
 /** El último diagnóstico de render que no se pudo corregir: el reintento lo entrega al productor. */
 const DIAGNOSTIC = '.diagnostico-render.txt';
 /** La revisión que el productor escribió de su entrega. */
 const REVIEW = '.revision.md';
+/** Las notas de búsqueda de audio, junto a la carpeta de trabajo y no dentro: no viajan al render ni a la entrega. */
+const SEARCH_NOTES = 'busqueda-de-audio.txt';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
 const TRANSCRIPT = 'audio/voz/transcripcion.json';
 
@@ -62,7 +72,8 @@ export type StagedResource = { kind: 'musica' | 'efecto' | 'recurso' | 'script' 
 export type Staging = {
   gsap: string;
   music: { title: string; file: string }[];
-  effects: string[];
+  /** Los efectos del workspace van por su nombre de archivo; los de Sonidos, con su título. */
+  effects: { file: string; title?: string }[];
   /** Los recursos de video del workspace (íconos, personajes…), con su ruta relativa a la raíz de esos recursos. */
   resources: { root: string; files: string[] };
   /** La voz en off ya nivelada y su transcripción palabra por palabra; solo en un motion con narración. */
@@ -122,18 +133,22 @@ export function compositionFolder(config: { dataDir: string }) {
       copyMissing(staging.gsap, join(dir, 'gsap.min.js'));
       staged.push({ kind: 'script', path: 'gsap.min.js' });
       const taken = new Set<string>();
+      const unique = (folder: string, title: string, file: string) => {
+        let path = `${folder}/${slug(title)}${extname(file).toLowerCase()}`;
+        for (let n = 2; taken.has(path); n++) path = `${folder}/${slug(title)}-${n}${extname(file).toLowerCase()}`;
+        taken.add(path);
+        return path;
+      };
       for (const { title, file } of staging.music) {
-        let name = slug(title);
-        for (let n = 2; taken.has(name); n++) name = `${slug(title)}-${n}`;
-        taken.add(name);
-        const path = `audio/musica/${name}${extname(file).toLowerCase()}`;
+        const path = unique('audio/musica', title, file);
         copyMissing(file, join(dir, path));
         staged.push({ kind: 'musica', path, title });
       }
-      for (const file of staging.effects) {
-        const path = `audio/efectos/${basename(file)}`;
+      for (const { file, title } of staging.effects) {
+        const path = title ? unique('audio/efectos', title, file) : `audio/efectos/${basename(file)}`;
+        if (!title) taken.add(path);
         copyMissing(file, join(dir, path));
-        staged.push({ kind: 'efecto', path });
+        staged.push({ kind: 'efecto', path, ...(title ? { title } : {}) });
       }
       if (staging.voice) {
         // La voz puede reemplazarse entre versiones: siempre se deja la vigente.
@@ -166,6 +181,23 @@ export function compositionFolder(config: { dataDir: string }) {
       const path = join(work(id), DIAGNOSTIC);
       if (text === null) rmSync(path, { force: true });
       else writeFileSync(path, text);
+    },
+
+    /**
+     * Lo que falló en las búsquedas de audio de la pieza, fuera de la carpeta del productor: un reintento desde la cola
+     * retoma la búsqueda sabiendo qué consultas, fuentes y candidatos ya no sirvieron.
+     */
+    searchNotes(id: string): string[] {
+      const path = join(piece(id), SEARCH_NOTES);
+      return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
+    },
+    keepSearchNotes(id: string, notes: string[]): void {
+      const path = join(piece(id), SEARCH_NOTES);
+      if (!notes.length) rmSync(path, { force: true });
+      else {
+        mkdirSync(piece(id), { recursive: true });
+        writeFileSync(path, notes.map((note) => note.replace(/\s+/g, ' ')).join('\n'));
+      }
     },
 
     /** Congela la carpeta de trabajo como la entrega de la versión `iteration`, con la revisión del productor. */
