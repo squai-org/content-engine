@@ -200,6 +200,8 @@ export type Spec = {
   skills?: SkillChoice[];
   /** Los sonidos de Sonidos que el productor eligió para esta versión: su procedencia queda en la biblioteca. */
   sounds?: string[];
+  /** La procedencia y la licencia de los sonidos del video publicado, fijadas al limpiar la pieza: no dependen de Sonidos. */
+  credits?: SoundCredit[];
 };
 
 /**
@@ -262,8 +264,8 @@ export type Item = {
    */
   insumos: string | null;
   /**
-   * Cuándo terminó la vida de la pieza: publicada en todos sus canales. Pasado `FIN_DE_VIDA_MS` se borran sus insumos y
-   * todo lo que generó salvo el archivo que usan sus publicaciones. Null mientras sigue viva.
+   * Cuándo terminó la vida de la pieza: publicada en todos sus canales. Se borran sus insumos y todo lo que generó salvo
+   * el archivo que usan sus publicaciones: enseguida en un video, pasado `FIN_DE_VIDA_MS` en lo demás. Null mientras sigue viva.
    */
   finished_at: string | null;
   /** Cuándo se borraron sus insumos y archivos intermedios: desde entonces sus versiones no se reproducen. */
@@ -272,7 +274,7 @@ export type Item = {
   updated_at: string;
 };
 
-/** Lo que espera una pieza terminada antes de borrar sus insumos y archivos intermedios: reintentos y restauraciones. */
+/** Lo que espera una pieza terminada que no es de video antes de borrar sus insumos y archivos intermedios: reintentos y restauraciones. */
 export const FIN_DE_VIDA_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
@@ -1126,6 +1128,8 @@ export type SoundImport = { id: string; sound_id: string; name: string; source: 
 /** Un tema de música de la biblioteca de sonidos, compartida entre perfiles. `file` es su asset en medios. */
 export type MusicTrack = MusicTags & SoundDetails & { id: string; file: string; hash: string; created_at: string };
 export type Music = MusicTrack & { url: string };
+/** De dónde salió un sonido y con qué licencia, tal como lo conserva la pieza que lo publicó. */
+export type SoundCredit = Pick<MusicTrack, 'id' | 'title' | 'author' | 'source' | 'license' | 'attribution'>;
 export type SoundEffect = { name: string; url: string };
 /** La biblioteca de sonidos que ve la vista Sonidos: la lista de ánimos, los temas y los efectos. */
 export type SoundLibrary = { moods: string[]; music: Music[]; effects: SoundEffect[]; imported: Music[] };

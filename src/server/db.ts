@@ -891,6 +891,24 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       );
     },
 
+    /** Borra los registros de versiones de la pieza. */
+    deleteItemVersions(itemId: string): void {
+      db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(itemId);
+    },
+
+    /** Los archivos de la carpeta de medios de la pieza que también usa otra pieza, como salida, material o publicación. */
+    mediaSharedWithOthers(itemId: string): string[] {
+      const folder = `${itemId}/`;
+      const rows = db
+        .prepare(
+          `SELECT assets FROM items WHERE id != ?1 AND instr(assets, ?2) > 0
+           UNION ALL SELECT json_array(footage) FROM items WHERE id != ?1 AND instr(footage, ?2) > 0
+           UNION ALL SELECT assets FROM publications WHERE item_id != ?1 AND instr(assets, ?2) > 0`,
+        )
+        .all(itemId, folder) as { assets: string }[];
+      return rows.flatMap((row) => JSON.parse(row.assets) as string[]).filter((asset) => asset.startsWith(folder));
+    },
+
     /** Las versiones guardadas de la pieza, de la primera a la última. */
     listItemVersions(itemId: string): ItemVersion[] {
       return (db.prepare('SELECT iteration, spec, insumos, music_id, replay, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
