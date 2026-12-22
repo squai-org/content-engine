@@ -9,6 +9,16 @@ Acuerdos de diseño para el [prototipo interactivo](../src/web/chat.prototype.ht
 - El agente coordinador detecta oportunidades, propone trabajo en el chat y convoca especialistas cuando hace falta. Las rutinas llegan al coordinador. Los especialistas trabajan por encargo.
 - Las propuestas de aprendizaje aparecen en la misma conversación para aceptarlas o descartarlas de inmediato. La persona revisa la pieza y confirma su publicación.
 
+## Publicar un archivo terminado desde el chat
+
+Al adjuntar una imagen o un video y pedir su publicación, el archivo original es la pieza final. La aplicación omite la preproducción y el render. Adjuntar por sí solo nunca autoriza una publicación.
+
+El agente reúne los datos necesarios para cada cuenta y formato. Conserva el copy entregado por la persona. Si falta, pregunta «¿Me pasas el copy o lo preparo yo?». Si la persona delega, el agente usa el contexto de la pieza, la voz del perfil y las instrucciones de cada red. Puede recibir el texto de una red y redactar solo el de otra. El primer comentario es opcional cuando el destino lo admite. Una story de Instagram se muestra como solo archivo en el conector actual. Si la persona pide algo que ese formato no envía, el agente lo aclara.
+
+Solo cuando todos los destinos están completos se puede confirmar. La tarjeta muestra el archivo original, el perfil, las cuentas, el formato y los textos exactos por destino junto al momento del envío y la zona horaria. Una sola confirmación permite publicar ahora o programar. Un cambio en el archivo o los datos invalida la propuesta anterior. Los reintentos conservan la salida aprobada y afectan únicamente al destino pendiente.
+
+En el mockup, elegir «Ideas» y «Publicar un archivo terminado». Probar «Te lo paso» para la primera red y generar el texto de la segunda. La agenda simula la semana del 21 al 27 de diciembre de 2026 en Bogotá. La demo trabaja con un archivo por propuesta, usa copys de ejemplo sin analizar el archivo y no envía nada a las redes.
+
 ## Marca por perfil
 
 1. La persona adjunta su guía en el chat. El agente conserva y usa el original. Pregunta únicamente por información básica que falte. Sin guía, construye lo mínimo desde las referencias disponibles.

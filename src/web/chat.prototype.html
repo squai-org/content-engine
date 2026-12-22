@@ -335,6 +335,9 @@ header>.quiet{max-width:calc(100% - 220px)}
 .note p{overflow-wrap:anywhere}.sheet .list{margin:8px 0}
 .singleArt{display:block;width:min(200px,100%);margin:12px auto;overflow:hidden;border-radius:10px}
 @media(max-width:540px){.sheet textarea.copy{font-size:16px}.profile-kit .brandText{font-size:12px}.sheet .alert{font-size:12px}}
+.finalNetwork+.finalNetwork{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}.finalNetwork .row{flex-wrap:wrap;gap:6px}.final .suggestions{display:flex;flex-wrap:wrap;gap:6px}.finalNetwork small{display:inline-block;margin-top:4px}.final>.finalBody+p{margin:16px 0 10px}
+.finalBody{display:flex;gap:16px;align-items:center;margin:14px 0 0}.finalBody img,.finalBody video{width:45%;height:220px;object-fit:contain;background:var(--pale);border-radius:10px}.finalBody .grow{min-width:0;overflow-wrap:anywhere}.finalBody .meta{margin:6px 0;line-height:1.5}.finalBody p{white-space:pre-wrap;line-height:1.45;margin:9px 0 0}.final .actions{flex-wrap:wrap}.final>p{font-size:14px}.final .suggestions{flex-wrap:wrap}
+@container(max-width:440px){.finalBody{flex-wrap:wrap;gap:10px}.finalBody img,.finalBody video{width:100%;height:180px}.finalBody .grow{flex-basis:100%}.final .actions{flex-wrap:wrap}.final .actions button{white-space:normal}}
 </style></head><body>
 <div id="demo"><div id="shell" style="display:contents"></div><div id="overlay"></div><div id="toast" class="toast" role="status"  hidden></div></div>
 <input id="files" type="file" multiple hidden>
@@ -372,10 +375,10 @@ function make(title,type,day,hour,profile,slides,copy,channels=[0]){
  pieces.push(p);return p
 }
 function sourceThread(id){
- return threads.findIndex(t=>t.log.some(l=>l.kind==='piece'&&l.id===id))
+ return threads.findIndex(t=>t.log.some(l=>(l.kind==='piece'||l.kind==='final')&&l.id===id))
 }
 function isVideo(p){return p.type==='Motion'||p.type==='Reel'}
-const status=p=>({plan:'Guion listo',waiting:'Falta grabación',running:'En producción',review:'En revisión',scheduled:'Programada',stopped:'En pausa'})[p.state]
+const status=p=>({plan:'Guion listo',waiting:'Falta grabación',running:'En producción',review:'En revisión',published:'Publicada',scheduled:'Programada',stopped:'En pausa'})[p.state]
 const when=p=>`${p.day===21?'Hoy':p.day===22?'Mañana':p.day+' dic'} · ${p.hour}`
 function boot(){
  for(const t of [...jobs.values(),...busy.values()])clearInterval(t)
@@ -432,6 +435,7 @@ function wrap(s,max){
  return out
 }
 function art(p,n=0,movie=false){
+ if(p.original)return p.original.type.startsWith('video/')?`<video class="art" muted preload="metadata" src="${p.original.url}"></video>`:`<img class="art" alt="" src="${p.original.url}">`
  const i=n%4,[bg,fg,ac]=palette(p.kit)[i],h=movie?710:500,s=p.slides[n]||p.title
  const words=wrap(s,Math.max(s.length>30?17:14,...s.split(/\s+/).map(w=>Math.min(17,w.length))))
  const size=Math.min(56,Math.floor((movie?220:140)/words.length),Math.floor(615/Math.max(...words.map(w=>w.length))))
@@ -461,9 +465,10 @@ function proposal(x,i){
 }
 function tailIndex(t,p){return t.log.findLastIndex(x=>x.kind==='piece'&&x.id===p.id)}
 function logItem(x,i){
+ if(x.kind==='final')return finalPreview(x,i)
  if(x.kind==='guide')return guideCard(x,i)
  if(x.kind==='brand')return brandCard(x,i)
- if(x.me!==undefined)return `<div class="bubble">${(x.files||[]).map(f=>f.type?.startsWith('image/')?`<img src="${f.url}" alt="Referencia">`:`<div class="meta">${svg('file',14)}${esc(f.name)}</div>`).join('')}<p>${esc(x.me)}</p></div>`
+ if(x.me!==undefined)return `<div class="bubble">${(x.files||[]).map(f=>!x.finishedFile&&f.type?.startsWith('image/')?`<img src="${f.url}" alt="Referencia">`:`<div class="meta">${svg('file',14)}${esc(f.name)}</div>`).join('')}<p>${esc(x.me)}</p></div>`
  const p=pieces[x.id]
  if(x.kind==='welcome')return `<div class="intro">${svg('mark',32)}<h1>Buen día, José</h1></div><p class="lead">${pieces[0].state==='scheduled'?'Tu carrusel de Squai quedó programado.': 'Preparé el carrusel de hoy para Instagram. Solo falta tu revisión.'}</p>`
  if(x.kind==='piece'){
@@ -503,7 +508,8 @@ const prompts=[
  ['Ver calendario','Muéstrame el calendario'],
  ['Usar guía de marca','Quiero usar mi guía de marca'],
  ['Crear post','Crea un post para Instagram sobre reuniones útiles'],
- ['Cambiar tono de marca','Cambia el tono de la marca a cercano y directo, sin tecnicismos']
+ ['Cambiar tono de marca','Cambia el tono de la marca a cercano y directo, sin tecnicismos'],
+ ['Publicar un archivo terminado','']
 ]
 function scriptView(p){
  return `<div class="reader"><h2>${esc(p.title)}</h2><p>${p.type==='Reel'?'Grábate en vertical, mirando a cámara. Te pediré la grabación al aprobar el guion.':'Texto en movimiento sobre fondos de marca, con transiciones suaves. No necesitas grabar nada.'}</p>
@@ -930,9 +936,155 @@ function createFrom(t,q,files,kind,title,owner=t.profile){
  }
  t.id=p.id;t.focus=false;return p
 }
+// Archivo final: propuesta en el hilo y una única confirmación. Reloj de demostración del calendario.
+function missingCopies(x){
+ return x.story?[]:x.channels.filter(k=>!x.copies[k]?.trim())
+}
+function finalNeed(x){
+ if(!x.channels.length)return '¿En qué red quieres publicar?'
+ if(x.story&&x.channels.includes(1))return 'Para esta story elige «Solo Instagram» o cambia el formato con «Como post».'
+ if(x.story&&(x.copies[0]||x.comments[0]||x.generate))return 'Este formato no envía copy ni primer comentario. Escribe «Solo la story» o «Como post».'
+ if(!x.now&&(!x.day||!x.hour))return 'Indica día y hora de Bogotá. Prueba «Mañana a las 9:00» o «Ahora».'
+ if(!x.now&&x.day===21&&x.hour<='09:00')return 'Esa hora ya pasó en la demo. Elige otra hora o escribe «Ahora».'
+ const missing=missingCopies(x)
+ if(x.writing!=null)return 'Escribe el copy para '+nets[x.writing]+' en el chat.'
+ if(missing.length)return missing.length>1?'¿Me pasas los copies o preparo uno para cada red?':'¿Me pasas el copy de '+nets[missing[0]]+' o lo preparo yo?'
+ return ''
+}
+function sampleCopies(x,targets){
+ // La demo solo ilustra la decisión. No analiza el archivo ni llama a un modelo.
+ for(const k of targets)x.copies[k]=k?'Un buen proyecto empieza por alinear expectativas. ¿Qué pregunta haces antes de empezar?':'Todo empieza con una conversación. ¿Qué idea tienes en mente?'
+ delete x.writing
+ x.generate=false
+}
+function finalPreview(x,i){
+ if(x.done&&x.id==null)return `<small>${esc(x.file.name)} · ${esc(x.done)}</small>`
+ const f=x.file,video=f.type.startsWith('video/')
+ const media=video?`<video controls playsinline preload="metadata" src="${f.url}" aria-label="${esc(f.name)}"></video>`:`<img src="${f.url}" alt="${esc(f.name)}">`
+ const when=x.now?'Ahora · Bogotá':x.day&&x.hour?`${days[x.day-21]} ${x.day} dic · ${x.hour} · Bogotá`:'Horario pendiente'
+ const need=finalNeed(x),missing=missingCopies(x)
+ const summary=x.channels.map(k=>{
+ const format=x.story?'Story':video?k?'Video':'Reel':'Post'
+ return `<div class="finalNetwork"><div class="row">${svg(k?'li':'ig',16)}<strong>${nets[k]}</strong><small>· ${format}</small></div>
+ ${x.story?'<small>Solo archivo</small>':(x.copies[k]?`<p>${esc(x.copies[k])}</p>`:'<small>Copy pendiente</small>')}
+ ${!x.story&&x.comments[k]?`<p><small>Primer comentario</small><br>${esc(x.comments[k])}</p>`:''}</div>`
+ }).join('')
+ const askCopy=need.startsWith('¿Me pasas')
+ const choices=!x.channels.length?nets.map((v,k)=>b('finalNet:'+i+':'+k,v,'btn',k?'li':'ig')).join('')+b('finalNet:'+i+':2','Ambas','btn'):
+ askCopy?b('writeCopy:'+i,'Te lo paso','btn','chat')+b('makeCopy:'+i,missing.length>1?'Generar ambos':'Generar copy','btn','mark'):''
+ return `<article class="card final" id="final-${i}">
+ <div class="row piecehead">${svg(video?'play':'picture',19)}<div class="grow"><h3 class="cut">${esc(f.name)}</h3><div class="meta">${brands[x.profile]} · Original · ${when}</div></div></div>
+ <div class="finalBody">${media}<div class="grow">${summary||'<small>Destino pendiente</small>'}</div></div>
+ ${x.done?`<div class="actions"><strong>${esc(x.done)}</strong>${b('agenda','Ver calendario','quiet','cal')}</div>`:
+ need?`<p>${need}</p><div class="suggestions">${choices}${b('skip:'+i,'Descartar','quiet')}</div>`:
+ `<div class="actions">${b('skip:'+i,'Descartar','quiet')}${b('finalSend:'+i,x.now?'Publicar ahora':'Confirmar programación','solid')}</div>`}
+ </article>`
+}
+function resolveCopyRequest(x,target){
+ if(!x.channels.length)return
+ if(x.pendingText){
+ for(const k of x.channels)x[x.pendingText.field][k]=x.pendingText.value
+ delete x.pendingText
+ }
+ if(!x.story&&x.generate)sampleCopies(x,target||missingCopies(x))
+}
+function requestFinal(t,q,s,files,quoted){
+ const prior=t.log.findLast(x=>x.kind==='final'&&x.profile===t.profile&&!x.done)
+ if(prior?.writing!=null&&!files.length&&q&&!/^(cancelar|descartar)$/i.test(q)){
+ const next={...prior,copies:{...prior.copies,[prior.writing]:q}}
+ delete next.writing
+ prior.done='Propuesta anterior'
+ t.log.push(next);return true
+ }
+ const byNetwork=[...q.matchAll(/^(?:copy (?:para |de )?)?(instagram|linkedin)\s*:\s*([^\r\n]+)/gim)]
+ const raw=s
+ s=s.replace(/[«“"][^»”"]+[»”"]/g,'').replace(/(?:texto|copy|caption|primer comentario)\s*:.*/,'')
+ const copyIntent=/\b(?:cop(?:y|ies)|texto|caption|primer comentario|generalo|generalos|generame|redactalo)\b/.test(raw)||!!quoted||byNetwork.length>0
+ const generate=copyIntent&&/\b(?:genera\w*|redacta\w*|escribe\w*|prepara\w*|crea\w*|hazlo)\b/.test(s)&&!quoted
+ const command=/\b(?:publica(?:lo|la|r|rlo|rla|me)?|programa(?:lo|la|r|rlo|rla|me)?|subelo|subela)\b/.test(s)
+ if(/\bno (?:lo |la |se )?(?:publi|progra)|\b(?:nunca|evita) publicar/.test(s)){
+ const pending=t.log.findLast(x=>x.kind==='final'&&x.profile===t.profile&&!x.done)
+ if(pending)pending.done='Descartado'
+ t.log.push({say:'No se enviará este archivo.'});return true
+ }
+ const editingMedia=/\b(?:edita|recorta|anima|disena|rutina|referencia)\b/.test(s)&&!copyIntent
+ const prev=t.log.at(-2)
+ const follow=!files.length&&prior&&!editingMedia&&(copyIntent||/ahora|hoy|manana|\d|lunes|martes|miercoles|jueves|viernes|sabado|domingo|instagram|linkedin|\big\b|ambas|story|historia|como post|cancelar|descartar/.test(s))&&!(/\b(crea|genera|prepara)\b/.test(s)&&!copyIntent)
+ const attached=files.length?files:command&&!prior&&prev?.kind==='fileQuestion'&&prev.profile===t.profile?[prev.file]:[]
+ const media=attached.filter(f=>f.url&&/^(image|video)\//.test(f.type))
+ if(!command&&!follow){
+ if(!q&&media.length===1&&files.length===1){t.log.push({kind:'fileQuestion',profile:t.profile,file:media[0],say:'¿Quieres publicarlo tal cual o usarlo como referencia?',options:[['readyPrompt:'+t.log.length,'Publicar o programar'],['reuse:'+(t.log.length-1),'Crear con este archivo']]});return true}
+ return false
+ }
+ if((editingMedia||/\b(crea|genera|prepara|cada)\b/.test(s)&&!copyIntent)&&!follow){if(!files.length)return false;t.log.push({say:'¿Quieres preparar una versión nueva o publicar este archivo tal cual?',options:[['reuse:'+(t.log.length-1),'Crear con este archivo']]});return true}
+ if(!attached.length&&!prior)return false
+ if(attached.length&&(media.length!==1||attached.length!==1)){
+ t.log.push({say:'Para publicar un archivo terminado en esta demo, adjunta una sola imagen o un video.'});return true
+ }
+ if(!attached.length&&/^(cancelar|descartar)$/.test(s)){prior.done='Descartado';return true}
+ if(files.length)t.log.at(-1).finishedFile=true
+ const x=attached.length?{kind:'final',file:media[0],profile:t.profile,channels:[],copies:{},comments:{},story:false,now:false}:{...prior,copies:{...prior.copies},comments:{...prior.comments}}
+ if(prior)prior.done=attached.length?'Sustituido':'Propuesta anterior'
+ const channels=[/instagram|\big\b/.test(s),/linkedin/.test(s)]
+ const named=channels.flatMap((ok,k)=>ok?[k]:[])
+ const both=/ambas|las dos redes/.test(s)
+ const targetOnly=prior&&!attached.length&&copyIntent&&named.length&&named.every(k=>x.channels.includes(k))&&!/solo (?:en )?(?:instagram|linkedin)/.test(s)
+ if(both)x.channels=[0,1]
+ else if(named.length&&!targetOnly)x.channels=named
+ if(/story|historia/.test(s)){x.story=true;if(!x.channels.length)x.channels=[0]}
+ if(/como post|como reel/.test(s))x.story=false
+ if(/solo la story/.test(s)){x.channels=[0];x.copies={};x.comments={};x.generate=false}
+ const target=targetOnly?named:x.channels
+ for(const [,network,text] of byNetwork)x.copies[network.toLowerCase()==='instagram'?0:1]=text.trim()
+ const value=(quoted||q.match(/(?:copy|texto|caption|primer comentario)(?: (?:para|de) (?:instagram|linkedin))?\s*:\s*([\s\S]+)/i)?.[1]||'').trim()
+ if(value&&!byNetwork.length){
+ const field=/primer comentario/.test(raw)?'comments':'copies'
+ if(!target.length)x.pendingText={field,value}
+ const namedTarget=q.match(/(?:copy|texto|caption|primer comentario) (?:de|para) (instagram|linkedin)\b/i)?.[1]
+ const recipients=namedTarget?target.filter(k=>nets[k].toLowerCase()===namedTarget.toLowerCase()):target
+ for(const k of recipients)x[field][k]=value
+ }
+ if(/sin primer comentario/.test(s))for(const k of target)x.comments[k]=''
+ if(generate)x.generate=true
+ resolveCopyRequest(x,targetOnly?named:null)
+ const weekday=['lunes','martes','miercoles','jueves','viernes','sabado','domingo'].findIndex(d=>s.includes(d))
+ const date=s.match(/\b(?:el |dia )?(2[1-7])(?: de)? dic/)
+ const dayText=s.replace(/de la manana/g,'')
+ const day=/pasado manana/.test(dayText)?23:/manana/.test(dayText)?22:/hoy/.test(dayText)?21:weekday>=0?weekday+21:date?+date[1]:null
+ const time=s.match(/(?:\ba las?\s+|\b(?=\d{1,2}(?::|\s*[ap]\.?\s*m)))(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.\s*m\.|p\.\s*m\.)?(?=\s|$|[,;.!])/)
+ const timed=time&&(/a las? |:/.test(time[0])||time[3])
+ if(day)x.day=day
+ if(timed){
+ const h=+time[1],min=+(time[2]||0),pm=time[3]?.startsWith('p')||/de la (tarde|noche)/.test(s)
+ x.hour=h<24&&min<60&&(!time[3]||h>=1&&h<=12)?times(pm&&h<12?h+12:time[3]?.startsWith('a')&&h===12?0:h)+':'+times(min):null
+ }
+ if(day||timed||/programa|\bpara el\b|\bpara la\b|\ben \d|proxim|luego|despues/.test(s))x.now=false
+ else if(/ahora|\bya\b/.test(s)||attached.length&&command&&!/para el|para la|para las|en \d|proxim|luego|despues/.test(s))x.now=true
+ t.log.push(x)
+ return true
+}
+function sendFinal(t,x){
+ if(!x||x.done||x.kind!=='final'||finalNeed(x)||busy.has(t)||t.text.trim()||t.files.length)return toast('Termina el pedido en el chat antes de confirmar')
+ if(x.profile!==t.profile)return toast('Abre el perfil de '+brands[x.profile])
+ const p=make(x.file.name,x.story?'Story':x.file.type.startsWith('video/')?'Video':'Post',x.now?21:x.day,x.now?'09:00':x.hour,x.profile,[],x.copies[x.channels[0]]||'',x.channels)
+ p.publications=x.channels.map(k=>({channel:k,copy:x.copies[k]||'',firstComment:x.comments[k]||''}))
+ p.original=x.file;p.state=x.now?'published':'scheduled';x.id=p.id
+ x.done=x.now?'Publicada · Simulación':'Programada · Simulación'
+ render(true)
+}
+function finalExample(){
+ const t=T();if(t.files.length)return toast('Envía o quita los adjuntos actuales primero')
+ const image=art({kit:baseKit(t.profile),profile:t.profile,slides:['Un buen acuerdo empieza con una conversación.']})
+ const f=new File([image],'Acuerdos.svg',{type:'image/svg+xml'})
+ const url=URL.createObjectURL(f);urls.push(url)
+ t.files.push({name:f.name,type:f.type,url,local:f})
+ t.text='Programa esta imagen mañana a las 9:00 en Instagram y LinkedIn'
+ go('',true,true)
+}
 function answer(t,q,files){
  const p=pieces[t.id],say=(say,options)=>t.log.push({say,options}),s=q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),file=files.map(f=>f.name).join(', ')
  const quoted=q.match(/[«“"]([^»”"]+)[»”"]/)?.[1],owner=p?.profile??t.profile
+ if(requestFinal(t,q,s,files,quoted))return
  const guide=files.find(f=>f.url&&/gu[ií]a.*marca|brand.*guide|manual.*marca|guideline/i.test(f.name))||files.find(f=>f.url)
  if(guide&&(/guia de marca|branding|brand guide|manual de marca|guideline|identidad de marca/.test(s)||(!q&&/gu[ií]a.*marca|brand.*guide|manual.*marca|guideline/i.test(guide.name))))return reviewFile(t,guide,guide.local,t.profile)
  if(!files.length&&answerGap(t,q))return
@@ -957,7 +1109,7 @@ function answer(t,q,files){
  const ids=['Un correo después de cada reunión','El coste de un acuerdo olvidado','Tres preguntas para cerrar la semana'].map((h,i)=>{const n=createFrom(t,'',[],['Carrusel','Texto','Motion'][i],h);n.day=24+i;return n.id})
  t.log.push({say:'Preparé tres propuestas para los espacios libres. Puedes revisar cada una antes de programarla.',ids});return
  }
- if(/agenda|calendario|pendientes/.test(s))return say(`Hay ${pieces.filter(z=>z.state!=='scheduled').length} piezas pendientes de ${new Set(pieces.map(z=>z.profile)).size} perfiles.`,[['agenda','Ver calendario']])
+ if(/agenda|calendario|pendientes/.test(s))return say(`Hay ${pieces.filter(z=>!['scheduled','published'].includes(z.state)).length} piezas pendientes de ${new Set(pieces.map(z=>z.profile)).size} perfiles.`,[['agenda','Ver calendario']])
  if(p&&/programa|publica ahora|aprueba/.test(s)&&!/crea|genera|haz/.test(s))return say('Confirma la versión y el destino antes de continuar.',[['open:'+p.id,nextLabel(p)]])
  if(/(crea|haz|prepara|genera|quiero|disena|adapta|convierte|escribe|arma).*(carrusel|reel|post|publicacion|texto|video|motion|grabar|linkedin|instagram)/.test(s)||/^(carrusel|reel|motion|video|texto) /.test(s)){
  const z=createFrom(t,q,files)
@@ -994,10 +1146,12 @@ function send(){
  if(busy.has(t))return toast('Espera la respuesta en curso')
  if(!q&&!f.length)return act('examples')
  if(!t.log.length)t.title=(q||f[0].name).slice(0,50)
+ const requestProfile=t.profile
  t.log.push({me:q,files:f});t.text='';t.files=[];menu=''
  const timer=setTimeout(()=>{
  busy.delete(t);const prior=t.id
- answer(t,q,f)
+ if(requestProfile!==t.profile)t.log.push({say:'Cambiaste de perfil. Vuelve a '+brands[requestProfile]+' y reenvía el pedido.'})
+ else answer(t,q,f)
  if(t!==T()){t.seen=false;toast('Respuesta en '+t.title);return}
  if(t.id!==prior)panel=false
  if(!page&&!dictation)render(true)
@@ -1012,6 +1166,12 @@ function openPiece(id,n){
  if(page==='agenda'){const owner=sourceThread(id);if(owner>=0)tid=owner}
  const t=T()
  if(!p)return
+ if(p.original){
+ const ix=t.log.findIndex(x=>x.kind==='final'&&x.id===id)
+ go()
+ $('final-'+ix)?.scrollIntoView({block:'center'})
+ return
+ }
  if(t.id!==id&&t.files.length===0)t.profile=p.profile
  t.id=id;t.focus=true;t.seen=true
  if(n!=null){p.n=n;p.time=n*4}
@@ -1051,6 +1211,16 @@ function act(a,x,y){
  if($('overlay').childElementCount&&!['schedule','activate','saveName'].includes(a))close()
  menu=''
  switch(a){
+ case 'readyPrompt':if(m.profile!==t.profile)return toast('Abre el perfil de '+brands[m.profile]);t.files=[m.file];t.text='Publica este archivo ahora en Instagram';return go('',true,true)
+ case 'finalNet':case 'writeCopy':case 'makeCopy':{
+ if(!m||m.kind!=='final'||m.done||busy.has(t))return
+ if(m.profile!==t.profile)return toast('Abre el perfil de '+brands[m.profile])
+ if(a==='finalNet'){m.channels=y==='2'?[0,1]:[Number(y)];resolveCopyRequest(m)}
+ else if(a==='makeCopy')sampleCopies(m,missingCopies(m))
+ else m.writing=missingCopies(m)[0]
+ return render(true,a==='writeCopy')
+ }
+ case 'finalSend':return sendFinal(t,m)
  case 'theme':return setTheme($('demo').dataset.skin==='dark'?'light':'dark')
  case 'skin':setTheme(x);return act('settings')
  case 'mic':return dictationHelp()
@@ -1112,7 +1282,7 @@ function act(a,x,y){
  case 'reset':return modal('¿Reiniciar el prototipo?',`<p>Se descartarán los cambios locales.</p>${actions('restart','Reiniciar')}`)
  case 'restart':return boot()
  case 'examples':return modal('Prueba una conversación',`<p>Elige un mensaje para editarlo antes de enviarlo.</p><div class="list">${prompts.map(([n],k)=>link('suggest:'+k,'chat',n)).join('')}</div>`)
- case 'suggest':t.text=prompts[i][1];return go('',true,true)
+ case 'suggest':if(i===prompts.length-1)return finalExample();t.text=prompts[i][1];return go('',true,true)
  case 'plan':return act('suggest',2)
  case 'date':t.day=i+21;t.text='Crea un carrusel para el '+t.day+' de diciembre sobre ';return go('',true,true)
  case 'refs':menu=$('picker').hidden?'refs':'';picker();return $('msg').focus()
