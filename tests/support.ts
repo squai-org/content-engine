@@ -285,7 +285,7 @@ export function setup(
       const failure = renderFailure(html);
       if (failure) throw new RenderFailure(failure);
       mkdirSync(dirname(job.output), { recursive: true });
-      writeFileSync(job.output, 'mp4');
+      writeFileSync(job.output, `mp4:${html}`);
     },
     photos: ports.photos ?? (async () => PHOTO),
     soundSource: ports.soundSource ?? (async () => { throw new Error('Sin fuente de sonidos.'); }),
