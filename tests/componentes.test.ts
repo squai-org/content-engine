@@ -159,6 +159,11 @@ test('la actualización 150 da a Squai sus componentes y la skill de marca, sin 
   assert.match(chip, /^<!--\n.+\n/);
   assert.match(chip, /data-composition-src="componentes\/chip\.html"/);
   assert.match(chip, /window\.__timelines\["chip"\]/);
+  const cierre = (await json<{ content: string }>('/api/files/componentes/cierre-one.html?profile=squai')).content;
+  const logo = readFileSync('src/server/initial/logo-squai.html', 'utf8');
+  for (const [path] of logo.matchAll(/ d="[^"]+"/g)) assert.ok(cierre.includes(path), 'el cierre lleva el logo real de Squai');
+  assert.doesNotMatch(cierre, />\s*squai\s*</i);
+  assert.doesNotMatch(cierre, /\s(?:src|href)=/);
   const skill = (await json<{ content: string }>(brand)).content;
   assert.match(skill, /componentes\//);
   assert.match(skill, /## Componentes/);
