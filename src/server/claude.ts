@@ -192,11 +192,11 @@ export function absoluteRule(dir: string): string {
  * Con `writable`, el agente compone en esa carpeta: Write y Edit solo ahí, lectura solo del workspace (cwd) y de esa
  * carpeta, sin red ni consola, y `dontAsk` niega sin preguntar todo lo que las reglas no permiten.
  */
-function writableArgs(tools: string[], writable: string): { available: string[]; rules: string[]; flags: string[] } {
+function writableArgs(tools: string[], writable: string, readable: string[] = []): { available: string[]; rules: string[]; flags: string[] } {
   const available = tools.filter((tool) => (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool));
   const folder = absoluteRule(writable);
   const rules = [
-    ...(available.some((tool) => ['Read', 'Glob', 'Grep'].includes(tool)) ? ['Read(./**)', `Read(${folder})`] : []),
+    ...(available.some((tool) => ['Read', 'Glob', 'Grep'].includes(tool)) ? ['Read(./**)', `Read(${folder})`, ...readable.map((dir) => `Read(${absoluteRule(dir)})`)] : []),
     ...(available.some((tool) => WRITE_TOOLS.includes(tool)) ? [`Edit(${folder})`] : []),
     ...available.filter((tool) => !['Read', 'Glob', 'Grep', ...WRITE_TOOLS].includes(tool)),
   ];
@@ -210,7 +210,7 @@ export function claudeArgs(
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
   const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
-  const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable) : null;
+  const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable, dirs) : null;
   const available = scoped?.available ?? safe;
   const allowed = scoped?.rules ?? safe;
   return [
