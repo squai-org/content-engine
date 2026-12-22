@@ -207,7 +207,8 @@ export type Spec = {
  * lámina N en las demás piezas, desde 1. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
 export type AnnotationTarget = 'musica' | 'general' | 'copy' | 'guion' | number | ChannelId;
-export type Annotation = { target: AnnotationTarget; text: string };
+/** `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. */
+export type Annotation = { target: AnnotationTarget; text: string; at?: number };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
@@ -460,6 +461,13 @@ export const isRecompose = (annotation: Annotation): boolean =>
 
 /** Los ajustes solo recomponen la foto nueva: no hay otra anotación que permita tocar el copy. */
 export const onlyRecompose = (annotations: Annotation[]): boolean => annotations.length > 0 && annotations.every(isRecompose);
+
+/** Si la anotación es del copy: el de todos los canales (`copy`) o el de uno (`perfil/red`). */
+export const isCopyAnnotation = ({ target }: Annotation): boolean =>
+  target === 'copy' || (typeof target === 'string' && CHANNEL_ID.test(target));
+
+/** Si las anotaciones piden solo cambios de copy: lo audiovisual de la pieza queda tal cual. */
+export const onlyCopy = (annotations: Annotation[]): boolean => annotations.length > 0 && annotations.every(isCopyAnnotation);
 
 export type ItemEvent = { id: number; item_id: string; at: string; kind: string; detail: string };
 
@@ -2562,9 +2570,10 @@ export function normalizeAnnotations(input: unknown): Annotation[] | null {
   if (!Array.isArray(input)) return null;
   const annotations: Annotation[] = [];
   for (const entry of input) {
-    const { target, text } = (entry ?? {}) as Record<string, unknown>;
+    const { target, text, at } = (entry ?? {}) as Record<string, unknown>;
     if (!isAnnotationTarget(target) || typeof text !== 'string') return null;
-    if (text.trim()) annotations.push({ target, text: text.trim() });
+    if (at !== undefined && at !== null && !(typeof at === 'number' && Number.isFinite(at) && at >= 0)) return null;
+    if (text.trim()) annotations.push({ target, text: text.trim(), ...(typeof at === 'number' ? { at } : {}) });
   }
   return annotations;
 }
@@ -2595,7 +2604,15 @@ export function annotationLabel(target: AnnotationTarget, unit: AnnotationUnit =
 
 /** Las anotaciones como lista, una por línea: "- Lámina 2: texto". */
 export function annotationList(annotations: Annotation[], unit: AnnotationUnit = 'Lámina'): string {
-  return annotations.map(({ target, text }) => `- ${annotationLabel(target, unit)}: ${text}`).join('\n');
+  return annotations.map(({ target, text, at }) => `- ${annotationLabel(target, unit)}${at === undefined ? '' : ` en ${instant(at)}`}: ${text}`).join('\n');
+}
+
+/** Un instante del video en minutos, segundos y décimas: 3.5 → "0:03.5". */
+export function instant(seconds: number): string {
+  const tenths = Math.round(seconds * 10);
+  const minutes = Math.floor(tenths / 600);
+  const rest = (tenths % 600) / 10;
+  return `${minutes}:${rest.toFixed(1).padStart(4, '0')}`;
 }
 
 /** Si alguna anotación pide cambiar el texto o la estructura de un motion: la del copy, la del guion o la de un beat. Las generales las clasifica el revisor. */

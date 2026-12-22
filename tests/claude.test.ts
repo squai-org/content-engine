@@ -269,3 +269,18 @@ test('argumentos de claude: la sesión no se guarda en disco, ningún agente la 
   assert.ok(args.includes('--no-session-persistence'));
   assert.ok(!args.includes('--resume') && !args.includes('--continue'));
 });
+
+test('argumentos de claude: los servidores MCP del servidor son los únicos y sus herramientas quedan permitidas', () => {
+  const dir = process.platform === 'win32' ? 'C:\\data\\composiciones\\abc\\trabajo' : '/data/composiciones/abc/trabajo';
+  const server = { name: 'hyperframes', command: process.execPath, args: ['revision.ts', JSON.stringify({ dir })] };
+  const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Write', 'Bash'], writable: dir, servers: [server] }, 3);
+  assert.ok(args.includes('--strict-mcp-config'));
+  const config = JSON.parse(args[args.indexOf('--mcp-config') + 1]);
+  assert.deepEqual(config, { mcpServers: { hyperframes: { type: 'stdio', command: process.execPath, args: server.args } } });
+  const allowed = args.slice(args.indexOf('--allowedTools') + 1);
+  assert.ok(allowed.includes('mcp__hyperframes'));
+  assert.ok(!allowed.includes('Bash'));
+  // Sin servidores no se carga ninguno de la máquina.
+  const plain = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'] }, 3);
+  assert.ok(!plain.includes('--mcp-config'));
+});
