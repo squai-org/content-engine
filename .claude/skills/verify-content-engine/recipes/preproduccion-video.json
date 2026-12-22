@@ -121,7 +121,7 @@
     "role": "dialog"
    }
   },
-  "timeout": 400000
+  "timeout": 1200000
  },
  {
   "click": {
@@ -182,6 +182,16 @@
    "role": "button",
    "name": "Crear idea",
    "exact": true
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Preproducir",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
   }
  },
  {
@@ -299,7 +309,7 @@
     "role": "dialog"
    }
   },
-  "timeout": 400000
+  "timeout": 1200000
  },
  {
   "click": {
@@ -367,6 +377,16 @@
    "role": "button",
    "name": "Crear idea",
    "exact": true
+  }
+ },
+ {
+  "click": {
+   "role": "button",
+   "name": "Preproducir",
+   "exact": true,
+   "within": {
+    "role": "contentinfo"
+   }
   }
  },
  {
@@ -484,7 +504,7 @@
     "role": "dialog"
    }
   },
-  "timeout": 400000
+  "timeout": 1200000
  },
  {
   "click": {

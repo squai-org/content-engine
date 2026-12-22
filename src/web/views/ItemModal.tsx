@@ -558,7 +558,7 @@ export function ItemModal({
           {item?.spec?.propuesta && !preproducing && (
             <details className="field" open={status === 'esperando-material'}>
               <summary>Propuesta de composición aprobada</summary>
-              {status !== 'esperando-material' && guion && (
+              {status !== 'esperando-material' && !produced && guion && (
                 <div className="field">
                   <span>Guion</span>
                   <pre className="script">{guion}</pre>

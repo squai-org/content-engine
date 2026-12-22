@@ -32,8 +32,9 @@ Preconditions:
 
 Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/preproduccion-video.json` on a fresh `--agentes-falsos` instance. It takes several minutes, because the MP4 renders are real.
 
+- **Precondition.** Run `node $H api --run <id> POST api/workspace-updates/145/revert` first. With update 145 the productor looks for the music of the motion on real sources, which the fake agent cannot do, so the motion waits in the queue.
 - For each format it edits `Guion` and `Dirección visual`, checks that `Música de la pieza` and `Skills de video` are absent, and approves once.
-- The reel and the story de video stop at `Esperando material` with the approved proposal open. Uploading `samples/grabacion.mp4` starts production. The motion goes straight to production.
+- The reel and the story de video start with `Preproducir`, because a piece that waits for material is not preproduced on its own, and stop at `Esperando material` with the approved proposal open. Uploading `samples/grabacion.mp4` starts production. The motion goes straight to production.
 - In `En revisión`, `Propuesta de composición aprobada` shows the edited text.
 - **Second view.** `GET api/items/<id>` has `spec.propuesta` as edited, one `aprobacion` event, and two `done` `produce` jobs.
 - The fake productor writes `scripts/respuestas/composicion.html`, and `hyperframes transcribe` returns fixed words, so this proves the flow and the render, not what the productor writes or what whisper hears.
