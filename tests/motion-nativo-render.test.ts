@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createRequire } from 'node:module';
 import { compositionFolder, RenderFailure } from '../src/server/composicion.ts';
@@ -126,6 +126,20 @@ test('HyperFrames y FFmpeg reales renderizan sin red la carpeta del productor co
   } finally {
     server.close();
   }
+});
+
+test('si la carpeta de destino desaparece durante el render, el MP4 se guarda igual', real, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ce-pieza-'));
+  copyFileSync(gsap, join(dir, 'gsap.min.js'));
+  writeFileSync(join(dir, 'index.html'), `<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="root" data-composition-id="root" data-start="0" data-duration="1" data-width="1080" data-height="1920"><div id="a" class="clip" data-start="0" data-duration="1">Hola</div></div>
+<script src="gsap.min.js"></script>
+<script>const tl = gsap.timeline({ paused: true }); tl.from('#a', { opacity: 0, duration: 0.5 }, 0);
+window.__timelines = window.__timelines || {}; window.__timelines.root = tl;</script></body></html>`);
+  const output = join(mkdtempSync(join(tmpdir(), 'ce-mp4-')), 'v1.mp4');
+  // Una limpieza de carpetas vacías borra el destino mientras HyperFrames captura.
+  await folderRenderer(config())({ dir, output, onProgress: (percent) => { if (percent < 100) rmSync(dirname(output), { recursive: true, force: true }); } });
+  assert.ok(existsSync(output));
 });
 
 test('una composición que HyperFrames no puede renderizar devuelve un diagnóstico para el productor', real, async () => {

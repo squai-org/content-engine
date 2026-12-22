@@ -610,7 +610,6 @@ function isolatedProject(config: FolderConfig, dir: string): string {
  */
 export function folderRenderer(config: FolderConfig): FolderRenderer {
   return async ({ dir, output, signal, onProgress }) => {
-    mkdirSync(dirname(output), { recursive: true });
     const project = isolatedProject(config, dir);
     try {
       const rendered = join(project, 'salida.mp4');
@@ -628,6 +627,8 @@ export function folderRenderer(config: FolderConfig): FolderRenderer {
       if (result.code !== 0 || !existsSync(rendered)) {
         throw new RenderFailure(`HyperFrames no pudo renderizar: ${result.output.trim().slice(-1200) || result.code}`);
       }
+      // El destino se crea al guardar: vacío durante los minutos del render, otro proceso puede haberlo borrado.
+      mkdirSync(dirname(output), { recursive: true });
       copyFileSync(rendered, output);
       onProgress?.(100, 'MP4 guardado');
     } finally {
