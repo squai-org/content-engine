@@ -2,9 +2,12 @@
 
 Acuerdos de diseño para el [prototipo interactivo](../src/web/chat.prototype.html). El alcance inicial cubre producción, revisión, programación y seguimiento de contenido para Instagram y LinkedIn.
 
+Antes de implementar y al verificar cada entrega, consultar el [Squai UI Kit vigente](https://claude.ai/artifact/Mf2BTgJRwHKcv25GdH8sDr). El kit define los componentes y estados visuales. El mockup guía la interacción. La [auditoría de retirada](auditoria-retiro-194.md) identifica qué sustituir, qué conservar y cómo verificar la migración.
+
 ## Interacción
 
 - El chat es el lugar para pedir trabajo y cambiar instrucciones. Admite texto, referencias, archivos y dictado. El dictado genera texto que la persona puede corregir antes de enviar. El material de producción se adjunta por separado.
+- El texto, los adjuntos y los botones comparten una única caja flotante. La zona de escritura es transparente incluso con foco, sin recuadro ni anillo interior. Al desplazarse, el historial pasa detrás de la caja. Al llegar al final, el último mensaje se lee completo, también al escribir varias líneas o añadir archivos.
 - La conversación conserva el perfil y la pieza en curso. Las vistas de apoyo permiten revisar la pieza, consultar la biblioteca y ver la agenda. Los controles aparecen cuando ayudan con la tarea actual. Tema claro y oscuro.
 - El agente coordinador detecta oportunidades, propone trabajo en el chat y convoca especialistas cuando hace falta. Las rutinas llegan al coordinador. Los especialistas trabajan por encargo.
 - Las propuestas de aprendizaje aparecen en la misma conversación para aceptarlas o descartarlas de inmediato. La persona revisa la pieza y confirma su publicación.
@@ -34,6 +37,7 @@ Se priorizan las capacidades disponibles en la sesión del proveedor en el servi
 
 ## Comprobación del prototipo
 
+- En un hilo largo, desplazar los mensajes detrás de la caja flotante. Escribir varias líneas, adjuntar un archivo, volver al final y cambiar de tema. Comprobar que el campo enfocado mantiene una sola superficie con los botones y que se ve completo el último mensaje.
 - Abrir Biblioteca, Marca y ambas fichas. Solo debe haber información y navegación.
 - En el chat, pedir «Cambia el tono de la marca a cercano y directo». Confirmar y consultar la skill. La pieza anterior conserva su tono.
 - Pedir «Quiero usar mi guía de marca». Probar los dos ejemplos. La guía completa se acepta sin preguntas adicionales. La incompleta pide únicamente el tono.
