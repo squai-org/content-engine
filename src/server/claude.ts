@@ -3,9 +3,11 @@
 // en tests/fixtures/claude; `claudeExecutor` solo lanza el proceso, le pasa stdout y vigila
 // el tiempo máximo y la cancelación.
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
-import { RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
+import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import type { McpServer } from './revision.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
@@ -204,14 +206,23 @@ function writableArgs(tools: string[], writable: string, readable: string[] = []
   return { available, rules, flags: ['--permission-mode', 'dontAsk', '--add-dir', writable] };
 }
 
+/**
+ * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura se redefine el agente con las de esta ejecución.
+ */
+function agentOverride(agent: string, markdown: string, tools: string[]) {
+  const { description, prompt, skills } = agentDefinition(markdown);
+  return { [agent]: { description: description || agent, prompt, tools, ...(skills.length ? { skills } : {}) } };
+}
+
 /** `--mcp-config` en línea: cada servidor por stdio con su comando fijo. */
 function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [] }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers'> &
-    AgentSettings,
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], definition }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers'> &
+    AgentSettings & { definition?: string },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
@@ -225,6 +236,7 @@ export function claudeArgs(
     prompt,
     '--agent',
     agent,
+    ...(scoped && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -263,7 +275,9 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const args = claudeArgs(input, maxBudgetUsd);
+      const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
+      const definition = input.writable && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const args = claudeArgs({ ...input, definition }, maxBudgetUsd);
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
       const pipePrompt = args.join(' ').replace(/"/g, '\\"').length > 30000;

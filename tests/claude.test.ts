@@ -284,3 +284,22 @@ test('argumentos de claude: los servidores MCP del servidor son los únicos y su
   const plain = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'] }, 3);
   assert.ok(!plain.includes('--mcp-config'));
 });
+
+// El CLI limita las herramientas al `tools` del archivo del agente aunque --tools pida más.
+test('argumentos de claude: con carpeta de escritura la definición del agente no le quita Write, Edit ni la revisión', () => {
+  const definition = '---\nname: productor\ndescription: Compone piezas.\ntools: Read, Glob, Grep, Skill\nskills: copy-instagram, diseno-pieza\n---\n\nEres el creador de contenido.\n';
+  const server = { name: 'composicion', command: 'node', args: [] };
+  const input = { agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Write', 'Edit'], definition };
+
+  const args = claudeArgs({ ...input, writable: resolve('/data/composiciones/abc'), servers: [server] }, 3);
+  assert.deepEqual(JSON.parse(args[args.indexOf('--agents') + 1]), {
+    productor: {
+      description: 'Compone piezas.',
+      prompt: 'Eres el creador de contenido.',
+      tools: ['Read', 'Write', 'Edit', 'mcp__composicion'],
+      skills: ['copy-instagram', 'diseno-pieza'],
+    },
+  });
+  assert.equal(args[args.indexOf('--agent') + 1], 'productor');
+  assert.ok(!claudeArgs(input, 3).includes('--agents'), 'sin carpeta de escritura rige el archivo del agente');
+});
