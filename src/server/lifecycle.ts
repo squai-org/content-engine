@@ -62,6 +62,8 @@ import {
 } from './domain.ts';
 import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { READER } from './resource-reading.ts';
+import { sharedMediaUrl } from './media-access.ts';
 import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
@@ -621,6 +623,11 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.
   if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
+  if (action === 'describe') {
+    const job = ctx.store.enqueue('describe', READER, null);
+    if (!job) throw new LifecycleError('Ya hay una lectura de recursos en cola.', 400);
+    return job;
+  }
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {
@@ -784,7 +791,7 @@ export async function publishDue(ctx: Context): Promise<void> {
           title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
-          mediaUrls: assets.map(media.publicUrl),
+          mediaUrls: assets.map((asset) => sharedMediaUrl(ctx.config, asset, ctx.now())),
           files: assets.map(media.path),
         });
         publicationDone(ctx, publishing, publication, result);

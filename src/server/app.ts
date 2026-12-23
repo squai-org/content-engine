@@ -3,7 +3,6 @@ import { basename, dirname, extname, join } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
-import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
@@ -50,10 +49,11 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
+import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
-import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
+import { register as registerResources } from './routes/resources.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
@@ -155,9 +155,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
+  const hasSession = async (c: Request) => (await getSignedCookie(c, config.sessionSecret, cookie)) === 'admin';
+
   app.use('/api/*', async (c, next) => {
-    const session = await getSignedCookie(c, config.sessionSecret, cookie);
-    if (session !== 'admin') return c.json({ error: 'No autorizado.' }, 401);
+    if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
     await next();
   });
 
@@ -611,76 +612,7 @@ export function createApp(ctx: Context): Hono {
   registerProfiles(app, ctx);
   registerLibrary(app, ctx);
 
-  /**
-   * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una
-   * sustituye y retira solo lo suyo; la del perfil también lista y lee lo general, marcado con su ámbito.
-   */
-  type Scoped = { resources: ResourceLibrary; common: () => string[]; asset: (path: string) => Buffer | null; references: (id: string) => string[] };
-  function resourceRoutes(library: string, scoped: (c: Request) => Scoped) {
-    app.get(library, c => {
-      const { resources, common } = scoped(c);
-      return c.json({ resources: resources.list().map(row => ({ scope: 'general', ...row })), common: common() });
-    });
-    app.get(`${library}/:key`, c => {
-      const { resource, bytes } = scoped(c).resources.read(c.req.param('key'));
-      return c.body(bytes, 200, {
-        'Content-Type': resource.mime,
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; sandbox",
-        'Cache-Control': 'private, immutable, max-age=31536000',
-      });
-    });
-    app.post(library, bodyLimit({
-      maxSize: 50 * 1024 * 1024,
-      onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
-    }), async c => {
-      const { resources, common: commons, asset } = scoped(c);
-      const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
-      const common = form.get('common');
-      if (typeof common === 'string' && common) {
-        if (!commons().includes(common)) throw new InputError('Recurso común desconocido.');
-        const bytes = asset(common);
-        if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
-        form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
-        form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
-      }
-      const uploads = await validateResources(form, config.chromiumPath);
-      return c.json(resources.save(uploads, c.req.query('replace')), 201);
-    });
-    app.get(`${library}/:resource/references`, c => c.json(scoped(c).references(c.req.param('resource'))));
-    app.delete(`${library}/:resource`, c => {
-      const { resources, references } = scoped(c);
-      const id = c.req.param('resource');
-      if (references(id).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
-      resources.retire(id);
-      return c.json({ ok: true });
-    });
-  }
-  /** Dónde se usa un recurso: templates de los perfiles indicados y sus piezas. */
-  function resourceUses(id: string, profiles: string[]): string[] {
-    const many = profiles.length > 1;
-    return profiles.flatMap(profile => {
-      const label = many ? `${store.getProfile(profile)?.name ?? profile} · ` : '';
-      const items = store.listItems().filter(item => item.profile_id === profile && citesResource(JSON.stringify(item.spec), id));
-      return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)].map(use => label + use);
-    });
-  }
-  resourceRoutes('/api/resources', () => ({
-    resources: workspace.generalResources,
-    common: () => [],
-    asset: () => null,
-    references: id => resourceUses(id, store.listProfiles().map(profile => profile.id)),
-  }));
-  resourceRoutes('/api/profiles/:id/resources', c => {
-    const id = profileOf(c).id;
-    const profile = workspace.profile(id);
-    return {
-      resources: profile.resources,
-      common: () => profile.commonResources(),
-      asset: path => profile.videoAsset(path),
-      references: resource => resourceUses(resource, [id]),
-    };
-  });
+  registerResources(app, ctx);
 
   /**
    * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
@@ -875,9 +807,13 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 
-  app.get('/media/*', (c) => {
-    const response = sendFile(c, media.root, c.req.path.slice('/media/'.length));
-    return response ?? c.notFound();
+  // Los archivos de las piezas se ven con sesión; una red social descarga lo que publica con su dirección firmada.
+  app.get('/media/*', async (c) => {
+    const path = c.req.path.slice('/media/'.length);
+    const shared = sharedAsset(config, path, ctx.now());
+    if (!shared && !(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    c.header('Cache-Control', 'private');
+    return sendFile(c, media.root, shared ?? path) ?? c.notFound();
   });
 
   app.get('*', (c) => {

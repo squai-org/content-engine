@@ -4,7 +4,7 @@ import { Icon } from '../ui.tsx';
 import { Consulta, type ConsultaView } from '../components/Consulta.tsx';
 import { Components } from './Components.tsx';
 import { Files } from './Files.tsx';
-import { Resources } from './Resources.tsx';
+import { Recursos } from '../components/Recursos.tsx';
 import { Sounds } from './Sounds.tsx';
 import { Templates } from './Templates.tsx';
 
@@ -148,7 +148,7 @@ function Section({ spec, scope, general, owner, initial, services, onGeneral, on
   }
   if (spec.kinds) {
     const path = general ? '/resources' : `/profiles/${scope}/resources`;
-    return <Resources path={path} owner={owner} title={spec.label} kinds={spec.kinds} />;
+    return <Recursos path={path} owner={owner} title={spec.label} kinds={spec.kinds} />;
   }
   switch (spec.id) {
     case 'templates':

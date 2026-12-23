@@ -121,7 +121,7 @@ async function receive(base: string, body: ReadableStream, max: number, tooBig: 
  * The media of every pieza under `<dataDir>/media`. An asset is a path relative to that folder
  * (`<id>/v2.mp4`); this module is the only one that knows the layout and the file names.
  */
-export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
+export function mediaFolder(config: { dataDir: string }) {
   const root = join(config.dataDir, 'media');
   const path = (asset: string) => join(root, asset);
   const folderOf = (id: string) => {
@@ -144,7 +144,6 @@ export function mediaFolder(config: { dataDir: string; publicUrl: string }) {
     root,
     path,
     url: (asset: string) => `/media/${asset}`,
-    publicUrl: (asset: string) => `${config.publicUrl}/media/${asset}`,
     has: (asset: string) => existsSync(path(asset)),
     discard: (asset: string) => rmSync(path(asset), { force: true }),
 

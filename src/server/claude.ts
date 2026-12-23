@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import type { McpServer } from './revision.ts';
+import type { McpServer } from './mcp.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;

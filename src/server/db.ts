@@ -41,6 +41,7 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -531,6 +532,7 @@ const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  db.exec(RESOURCE_DESCRIPTIONS_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -943,6 +945,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
           .get(itemId, action);
         if (pending) return null;
       }
+      // Una lectura en cola ya recogerá todos los recursos pendientes; la que está corriendo quizá no vio el nuevo.
+      if (action === 'describe' && db.prepare(`SELECT id FROM jobs WHERE action = 'describe' AND status = 'queued'`).get()) return null;
       const id = randomUUID();
       const at = now();
       db.prepare(
@@ -1444,6 +1448,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
     },
+
+    /** Lo que se infirió del contenido de cada versión de un recurso. */
+    resourceDescriptions: createResourceDescriptions(db, now),
 
     close(): void {
       db.close();

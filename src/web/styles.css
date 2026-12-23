@@ -1516,36 +1516,6 @@ button.destructive:focus-visible {
   gap: 6px;
 }
 
-.reader .resource-detail {
-  gap: 16px;
-  overflow-wrap: anywhere;
-}
-
-.resource-preview {
-  display: grid;
-  place-items: center;
-  min-height: 210px;
-  font-size: 44px;
-  background: var(--fill);
-  border-radius: var(--radius);
-}
-
-.resource-preview img {
-  max-width: 100%;
-  max-height: 280px;
-}
-
-.resource-detail form {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.resource-detail :is(input, select) {
-  min-width: 0;
-  width: 100%;
-}
-
 .editable {
   margin: 0 -12px;
   padding: 5px 12px;
