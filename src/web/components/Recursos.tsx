@@ -196,7 +196,7 @@ function pagesAround(current: number, total: number): (number | null)[] {
 function Paginas({ current, total, onPage }: { current: number; total: number; onPage: (page: number) => void }) {
   return (
     <nav className="sq-recursos-paginas" aria-label="Paginación">
-      <button type="button" className="sq-recursos-pagina" aria-label="Página anterior" disabled={current === 0} onClick={() => onPage(current - 1)}><Icono name="volver" /></button>
+      <button type="button" className="sq-recursos-pagina" aria-label="Página anterior" disabled={current === 0} onClick={() => onPage(current - 1)}><Icono name="izquierda" /></button>
       {pagesAround(current, total).map((page, index) => (page === null
         ? <span key={`puntos-${index}`} aria-hidden="true">…</span>
         : (
@@ -204,7 +204,7 @@ function Paginas({ current, total, onPage }: { current: number; total: number; o
             {page + 1}
           </button>
         )))}
-      <button type="button" className="sq-recursos-pagina" aria-label="Página siguiente" disabled={current >= total - 1} onClick={() => onPage(current + 1)}><Icono name="siguiente" /></button>
+      <button type="button" className="sq-recursos-pagina" aria-label="Página siguiente" disabled={current >= total - 1} onClick={() => onPage(current + 1)}><Icono name="derecha" /></button>
     </nav>
   );
 }
