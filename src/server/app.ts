@@ -53,6 +53,7 @@ import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
+import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
@@ -609,6 +610,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   registerProfiles(app, ctx);
+  registerConversations(app, ctx);
   registerLibrary(app, ctx);
 
   /**

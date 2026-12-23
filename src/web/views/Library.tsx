@@ -47,6 +47,8 @@ type Props = {
   /** `general` o el id de un perfil. */
   scope: string;
   onScope: (scope: string) => void;
+  /** Abre el chat del perfil consultado con esta petición escrita. */
+  onAsk: (text: string) => void;
   tab: LibraryTab;
   onTab: (tab: LibraryTab) => void;
   initial?: string;
@@ -57,7 +59,7 @@ type Props = {
  * Un solo menú para documentos, skills, sonidos y recursos visuales. Al elegir General o un perfil se ve de dónde es
  * cada cosa y solo se gestiona lo de ese ámbito.
  */
-export function Library({ scope, onScope, tab, onTab, initial, services }: Props) {
+export function Library({ scope, onScope, onAsk, tab, onTab, initial, services }: Props) {
   const [loaded, setLoaded] = useState<Profile[] | null>(null);
   const profiles = loaded ?? [];
   useEffect(() => {
@@ -121,7 +123,7 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
         </nav>
       )}
       {consulting ? (
-        missing ? <p className="error-text">No existe ese perfil.</p> : <Consulta key={scope} scope={scope} name={owner} view={view} onView={setView} />
+        missing ? <p className="error-text">No existe ese perfil.</p> : <Consulta key={scope} scope={scope} name={owner} view={view} onView={setView} onAsk={onAsk} />
       ) : (
         <div className="library-body" key={key}>
           {missing && <p className="error-text">No existe ese perfil.</p>}

@@ -5,6 +5,10 @@ const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
 const CANCEL_WAIT_MS = 30_000;
 
+/** Cuántas ejecuciones corren a la vez en cada carril: un render largo no hace esperar al chat. */
+const LANES = { produccion: 1, chat: 3 };
+export type Lane = keyof typeof LANES;
+
 /** Lo que la cola necesita de afuera: dónde guardar, qué hora es, cómo correr y a quién avisar. */
 export type QueueDeps = {
   store: Store;
@@ -21,11 +25,11 @@ export type QueueDeps = {
 
 /** Para encolar se usa `store.enqueue`; la cola decide cuándo y cómo corren. */
 export type Queue = {
-  /** Corre la siguiente ejecución lista. false si no había ninguna o ya hay una corriendo. */
-  work(): Promise<boolean>;
+  /** Corre la siguiente ejecución lista del carril. false si no había ninguna o el carril está lleno. */
+  work(lane?: Lane): Promise<boolean>;
   /** Cancela y espera a que la ejecución termine (hasta 30 s); `cancelled` ya se avisó al resolver. */
   cancel(id: string): Promise<Job | null>;
-  /** true mientras una ejecución corre. */
+  /** true mientras una ejecución corre en cualquier carril: los despliegues la esperan. */
   busy(): boolean;
 };
 
@@ -33,11 +37,11 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** De a una por vez, con reintentos espaciados. Al crearse devuelve a la cola lo que quedó corriendo. */
+/** Cada carril con su cupo, con reintentos espaciados. Al crearse devuelve a la cola lo que quedó corriendo. */
 export function createQueue(deps: QueueDeps): Queue {
   const { store, now } = deps;
   const running = new Map<string, { controller: AbortController; settled: Promise<void> }>();
-  let working = false;
+  const working: Record<Lane, number> = { produccion: 0, chat: 0 };
   store.requeueInterrupted();
 
   async function run(job: Job, controller: AbortController): Promise<void> {
@@ -67,11 +71,11 @@ export function createQueue(deps: QueueDeps): Queue {
 
   return {
     busy: () => running.size > 0,
-    async work() {
-      if (working) return false;
-      const job = store.claimJob(now().toISOString());
+    async work(lane = 'produccion') {
+      if (working[lane] >= LANES[lane]) return false;
+      const job = store.claimJob(now().toISOString(), lane);
       if (!job) return false;
-      working = true;
+      working[lane] += 1;
       const controller = new AbortController();
       const settled = run(job, controller);
       running.set(job.id, { controller, settled });
@@ -79,7 +83,7 @@ export function createQueue(deps: QueueDeps): Queue {
         await settled;
       } finally {
         running.delete(job.id);
-        working = false;
+        working[lane] -= 1;
       }
       return true;
     },

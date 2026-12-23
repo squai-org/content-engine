@@ -21,13 +21,20 @@ const audio = asked.imports
 const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 // Un pedido al diseñador que dice «(lento)» tarda unos segundos: da tiempo a editar mientras responde.
 if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(prompt)) await new Promise((done) => setTimeout(done, 6000));
+// En el chat, «(lento)» tarda unos segundos, «(falla)» falla solo la primera vez y «(largo)» responde un texto largo.
+const asking = agent === 'coordinador' ? (/## Mensaje de la persona\n\n([\s\S]*?)\n\nResponde únicamente/.exec(prompt)?.[1] ?? '') : '';
+if (asking.includes('(lento)')) await new Promise((done) => setTimeout(done, 4000));
+const failed = join(process.cwd(), '..', 'claude-falso-fallo');
+const failing = asking.includes('(falla)') && !existsSync(failed);
+// Retomar la sesión y reconstruir el hilo son el mismo turno: fallan los dos.
+if (failing && !args.includes('--resume')) writeFileSync(failed, '');
 const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
 line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 'claude-falso' });
 if (audio) {
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: 'Audio.', structured_output: audio });
-} else if (!existsSync(file)) {
+} else if (failing || !existsSync(file)) {
   line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: `claude falso: no hay respuesta guardada para el agente ${agent}` });
 } else {
@@ -37,6 +44,14 @@ if (audio) {
   if (folder) writeFileSync(join(folder, 'index.html'), readFileSync(new URL('./respuestas/composicion.html', import.meta.url), 'utf8'));
   // Una pieza que nace de su grabación va en el primer horario libre que lista el encargo.
   if (asked.scheduled_at) answer.scheduled_at = /: (\d{4}-\d\d-\d\dT[\d:.]+Z)/.exec(prompt)?.[1] ?? '';
+  // El coordinador habla de las piezas pendientes que recibió: así se ve qué perfil le llegó.
+  if (agent === 'coordinador') {
+    const pieces = [...prompt.matchAll(/^\{"id":"([^"]+)","titulo":"([^"]+)".*"espera_de_la_persona":"/gm)];
+    answer.piezas = pieces.map(([, id]) => id);
+    answer.respuesta = asking.includes('(largo)')
+      ? Array.from({ length: 30 }, (_, index) => `Punto ${index + 1}. Una línea de la respuesta larga.`).join('\n\n')
+      : `Pendientes: ${pieces.map(([, , title]) => `**${title}**`).join(', ') || 'ninguno'}.`;
+  }
   // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
   if (typeof answer.cta_word === 'string' && answer.cta_word) {
     answer.cta_word += Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');

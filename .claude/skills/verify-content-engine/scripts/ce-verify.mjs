@@ -307,6 +307,7 @@ async function browse(flags, rest) {
         await page.waitForTimeout(1500);
         note(`  peticiones /api al soltar: ${JSON.stringify(requests.slice(released))}`);
       }
+      else if (kind === 'scheme') await page.emulateMedia({ colorScheme: arg });
       else if (kind === 'size') await page.setViewportSize({ width: arg[0], height: arg[1] });
       else if (kind === 'reach') {
         // Cada control visible y habilitado dentro de L se puede llevar a la vista y nada lo tapa; la página no se

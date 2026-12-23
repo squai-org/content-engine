@@ -53,6 +53,15 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       console.error(message(error));
     }
   }, 3000);
+  // El chat va por su carril: responde aunque la producción esté ocupada.
+  const chat = setInterval(async () => {
+    if (paused()) return;
+    try {
+      await ctx.queue.work('chat');
+    } catch (error) {
+      console.error(message(error));
+    }
+  }, 500);
   const scheduler = setInterval(async () => {
     if (ticking) return;
     ticking = true;
@@ -76,6 +85,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   }, DAY_MS);
   return () => {
     clearInterval(worker);
+    clearInterval(chat);
     clearInterval(scheduler);
     clearInterval(retention);
   };
