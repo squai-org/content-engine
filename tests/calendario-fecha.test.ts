@@ -152,8 +152,13 @@ test('escribir la fecha: avisa lo que ya pasó o no se entiende y conserva la ú
     await field(page).fill(text);
     await field(page).press('Enter');
   };
+  const labelInk = async () => page.getByText('Fecha', { exact: true }).evaluate((node) => getComputedStyle(node).color);
+  const hint = await page.getByText('DD/MM/AAAA').evaluate((node) => getComputedStyle(node).color);
   await type('29/12/2027');
   await step('una fecha pasada se avisa', ['29/12/2027 ya pasó.'], alert);
+  const errorInk = await page.getByRole('alert').evaluate((node) => getComputedStyle(node).color);
+  assert.notEqual(errorInk, hint);
+  await step('la etiqueta toma el color de error del kit', errorInk, labelInk);
   await step('y se conserva la anterior', '31/12/2027', shownDate(page));
   await type('29/02/2029');
   await step('un día que no existe', ['Escribe una fecha como DD/MM/AAAA.'], alert);

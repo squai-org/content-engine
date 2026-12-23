@@ -217,6 +217,11 @@ export function CampoFecha({ label, value, onChange, today, disabled }: Props) {
             if (event.key === 'Enter') commit();
           }}
         />
+        {error && (
+          <span className="sq-fecha-aviso">
+            <Icono name="alerta" />
+          </span>
+        )}
         <button
           ref={trigger}
           type="button"

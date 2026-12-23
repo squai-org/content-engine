@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   height: 40px;
-  padding: 0 var(--espacio-4) 0 var(--espacio-16);
+  padding: 0 var(--espacio-8) 0 var(--espacio-16);
   border-radius: var(--radio-12);
   background: var(--relleno-2);
 }
@@ -58,8 +58,14 @@
   opacity: var(--deshabilitado);
 }
 
-.sq-fecha-error {
+.sq-fecha-error,
+.sq-fecha:has([aria-invalid='true']) .sq-fecha-etiqueta,
+.sq-fecha-aviso {
   color: var(--error);
+}
+
+.sq-fecha-aviso {
+  display: inline-flex;
 }
 
 .sq-fecha-abrir,
