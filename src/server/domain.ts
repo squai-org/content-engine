@@ -59,6 +59,25 @@ export type VisualResource = {
 };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
+/** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
+export const LIBRARY_SECTIONS = ['marca', 'recursos', 'skills', 'memoria', 'rutinas'] as const;
+export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
+/** Una entrada de la Biblioteca. `open` dice cómo consultarla; null: todavía no existe. */
+export type LibraryEntry = {
+  section: LibrarySection;
+  id: string;
+  title: string;
+  detail: string;
+  owner: LibraryScope;
+  open:
+    | { type: 'file'; kind: string; name: string }
+    | { type: 'template'; name: string }
+    | { type: 'resource'; url: string }
+    | { type: 'audio'; url: string }
+    | { type: 'text'; text: string }
+    | { type: 'routine'; hook: Hook }
+    | null;
+};
 export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 

@@ -1,0 +1,113 @@
+import type { Hono } from 'hono';
+import type { Context } from '../context.ts';
+import {
+  type LibraryEntry,
+  type LibraryScope,
+  type LibrarySection,
+  type ProfileIdentity,
+  resourceKey,
+  type VisualResource,
+} from '../domain.ts';
+import { reaches } from '../learnings.ts';
+import * as sounds from '../sounds.ts';
+import type { Kind } from '../workspace.ts';
+import { existingProfile } from './request.ts';
+
+/** Los documentos de un perfil que la Biblioteca nombra; cualquier otra base es un recurso con su nombre. */
+const BASES: Record<string, [LibrarySection, string]> = {
+  'ficha.md': ['marca', 'Identidad'],
+  'voz-y-tono.md': ['marca', 'Voz y tono'],
+  'sistema-de-diseno.md': ['marca', 'Guía de diseño'],
+  'DESIGN.md': ['marca', 'Marca de video'],
+  'sistema-de-video.md': ['marca', 'Sistema de video'],
+  'personajes.md': ['marca', 'Personajes de marca'],
+  'estrategia.md': ['recursos', 'Estrategia'],
+  'icp.md': ['recursos', 'Cliente ideal'],
+  'research.md': ['recursos', 'Research'],
+  'aprendizajes.md': ['memoria', 'Aprendizajes del perfil'],
+};
+
+/** Los demás documentos en texto, con lo que son. Los de un perfil no existen en General. */
+const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
+  ['servicios', 'Ficha de servicio', 'perfil'],
+  ['research', 'Research semanal', 'perfil'],
+  ['informes', 'Informe', 'todos'],
+  ['redes', 'Reglas de la red', 'todos'],
+  ['componentes', 'Componente', 'todos'],
+];
+
+const description = (content: string) => /^description:\s*(.+)$/m.exec(content)?.[1].trim() ?? '';
+const bare = (name: string) => name.replace(/\.(md|html)$/, '');
+
+/** Lo que ve `profile` en la Biblioteca (sin él, General), con la vista en la que está cada cosa. */
+function entries(ctx: Context, profile: ProfileIdentity | null): LibraryEntry[] {
+  const { workspace, store } = ctx;
+  const files = workspace.files(profile?.id ?? null);
+  const list: LibraryEntry[] = [];
+  const add = (
+    section: LibrarySection,
+    id: string,
+    title: string,
+    owner: LibraryScope,
+    open: LibraryEntry['open'],
+    detail = '',
+  ) => list.push({ section, id: `${section}:${id}`, title, owner, open, detail });
+  const file = (section: LibrarySection, kind: Kind, name: string, title: string, detail = '') =>
+    add(section, `${kind}/${name}`, title, files.scope(kind, name), { type: 'file', kind, name }, detail);
+
+  if (profile) {
+    // En el orden de BASES (identidad y voz antes que las guías de video); las demás, al final.
+    const order = Object.keys(BASES);
+    const position = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
+    const bases = files.list('bases').filter((name) => files.read('bases', name)?.trim()).sort((a, b) => position(a) - position(b));
+    for (const name of bases) {
+      const [section, title] = BASES[name] ?? ['recursos', bare(name)];
+      file(section, 'bases', name, title);
+    }
+    // La estrategia se localiza siempre: sin ella, la entrada dice cómo pedirla.
+    if (!bases.includes('estrategia.md')) add('recursos', 'bases/estrategia.md', 'Estrategia', 'perfil', null, 'Todavía no existe');
+    for (const name of files.list('templates').filter((name) => name.endsWith('.html'))) {
+      add('marca', `templates/${name}`, bare(name), 'perfil', { type: 'template', name }, 'Template');
+    }
+  }
+  for (const [kind, detail, of] of DOCUMENTS) {
+    if (!profile && of === 'perfil') continue;
+    for (const name of files.list(kind)) {
+      const about = kind === 'componentes' ? description(files.read(kind, name) ?? '') : '';
+      file('recursos', kind, name, bare(name), about || detail);
+    }
+  }
+  // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son skills.
+  for (const name of files.list('skills').filter((name) => !name.endsWith('.svg'))) {
+    file('skills', 'skills', name, name, description(files.read('skills', name) ?? ''));
+  }
+
+  const resources: VisualResource[] = profile ? workspace.profile(profile.id).resources.list() : workspace.generalResources.list();
+  const library = profile ? `/profiles/${profile.id}/resources` : '/resources';
+  for (const resource of resources) {
+    const owner = profile ? (resource.scope ?? 'general') : 'general';
+    // El logo de marca sale solo de los del perfil; uno General es un recurso más.
+    const section = resource.kind === 'logo' && owner === 'perfil' ? 'marca' : 'recursos';
+    add(section, `resource/${resource.id}`, resource.name, owner, { type: 'resource', url: `${library}/${resourceKey(resource)}` }, resource.kind);
+  }
+  const { music, imported } = sounds.library(ctx);
+  for (const sound of [...music, ...imported]) {
+    add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url }, 'Sonido');
+  }
+
+  for (const learning of store.listLearnings('aprobado')) {
+    if (profile ? !reaches(learning, profile.id) : learning.profiles.length) continue;
+    add('memoria', `learning/${learning.id}`, learning.text, learning.profiles.length ? 'perfil' : 'general', { type: 'text', text: learning.text });
+  }
+  for (const hook of store.listHooks()) {
+    add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });
+  }
+  return list;
+}
+
+export function register(app: Hono, ctx: Context): void {
+  app.get('/api/library', (c) => {
+    const scope = c.req.query('scope') ?? 'general';
+    return c.json(entries(ctx, scope === 'general' ? null : existingProfile(ctx, scope)));
+  });
+}

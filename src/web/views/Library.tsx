@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Profile, type ResourceKind } from '../api.ts';
 import { Icon } from '../ui.tsx';
+import { Consulta, type ConsultaView } from '../components/Consulta.tsx';
 import { Components } from './Components.tsx';
 import { Files } from './Files.tsx';
 import { Resources } from './Resources.tsx';
@@ -11,10 +12,14 @@ import { Templates } from './Templates.tsx';
 export const GENERAL = 'general';
 
 /**
+ * `consulta` es la Biblioteca de todos los días, en solo lectura. El resto son las pestañas del acceso anterior de
+ * mantenimiento, mientras el chat no lo reemplace.
+ *
  * Las pestañas de la Biblioteca. `perfil`: solo existe en cada perfil (no en General). `general`: solo en General; desde
  * un perfil se indica que es compartido y se ofrece abrirlo en General. Sin ámbito: las dos, cada archivo con el suyo.
  */
 export type LibraryTab =
+  | 'consulta'
   | 'bases' | 'servicios' | 'research' | 'templates' | 'skills' | 'agents' | 'manifiesto' | 'redes'
   | 'sonidos' | 'iconos' | 'ilustraciones' | 'formas' | 'fuentes' | 'imagenes' | 'componentes';
 type TabSpec = { id: LibraryTab; label: string; only?: 'perfil' | 'general'; kinds?: readonly ResourceKind[] };
@@ -64,6 +69,8 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
   const missing = !general && profiles.length > 0 && !profile;
   const owner = general ? 'General' : (profile?.name ?? scope);
   const spec = TABS.find(row => row.id === tab) ?? TABS[0];
+  const consulting = tab === 'consulta';
+  const [view, setView] = useState<ConsultaView>('todo');
   const fiches = profile?.type === 'persona' ? TABS.filter(row => row.id !== 'servicios') : TABS;
   const available = (row: TabSpec) => (general ? row.only !== 'perfil' : true);
   const key = `${scope}-${tab}`;
@@ -83,27 +90,37 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
         <span className="muted">
           {general ? 'Lo que comparten todos los perfiles.' : `Lo propio de ${owner}, junto a lo general marcado como tal.`}
         </span>
+        <div className="spacer" />
+        <button type="button" onClick={() => onTab(consulting ? (general ? 'skills' : 'bases') : 'consulta')}>
+          {consulting ? 'Mantenimiento' : 'Volver a la consulta'}
+        </button>
       </header>
-      <nav className="library-tabs" role="tablist" aria-label="Secciones de la Biblioteca">
-        {fiches.map(row => (
-          <button
-            key={row.id}
-            type="button"
-            role="tab"
-            aria-selected={row.id === spec.id}
-            className={row.id === spec.id ? 'active' : undefined}
-            disabled={!available(row)}
-            title={available(row) ? undefined : 'Es de cada perfil: elige un perfil'}
-            onClick={() => onTab(row.id)}
-          >
-            {row.label}
-          </button>
-        ))}
-      </nav>
-      <div className="library-body" key={key}>
-        {missing && <p className="error-text">No existe ese perfil.</p>}
-        {(general || (loaded && !missing)) && <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />}
-      </div>
+      {!consulting && (
+        <nav className="library-tabs" role="tablist" aria-label="Secciones de la Biblioteca">
+          {fiches.map(row => (
+            <button
+              key={row.id}
+              type="button"
+              role="tab"
+              aria-selected={row.id === spec.id}
+              className={row.id === spec.id ? 'active' : undefined}
+              disabled={!available(row)}
+              title={available(row) ? undefined : 'Es de cada perfil: elige un perfil'}
+              onClick={() => onTab(row.id)}
+            >
+              {row.label}
+            </button>
+          ))}
+        </nav>
+      )}
+      {consulting ? (
+        missing ? <p className="error-text">No existe ese perfil.</p> : <Consulta key={scope} scope={scope} name={owner} view={view} onView={setView} />
+      ) : (
+        <div className="library-body" key={key}>
+          {missing && <p className="error-text">No existe ese perfil.</p>}
+          {(general || (loaded && !missing)) && <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />}
+        </div>
+      )}
     </section>
   );
 }

@@ -72,7 +72,7 @@ export function App() {
   const [lastProfile, setLastProfile] = useState<string>(SQUAI.id);
   const profile = ((place.view === 'principal' || place.view === 'chat') && place.profile) || lastProfile;
   useEffect(() => setLastProfile(profile), [profile]);
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('consulta');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
     try {

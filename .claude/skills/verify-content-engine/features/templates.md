@@ -11,7 +11,7 @@ A person browses the profile's templates with sample content, opens one to see i
 
 ## How to get to it (user POV)
 
-- Nav `Biblioteca`, then the tab `Templates` (a profile scope), then `Vista previa <nombre>`.
+- Nav `Biblioteca`, then `Mantenimiento`, then the tab `Templates` (a profile scope), then `Vista previa <nombre>`.
 - Inside a profile, the `Templates` tab.
 
 ## Driving it with ce-verify
@@ -20,7 +20,7 @@ Preconditions:
 
 - `launch --agentes-falsos`, because the bare workspace has no templates and the list is empty.
 
-- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/templates.json`. It ends with `OK 11 pasos`.
+- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/templates.json`. It ends with `OK 12 pasos`.
 - **Open.** Click `Vista previa editorial`. Heading `editorial.html` appears with the text `láminas de muestra`.
 - **Code.** Click tab `Código` and capture ARIA. `Volver` returns to heading `Templates`.
 
