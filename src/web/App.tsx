@@ -2,61 +2,13 @@ import { appBase } from './api.ts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { type AppStatus, api, type FileLink, type ItemView, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
 import { Icon } from './ui.tsx';
-import { Analytics } from './views/Analytics.tsx';
-import { Automation } from './views/Automation.tsx';
-import { Calendar } from './views/Calendar.tsx';
-import { Learnings } from './views/Learnings.tsx';
-import { GENERAL, Library, type LibraryTab } from './views/Library.tsx';
-import { Profiles } from './views/Profiles.tsx';
+import { parsePlace, type Place, placeHref, type View } from './place.ts';
+import { NAV, type Shell, VIEWS } from './views.tsx';
 import { ItemModal } from './views/ItemModal.tsx';
-import { Queue } from './views/Queue.tsx';
-import { Review } from './views/Review.tsx';
+import { GENERAL, type LibraryTab } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
-import { Server } from './views/Server.tsx';
-import { Settings } from './views/Settings.tsx';
 
-type View =
-  | 'calendario'
-  | 'revision'
-  | 'aprendizajes'
-  | 'analitica'
-  | 'perfiles'
-  | 'biblioteca'
-  | 'cola'
-  | 'automatizacion'
-  | 'ajustes'
-  | 'servidor';
 export type Draft = { scheduled_at: string | null };
-
-type Entry = { id: View; label: string; icon: string; tone: string };
-
-const NAV: { group: string; entries: Entry[] }[] = [
-  {
-    group: 'Contenido',
-    entries: [
-      { id: 'calendario', label: 'Calendario', icon: 'calendar', tone: 'red' },
-      { id: 'revision', label: 'Revisión', icon: 'check', tone: 'blue' },
-      { id: 'aprendizajes', label: 'Aprendizajes', icon: 'sparkle', tone: 'yellow' },
-      { id: 'analitica', label: 'Analítica', icon: 'chart', tone: 'pink' },
-    ],
-  },
-  {
-    group: 'Biblioteca',
-    entries: [
-      { id: 'perfiles', label: 'Perfiles', icon: 'users', tone: 'teal' },
-      { id: 'biblioteca', label: 'Biblioteca', icon: 'layout', tone: 'purple' },
-    ],
-  },
-  {
-    group: 'Sistema',
-    entries: [
-      { id: 'cola', label: 'Cola', icon: 'activity', tone: 'green' },
-      { id: 'automatizacion', label: 'Automatización', icon: 'bolt', tone: 'indigo' },
-      { id: 'ajustes', label: 'Ajustes', icon: 'link', tone: 'blue' },
-      { id: 'servidor', label: 'Servidor', icon: 'server', tone: 'gray' },
-    ],
-  },
-];
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -95,12 +47,12 @@ export function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [locked, setLocked] = useState(false);
   const returned = new URLSearchParams(window.location.search);
-  const [view, setView] = useState<View>(returned.has('conexion') ? 'perfiles' : 'calendario');
+  const [place, setPlace] = useState(() => parsePlace(window.location.search));
   // De vuelta de conectar una cuenta: se abre la pestaña Canales del perfil que la conectó.
   const [connection] = useState(
     returned.has('conexion')
       ? {
-          profile: returned.get('profile') ?? SQUAI.id,
+          profile: place.profile ?? SQUAI.id,
           notice: returned.get('conexion') === 'error' ? (returned.get('motivo') ?? '') : '',
         }
       : undefined,
@@ -112,7 +64,10 @@ export function App() {
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<string | undefined>(undefined);
   // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
-  const [library, setLibrary] = useState(SQUAI.id);
+  // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él.
+  const [lastLibrary, setLastLibrary] = useState(SQUAI.id);
+  const library = (place.view === 'biblioteca' && place.profile) || lastLibrary;
+  useEffect(() => setLastLibrary(library), [library]);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
@@ -136,8 +91,19 @@ export function App() {
 
   useEffect(() => {
     boot();
-    if (window.location.search) window.history.replaceState(null, '', appBase);
+    // Lo que trae la vuelta de conectar una cuenta no se queda en la URL.
+    if (window.location.search) window.history.replaceState(null, '', placeHref(parsePlace(window.location.search), appBase));
   }, [boot]);
+
+  useEffect(() => {
+    const back = () => {
+      setLogs(undefined);
+      setFile(undefined);
+      setPlace(parsePlace(window.location.search));
+    };
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
 
   useEffect(() => {
     if (locked || !status) return;
@@ -162,7 +128,18 @@ export function App() {
   if (locked) return <Login onDone={boot} />;
   if (!status) return null;
 
-  const pending = items.filter((item) => item.status === 'revision').length;
+  const go = (next: Place) => {
+    const href = placeHref(next, appBase);
+    if (href !== window.location.pathname + window.location.search) window.history.pushState(null, '', href);
+    setLogs(undefined);
+    setFile(undefined);
+    setPlace(next);
+  };
+  /** Elegir en el menú la vista ya abierta no cierra lo que muestra. */
+  const choose = (view: View) => {
+    if (view === place.view) go(place);
+    else go({ view, profile: view === 'biblioteca' ? library : undefined });
+  };
   const open = (id: string) => {
     setDraft(null);
     setSelected(id);
@@ -173,18 +150,44 @@ export function App() {
   };
   const showLogs = (scope: LogsScope) => {
     close();
+    go({ view: 'servidor' });
     setLogs(scope);
-    setView('servidor');
   };
 
   const showFile = ({ kind, name, profile = SQUAI.id }: FileLink) => {
     close();
-    setLibrary(kind === 'redes' ? GENERAL : profile);
+    go({ view: 'biblioteca', profile: kind === 'redes' ? GENERAL : profile });
     setFile(name);
     setLibraryTab(kind);
-    setView('biblioteca');
   };
 
+  const shell: Shell = {
+    status,
+    items,
+    place,
+    go,
+    refresh,
+    boot,
+    openItem: open,
+    openRun,
+    createItem: (scheduled_at) => {
+      setSelected(null);
+      setDraft({ scheduled_at });
+    },
+    showLogs,
+    connection,
+    logs,
+    library: {
+      scope: library,
+      tab: libraryTab,
+      onTab: (next) => {
+        setFile(undefined);
+        setLibraryTab(next);
+      },
+      file,
+      services: libraryServices,
+    },
+  };
 
   return (
     <div className="shell">
@@ -198,77 +201,34 @@ export function App() {
         {NAV.map((section) => (
           <div key={section.group} className="nav-group">
             <div className="nav-title">{section.group}</div>
-            {section.entries.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className={`nav-item${view === entry.id ? ' active' : ''}`}
-                onClick={() => {
-                  setLogs(undefined);
-                  setFile(undefined);
-                  setView(entry.id);
-                }}
-              >
-                <span className="nav-icon" style={{ '--tone': `var(--${entry.tone})` } as React.CSSProperties}>
-                  <Icon name={entry.icon} size={14} />
-                </span>
-                <span className="nav-label">{entry.label}</span>
-                {entry.id === 'revision' && pending > 0 && <span className="badge">{pending}</span>}
-              </button>
-            ))}
+            {section.views.map((id) => {
+              const { label, icon, tone, badge } = VIEWS[id];
+              const count = badge?.(items) ?? 0;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`nav-item${place.view === id ? ' active' : ''}`}
+                  onClick={() => choose(id)}
+                >
+                  <span className="nav-icon" style={{ '--tone': `var(--${tone})` } as React.CSSProperties}>
+                    <Icon name={icon} size={14} />
+                  </span>
+                  <span className="nav-label">{label}</span>
+                  {count > 0 && <span className="badge">{count}</span>}
+                </button>
+              );
+            })}
           </div>
         ))}
-        <button type="button" className="sidebar-foot" onClick={() => setView('perfiles')}>
+        <button type="button" className="sidebar-foot" onClick={() => choose('perfiles')}>
           <span className={`dot ${status.instagram ? 'ok' : 'off'}`} />
           {status.instagram ? 'Instagram conectado' : 'Instagram sin conectar'}
         </button>
       </nav>
       <main className="content glass">
         {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {view === 'calendario' && (
-          <Calendar
-            items={items}
-            timezone={status.timezone}
-            onOpen={open}
-            onCreate={(scheduled_at) => {
-              setSelected(null);
-              setDraft({ scheduled_at });
-            }}
-            onChanged={refresh}
-          />
-        )}
-        {view === 'revision' && <Review items={items} timezone={status.timezone} onOpen={open} />}
-        {view === 'aprendizajes' && <Learnings taxonomy={status.taxonomy} onOpen={open} />}
-        {view === 'analitica' && <Analytics />}
-        {view === 'perfiles' && (
-          <Profiles
-            taxonomy={status.taxonomy}
-            onOpenItem={open}
-            onTaxonomySaved={boot}
-            onChannelsChanged={boot}
-            returned={connection}
-          />
-        )}
-        {view === 'biblioteca' && (
-          <Library
-            scope={library}
-            onScope={(next) => {
-              setFile(undefined);
-              setLibrary(next);
-            }}
-            tab={libraryTab}
-            onTab={(next) => {
-              setFile(undefined);
-              setLibraryTab(next);
-            }}
-            initial={file}
-            services={libraryServices}
-          />
-        )}
-        {view === 'cola' && <Queue onOpenRun={openRun} onChanged={refresh} onShowLogs={showLogs} />}
-        {view === 'automatizacion' && <Automation status={status} onSaved={boot} />}
-        {view === 'ajustes' && <Settings />}
-        {view === 'servidor' && <Server logs={logs} />}
+        {VIEWS[place.view].render(shell)}
       </main>
       {(selected !== null || draft !== null) && (
         <ItemModal

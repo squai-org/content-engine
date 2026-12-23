@@ -9,13 +9,16 @@ import { Templates } from './Templates.tsx';
 import { Resources } from './Resources.tsx';
 
 type Props = {
+  /** El perfil abierto; sin él se ven las tarjetas. */
+  open?: string;
+  onOpen: (profile?: string) => void;
   taxonomy: Taxonomy;
   onOpenItem: (itemId: string) => void;
   /** Al guardar la taxonomía o la planificación de un perfil (la de squai es la que usa el resto de la app). */
   onTaxonomySaved?: () => void;
   /** Al conectar o desconectar un canal (el Instagram de squai es el que publica y da la analítica). */
   onChannelsChanged?: () => void;
-  /** De vuelta de conectar una cuenta: el perfil que se abre en su pestaña Canales y el error, si lo hubo. */
+  /** De vuelta de conectar una cuenta: el perfil que la conectó (se abre en Canales) y el error, si lo hubo. */
   returned?: { profile: string; notice: string };
 };
 type Tab = 'ficha' | 'estrategia' | 'canales' | 'taxonomia' | 'templates' | 'recursos' | 'aprendizajes';
@@ -177,9 +180,10 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
  * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, taxonomía,
  * templates y aprendizajes.
  */
-export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
+export function Profiles({ open, onOpen, taxonomy, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [current, setCurrent] = useState<Profile | null>(null);
+  // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
+  const current = profiles.find((profile) => profile.id === open);
   const [tab, setTab] = useState<Tab>(returned ? 'canales' : 'ficha');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
@@ -188,23 +192,11 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
 
   const load = useCallback(() => {
     api<Profile[]>('/profiles')
-      .then((list) => {
-        setProfiles(list);
-        // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
-        setCurrent((open) => (open ? (list.find((profile) => profile.id === open.id) ?? open) : open));
-      })
+      .then(setProfiles)
       .catch((failure: Error) => setError(failure.message));
   }, []);
 
   useEffect(load, [load]);
-
-  const returnedProfile = returned?.profile;
-  useEffect(() => {
-    if (!returnedProfile) return;
-    api<Profile>(`/profiles/${returnedProfile}`)
-      .then(setCurrent)
-      .catch((failure: Error) => setError(failure.message));
-  }, [returnedProfile]);
 
   const loadServices = useCallback(() => {
     if (!current) return;
@@ -215,11 +207,13 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
 
   useEffect(loadServices, [loadServices]);
 
+  const missing = open !== undefined && profiles.length > 0 && !current;
+
   if (current) {
     return (
       <section className="view">
         <header className="toolbar">
-          <button type="button" className="round" onClick={() => setCurrent(null)} aria-label="Volver a Perfiles">
+          <button type="button" className="round" onClick={() => onOpen()} aria-label="Volver a Perfiles">
             <Icon name="left" size={14} />
           </button>
           <h1 className="title">{current.name}</h1>
@@ -247,7 +241,7 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
           <Channels
             key={current.id}
             profile={current}
-            notice={current.id === returnedProfile ? (returned?.notice ?? '') : ''}
+            notice={current.id === returned?.profile ? (returned?.notice ?? '') : ''}
             onChanged={() => {
               load();
               onChannelsChanged?.();
@@ -282,7 +276,7 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
       <header className="toolbar">
         <h1 className="title">Perfiles</h1>
         <div className="spacer" />
-        {error && <span className="error-text">{error}</span>}
+        {(error || missing) && <span className="error-text">{error || 'No existe ese perfil.'}</span>}
         <button type="button" onClick={() => setCreating(true)}>
           <Icon name="plus" size={14} />
           Nuevo perfil
@@ -297,7 +291,7 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
               className="card"
               onClick={() => {
                 setTab('ficha');
-                setCurrent(profile);
+                onOpen(profile.id);
               }}
             >
               <Avatar profile={profile} />
@@ -318,9 +312,10 @@ export function Profiles({ taxonomy, onOpenItem, onTaxonomySaved, onChannelsChan
           onClose={() => setCreating(false)}
           onCreated={(profile) => {
             setCreating(false);
+            setProfiles((list) => [...list, profile]);
             load();
             setTab('ficha');
-            setCurrent(profile);
+            onOpen(profile.id);
           }}
         />
       )}

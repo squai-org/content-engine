@@ -52,13 +52,16 @@ type Props = {
  * cada cosa y solo se gestiona lo de ese ámbito.
  */
 export function Library({ scope, onScope, tab, onTab, initial, services }: Props) {
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [loaded, setLoaded] = useState<Profile[] | null>(null);
+  const profiles = loaded ?? [];
   useEffect(() => {
-    api<Profile[]>('/profiles').then(setProfiles).catch(() => setProfiles([]));
+    api<Profile[]>('/profiles').then(setLoaded).catch(() => setLoaded([]));
   }, []);
 
   const general = scope === GENERAL;
   const profile = profiles.find(row => row.id === scope);
+  // El ámbito llega en la URL: puede ser el de un perfil que no existe.
+  const missing = !general && profiles.length > 0 && !profile;
   const owner = general ? 'General' : (profile?.name ?? scope);
   const spec = TABS.find(row => row.id === tab) ?? TABS[0];
   const fiches = profile?.type === 'persona' ? TABS.filter(row => row.id !== 'servicios') : TABS;
@@ -74,6 +77,7 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
           <select aria-label="Ámbito de la Biblioteca" value={scope} onChange={event => onScope(event.target.value)}>
             <option value={GENERAL}>General</option>
             {profiles.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+            {missing && <option value={scope} disabled>{scope}</option>}
           </select>
         </label>
         <span className="muted">
@@ -97,7 +101,8 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
         ))}
       </nav>
       <div className="library-body" key={key}>
-        <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />
+        {missing && <p className="error-text">No existe ese perfil.</p>}
+        {(general || (loaded && !missing)) && <Section spec={spec} scope={scope} general={general} owner={owner} initial={initial} services={services} onGeneral={() => onScope(GENERAL)} onProfile={() => profiles[0] && onScope(profiles[0].id)} />}
       </div>
     </section>
   );
