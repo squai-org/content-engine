@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, v2]
 
 permissions:
   contents: read
@@ -39,3 +39,29 @@ jobs:
             exit 1
           fi
       - run: npm run build
+
+  # El servidor valida el SHA y el resultado de este workflow antes de actualizar v2.
+  # El runner no recibe llaves SSH ni una copia de los datos de ninguna instalación.
+  v2:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/v2'
+    needs: check
+    environment: v2
+    concurrency: content-engine-v2
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Verificar el build bajo /v2
+        env:
+          PUBLIC_URL: https://contenido.squai.io/v2
+        run: |
+          npm run build
+          grep -q 'src="/v2/assets/' dist/web/index.html
+          grep -q 'href="/v2/assets/' dist/web/index.html
+          for script in deploy/v2/*.sh; do
+            if test -f "$script"; then bash -n "$script"; fi
+          done

@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   root: 'src/web',
+  base: new URL(process.env.PUBLIC_URL || 'http://localhost').pathname,
   plugins: [react()],
   build: { outDir: '../../dist/web', emptyOutDir: true },
   server: { proxy: { '/api': 'http://localhost:8787', '/media': 'http://localhost:8787' } },

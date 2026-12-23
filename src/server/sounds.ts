@@ -45,8 +45,8 @@ export function music(ctx: Pick<Context, 'config' | 'store'>): Music[] {
   return ctx.store.listMusic().map((track) => view(ctx, track));
 }
 
-export function library(ctx: SoundsContext): SoundLibrary {
-  return { moods: ctx.workspace.moods(), music: music(ctx), effects: effects(ctx), imported: imported(ctx) };
+export function library(ctx: SoundsContext, prefix = ''): SoundLibrary {
+  return { moods: ctx.workspace.moods(), music: music(ctx), effects: effects(ctx).map(effect => ({ ...effect, url: prefix + effect.url })), imported: imported(ctx) };
 }
 
 /** Los efectos importados a la biblioteca, aparte de los instalados en el workspace. */
@@ -80,7 +80,7 @@ function found(ctx: SoundsContext, id: string): MusicTrack {
 }
 
 function view(ctx: Pick<Context, 'config'>, track: MusicTrack): Music {
-  return { ...track, url: mediaFolder(ctx.config).url(track.file) };
+  return { ...track, url: new URL(ctx.config.publicUrl).pathname.replace(/\/$/, '') + mediaFolder(ctx.config).url(track.file) };
 }
 
 /** Lo que acompaña a un sonido al importarlo; todo es opcional salvo lo que la fuente exige. */

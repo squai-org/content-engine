@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
@@ -161,6 +162,8 @@ export class ApiError extends Error {
   }
 }
 
+export const appBase = import.meta.env?.BASE_URL ?? '/';
+
 /** La ruta de archivos de la API vista desde un perfil; sin perfil, la de squai. */
 export function inProfile(path: string, profile?: string): string {
   return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;
@@ -168,7 +171,7 @@ export function inProfile(path: string, profile?: string): string {
 
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const form = body instanceof FormData;
-  const response = await fetch(`/api${path}`, {
+  const response = await fetch(`${appBase}api${path}`, {
     method,
     headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' },
     body: form ? body : JSON.stringify(body),
@@ -188,7 +191,7 @@ async function uploaded(response: Response): Promise<ItemView> {
 
 export async function upload(itemId: string, file: File): Promise<ItemView> {
   const response = await fetch(
-    `/api/items/${itemId}/assets?name=${encodeURIComponent(file.name)}`,
+    `${appBase}api/items/${itemId}/assets?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
   return uploaded(response);
@@ -196,14 +199,14 @@ export async function upload(itemId: string, file: File): Promise<ItemView> {
 
 /** Sube un tema de música a la biblioteca de sonidos; queda sin etiquetas hasta que se guardan. */
 export async function uploadMusic(file: File): Promise<void> {
-  const response = await fetch(`/api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+  const response = await fetch(`${appBase}api/sonidos/musica?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
   await uploaded(response);
 }
 
 /** Sube el material de la pieza: el video grabado de un reel o la foto de fondo de un post. */
 export async function uploadMaterial(itemId: string, file: File, kind: 'footage' | 'photo' | 'voice'): Promise<ItemView> {
   const response = await fetch(
-    `/api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
+    `${appBase}api/items/${itemId}/${kind}?name=${encodeURIComponent(file.name)}`,
     { method: 'POST', body: file },
   );
   return uploaded(response);
@@ -215,7 +218,7 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
  */
 export async function createFromMaterial(kind: 'video' | 'photo', file: File, profile: string): Promise<ItemView> {
   const response = await fetch(
-    `/api/items/from-${kind}?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
+    `${appBase}api/items/from-${kind}?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
     { method: 'POST', body: file },
   );
   return uploaded(response);

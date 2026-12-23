@@ -1,3 +1,4 @@
+import { appBase } from './api.ts';
 import {
   type KeyboardEvent,
   type ReactNode,
@@ -184,9 +185,9 @@ export function Thumb({ item, className = 'thumb' }: { item: ItemView; className
     );
   }
   return isVideo(asset) ? (
-    <video className={className} src={`/media/${asset}#t=2.5`} muted preload="metadata" />
+    <video className={className} src={`${appBase}media/${asset}#t=2.5`} muted preload="metadata" />
   ) : (
-    <img className={className} src={`/media/${asset}`} alt="" loading="lazy" />
+    <img className={className} src={`${appBase}media/${asset}`} alt="" loading="lazy" />
   );
 }
 

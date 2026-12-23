@@ -1,3 +1,4 @@
+import { appBase } from '../api.ts';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, RESOURCE_KINDS, resourceKey, type ResourceKind, type VisualResource } from '../api.ts';
 import { FileList } from './Files.tsx';
@@ -10,7 +11,7 @@ type Library = { resources: VisualResource[]; common: string[] };
 
 function Preview({ resource, path }: { resource: VisualResource; path: string }) {
   const key = resourceKey(resource);
-  const url = `/api${path}/${key}`;
+  const url = `${appBase}api${path}/${key}`;
   const font = resource.kind === 'fuente';
   const snippet = font ? `@font-face { font-family: "Marca"; src: url("recurso:${key}"); }` : `<img src="recurso:${key}" alt="">`;
   const graphic = resource.mime === 'image/svg+xml' && ['icono', 'ilustracion'].includes(resource.kind);

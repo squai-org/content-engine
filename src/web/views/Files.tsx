@@ -1,3 +1,4 @@
+import { appBase } from '../api.ts';
 import { useCallback, useEffect, useState } from 'react';
 import { api, inProfile, type WorkspaceUpdateInfo } from '../api.ts';
 import { Icon, Markdown, Segmented, splitFrontmatter } from '../ui.tsx';
@@ -24,7 +25,7 @@ const SCOPE_LABEL: Record<string, string> = { general: 'General', perfil: 'Perfi
 type Mode = 'vista' | 'editar';
 type Editing = { at: number | 'meta'; text: string } | null;
 
-const ZOOM_KEY = 'md-zoom';
+const ZOOM_KEY = appBase === '/' ? 'md-zoom' : appBase + 'md-zoom';
 const ZOOM_MIN = 0.85;
 const ZOOM_MAX = 2;
 const ZOOM_STEP = 0.15;

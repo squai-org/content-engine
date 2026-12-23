@@ -1,0 +1,29 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp } from '../src/server/app.ts';
+import { login, proposal, setup } from './support.ts';
+
+test('el prefijo público aísla la sesión, OAuth, medios y salud detrás del proxy', async () => {
+  const root = createApp(setup(async () => proposal).ctx);
+  const { ctx } = setup(async () => proposal, { PUBLIC_URL: 'https://ce.test/v2/' });
+  const next = createApp(ctx);
+  const current = await login(root);
+  const result = await next.request('/api/login', { method: 'POST', body: JSON.stringify({ password: 'clave' }) });
+  const session = result.headers.get('set-cookie')!;
+  assert.match(session, /^ce_session_v2=.*Path=\/v2;/);
+  const cookie = session.split(';')[0];
+  assert.equal((await next.request('/api/profiles', { headers: { cookie: current } })).status, 401);
+  assert.equal((await root.request('/api/profiles', { headers: { cookie } })).status, 401);
+  const headers = { cookie: current + '; ' + cookie };
+  assert.equal((await next.request('/api/profiles', { headers })).status, 200);
+  const sounds = await (await next.request('/api/sonidos', { headers })).json();
+  for (const sound of [...sounds.effects, ...sounds.music]) assert.match(sound.url, /^\/v2\//);
+  const back = await next.request('/api/connections/instagram/callback?error=denied', { headers });
+  assert.match(back.headers.get('location')!, /^\/v2\/\?conexion=error/);
+  assert.match(back.headers.get('set-cookie')!, /^ce_oauth_v2=.*Path=\/v2/);
+  const logout = await next.request('/api/logout', { method: 'POST', headers });
+  assert.match(logout.headers.get('set-cookie')!, /^ce_session_v2=.*Path=\/v2/);
+  assert.deepEqual(await (await next.request('/api/health')).json(), {
+    ok: true, busy: false, base: '/v2', commit: 'testsha',
+  });
+});

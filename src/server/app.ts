@@ -56,8 +56,6 @@ import { preview, previewComponent } from './rendering.ts';
 import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
-const COOKIE = 'ce_session';
-const STATE_COOKIE = 'ce_oauth';
 const STATE_SECONDS = 600;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
@@ -147,6 +145,11 @@ export function createApp(ctx: Context): Hono {
   const media = mediaFolder(config);
   const compositions = compositionFolder(config);
   const app = new Hono();
+  // Caddy quita el prefijo para el enrutamiento interno. El navegador conserva la ruta pública.
+  const prefix = new URL(config.publicUrl).pathname.replace(/\/$/, '');
+  const cookiePath = prefix || '/';
+  const cookie = 'ce_session' + prefix.replaceAll('/', '_');
+  const stateCookie = 'ce_oauth' + prefix.replaceAll('/', '_');
   const secure = config.publicUrl.startsWith('https://');
 
   app.use(requestId());
@@ -165,7 +168,7 @@ export function createApp(ctx: Context): Hono {
     return c.json({ error: error.message }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy() }));
+  app.get('/api/health', (c) => c.json({ ok: true, busy: ctx.queue.busy(), ...(prefix && { base: prefix, commit: config.commit }) }));
 
   app.post('/api/login', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { password?: string };
@@ -173,23 +176,23 @@ export function createApp(ctx: Context): Hono {
     if (!timingSafeEqual(digest(body.password ?? ''), digest(config.adminPassword))) {
       return c.json({ error: 'Contraseña incorrecta.' }, 401);
     }
-    await setSignedCookie(c, COOKIE, 'admin', config.sessionSecret, {
+    await setSignedCookie(c, cookie, 'admin', config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
-      path: '/',
+      path: cookiePath,
       maxAge: SESSION_SECONDS,
     });
     return c.json({ ok: true });
   });
 
   app.post('/api/logout', (c) => {
-    deleteCookie(c, COOKIE, { path: '/' });
+    deleteCookie(c, cookie, { path: cookiePath });
     return c.json({ ok: true });
   });
 
   app.use('/api/*', async (c, next) => {
-    const session = await getSignedCookie(c, config.sessionSecret, COOKIE);
+    const session = await getSignedCookie(c, config.sessionSecret, cookie);
     if (session !== 'admin') return c.json({ error: 'No autorizado.' }, 401);
     await next();
   });
@@ -356,11 +359,11 @@ export function createApp(ctx: Context): Hono {
     const organization = c.req.query('organization') ?? '';
     if (organization && !/^\d+$/.test(organization)) throw new InputError('El ID de la página debe ser numérico.');
     const url = channels.authorizeUrl(ctx, profile, network, state);
-    await setSignedCookie(c, STATE_COOKIE, `${state}:${profile}:${network}:${organization}`, config.sessionSecret, {
+    await setSignedCookie(c, stateCookie, `${state}:${profile}:${network}:${organization}`, config.sessionSecret, {
       httpOnly: true,
       sameSite: 'Lax',
       secure,
-      path: '/',
+      path: cookiePath,
       maxAge: STATE_SECONDS,
     });
     return c.json({ url });
@@ -369,10 +372,10 @@ export function createApp(ctx: Context): Hono {
   // La ruta de vuelta es la que está registrada en la app de la red: no lleva el perfil.
   app.get('/api/connections/:network/callback', async (c) => {
     const network = networkOf(c);
-    const signed = await getSignedCookie(c, config.sessionSecret, STATE_COOKIE);
-    deleteCookie(c, STATE_COOKIE, { path: '/' });
+    const signed = await getSignedCookie(c, config.sessionSecret, stateCookie);
+    deleteCookie(c, stateCookie, { path: cookiePath });
     const [expected, profile = '', started = '', organization = ''] = signed ? signed.split(':') : [];
-    const back = (query: string) => c.redirect(`/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
+    const back = (query: string) => c.redirect(`${prefix}/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
     const denied = c.req.query('error_description') ?? c.req.query('error');
     if (denied) return fail(denied);
@@ -463,7 +466,7 @@ export function createApp(ctx: Context): Hono {
     if (!delivery) return c.json({ error: 'Esta versión no tiene una composición en carpeta.' }, 404);
     const current = iteration === item.iteration ? item.assets.find((asset) => asset.endsWith('.mp4')) : undefined;
     const video = current ? media.url(current) : delivery.video ? `/api/items/${item.id}/composicion/video?version=${iteration}` : null;
-    return c.json({ ...delivery, video });
+    return c.json({ ...delivery, video: video && prefix + video });
   });
 
   /** El MP4 guardado de una versión compuesta en carpeta, para compararla con otras. */
@@ -633,7 +636,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.view(ctx, updated));
   });
 
-  app.get('/api/sonidos', (c) => c.json(sounds.library(ctx)));
+  app.get('/api/sonidos', (c) => c.json(sounds.library(ctx, prefix)));
   app.get('/api/sonidos/buscar', (c) => c.json(sounds.search(ctx, { q: c.req.query('q'), kind: c.req.query('tipo') })));
   app.get('/api/sonidos/musica/:id/procedencia', (c) => c.json(sounds.provenance(ctx, c.req.param('id'))));
   app.post('/api/sonidos/importar', async (c) => {

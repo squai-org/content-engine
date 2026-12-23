@@ -1,3 +1,4 @@
+import { appBase } from '../api.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   type Annotation,
@@ -431,10 +432,10 @@ export function ItemModal({
               <div className="assets">
                 {item.assets.map((asset) =>
                   isVideo(asset) ? (
-                    <video key={asset} ref={videoRef} src={`/media/${asset}`} controls playsInline />
+                    <video key={asset} ref={videoRef} src={`${appBase}media/${asset}`} controls playsInline />
                   ) : (
-                    <a key={asset} href={`/media/${asset}`} target="_blank" rel="noreferrer">
-                      <img src={`/media/${asset}`} alt="" />
+                    <a key={asset} href={`${appBase}media/${asset}`} target="_blank" rel="noreferrer">
+                      <img src={`${appBase}media/${asset}`} alt="" />
                     </a>
                   ),
                 )}
@@ -779,7 +780,7 @@ export function ItemModal({
               {hasBackdrop(item) ? (
                 <img
                   className="footage-thumb"
-                  src={`/media/${item.footage}?v=${encodeURIComponent(item.updated_at)}`}
+                  src={`${appBase}media/${item.footage}?v=${encodeURIComponent(item.updated_at)}`}
                   alt="Foto de fondo"
                 />
               ) : (
@@ -928,7 +929,7 @@ export function ItemModal({
               )}
               {/* Este canal salió con una versión anterior: su video no es el que muestra la pieza. */}
               {shown.status === 'publicada' && shown.assets?.filter((asset) => isVideo(asset) && !item?.assets.includes(asset)).map((asset) => (
-                <a key={asset} className="link" href={`/media/${asset}`} target="_blank" rel="noreferrer">
+                <a key={asset} className="link" href={`${appBase}media/${asset}`} target="_blank" rel="noreferrer">
                   Ver el video que recibió este canal
                 </a>
               ))}

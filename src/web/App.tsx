@@ -1,3 +1,4 @@
+import { appBase } from './api.ts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { type AppStatus, api, type FileLink, type ItemView, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
 import { Icon } from './ui.tsx';
@@ -135,7 +136,7 @@ export function App() {
 
   useEffect(() => {
     boot();
-    if (window.location.search) window.history.replaceState(null, '', '/');
+    if (window.location.search) window.history.replaceState(null, '', appBase);
   }, [boot]);
 
   useEffect(() => {
