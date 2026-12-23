@@ -49,3 +49,9 @@
   background: var(--relleno-1);
   color: var(--texto-1);
 }
+
+.sq-boton-texto,
+.sq-boton-texto:hover {
+  background: transparent;
+  color: var(--acento-texto);
+}

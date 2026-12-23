@@ -2,6 +2,8 @@ import { SQUAI } from './api.ts';
 
 /** Las vistas de la app. Cada una tiene su entrada en `views.tsx`. */
 const VIEW_IDS = [
+  'principal',
+  'chat',
   'calendario',
   'revision',
   'aprendizajes',
@@ -18,7 +20,7 @@ export type View = (typeof VIEW_IDS)[number];
 /** Dónde está el usuario. Es lo que guarda la URL: recargar, compartir el enlace o volver atrás llevan al mismo sitio. */
 export type Place = {
   view: View;
-  /** El perfil abierto en Perfiles, o el ámbito de la Biblioteca (`general` o un perfil). */
+  /** El perfil activo en Principal y en el chat, el abierto en Perfiles, o el ámbito de la Biblioteca (`general` o un perfil). */
   profile?: string;
   thread?: string;
 };

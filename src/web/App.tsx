@@ -68,8 +68,16 @@ export function App() {
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [profilesError, setProfilesError] = useState('');
   const [storedProfile, setStoredProfile] = useState(savedProfile);
+  // En Principal y en el chat manda el perfil de la URL: un enlace o volver atrás también cambian el activo.
+  const linked = place.view === 'principal' || place.view === 'chat' ? place.profile : undefined;
+  const wanted = linked && profiles?.some(({ id }) => id === linked) ? linked : storedProfile;
+  useEffect(() => {
+    if (wanted === storedProfile) return;
+    saveProfile(wanted);
+    setStoredProfile(wanted);
+  }, [wanted, storedProfile]);
   // El guardado puede ser de un perfil que ya no existe.
-  const profile = profiles && !profiles.some(({ id }) => id === storedProfile) ? SQUAI.id : storedProfile;
+  const profile = profiles && !profiles.some(({ id }) => id === wanted) ? SQUAI.id : wanted;
   // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
   // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él; si no hay, es el perfil activo.
   const [lastLibrary, setLastLibrary] = useState<string>();
@@ -161,13 +169,14 @@ export function App() {
   /** Elegir en el menú la vista ya abierta no cierra lo que muestra. */
   const choose = (view: View) => {
     if (view === place.view) go(place);
-    else go({ view, profile: view === 'biblioteca' ? library : undefined });
+    else go({ view, profile: view === 'biblioteca' ? library : view === 'principal' ? profile : undefined });
   };
   const chooseProfile = (id: string) => {
     saveProfile(id);
     setStoredProfile(id);
     setLastLibrary(undefined);
     if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
+    if (place.view === 'principal' || place.view === 'chat') go({ view: 'principal', profile: id });
   };
   const open = (id: string) => {
     setDraft(null);
