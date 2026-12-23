@@ -71,6 +71,11 @@
   -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
 }
 
+/* Con algo arrastrado encima, el tono de la zona de Archivos del kit. */
+.sq-chat-soltar {
+  background: linear-gradient(var(--acento-tonal), var(--acento-tonal)), var(--vidrio);
+}
+
 .sq-chat .sq-chat-texto,
 .sq-chat .sq-chat-texto:focus {
   display: block;

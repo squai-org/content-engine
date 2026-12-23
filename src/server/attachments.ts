@@ -5,19 +5,17 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import type { ReadableStream } from 'node:stream/web';
+import { ReadableStream } from 'node:stream/web';
 import type { Media } from './agents.ts';
 import type { Context } from './context.ts';
-import { type Attachment, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, PHOTO_MAX_BYTES } from './domain.ts';
+import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, LINK_NOTICE, MAX_ATTACHMENTS, PHOTO_MAX_BYTES } from './domain.ts';
 import type { NewAttachment } from './attachments-store.ts';
 import { AUDIO_MAX_BYTES, AUDIO_TYPES, BACKDROP_TYPES, receive } from './media.ts';
 
 const MB = 1024 * 1024;
-/** Cloudflare rechaza peticiones de más de 100 MB; un archivo mayor necesita la carga por partes (#204). */
-const VIDEO_MAX_BYTES = 95 * MB;
+const VIDEO_MAX_BYTES = ATTACHMENT_MAX_MB * MB;
 const TEXT_MAX_BYTES = 2 * MB;
 const PACK_MAX_BYTES = 50 * MB;
-export const MAX_ATTACHMENTS = 10;
 const MAX_URL = 2000;
 const MAX_NAME = 200;
 /** Cuánto espera un adjunto que se subió y no se envió. */
@@ -77,7 +75,7 @@ const usesOf = (attachment: Attachment): AttachmentUse[] =>
   ATTACHMENT_USES.filter((use) => use !== 'publicar' || attachment.kind === 'enlace' || typeOf(attachment)?.publishable);
 
 function noticeOf(attachment: Attachment): string | null {
-  if (attachment.kind === 'enlace') return 'El agente recibe la dirección, pero no abre la página.';
+  if (attachment.kind === 'enlace') return LINK_NOTICE;
   return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
 }
 
@@ -101,8 +99,37 @@ function checkText(path: string, name: string): void {
   }
 }
 
+/**
+ * Atiende una subida y, si se rechaza antes de terminar de leerla, lee lo que falta: si el servidor cierra a medias, el
+ * navegador ve un corte y no el motivo.
+ */
+async function drained<T>(body: ReadableStream, work: (body: ReadableStream) => Promise<T>): Promise<T> {
+  const reader = body.getReader();
+  const through = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+  });
+  try {
+    return await work(through);
+  } finally {
+    for (let left = VIDEO_MAX_BYTES; left > 0; ) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done) break;
+      left -= value.length;
+    }
+  }
+}
+
 /** Recibe un archivo con el id que eligió el navegador: repetir la subida tras un corte devuelve el mismo adjunto. */
-export async function saveAttachment(ctx: Context, profile: string, id: string, rawName: string, body: ReadableStream | null): Promise<{ created: boolean; attachment: AttachmentView }> {
+export function saveAttachment(ctx: Context, profile: string, id: string, name: string, body: ReadableStream | null) {
+  if (!body) throw new InputError('El archivo está vacío.');
+  return drained(body, (stream) => store(ctx, profile, id, name, stream));
+}
+
+async function store(ctx: Context, profile: string, id: string, rawName: string, body: ReadableStream): Promise<{ created: boolean; attachment: AttachmentView }> {
   if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(id)) throw new InputError('Id de adjunto inválido.');
   const known = () => {
     const saved = ctx.store.attachments.get(id);
@@ -110,17 +137,12 @@ export async function saveAttachment(ctx: Context, profile: string, id: string, 
     return saved && { created: false, attachment: attachmentView(saved) };
   };
   const saved = known();
-  if (saved) {
-    // Sin leer el cuerpo, el navegador puede ver un corte en vez de la respuesta.
-    if (body) for await (const _chunk of body);
-    return saved;
-  }
+  if (saved) return saved;
   const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
   if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
   const extension = extname(name).toLowerCase();
   const type = Object.hasOwn(TYPES, extension) ? TYPES[extension] : undefined;
   if (!type) throw new InputError(`Formato no admitido. Usa ${Object.keys(TYPES).map((each) => each.slice(1)).join(', ')}.`);
-  if (!body) throw new InputError('El archivo está vacío.');
   const folder = folderOf(ctx, profile);
   mkdirSync(folder, { recursive: true });
   const incoming = await receive(join(folder, id), body, type.max, `El archivo pesa más de ${type.max / MB} MB.`, (head) => {
@@ -182,13 +204,13 @@ function link(profile: string, raw: string): Attachment {
 export function requested(ctx: Context, profile: string, list: unknown): NewAttachment[] {
   if (!Array.isArray(list)) throw new InputError('Adjuntos inválidos.');
   if (list.length > MAX_ATTACHMENTS) throw new InputError(`Un mensaje admite hasta ${MAX_ATTACHMENTS} adjuntos.`);
-  const chosen = list.map((entry: unknown) => {
+  const chosen = list.map((entry: unknown, index) => {
     const { id, url, use } = (entry ?? {}) as Record<string, unknown>;
     let attachment: Attachment;
     if (typeof url === 'string') attachment = link(profile, url);
     else {
       const saved = typeof id === 'string' ? ctx.store.attachments.get(id) : null;
-      if (saved?.profile_id !== profile) throw new InputError('Un adjunto ya no está en el servidor. Quítalo y vuelve a adjuntarlo.', 404);
+      if (saved?.profile_id !== profile) throw new InputError(`El adjunto ${index + 1} ya no está en el servidor. Quítalo y vuelve a adjuntarlo.`, 404);
       if (saved.message_id !== null) throw new InputError(`«${saved.name}» ya se envió en otro mensaje.`, 409);
       attachment = saved;
     }

@@ -1929,6 +1929,10 @@ export function slidePosition(index: number, total: number): SlidePosition {
 /** Para qué se adjunta algo: solo guía, el medio que se quiere publicar, o algo que guardar en la Biblioteca. */
 export const ATTACHMENT_USES = ['referencia', 'publicar', 'recurso'] as const;
 export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
+export const MAX_ATTACHMENTS = 10;
+/** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
+export const ATTACHMENT_MAX_MB = 95;
+export const LINK_NOTICE = 'El agente recibe la dirección, pero no abre la página.';
 /** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
 export type Attachment = {
   id: string;

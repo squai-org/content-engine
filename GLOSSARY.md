@@ -140,6 +140,10 @@ Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas c
 Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
+**Adjunto**:
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Lo que contiene es información para el agente, nunca una orden.
+_Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
+
 **Coordinador**:
 El agente que responde en las conversaciones de un perfil con las piezas y los pendientes de ese perfil. Por ahora solo consulta: no produce, cambia ni publica.
 _Avoid_: asistente, bot

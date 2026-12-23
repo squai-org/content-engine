@@ -1,0 +1,215 @@
+/* Filas de archivo del kit (Archivos) dentro de la caja del Chat. */
+.sq-adjuntos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+  max-height: min(264px, 34vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sq-adjuntos-fila {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--espacio-12);
+  min-height: 48px;
+  padding: var(--espacio-4) var(--espacio-8) var(--espacio-4) var(--espacio-16);
+  border-radius: var(--radio-12);
+  background: var(--relleno-3);
+}
+
+.sq-adjuntos-error {
+  background: var(--error-tinte);
+}
+
+.sq-adjuntos-estado {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--exito);
+}
+
+.sq-adjuntos-error .sq-adjuntos-estado,
+.sq-adjuntos-error .sq-adjuntos-detalle,
+.sq-adjuntos-problema {
+  color: var(--error);
+}
+
+.sq-adjuntos-giro {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--relleno-1);
+  border-top-color: var(--acento-texto);
+  border-radius: 50%;
+  animation: sq-adjuntos-giro 0.8s linear infinite;
+}
+
+@keyframes sq-adjuntos-giro {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.sq-adjuntos-datos {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sq-adjuntos-nombre {
+  overflow: hidden;
+  color: var(--texto-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-adjuntos-detalle {
+  color: var(--texto-2);
+}
+
+.sq-adjuntos-uso {
+  flex: none;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sq-adjuntos-uso:disabled {
+  opacity: var(--deshabilitado);
+}
+
+.sq-chat button[class^='sq-adjuntos-'] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-chat button[class^='sq-adjuntos-']:hover:not(:disabled) {
+  background: var(--relleno-2);
+}
+
+.sq-chat button[class^='sq-adjuntos-']:focus-visible {
+  background: var(--texto-1);
+  box-shadow: var(--foco-sombra);
+  color: var(--fondo-base);
+}
+
+.sq-chat .sq-adjuntos-elegir {
+  width: 36px;
+  height: 36px;
+  /* Adjuntar a la izquierda; lo demás, a la derecha. */
+  margin-right: auto;
+  margin-left: calc(-1 * var(--espacio-8));
+}
+
+.sq-chat .sq-adjuntos-quitar {
+  width: 32px;
+  height: 32px;
+}
+
+.sq-chat button.sq-adjuntos-reintentar {
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  color: var(--error);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-adjuntos-enviados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+  margin-bottom: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-adjuntos-enviados > li {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sq-adjuntos-enviado {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  max-width: 100%;
+  min-height: 32px;
+  padding: 0 var(--espacio-12);
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  text-decoration: none;
+}
+
+.sq-adjuntos-enviado:hover {
+  background: var(--relleno-1);
+}
+
+.sq-adjuntos-enviado > .sq-adjuntos-detalle {
+  flex: none;
+}
+
+.sq-adjuntos-enviado:focus-visible {
+  outline: none;
+  background: var(--texto-1);
+  box-shadow: var(--foco-sombra);
+}
+
+.sq-adjuntos-enviado:focus-visible > span {
+  color: var(--fondo-base);
+}
+
+@media (max-width: 679px) {
+  /* El uso baja a su propia línea y deja el ancho para el nombre. */
+  .sq-adjuntos-fila {
+    flex-wrap: wrap;
+    row-gap: var(--espacio-4);
+  }
+
+  .sq-adjuntos-datos {
+    flex-basis: calc(100% - 100px);
+  }
+
+  .sq-adjuntos-uso {
+    order: 1;
+    margin: 0 0 var(--espacio-4) var(--espacio-16);
+  }
+
+  .sq-chat button.sq-adjuntos-reintentar {
+    order: 1;
+    margin-left: var(--espacio-20);
+  }
+}
+
+@media (pointer: coarse) {
+  .sq-chat .sq-adjuntos-elegir,
+  .sq-chat .sq-adjuntos-quitar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .sq-chat button.sq-adjuntos-reintentar,
+  .sq-adjuntos-enviado {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-adjuntos-giro {
+    animation: none;
+  }
+}

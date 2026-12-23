@@ -1,0 +1,283 @@
+import { type ClipboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import { api, ApiError, ATTACHMENT_MAX_MB, attachmentPath, type AttachmentUse, type AttachmentView, LINK_NOTICE, MAX_ATTACHMENTS, uploadAttachment } from '../api.ts';
+import type { Draft, DraftAttachment, useDraft } from '../drafts.ts';
+import { Icono } from './Icono.tsx';
+import { Selector } from './Selector.tsx';
+import './Adjuntos.css';
+
+const USE_LABEL: Record<AttachmentUse, string> = {
+  referencia: 'Referencia',
+  publicar: 'Para publicar',
+  recurso: 'Para la Biblioteca',
+};
+
+/** Los archivos elegidos, por id: el borrador se guarda en la pestaña, pero un archivo no sobrevive a recargarla. */
+const chosen = new Map<string, File>();
+
+const sizeText = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toLocaleString('es', { maximumFractionDigits: 1 })} MB`;
+
+/** `crypto.randomUUID` no existe en una página sin HTTPS. */
+function newId(): string {
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+/** Las direcciones de un texto que solo tiene direcciones; en cualquier otro caso, ninguna. */
+function linksIn(text: string): string[] {
+  const words = text.trim().split(/\s+/);
+  return words.every((word) => /^https?:\/\//i.test(word) && URL.canParse(word)) ? words : [];
+}
+
+/** `text/uri-list` admite comentarios que empiezan por `#`. */
+const dropped = (data: DataTransfer) => linksIn(data.getData('text/uri-list').replace(/^#.*$/gm, ''));
+
+type Args = {
+  profile: string;
+  draft: Draft;
+  change: ReturnType<typeof useDraft>['change'];
+  /** La caja: lo que se suelta en cualquier parte de su chat se adjunta. */
+  box: RefObject<HTMLElement | null>;
+  locked: boolean;
+};
+export type Attachments = ReturnType<typeof useAttachments>;
+
+/** Los adjuntos de un borrador: elegir, pegar o arrastrar, subir, reintentar y quitar. */
+export function useAttachments({ profile, draft, change, box, locked }: Args) {
+  const uploads = useRef(new Map<string, AbortController>());
+  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [dragging, setDragging] = useState(false);
+  const [problem, setProblem] = useState('');
+
+  const patch = (id: string, changes: Partial<DraftAttachment>) =>
+    change(({ attachments }) => ({ attachments: attachments.map((each) => (each.id === id ? { ...each, ...changes } : each)) }));
+
+  async function start(id: string, file: File) {
+    if (file.size > ATTACHMENT_MAX_MB * 1024 * 1024) return patch(id, { state: 'error', error: `El archivo pesa más de ${ATTACHMENT_MAX_MB} MB.` });
+    const upload = new AbortController();
+    uploads.current.set(id, upload);
+    try {
+      const { size, uses, notice } = await uploadAttachment(profile, id, file, (percent) => setProgress((all) => ({ ...all, [id]: percent })), upload.signal);
+      chosen.delete(id);
+      patch(id, { state: 'listo', size, uses, notice });
+    } catch (failure) {
+      const { message, status } = failure as ApiError;
+      // Un 4xx es del propio archivo: repetirlo daría lo mismo. Sin sesión, sí sirve tras volver a entrar.
+      patch(id, { state: 'error', error: message, retry: status < 400 || status === 401 || status >= 500 });
+    } finally {
+      uploads.current.delete(id);
+    }
+  }
+
+  function add(files: File[], links: string[] = []) {
+    const found: DraftAttachment[] = [
+      ...files.map((file) => {
+        const id = newId();
+        chosen.set(id, file);
+        return { id, kind: 'archivo' as const, name: file.name, size: file.size, use: 'referencia' as const, uses: [], notice: null, state: 'subiendo' as const };
+      }),
+      ...links.map((name) => ({
+        id: newId(), kind: 'enlace' as const, name, size: 0, use: 'referencia' as const, uses: ['referencia', 'publicar', 'recurso'] as AttachmentUse[], notice: LINK_NOTICE, state: 'listo' as const,
+      })),
+    ];
+    const room = Math.max(0, MAX_ATTACHMENTS - draft.attachments.length);
+    setProblem(found.length > room ? `Un mensaje admite hasta ${MAX_ATTACHMENTS} adjuntos. ${found.length - room === 1 ? 'Uno quedó' : `${found.length - room} quedaron`} fuera.` : '');
+    for (const { id } of found.slice(room)) chosen.delete(id);
+    const kept = found.slice(0, room);
+    if (!kept.length) return;
+    change(({ attachments }) => ({ attachments: [...attachments, ...kept] }));
+    for (const { id } of kept) {
+      const file = chosen.get(id);
+      if (file) start(id, file);
+    }
+  }
+
+  function remove({ id, kind }: DraftAttachment) {
+    uploads.current.get(id)?.abort();
+    uploads.current.delete(id);
+    chosen.delete(id);
+    setProblem('');
+    change(({ attachments }) => ({ attachments: attachments.filter((each) => each.id !== id) }));
+    // Si no llega, el servidor lo borra al caducar.
+    if (kind === 'archivo') api(`/profiles/${profile}/attachments/${id}`, 'DELETE').catch(() => {});
+  }
+
+  function retry(id: string) {
+    const file = chosen.get(id);
+    if (!file) return;
+    patch(id, { state: 'subiendo', error: undefined, retry: undefined });
+    start(id, file);
+  }
+
+  // Al volver a la vista sigue lo que quedó a medias. Tras recargar, el navegador ya no tiene el archivo.
+  useEffect(() => {
+    const running = uploads.current;
+    for (const { id, state, retry: again } of draft.attachments) {
+      const file = chosen.get(id);
+      if (state === 'subiendo' && file) start(id, file);
+      else if (!file && (state === 'subiendo' || (state === 'error' && again))) patch(id, { state: 'error', error: 'La carga se cortó. Quítalo y vuelve a elegirlo.', retry: false });
+    }
+    return () => {
+      for (const upload of running.values()) upload.abort();
+      running.clear();
+    };
+  }, []);
+
+  const latest = useRef({ add, locked });
+  latest.current = { add, locked };
+  useEffect(() => {
+    const surface = box.current?.closest<HTMLElement>('.sq-chat');
+    if (!surface) return;
+    const over = (event: DragEvent) => {
+      const types = event.dataTransfer?.types ?? [];
+      if (latest.current.locked || !(types.includes('Files') || types.includes('text/uri-list'))) return;
+      event.preventDefault();
+      setDragging(true);
+    };
+    const leave = (event: DragEvent) => {
+      if (!surface.contains(event.relatedTarget as Node | null)) setDragging(false);
+    };
+    const drop = (event: DragEvent) => {
+      setDragging(false);
+      const data = event.dataTransfer;
+      if (!data || latest.current.locked) return;
+      const files = [...data.files];
+      const links = files.length ? [] : dropped(data);
+      if (!files.length && !links.length) return;
+      event.preventDefault();
+      latest.current.add(files, links);
+    };
+    surface.addEventListener('dragover', over);
+    surface.addEventListener('dragleave', leave);
+    surface.addEventListener('drop', drop);
+    return () => {
+      surface.removeEventListener('dragover', over);
+      surface.removeEventListener('dragleave', leave);
+      surface.removeEventListener('drop', drop);
+    };
+  }, [box]);
+
+  return {
+    progress,
+    dragging,
+    problem,
+    add,
+    remove,
+    retry,
+    setUse: (id: string, use: AttachmentUse) => patch(id, { use }),
+    onPaste: (event: ClipboardEvent) => {
+      if (locked) return;
+      const text = event.clipboardData.getData('text/plain');
+      // Una hoja de cálculo copia a la vez su texto y una imagen: manda el texto.
+      const files = text ? [] : [...event.clipboardData.files];
+      const links = text ? linksIn(text) : [];
+      if (!files.length && !links.length) return;
+      event.preventDefault();
+      add(files, links);
+    },
+    toSend: () => draft.attachments.map(({ id, kind, name, use }) => (kind === 'enlace' ? { url: name, use } : { id, use })),
+  };
+}
+
+export function AttachButton({ files, disabled }: { files: Attachments; disabled: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button type="button" className="sq-adjuntos-elegir" aria-label="Adjuntar archivos" disabled={disabled} onClick={() => input.current?.click()}>
+        <Icono name="adjuntar" size={20} />
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        onChange={(event) => {
+          files.add([...(event.target.files ?? [])]);
+          // Elegir otra vez el mismo archivo también cuenta como un cambio.
+          event.target.value = '';
+        }}
+      />
+    </>
+  );
+}
+
+function detail({ state, error, size, notice }: DraftAttachment, percent = 0): string {
+  if (state === 'error') return error ?? 'No se pudo subir.';
+  if (state === 'subiendo') return `Subiendo… ${percent}%`;
+  return [size ? sizeText(size) : '', notice].filter(Boolean).join(' · ');
+}
+
+type DraftProps = { files: Attachments; attachments: DraftAttachment[]; locked: boolean; onRemoved: () => void };
+
+/** Cada adjunto por enviar, con su estado y su uso. Uno que falla no toca el texto ni los demás. */
+export function DraftAttachments({ files, attachments, locked, onRemoved }: DraftProps) {
+  if (!attachments.length && !files.problem) return null;
+  return (
+    <>
+      {files.problem && (
+        <p className="sq-adjuntos-problema nota" role="alert">
+          {files.problem}
+        </p>
+      )}
+      <ul className="sq-adjuntos" aria-label="Adjuntos">
+        {attachments.map((attachment) => {
+          const { id, name, state, use, uses, retry } = attachment;
+          return (
+            <li key={id} className={`sq-adjuntos-fila sq-adjuntos-${state}`}>
+              <span className="sq-adjuntos-estado">
+                {state === 'subiendo' ? <span className="sq-adjuntos-giro" /> : <Icono name={state === 'listo' ? 'check' : 'alerta'} size={20} />}
+              </span>
+              <span className="sq-adjuntos-datos">
+                <span className="sq-adjuntos-nombre cuerpo" title={name}>
+                  {name}
+                </span>
+                <span className="sq-adjuntos-detalle nota" role={state === 'error' ? 'alert' : undefined}>
+                  {detail(attachment, files.progress[id])}
+                </span>
+              </span>
+              {state === 'listo' && (
+                <fieldset className="sq-adjuntos-uso" disabled={locked}>
+                  <Selector label={`Uso de ${name}`} value={use} options={uses.map((value) => ({ value, label: USE_LABEL[value] }))} onChange={(value) => files.setUse(id, value as AttachmentUse)} />
+                </fieldset>
+              )}
+              {state === 'error' && retry && (
+                <button type="button" className="sq-adjuntos-reintentar" aria-label={`Reintentar ${name}`} onClick={() => files.retry(id)}>
+                  Reintentar
+                </button>
+              )}
+              <button
+                type="button"
+                className="sq-adjuntos-quitar"
+                aria-label={`Quitar ${name}`}
+                disabled={locked}
+                onClick={() => {
+                  files.remove(attachment);
+                  onRemoved();
+                }}
+              >
+                <Icono name="cerrar" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** Los adjuntos de un mensaje enviado, cada uno con el uso que se le dio. */
+export function SentAttachments({ profile, attachments }: { profile: string; attachments: AttachmentView[] }) {
+  if (!attachments.length) return null;
+  return (
+    <ul className="sq-adjuntos-enviados" aria-label="Adjuntos">
+      {attachments.map(({ id, kind, name, use }) => (
+        <li key={id}>
+          <a className="sq-adjuntos-enviado nota" href={kind === 'enlace' ? name : attachmentPath(profile, id)} target="_blank" rel="noreferrer">
+            <span className="sq-adjuntos-nombre">{name}</span>
+            <span className="sq-adjuntos-detalle">{USE_LABEL[use]}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
