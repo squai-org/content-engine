@@ -1,5 +1,6 @@
 import { appBase } from '../api.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SelectorHora } from '../components/SelectorHora.tsx';
 import {
   type Annotation,
   type AnnotationTarget,
@@ -15,7 +16,7 @@ import {
   type Propuesta,
   PROPUESTA_LABEL,
   DEFAULT_TIME,
-  fromZonedInput,
+  readSchedule,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
@@ -86,7 +87,9 @@ type Fields = {
   cta_word: string;
   hook: string;
   situation: string;
-  scheduled_at: string;
+  /** La fecha y la hora del reloj de la zona configurada, "YYYY-MM-DD" y "HH:MM", o vacías. */
+  scheduled_date: string;
+  scheduled_time: string;
   notes: Notes;
   keep_visible: string;
   conversions: string;
@@ -153,6 +156,11 @@ const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
 const PROPUESTA_PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
 
+function scheduleFields(at: string | null, timezone: string) {
+  const [scheduled_date = '', scheduled_time = ''] = toZonedInput(at, timezone).split('T');
+  return { scheduled_date, scheduled_time };
+}
+
 function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string): Fields {
   return {
     title: item?.title ?? '',
@@ -167,7 +175,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     cta_word: item?.cta_word ?? '',
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
-    scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
+    ...scheduleFields(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     notes: notesOf(item?.annotations ?? []),
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
@@ -266,12 +274,20 @@ export function ItemModal({
     }
   }
 
-  const payload = () => {
-    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, ...rest } = fields;
+  const schedule = readSchedule(fields.scheduled_date, fields.scheduled_time, timezone, new Date(), itemId ? (item?.scheduled_at ?? null) : undefined);
+
+  const scheduledAt = () => {
+    if (schedule.error) throw new Error(schedule.error);
+    return schedule.at;
+  };
+
+  /** Lo editado, tal como lo guarda la API. Publicar ahora pone su propio instante en `scheduled_at`. */
+  const payload = (scheduled_at = scheduledAt()) => {
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, scheduled_date, scheduled_time, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
-      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      scheduled_at,
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
       ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
@@ -320,8 +336,7 @@ export function ItemModal({
     run(async () => {
       await saveTexts();
       await api(`/items/${itemId}`, 'PATCH', {
-        ...payload(),
-        scheduled_at: new Date().toISOString(),
+        ...payload(new Date().toISOString()),
         status: 'aprobada',
       });
     });
@@ -344,8 +359,10 @@ export function ItemModal({
     try {
       const query = itemId ? `?except=${itemId}` : '';
       const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
-      if (at) set('scheduled_at', toZonedInput(at, timezone));
-      else setError('No hay horarios definidos. Agrégalos en Automatización.');
+      if (at) {
+        setFields((current) => ({ ...current, ...scheduleFields(at, timezone) }));
+        setDirty(true);
+      } else setError('No hay horarios definidos. Agrégalos en Automatización.');
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -364,7 +381,6 @@ export function ItemModal({
     run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
   };
 
-  const [scheduledDay, scheduledTime = ''] = fields.scheduled_at.split('T');
   const status = item?.status;
   /** La preproducción está lista para corregirla: el productor ya la escribió y nadie la está cambiando. */
   const preproducing = status === 'preproduccion' && item?.spec != null && !!item?.allowed.content;
@@ -723,20 +739,23 @@ export function ItemModal({
             )}
             <CampoFecha
               label="Fecha"
-              value={scheduledDay || null}
+              value={fields.scheduled_date || null}
               today={localClock(new Date(), timezone).date}
               disabled={locked}
-              onChange={(day) => set('scheduled_at', day ? `${day}T${scheduledTime || DEFAULT_TIME}` : '')}
+              onChange={(day) => {
+                set('scheduled_date', day ?? '');
+                set('scheduled_time', day ? fields.scheduled_time || DEFAULT_TIME : '');
+              }}
             />
-            <div className="row">
-              <span title={`Hora de ${timezone}`}>Hora</span>
-              <input
-                type="time"
-                aria-label="Hora"
-                style={{ minWidth: '7em' }}
-                value={scheduledTime}
-                disabled={locked || !scheduledDay}
-                onChange={(event) => event.target.value && set('scheduled_at', `${scheduledDay}T${event.target.value}`)}
+            <div className="row" style={{ paddingBlock: 8 }}>
+              <SelectorHora
+                label="Hora"
+                zone={timezone}
+                value={fields.scheduled_time || null}
+                disabled={locked}
+                onChange={(time) => set('scheduled_time', time ?? '')}
+                warning={locked ? undefined : schedule.warning}
+                error={locked ? undefined : schedule.error}
               />
               {!locked && (
                 <button type="button" className="plain" onClick={nextSlot} title="Usar el siguiente horario libre">

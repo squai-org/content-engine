@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SelectorHora } from '../components/SelectorHora.tsx';
 import { ACTION_LABEL, type AppStatus, api, type Hook, type PlannerProfiles, STATUS_LABEL, WEEKDAYS } from '../api.ts';
 import { Icon } from '../ui.tsx';
 import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
@@ -94,10 +95,13 @@ export function Automation({ status, onSaved }: Props) {
                         </option>
                       ))}
                     </select>
-                    <input
-                      type="time"
+                    <SelectorHora
+                      compact
+                      required
+                      label={`Hora de ${hook.name}`}
+                      zone={status.timezone}
                       value={hook.time ?? '18:00'}
-                      onChange={(event) => event.target.value && patch(hook.id, { time: event.target.value })}
+                      onChange={(time) => time && patch(hook.id, { time })}
                     />
                     <button
                       type="button"
@@ -177,7 +181,7 @@ export function Automation({ status, onSaved }: Props) {
             <div className="list-section">
               <h2>Planner de {profile.name}</h2>
             </div>
-            <ProfileTaxonomy profile={profile} onSaved={onSaved} />
+            <ProfileTaxonomy profile={profile} timezone={status.timezone} onSaved={onSaved} />
           </div>
         ))}
       </div>

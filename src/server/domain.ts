@@ -1164,11 +1164,7 @@ export function weekStart(now: Date, timezone: string): Date {
   return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
-/**
- * El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM).
- * En un cambio de horario: si esa hora se repite, el primer instante; si no existe, se corre hacia adelante.
- */
-export function zonedToUtc(date: string, time: string, timezone: string): Date {
+function clockMatches(date: string, time: string, timezone: string): { valid: number[]; before: number } {
   const wall = Date.parse(`${date}T${time}:00Z`);
   const offset = (instant: number) => {
     const clock = localClock(new Date(instant), timezone);
@@ -1181,9 +1177,51 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
     const clock = localClock(new Date(instant), timezone);
     return clock.date === date && clock.time === time;
   };
-  const valid = [before, after].filter(matches);
+  // En un día sin cambio de horario los dos desfases dan el mismo instante.
+  return { valid: [...new Set([before, after].filter(matches))].sort((a, b) => a - b), before };
+}
+
+/**
+ * Los instantes en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM): uno, ninguno
+ * si el cambio de horario se la salta, o dos, en orden, si la repite.
+ */
+export function zonedInstants(date: string, time: string, timezone: string): Date[] {
+  return clockMatches(date, time, timezone).valid.map((instant) => new Date(instant));
+}
+
+/**
+ * El instante en que el reloj de `timezone` marca esa fecha y hora. En un cambio de horario: si la hora se repite, el
+ * primer instante; si no existe, se corre hacia adelante.
+ */
+export function zonedToUtc(date: string, time: string, timezone: string): Date {
+  const { valid, before } = clockMatches(date, time, timezone);
   // Sin coincidencia la hora cae en el salto; con el desfase de antes del salto queda corrida hacia adelante.
-  return new Date(valid.length ? Math.min(...valid) : before);
+  return new Date(valid[0] ?? before);
+}
+
+/** Lo que se guarda de la fecha y la hora elegidas, o por qué no se puede guardar. */
+export type Schedule = { at: string | null; error?: string; warning?: string };
+
+/**
+ * Lee la fecha y la hora del reloj de `timezone` sin ajustarlas. `saved` es la programación que ya tiene la pieza; una
+ * pieza nueva no la pasa. Mientras no se toquen, se conserva ese instante tal cual.
+ */
+export function readSchedule(date: string, time: string, timezone: string, now: Date, saved?: string | null): Schedule {
+  if (!date && !time) return { at: null };
+  if (!date || !time) return { at: null, error: 'Elige la fecha y la hora, o deja las dos vacías.' };
+  const kept = saved && toZonedInput(saved, timezone) === `${date}T${time}`;
+  const instants = zonedInstants(date, time, timezone);
+  const at = kept ? saved : instants[0]?.toISOString();
+  if (!at) return { at: null, error: 'Esa hora no existe ese día: el cambio de horario la salta.' };
+  const past = new Date(at) < now;
+  if (past && !kept && saved !== undefined) return { at: null, error: 'Esa hora ya pasó. Elige una futura.' };
+  const warning = [
+    past && 'Esa hora ya pasó.',
+    instants.length > 1 && `Esa hora ocurre dos veces por el cambio de horario${kept ? '.' : ': se usa la primera.'}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { at, ...(warning && { warning }) };
 }
 
 /** Cuántos días hacia adelante se buscan horarios libres en la planificación. */

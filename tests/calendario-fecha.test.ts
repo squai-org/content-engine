@@ -39,6 +39,7 @@ async function reopen(page: Page, scheduled: string | null) {
 }
 
 const field = (page: Page) => page.getByRole('textbox', { name: 'Fecha' });
+const hour = (page: Page) => page.getByRole('button', { name: /^Hora:/ });
 const shownDate = (page: Page) => async () => field(page).inputValue();
 const trigger = (page: Page) => page.getByRole('button', { name: /^Abrir calendario/ });
 const calendar = (page: Page) => page.getByRole('dialog', { name: 'Calendario: Fecha' });
@@ -55,7 +56,7 @@ const focusedDay = (page: Page) => async () => page.evaluate(() => document.acti
 test('elegir un día, guardarlo y verlo al recargar, sin cambiar la hora ni publicar', options, async (t) => {
   const { page, stored, writes, id } = await openPiece(t);
   await step('la fecha se lee en la zona del servidor', '31/12/2027', shownDate(page));
-  await step('la hora también', '21:30', async () => page.getByLabel('Hora', { exact: true }).inputValue());
+  await step('la hora también', 'Hora: 21:30', async () => hour(page).getAttribute('aria-label'));
 
   await trigger(page).click();
   await step('abre en el mes de la fecha', 'dic 2027', month(page));
@@ -90,7 +91,7 @@ test('elegir un día, guardarlo y verlo al recargar, sin cambiar la hora ni publ
   await page.reload();
   await reopen(page, stored().scheduled_at);
   await step('recargar muestra el mismo día', '29/02/2028', shownDate(page));
-  await step('y la misma hora', '21:30', async () => page.getByLabel('Hora', { exact: true }).inputValue());
+  await step('y la misma hora', 'Hora: 21:30', async () => hour(page).getAttribute('aria-label'));
   assert.deepEqual(writes, [`PATCH /api/items/${id}`], 'solo se guarda la pieza');
   assert.equal(stored().status, 'idea');
 });
@@ -199,8 +200,13 @@ test('una pieza sin fecha recibe el mediodía al elegir el día', options, async
   const { page, stored } = await openPiece(t, {}, null);
   await trigger(page).click();
   await step('sin elegir no se puede aceptar', true, async () => calendar(page).getByRole('button', { name: 'Aceptar' }).isDisabled());
+  // Hoy a las 22:00 el mediodía ya pasó: se avisa y no se guarda.
   await day(page, '30 de diciembre de 2027').click();
   await press(page, 'Aceptar');
+  await step('hoy con la hora pasada se avisa', ['Esa hora ya pasó. Elige una futura.'], async () => page.getByRole('alert').allTextContents());
+  await trigger(page).click();
+  await day(page, '31 de diciembre de 2027').click();
+  await press(page, 'Aceptar');
   await page.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await step('queda a las 12:00 de Bogotá', '2027-12-30T17:00:00.000Z', async () => stored().scheduled_at);
+  await step('queda a las 12:00 de Bogotá', '2027-12-31T17:00:00.000Z', async () => stored().scheduled_at);
 });
