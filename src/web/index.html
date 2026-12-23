@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Contenido</title>
+    <script>
+      // Los tokens del kit eligen el tema por `data-theme`; aquí, antes del primer pintado, es el del sistema.
+      const dark = matchMedia('(prefers-color-scheme: dark)');
+      const setTheme = () => (document.documentElement.dataset.theme = dark.matches ? 'dark' : 'light');
+      setTheme();
+      dark.addEventListener('change', setTheme);
+    </script>
   </head>
   <body>
     <div id="root"></div>
