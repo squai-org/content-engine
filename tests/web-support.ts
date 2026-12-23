@@ -1,0 +1,76 @@
+/** La app compilada en un navegador, para las pruebas de la interfaz. */
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, type TestContext } from 'node:test';
+import { serve } from '@hono/node-server';
+import { type Browser, type BrowserContextOptions, chromium, type Page } from 'playwright-core';
+import { build } from 'vite';
+import { createApp } from '../src/server/app.ts';
+import type { Context } from '../src/server/context.ts';
+import * as profiles from '../src/server/profiles.ts';
+import { headlessShell, setup } from './support.ts';
+
+const shell = headlessShell();
+export const options = { skip: shell ? false : 'no hay headless shell de playwright', timeout: 180_000 };
+
+let webDir: string;
+let browser: Browser;
+before(async () => {
+  if (!shell) return;
+  webDir = mkdtempSync(join(tmpdir(), 'ce-web-'));
+  await build({ configFile: resolve('vite.config.ts'), logLevel: 'error', build: { outDir: webDir, emptyOutDir: true } });
+  browser = await chromium.launch({ executablePath: shell });
+});
+after(async () => {
+  await browser?.close();
+  if (webDir) rmSync(webDir, { recursive: true, force: true });
+});
+
+/** Un paso del recorrido: si lo observado no llega a ser lo esperado, el fallo nombra el paso y los dos valores. */
+export async function step<T>(name: string, expected: T, observe: () => Promise<T>) {
+  const limit = Date.now() + 5_000;
+  let observed: T | string;
+  do {
+    observed = await observe().catch((failure: Error) => `no se pudo observar: ${failure.message}`);
+    try {
+      assert.deepEqual(observed, expected);
+      return;
+    } catch {
+      await new Promise((done) => setTimeout(done, 50));
+    }
+  } while (Date.now() < limit);
+  assert.fail(`Paso: ${name}\nEsperado: ${JSON.stringify(expected)}\nObservado: ${JSON.stringify(observed)}`);
+}
+
+/** La app compilada, con datos temporales, sin red externa y con la sesión abierta. */
+export async function openApp(
+  t: TestContext,
+  names: string[] = [],
+  context: BrowserContextOptions = {},
+  prepare: (page: Page, ctx: Context) => Promise<unknown> = async () => {},
+) {
+  const { ctx } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1' });
+  for (const name of names) profiles.create(ctx, { name, type: 'persona' });
+  const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
+  const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const session = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: 'light', ...context });
+  t.after(async () => {
+    await session.close();
+    server.close();
+    rmSync(ctx.config.dataDir, { recursive: true, force: true });
+  });
+  await session.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
+  const page = await session.newPage();
+  await prepare(page, ctx);
+  await page.goto(url);
+  await page.getByPlaceholder('Contraseña').fill('clave');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.getByRole('button', { name: /^Tema:/ }).waitFor();
+  return { page, session, url, ctx };
+}
