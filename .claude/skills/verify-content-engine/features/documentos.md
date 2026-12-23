@@ -11,7 +11,7 @@ A user edits the workspace documents that feed the agents (bases, fichas de serv
 
 ## How to get to it (user POV)
 
-- Nav `Biblioteca`, then `Mantenimiento` (it opens in the read-only consultation), then the tab `Documentos` (tablist `Secciones de la Biblioteca`) for bases; the `Ámbito de la Biblioteca` combobox picks a profile or `general`. The same editor is also used for the Ficha and Estrategia tabs of a profile. The Biblioteca tabs `Fichas`, `Research`, `Skills`, `Agentes`, `Manifiesto` and `Reglas de las redes` use the same editor on other kinds.
+- Nav `Biblioteca`, then `Mantenimiento` (it opens in the read-only consultation), then the tab `Documentos` (tablist `Secciones de la Biblioteca`) for bases; the `Ámbito de la Biblioteca` menu (button `Ámbito de la Biblioteca: …`, then an option) picks a profile or `General`. The same editor is also used for the Ficha and Estrategia tabs of a profile. The Biblioteca tabs `Fichas`, `Research`, `Skills`, `Agentes`, `Manifiesto` and `Reglas de las redes` use the same editor on other kinds.
 
 ## Driving it with ce-verify
 

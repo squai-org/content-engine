@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type Profile, type ResourceKind } from '../api.ts';
 import { Icon } from '../ui.tsx';
 import { Consulta, type ConsultaView } from '../components/Consulta.tsx';
+import { Selector } from '../components/Selector.tsx';
 import { Components } from './Components.tsx';
 import { Files } from './Files.tsx';
 import { Resources } from './Resources.tsx';
@@ -79,14 +80,20 @@ export function Library({ scope, onScope, tab, onTab, initial, services }: Props
     <section className="view library">
       <header className="toolbar library-head">
         <h1 className="title">Biblioteca</h1>
-        <label className="library-scope">
+        <div className="library-scope">
           <span className="muted">Ámbito</span>
-          <select aria-label="Ámbito de la Biblioteca" value={scope} onChange={event => onScope(event.target.value)}>
-            <option value={GENERAL}>General</option>
-            {profiles.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-            {missing && <option value={scope} disabled>{scope}</option>}
-          </select>
-        </label>
+          <Selector
+            label="Ámbito de la Biblioteca"
+            value={scope}
+            options={loaded && [
+              { value: GENERAL, label: 'General' },
+              ...loaded.map(row => ({ value: row.id, label: row.name })),
+              // Un ámbito sin perfil se sigue mostrando, para que se vea cuál pide la URL.
+              ...(general || profile ? [] : [{ value: scope, label: scope }]),
+            ]}
+            onChange={onScope}
+          />
+        </div>
         <span className="muted">
           {general ? 'Lo que comparten todos los perfiles.' : `Lo propio de ${owner}, junto a lo general marcado como tal.`}
         </span>

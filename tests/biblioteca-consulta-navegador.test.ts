@@ -128,7 +128,8 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
   });
 
   await step('otro perfil', 'sin datos de Squai; la estrategia se pide en el chat', async () => {
-    await page.getByRole('combobox', { name: 'Ámbito de la Biblioteca' }).selectOption('lago');
+    await page.getByRole('button', { name: /^Ámbito de la Biblioteca:/ }).click();
+    await page.getByRole('option', { name: 'Lago' }).click();
     await view('Recursos').click();
     await row('Estrategia').click();
     await consulting.getByText('Pídela en el chat: «Crea la estrategia de Lago».', { exact: false }).waitFor();
