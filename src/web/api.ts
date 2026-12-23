@@ -171,12 +171,13 @@ export function inProfile(path: string, profile?: string): string {
   return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const form = body instanceof FormData;
   const response = await fetch(`${appBase}api${path}`, {
     method,
     headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' },
     body: form ? body : JSON.stringify(body),
+    signal,
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');
