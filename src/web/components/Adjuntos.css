@@ -191,7 +191,7 @@
 
   .sq-chat button.sq-adjuntos-reintentar {
     order: 1;
-    margin-left: var(--espacio-20);
+    margin-left: var(--espacio-16);
   }
 }
 
