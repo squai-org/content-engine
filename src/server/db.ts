@@ -41,6 +41,7 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import { ATTACHMENTS_SCHEMA, createAttachments } from './attachments-store.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
 import type { Lane } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
@@ -534,6 +535,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
   db.exec(CONVERSATIONS_SCHEMA);
+  db.exec(ATTACHMENTS_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -1453,6 +1455,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Los hilos del chat de cada perfil. */
     conversations: createConversations(db, now),
+    attachments: createAttachments(db, now),
 
     close(): void {
       db.close();

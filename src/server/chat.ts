@@ -3,7 +3,8 @@
  * decide qué datos recibe el agente (solo los del perfil del hilo); cómo responde lo dice `.claude/agents/coordinador.md`.
  */
 import { createHash } from 'node:crypto';
-import { ask, log, type Run } from './agents.ts';
+import { ask, log, type Media, type Run } from './agents.ts';
+import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import type { Context } from './context.ts';
 import type { Question } from './conversations.ts';
 import {
@@ -75,7 +76,7 @@ export function pending(ctx: Context, profile: string): Pending[] {
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
 
 function question(ctx: Context, profile: string, body: unknown): Question {
-  const { text, key, refs = [] } = (body ?? {}) as Record<string, unknown>;
+  const { text, key, refs = [], attachments = [] } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
@@ -90,6 +91,8 @@ function question(ctx: Context, profile: string, body: unknown): Question {
       if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
       return reference(item);
     }),
+    // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
+    attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
   };
 }
 
@@ -104,6 +107,7 @@ export function view(ctx: Context, profile: string, id: string): ConversationVie
   const messages = ctx.store.conversations.messages(id).map(({ conversation_id: _conversation, reply_to: _reply, ...message }) => ({
     ...message,
     refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
+    attachments: message.attachments.map(attachmentView),
   }));
   return { id, profile_id: profile, title, messages };
 }
@@ -203,7 +207,7 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
   let missing = 0;
   for (const message of [...history].reverse()) {
     const pair = message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to);
-    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs });
+    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(message.attachments.length ? { adjuntos: message.attachments.map(attachmentLabel) } : {}) });
     if (gone(message) || gone(pair)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
@@ -225,23 +229,35 @@ async function consult(run: Run, { session, profile_id: profile, id }: Conversat
   const base = [...section('Perfil', name), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
-  const turn = [
+  // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
+  const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
+  const earlier = past.filter(({ status }) => status === 'respondido').flatMap(({ attachments }) => attachments).reverse();
+  const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
+    ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];
-  const request = (parts: string[], resume: string | null) =>
-    ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, session: { resume } });
+  const request = (parts: string[], media: Media[], resume: string | null) =>
+    ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, media, session: { resume } });
   if (session?.context === context) {
     try {
-      return { reply: await request(turn, session.id), context };
+      const { lines, media } = deliver(ctx, message.attachments);
+      return { reply: await request(turn(lines), media, session.id), context };
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError) throw error;
       log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
     }
   }
-  const history = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
-  return { reply: await request([...base, ...section('Conversación hasta ahora', historyText(ctx, profile, history)), ...turn], null), context };
+  const { lines, media } = deliver(ctx, [...message.attachments, ...earlier]);
+  const current = message.attachments.length;
+  const parts = [
+    ...base,
+    ...section('Conversación hasta ahora', historyText(ctx, profile, past)),
+    ...section('Adjuntos anteriores del hilo', lines.slice(current).join('\n')),
+    ...turn(lines.slice(0, current)),
+  ];
+  return { reply: await request(parts, media, null), context };
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */

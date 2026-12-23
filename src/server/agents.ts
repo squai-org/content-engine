@@ -108,6 +108,8 @@ import { type Content, render, type Rendered, type RenderOptions, type Template 
 import type { TemplateInfo } from './workspace.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
+/** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
+export type Media = { label: string; mime: string; data: string };
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
   name: string;
@@ -133,6 +135,8 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /** Lo que va junto al prompt sin pasar por una herramienta de lectura: el agente no necesita acceso a la carpeta. */
+  media?: Media[];
   /**
    * Guarda la sesión del proveedor y, con `resume`, retoma exactamente esa. Sin este campo no se guarda ninguna: es una
    * optimización que puede faltar, nunca la única copia de la conversación.
@@ -895,7 +899,7 @@ export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session'> = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media'> = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   return run.ctx.executor({
@@ -910,6 +914,7 @@ export function ask<T>(
     ...(servers ? { servers } : {}),
     ...(noTools ? { noTools } : {}),
     ...(session ? { session } : {}),
+    ...(media?.length ? { media } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),

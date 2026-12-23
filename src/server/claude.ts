@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
+import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import type { McpServer } from './revision.ts';
@@ -225,8 +225,17 @@ function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
 }
 
+/** El mensaje que entra por stdin cuando el pedido trae adjuntos. */
+export function claudeInput(prompt: string, media: Media[]): string {
+  const content = media.flatMap(({ label, mime, data }) => [
+    { type: 'text', text: label },
+    { type: mime.startsWith('image/') ? 'image' : 'document', source: { type: 'base64', media_type: mime, data } },
+  ]);
+  return `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }, ...content] } })}\n`;
+}
+
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], session, definition }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], session, media, definition }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media'> &
     AgentSettings & { definition?: string },
   maxBudgetUsd: number,
 ): string[] {
@@ -238,7 +247,7 @@ export function claudeArgs(
   const allowed = [...(scoped?.rules ?? safe), ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
-    prompt,
+    ...(media ? ['--input-format', 'stream-json'] : [prompt]),
     '--agent',
     agent,
     ...(scoped && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
@@ -287,14 +296,14 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       const args = claudeArgs({ ...input, definition }, maxBudgetUsd);
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
-      const pipePrompt = args.join(' ').replace(/"/g, '\\"').length > 30000;
+      const pipePrompt = !input.media && args.join(' ').replace(/"/g, '\\"').length > 30000;
       if (pipePrompt) args.splice(args.indexOf('-p') + 1, 1);
-      const child = pipePrompt ? spawn(bin, args, { cwd }) : spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = pipePrompt || input.media ? spawn(bin, args, { cwd }) : spawn(bin, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
       // Si Claude sale antes de leer, el cierre del proceso conserva el diagnóstico de stderr.
       child.stdin?.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code !== 'EPIPE') reject(error);
       });
-      child.stdin?.end(input.prompt);
+      child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
       const stream = claudeStream();
       const emit = (events: AgentEvent[]) => events.forEach((event) => onEvent?.(event));
       let stderr = '';
