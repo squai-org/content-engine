@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import type { McpServer } from './revision.ts';
+import type { McpServer } from './mcp.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -213,7 +213,7 @@ function writableArgs(tools: string[], writable: string, readable: string[] = []
 
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
- * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura se redefine el agente con las de esta ejecución.
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura o servidores propios se redefine con las de esta ejecución.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
@@ -241,7 +241,7 @@ export function claudeArgs(
     prompt,
     '--agent',
     agent,
-    ...(scoped && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
+    ...(definition && (scoped || mcp.length) ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -283,7 +283,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
-      const definition = input.writable && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const definition = (input.writable || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
       const args = claudeArgs({ ...input, definition }, maxBudgetUsd);
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.

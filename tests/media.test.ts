@@ -10,21 +10,20 @@ import { transcript } from './support.ts';
 
 function folder() {
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-media-'));
-  return { dataDir, media: mediaFolder({ dataDir, publicUrl: 'https://ce.test' }) };
+  return { dataDir, media: mediaFolder({ dataDir }) };
 }
 
 function stream(text: string): ReadableStream {
   return Readable.toWeb(Readable.from([Buffer.from(text)])) as ReadableStream;
 }
 
-test('cada versión de una pieza tiene sus archivos y su url pública', () => {
+test('cada versión de una pieza tiene sus archivos y su url', () => {
   const { dataDir, media } = folder();
   const version = media.version('p1', 3);
   assert.equal(version.video, 'p1/v3.mp4');
   assert.deepEqual(version.images(2), ['p1/v3-1.jpg', 'p1/v3-2.jpg']);
   assert.equal(version.path('p1/v3.mp4'), join(dataDir, 'media', 'p1', 'v3.mp4'));
   assert.equal(media.root, join(dataDir, 'media'));
-  assert.equal(media.publicUrl('p1/v3-1.jpg'), 'https://ce.test/media/p1/v3-1.jpg');
   assert.equal(media.url('p1/v3.mp4'), '/media/p1/v3.mp4');
 });
 

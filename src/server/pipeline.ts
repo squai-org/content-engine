@@ -4,6 +4,7 @@ import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { queueReading } from './resource-reading.ts';
 
 
 function message(error: unknown): string {
@@ -45,6 +46,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     details: { commit: ctx.config.commit },
   });
   lifecycle.recover(ctx);
+  queueReading(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {

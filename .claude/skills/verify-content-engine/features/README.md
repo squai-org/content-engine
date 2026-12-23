@@ -9,7 +9,7 @@ This directory is the maintained source for verifying what a content-engine user
   - `--agentes-falsos`: the `tests/fixtures/workspace` workspace, which has templates, and a fake `claude` that answers from `scripts/respuestas/<agente>.json`. Pieces go through preproducción, production (a real Chromium render), and revisión. It spends nothing.
 - `node $H doctor --run <id>` passes every check.
 - The `squai` profile is active, with the seeded `Squai · Instagram @verify_squai` channel. With `--bare` it is inactive and rejects new pieces.
-- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `planner`, `productor`, `revisor`.
+- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `bibliotecario`, `planner`, `productor`, `revisor`.
 - A recipe that changes an automation leaves it changed on that instance. Run every recipe on a fresh instance, or run the full list in the order of the index below on one `--agentes-falsos` instance (`preproduccion` last).
 
 ## Driving conventions
@@ -54,6 +54,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 Added later, run on its own fresh instance:
 
 - [Selector de perfil y temas](./selector-perfil-temas.md) covers the theme and active profile menus. Either mode, with extra profiles.
+- [Recursos visuales](./recursos.md) covers search, versions, scope, retirement, and recovery of visual resources, and who can open `/media/*`. Driven by its browser test, with no recipe file.
 
 ## Not verified here
 

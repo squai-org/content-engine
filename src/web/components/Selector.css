@@ -30,14 +30,19 @@
   opacity: 0;
 }
 
-.sq-selector:hover::after,
+.sq-selector:hover:not(:disabled)::after,
 .sq-selector-opcion:hover::after {
   opacity: var(--capa-hover);
 }
 
-.sq-selector:active::after,
+.sq-selector:active:not(:disabled)::after,
 .sq-selector-opcion:active::after {
   opacity: var(--capa-presionado);
+}
+
+.sq-selector:disabled {
+  opacity: var(--deshabilitado);
+  cursor: default;
 }
 
 .sq-selector[aria-expanded='true'] {
