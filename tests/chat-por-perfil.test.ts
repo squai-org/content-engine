@@ -260,6 +260,26 @@ test('repetir un envío no duplica el mensaje, y el hilo espera su respuesta ant
   }
 });
 
+test('detener corta la respuesta en curso del propio hilo, y se puede seguir preguntando', async () => {
+  const cut: string[] = [];
+  const { ctx, api } = await scene((input) => new Promise((_, reject) => {
+    input.signal?.addEventListener('abort', () => { cut.push('cortada'); reject(input.signal?.reason); });
+  }));
+  const { body: thread } = await api('POST', 'squai/conversations', message('Algo largo'));
+  const path = `squai/conversations/${thread.id}/messages/${thread.messages[0].id}/stop`;
+  const turn = ctx.queue.work('chat');
+
+  assert.equal((await api('POST', path.replace('squai/', 'ana/'))).status, 404);
+  assert.deepEqual(cut, []);
+  const stopped = await api('POST', path);
+  await turn;
+  assert.deepEqual(cut, ['cortada']);
+  assert.deepEqual(stopped.body.messages.map(({ status, error }: Record<string, unknown>) => [status, error]), [['fallido', 'La respuesta se detuvo.']]);
+  // Detener algo que ya terminó no cambia nada.
+  assert.deepEqual((await api('POST', path)).body, stopped.body);
+  assert.equal((await api('POST', `squai/conversations/${thread.id}/messages`, message('Otra cosa'))).status, 200);
+});
+
 test('un turno cancelado desde la Cola queda para reintentar', async () => {
   const { ctx, api } = await scene();
   const { body: thread } = await api('POST', 'squai/conversations', message('Cancélame'));

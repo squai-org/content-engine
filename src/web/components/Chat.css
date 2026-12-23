@@ -109,6 +109,10 @@
   --sq-texto: var(--sobre-acento);
 }
 
+.sq-chat-detener path {
+  fill: currentColor;
+}
+
 .sq-chat-final {
   position: absolute;
   bottom: calc(100% + var(--espacio-8));
@@ -214,16 +218,26 @@
   display: flex;
   align-items: center;
   gap: var(--espacio-12);
-  padding: var(--espacio-8) var(--espacio-8) var(--espacio-8) var(--espacio-16);
+  padding: var(--espacio-16);
   border-radius: var(--radio-16);
   background: var(--error-tinte);
   color: var(--error);
 }
 
+.sq-chat-fallo > svg {
+  flex: none;
+}
+
 .sq-chat-fallo > p {
   flex: 1;
   min-width: 0;
-  padding-block: var(--espacio-8);
+  color: var(--texto-2);
+}
+
+/* El relleno propio del botón de texto queda dentro del margen del mensaje. */
+.sq-chat-fallo > .sq-boton-texto.sq-boton {
+  margin: calc(-1 * var(--espacio-8));
+  color: var(--error);
 }
 
 .sq-chat-cabecera {

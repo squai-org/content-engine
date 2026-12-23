@@ -151,6 +151,12 @@ export function createConversations(db: DatabaseSync, now: () => string) {
       });
     },
 
+    /** La ejecución que está respondiendo un mensaje; null si ya terminó. */
+    jobOf(messageId: number): string | null {
+      const row = db.prepare("SELECT job_id FROM conversation_messages WHERE id = ? AND status = 'pendiente'").get(messageId) as Row | undefined;
+      return row ? String(row.job_id) : null;
+    },
+
     /** El turno de una ejecución: su hilo y el mensaje por responder; null si ya se respondió o falló. */
     turn(jobId: string): { conversation: Conversation; message: Message } | null {
       const row = db.prepare("SELECT * FROM conversation_messages WHERE job_id = ? AND status = 'pendiente'").get(jobId) as Row | undefined;

@@ -10,8 +10,13 @@ import './Chat.css';
 export function Fallo({ children, action, onAction }: { children: ReactNode; action?: string; onAction?: () => void }) {
   return (
     <div className="sq-chat-fallo" role="alert">
+      <Icono name="alerta" size={20} />
       <p className="cuerpo">{children}</p>
-      {action && <Boton onClick={onAction}>{action}</Boton>}
+      {action && (
+        <Boton tone="texto" onClick={onAction}>
+          {action}
+        </Boton>
+      )}
     </div>
   );
 }
@@ -89,18 +94,18 @@ type ComposerProps = {
   /** El hilo donde escribe; sin él, el mensaje abre uno. */
   thread?: string;
   draft: ReturnType<typeof useDraft>;
-  /** Falta la respuesta anterior: se puede escribir, pero no enviar. */
-  waiting?: boolean;
+  /** Con una respuesta en curso: la corta. Mientras tanto se puede escribir, pero no enviar. */
+  onStop?: () => void;
   onSent: (thread: ConversationView) => void;
 };
 
 /** Una sola superficie para lo citado, el texto y los botones. */
-export function Composer({ profile, thread, draft: { draft, change, clear }, waiting = false, onSent }: ComposerProps) {
+export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent }: ComposerProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const ready = draft.text.trim() !== '' && !sending && !waiting;
+  const ready = draft.text.trim() !== '' && !sending && !onStop;
 
   useEffect(() => {
     live.current = true;
@@ -184,9 +189,15 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, wai
         onKeyDown={onKeyDown}
       />
       <div className="sq-chat-acciones">
-        <button type="submit" className="sq-chat-enviar" aria-label="Enviar" disabled={!ready}>
-          <Icono name="enviar" size={20} />
-        </button>
+        {onStop ? (
+          <button type="button" className="sq-chat-enviar sq-chat-detener" aria-label="Detener" onClick={onStop}>
+            <Icono name="detener" />
+          </button>
+        ) : (
+          <button type="submit" className="sq-chat-enviar" aria-label="Enviar" disabled={!ready}>
+            <Icono name="enviar" size={20} />
+          </button>
+        )}
       </div>
     </form>
   );
@@ -225,7 +236,7 @@ export function Messages({ thread: { messages }, onOpen, onRetry }: MessagesProp
               </ul>
             )}
           </div>
-          {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Preparando la respuesta…</p>}
+          {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Revisando las piezas del perfil</p>}
           {message.status === 'fallido' && (
             <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
               {message.error}

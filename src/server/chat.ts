@@ -133,6 +133,14 @@ export function retry(ctx: Context, profile: string, id: string, messageId: numb
   return view(ctx, profile, id);
 }
 
+/** Corta la respuesta en curso de un mensaje. Si ya terminó, no cambia nada. */
+export async function stop(ctx: Context, profile: string, id: string, messageId: number): Promise<ConversationView> {
+  conversation(ctx, profile, id);
+  const job = ctx.store.conversations.messages(id).some((message) => message.id === messageId) && ctx.store.conversations.jobOf(messageId);
+  if (job) await ctx.queue.cancel(job);
+  return view(ctx, profile, id);
+}
+
 const localTime = (ctx: Context, date: Date) => {
   const clock = localClock(date, ctx.config.timezone);
   return `${clock.date} ${clock.time}`;
@@ -258,5 +266,5 @@ export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
 
 export function turnCancelled(ctx: Context, job: Job): void {
   const turn = ctx.store.conversations.turn(job.id);
-  if (turn) ctx.store.conversations.fail(turn.message.id, 'Se canceló la respuesta.');
+  if (turn) ctx.store.conversations.fail(turn.message.id, 'La respuesta se detuvo.');
 }

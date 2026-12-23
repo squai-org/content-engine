@@ -56,9 +56,9 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
   const draft = useDraft(profile, id);
   const last = thread?.messages.at(-1);
 
-  async function retry(message: number) {
+  async function act(action: 'retry' | 'stop', message: number) {
     try {
-      setThread(await api<ConversationView>(`${path}/messages/${message}/retry`, 'POST'));
+      setThread(await api<ConversationView>(`${path}/messages/${message}/${action}`, 'POST'));
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -82,7 +82,13 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
       }
       composer={
         (thread || !id) && (
-          <Composer profile={profile} thread={id} draft={draft} waiting={waiting} onSent={(sent) => (id ? setThread(sent) : onThread(sent.id))} />
+          <Composer
+            profile={profile}
+            thread={id}
+            draft={draft}
+            onStop={waiting && last ? () => act('stop', last.id) : undefined}
+            onSent={(sent) => (id ? setThread(sent) : onThread(sent.id))}
+          />
         )
       }
     >
@@ -91,7 +97,7 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} onOpen={onOpen} onRetry={retry} />}
+      {thread && <Messages thread={thread} onOpen={onOpen} onRetry={(message) => act('retry', message)} />}
       {id && !thread && !error && (
         <p className="sq-chat-espera cuerpo" role="status">
           Cargando la conversación…

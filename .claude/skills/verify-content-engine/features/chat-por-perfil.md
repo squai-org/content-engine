@@ -33,5 +33,5 @@ Preconditions:
 ## Gotchas
 
 - The fake `claude` reads the message: `(lento)` takes a few seconds, `(falla)` fails only the first time in the instance, and `(largo)` answers with 30 paragraphs. `(falla)` needs a fresh instance to fail again.
-- `Enviar` stays disabled while the thread waits for an answer. Wait for `.sq-chat-enviar:enabled` before pressing Enter.
+- `Enviar` becomes `Detener` while the thread waits for an answer. Wait for `.sq-chat-enviar[type=submit]:enabled` before pressing Enter.
 - Chat runs in its own queue lane. A long render does not hold it, but it does count in `/api/health` `busy`.

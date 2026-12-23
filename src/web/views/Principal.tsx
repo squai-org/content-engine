@@ -11,7 +11,7 @@ const FIRST = 5;
 const MAX_REFS = 10;
 
 const THREAD_STATUS: Record<ConversationSummary['status'], string> = {
-  pendiente: 'Preparando la respuesta',
+  pendiente: 'Respuesta en curso',
   fallido: 'Sin respuesta',
   respondido: '',
 };

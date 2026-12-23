@@ -19,4 +19,7 @@ export function register(app: Hono, ctx: Context): void {
   app.post('/api/profiles/:id/conversations/:conversation/messages/:message/retry', (c) =>
     c.json(chat.retry(ctx, profileOfRoute(ctx, c).id, c.req.param('conversation'), Number(c.req.param('message')))),
   );
+  app.post('/api/profiles/:id/conversations/:conversation/messages/:message/stop', async (c) =>
+    c.json(await chat.stop(ctx, profileOfRoute(ctx, c).id, c.req.param('conversation'), Number(c.req.param('message')))),
+  );
 }

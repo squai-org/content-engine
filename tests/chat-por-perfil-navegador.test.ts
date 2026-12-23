@@ -122,9 +122,9 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await step('enviar con teclado y recargar', 'el hilo espera, sobrevive a la recarga y recibe la respuesta', async () => {
     await box().press('Enter');
-    await page.getByText('Preparando la respuesta…').waitFor();
+    await page.getByText('Revisando las piezas del perfil').waitFor();
     await page.reload();
-    await page.getByText('Preparando la respuesta…').waitFor();
+    await page.getByText('Revisando las piezas del perfil').waitFor();
     await page.getByRole('log').getByText('¿Qué falta?').waitFor();
     assert.equal(await ctx.queue.work('chat'), true);
     await page.getByText('Punto 40 de la respuesta.').waitFor();
@@ -159,16 +159,28 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     failing = true;
     await box().fill('¿Y mañana?');
     await page.getByRole('button', { name: 'Enviar', exact: true }).click();
-    await page.getByText('Preparando la respuesta…').waitFor();
+    await page.getByText('Revisando las piezas del perfil').waitFor();
     await ctx.queue.work('chat');
     await page.getByRole('alert').getByText('No se pudo obtener la respuesta. Reinténtalo.').waitFor();
     assert.equal(await page.getByText('ECONNRESET').count(), 0);
     failing = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await page.getByText('Preparando la respuesta…').waitFor();
+    await page.getByText('Revisando las piezas del perfil').waitFor();
     await ctx.queue.work('chat');
-    await page.getByText('Preparando la respuesta…').waitFor({ state: 'detached' });
+    await page.getByText('Revisando las piezas del perfil').waitFor({ state: 'detached' });
     assert.equal(await page.getByRole('log').getByText('¿Y mañana?').count(), 1);
+  });
+
+  await step('detener', 'Enviar pasa a Detener mientras responde; al usarlo se puede volver a preguntar', async () => {
+    await box().fill('Mejor no');
+    await box().press('Enter');
+    await page.getByRole('button', { name: 'Detener' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('alert').getByText('La respuesta se detuvo.').waitFor();
+    await box().fill('Otra pregunta');
+    assert.ok(await page.getByRole('button', { name: 'Enviar', exact: true }).isEnabled());
+    await endIsClear();
+    await shot('detenida');
   });
 
   const thread = new URL(page.url()).searchParams.get('hilo');
