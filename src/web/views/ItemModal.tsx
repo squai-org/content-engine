@@ -14,6 +14,7 @@ import {
   type Format,
   type Propuesta,
   PROPUESTA_LABEL,
+  DEFAULT_TIME,
   fromZonedInput,
   guionText,
   hasBackdrop,
@@ -39,6 +40,7 @@ import {
   STATUS_LABEL,
   type Status,
   type Taxonomy,
+  localClock,
   toZonedInput,
   upload,
   uploadMaterial,
@@ -48,6 +50,7 @@ import type { Draft } from '../App.tsx';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
+import { CampoFecha } from '../components/CampoFecha.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
 type Props = {
@@ -361,6 +364,7 @@ export function ItemModal({
     run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
   };
 
+  const [scheduledDay, scheduledTime = ''] = fields.scheduled_at.split('T');
   const status = item?.status;
   /** La preproducción está lista para corregirla: el productor ya la escribió y nadie la está cambiando. */
   const preproducing = status === 'preproduccion' && item?.spec != null && !!item?.allowed.content;
@@ -717,13 +721,22 @@ export function ItemModal({
                 </select>
               </label>
             )}
+            <CampoFecha
+              label="Fecha"
+              value={scheduledDay || null}
+              today={localClock(new Date(), timezone).date}
+              disabled={locked}
+              onChange={(day) => set('scheduled_at', day ? `${day}T${scheduledTime || DEFAULT_TIME}` : '')}
+            />
             <div className="row">
-              <span title={`Hora de ${timezone}`}>Fecha</span>
+              <span title={`Hora de ${timezone}`}>Hora</span>
               <input
-                type="datetime-local"
-                value={fields.scheduled_at}
-                disabled={locked}
-                onChange={(event) => set('scheduled_at', event.target.value)}
+                type="time"
+                aria-label="Hora"
+                style={{ minWidth: '7em' }}
+                value={scheduledTime}
+                disabled={locked || !scheduledDay}
+                onChange={(event) => event.target.value && set('scheduled_at', `${scheduledDay}T${event.target.value}`)}
               />
               {!locked && (
                 <button type="button" className="plain" onClick={nextSlot} title="Usar el siguiente horario libre">

@@ -1,0 +1,204 @@
+.sq-fecha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+  max-width: 328px;
+  color: var(--texto-1);
+}
+
+/* Dentro de los grupos anteriores al kit, alineado con sus filas. */
+.group > .sq-fecha {
+  padding: var(--espacio-8) var(--espacio-12);
+}
+
+.sq-fecha-etiqueta,
+.sq-fecha-ayuda {
+  color: var(--texto-2);
+}
+
+.sq-fecha:focus-within .sq-fecha-etiqueta {
+  color: var(--acento-texto);
+}
+
+.sq-fecha-caja {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 var(--espacio-8) 0 var(--espacio-16);
+  border-radius: var(--radio-12);
+  background: var(--relleno-2);
+}
+
+.sq-fecha-caja:focus-within {
+  background: var(--relleno-1);
+}
+
+.sq-fecha-campo {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--texto-1);
+  caret-color: var(--acento-texto);
+  font: 400 16px/24px var(--font-texto);
+  outline: none;
+}
+
+.sq-fecha-campo[aria-invalid='true'] {
+  color: var(--error);
+}
+
+.sq-fecha:has([aria-invalid='true']) .sq-fecha-caja {
+  background: var(--error-tinte);
+}
+
+.sq-fecha:has(.sq-fecha-campo:disabled) {
+  opacity: var(--deshabilitado);
+}
+
+.sq-fecha-error,
+.sq-fecha:has([aria-invalid='true']) .sq-fecha-etiqueta,
+.sq-fecha-aviso {
+  color: var(--error);
+}
+
+.sq-fecha-aviso {
+  display: inline-flex;
+}
+
+.sq-fecha-abrir,
+.sq-fecha-flecha,
+.sq-fecha-dia,
+.sq-fecha-accion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 400 14px/20px var(--font-texto);
+  cursor: pointer;
+}
+
+.sq-fecha-abrir,
+.sq-fecha-flecha {
+  width: 32px;
+  height: 32px;
+  color: var(--texto-2);
+}
+
+.sq-fecha-abrir:hover:not(:disabled),
+.sq-fecha-flecha:hover:not([aria-disabled='true']),
+.sq-fecha-dia:hover:not(:disabled) {
+  background: var(--relleno-2);
+}
+
+.sq-fecha-flecha[aria-disabled='true'],
+.sq-fecha-dia:disabled,
+.sq-fecha-accion:disabled {
+  opacity: var(--deshabilitado);
+  cursor: default;
+}
+
+.sq-fecha-calendario {
+  position: fixed;
+  inset: auto 0 0 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: 100dvh;
+  margin: 0;
+  overflow-y: auto;
+  padding: var(--espacio-12) var(--espacio-12) var(--espacio-8);
+  border: 0;
+  border-radius: var(--radio-16) var(--radio-16) 0 0;
+  background: var(--vidrio);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  color: var(--texto-1);
+}
+
+@media (min-width: 601px) {
+  .sq-fecha-calendario {
+    border-radius: var(--radio-16);
+  }
+}
+
+.sq-fecha-cabecera {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: var(--espacio-4);
+}
+
+.sq-fecha-salto {
+  display: flex;
+  align-items: center;
+}
+
+.sq-fecha-salto .sq-selector,
+.sq-fecha-salto .sq-selector:hover {
+  gap: var(--espacio-4);
+  height: 32px;
+  padding: 0 var(--espacio-8);
+}
+
+.sq-fecha-dias {
+  display: grid;
+  grid-template-columns: repeat(7, 40px);
+  justify-content: space-between;
+  row-gap: var(--espacio-2);
+}
+
+.sq-fecha-semana {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  color: var(--texto-2);
+}
+
+.sq-fecha-dia {
+  width: 40px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-fecha-dia-vecino {
+  color: var(--texto-3);
+}
+
+.sq-fecha-dia[aria-current='date'] {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+  font-weight: 600;
+}
+
+.sq-fecha-dia[aria-pressed='true'] {
+  background: var(--acento);
+  color: var(--sobre-acento);
+  font-weight: 600;
+}
+
+.sq-fecha-acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+  margin-top: var(--espacio-8);
+}
+
+.sq-fecha-accion {
+  padding: 0 var(--espacio-12);
+  color: var(--acento-texto);
+  font-weight: 600;
+}
+
+.sq-fecha-accion:hover:not(:disabled) {
+  background: var(--acento-tonal);
+}

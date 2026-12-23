@@ -59,6 +59,7 @@ export {
   conversionsSummary,
   currentFigures,
   DAY_MS,
+  DEFAULT_TIME,
   FORMATS,
   fromZonedInput,
   guionText,
