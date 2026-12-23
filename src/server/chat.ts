@@ -153,7 +153,8 @@ function piecesText(ctx: Context, profile: string): string {
       espera_de_la_persona: pendingReason(ctx, item),
       fecha: item.scheduled_at && localTime(ctx, new Date(item.scheduled_at)),
       version: item.iteration,
-      actualizada: item.updated_at,
+      // El copy de un canal cambia sin tocar la fecha de la pieza.
+      actualizada: [item.updated_at, ...ctx.store.listPublications(item.id).map(({ updated_at }) => updated_at)].sort().at(-1),
     });
   });
   const missing = all.length - pieces.length;

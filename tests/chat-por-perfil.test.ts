@@ -144,7 +144,7 @@ test('dos hilos responden a la vez y ninguno recibe lo del otro', async () => {
 });
 
 test('se retoma la sesión exacta del hilo mientras su contexto siga vigente', async () => {
-  const { ctx, api, asked, state, own } = await scene();
+  const { ctx, clock, api, asked, state, own } = await scene();
   state.reply = (input) => {
     input.onUsage?.(usage(`sesion-${/Hilo verde/.test(input.prompt) ? 'verde' : 'azul'}`));
     return { respuesta: 'Respuesta anterior.', piezas: [] };
@@ -169,6 +169,11 @@ test('se retoma la sesión exacta del hilo mientras su contexto siga vigente', a
   assert.match(rebuilt.input.prompt, /Hilo verde[\s\S]*Respuesta anterior[\s\S]*Sigue verde/);
   assert.match(rebuilt.input.prompt, /Título nuevo/);
   assert.doesNotMatch(rebuilt.input.prompt, /Secreto de Squai|Hilo azul/);
+
+  // Cambiar el copy de un canal también deja vieja la sesión.
+  clock.advance(60_000);
+  ctx.store.updatePublication(own.id, 'squai', 'instagram', { copy: 'Copy nuevo' });
+  assert.deepEqual((await turn(`squai/conversations/${green.id}/messages`, 'Otra vez verde')).input.session, { resume: null });
 });
 
 test('si la sesión del proveedor ya no existe, o nunca se guardó, el hilo se reconstruye', async () => {
