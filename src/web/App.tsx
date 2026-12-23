@@ -68,6 +68,10 @@ export function App() {
   const [lastLibrary, setLastLibrary] = useState(SQUAI.id);
   const library = (place.view === 'biblioteca' && place.profile) || lastLibrary;
   useEffect(() => setLastLibrary(library), [library]);
+  // El perfil activo del chat. Fuera de sus vistas se recuerda para volver a él.
+  const [lastProfile, setLastProfile] = useState<string>(SQUAI.id);
+  const profile = ((place.view === 'principal' || place.view === 'chat') && place.profile) || lastProfile;
+  useEffect(() => setLastProfile(profile), [profile]);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
@@ -138,7 +142,7 @@ export function App() {
   /** Elegir en el menú la vista ya abierta no cierra lo que muestra. */
   const choose = (view: View) => {
     if (view === place.view) go(place);
-    else go({ view, profile: view === 'biblioteca' ? library : undefined });
+    else go({ view, profile: view === 'biblioteca' ? library : view === 'principal' ? profile : undefined });
   };
   const open = (id: string) => {
     setDraft(null);
@@ -163,6 +167,7 @@ export function App() {
 
   const shell: Shell = {
     status,
+    profile,
     items,
     place,
     go,

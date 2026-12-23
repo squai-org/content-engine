@@ -4,9 +4,11 @@ import type { Place, View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
 import { Calendar } from './views/Calendar.tsx';
+import { Chat } from './views/Chat.tsx';
 import { Learnings } from './views/Learnings.tsx';
 import { Library, type LibraryTab } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
+import { Principal } from './views/Principal.tsx';
 import { Profiles } from './views/Profiles.tsx';
 import { Queue } from './views/Queue.tsx';
 import { Review } from './views/Review.tsx';
@@ -16,6 +18,8 @@ import { Settings } from './views/Settings.tsx';
 /** Lo que la app le da a cada vista. */
 export type Shell = {
   status: AppStatus;
+  /** El perfil activo, para Principal y el chat. */
+  profile: string;
   items: ItemView[];
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
@@ -51,6 +55,40 @@ type ViewSpec = {
 
 /** El registro de vistas: agregar una es agregar su id en `place.ts`, su entrada aquí y su sitio en `NAV`. */
 export const VIEWS: Record<View, ViewSpec> = {
+  principal: {
+    label: 'Principal',
+    icon: 'home',
+    tone: 'indigo',
+    render: ({ profile, items, status, go, openItem }) => (
+      <Principal
+        key={profile}
+        profile={profile}
+        items={items}
+        timezone={status.timezone}
+        onProfile={(id) => go({ view: 'principal', profile: id })}
+        onThread={(thread) => go({ view: 'chat', profile, thread })}
+        onNew={() => go({ view: 'chat', profile })}
+        onOpen={openItem}
+      />
+    ),
+  },
+  // Se llega desde Principal: no tiene entrada en el menú.
+  chat: {
+    label: 'Chat',
+    icon: 'home',
+    tone: 'indigo',
+    render: ({ profile, place: { thread }, go, openItem }) => (
+      <Chat
+        key={`${profile}/${thread ?? ''}`}
+        profile={profile}
+        thread={thread}
+        onThread={(id) => go({ view: 'chat', profile, thread: id })}
+        onNew={() => go({ view: 'chat', profile })}
+        onHome={() => go({ view: 'principal', profile })}
+        onOpen={openItem}
+      />
+    ),
+  },
   calendario: {
     label: 'Calendario',
     icon: 'calendar',
@@ -122,7 +160,7 @@ export const VIEWS: Record<View, ViewSpec> = {
 
 /** El menú lateral. */
 export const NAV: { group: string; views: View[] }[] = [
-  { group: 'Contenido', views: ['calendario', 'revision', 'aprendizajes', 'analitica'] },
+  { group: 'Contenido', views: ['principal', 'calendario', 'revision', 'aprendizajes', 'analitica'] },
   { group: 'Biblioteca', views: ['perfiles', 'biblioteca'] },
   { group: 'Sistema', views: ['cola', 'automatizacion', 'ajustes', 'servidor'] },
 ];

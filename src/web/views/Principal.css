@@ -1,0 +1,152 @@
+.sq-principal,
+.sq-principal section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+}
+
+.sq-principal {
+  gap: var(--espacio-24);
+}
+
+.sq-principal section > button {
+  align-self: flex-start;
+}
+
+.sq-principal-titulo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-12);
+}
+
+.sq-principal-perfiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.sq-principal-perfil {
+  height: 32px;
+  padding: 0 var(--espacio-12);
+  border-radius: var(--radio-8);
+  font: 600 14px/20px var(--font-texto);
+  --sq-fondo: var(--relleno-2);
+}
+
+.sq-principal-perfil[aria-pressed='true'] {
+  --sq-fondo: var(--acento-tonal);
+  --sq-texto: var(--acento-texto);
+}
+
+.sq-principal-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-principal-fila,
+.sq-principal-hueco {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  border-radius: var(--radio-4);
+  background: var(--material);
+}
+
+.sq-principal-fila {
+  gap: var(--espacio-4);
+  padding-right: var(--espacio-4);
+}
+
+.sq-principal-hueco {
+  background: var(--relleno-2);
+}
+
+.sq-principal-lista > :first-child {
+  border-top-left-radius: var(--radio-16);
+  border-top-right-radius: var(--radio-16);
+}
+
+.sq-principal-lista > :last-child {
+  border-bottom-left-radius: var(--radio-16);
+  border-bottom-right-radius: var(--radio-16);
+}
+
+.sq-principal-abrir {
+  flex: 1;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  min-width: 0;
+  height: auto;
+  min-height: 56px;
+  padding: 10px var(--espacio-16);
+  border-radius: inherit;
+  text-align: left;
+}
+
+.sq-principal-imagen {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  object-fit: cover;
+}
+
+.sq-principal-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sq-principal-texto > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-principal-apoyo,
+.sq-principal-nada {
+  color: var(--texto-2);
+}
+
+.sq-principal-insignia {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radio-4);
+  background: var(--relleno-2);
+  color: var(--texto-2);
+  font: 600 12px/20px var(--font-texto);
+}
+
+.sq-principal-insignia-error {
+  background: var(--error-tinte);
+  color: var(--error);
+}
+
+.sq-principal-abrir:focus-visible :is(.sq-principal-apoyo, .sq-principal-insignia, .sq-principal-imagen) {
+  color: inherit;
+}
+
+@media (pointer: coarse) {
+  .sq-principal-perfil {
+    height: 44px;
+  }
+}
+
+/* En estrecho, el motivo de cada fila ya dice el estado. */
+@media (max-width: 679px) {
+  .sq-principal-insignia {
+    display: none;
+  }
+}
