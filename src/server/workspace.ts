@@ -178,6 +178,16 @@ function frontmatterList(markdown: string, field: string): string[] {
   return value.split(',').map((name) => name.trim()).filter(Boolean);
 }
 
+/** La definición de un agente sin lo que limita sus herramientas: descripción, persona y skills precargadas. */
+export function agentDefinition(markdown: string): { description: string; prompt: string; skills: string[] } {
+  const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
+  return {
+    description: /^description:(.*)$/m.exec(front)?.[1].trim() ?? '',
+    prompt: markdown.replace(FRONTMATTER, '').trim(),
+    skills: frontmatterList(markdown, 'skills'),
+  };
+}
+
 /** Un modelo por alias o ID (`claude-sonnet-5-5`, `opus`, `claude-opus-5-5[1m]`): nunca algo que parezca un flag. */
 const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
 
