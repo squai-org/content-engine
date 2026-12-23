@@ -1151,6 +1151,9 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
   };
 }
 
+/** La hora de una pieza a la que solo se le ha elegido el día. */
+export const DEFAULT_TIME = '12:00';
+
 /** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
 export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
