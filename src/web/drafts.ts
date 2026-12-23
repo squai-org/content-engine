@@ -23,12 +23,22 @@ function write(slot: string, draft: Draft): void {
   } catch {}
 }
 
+const slotOf = (profile: string, thread = 'nuevo') => `borrador:${profile}:${thread}`;
+
+/** Deja una petición escrita en el chat nuevo de un perfil, tras lo que ya hubiera sin enviar. La persona decide si la envía. */
+export function proposeDraft(profile: string, text: string): void {
+  const slot = slotOf(profile);
+  const draft = read(slot);
+  if (draft.text.includes(text)) return;
+  write(slot, { ...draft, text: [draft.text, text].filter(Boolean).join('\n'), key: newKey() });
+}
+
 /**
  * El borrador de un perfil e hilo: cambiar de perfil no lo traslada. Dura lo que la pestaña, también al recargar. Quien lo
  * usa se monta de nuevo al cambiar de perfil o de hilo (`key`).
  */
 export function useDraft(profile: string, thread?: string) {
-  const slot = `borrador:${profile}:${thread ?? 'nuevo'}`;
+  const slot = slotOf(profile, thread);
   const [draft, setDraft] = useState(() => read(slot));
   const save = (next: Draft) => {
     write(slot, next);

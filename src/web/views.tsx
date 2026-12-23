@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AppStatus, ItemView } from './api.ts';
+import { proposeDraft } from './drafts.ts';
 import type { Place, View } from './place.ts';
 import { Analytics } from './views/Analytics.tsx';
 import { Automation } from './views/Automation.tsx';
@@ -134,6 +135,10 @@ export const VIEWS: Record<View, ViewSpec> = {
       <Library
         scope={library.scope}
         onScope={(profile) => go({ view: 'biblioteca', profile })}
+        onAsk={(text) => {
+          proposeDraft(library.scope, text);
+          go({ view: 'chat', profile: library.scope });
+        }}
         tab={library.tab}
         onTab={library.onTab}
         initial={library.file}
