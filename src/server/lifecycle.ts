@@ -621,6 +621,7 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.
   if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
+  if (action === 'chat') throw new LifecycleError('Una respuesta del chat se reintenta desde su hilo.', 409);
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {

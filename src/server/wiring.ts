@@ -1,5 +1,6 @@
 import { runJob } from './agents.ts';
 import { seedDefaults } from './automations.ts';
+import * as chat from './chat.ts';
 import type { Context } from './context.ts';
 import { SQUAI, type Taxonomy } from './domain.ts';
 import { importLegacy } from './learnings.ts';
@@ -23,11 +24,11 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
     queue: createQueue({
       store: parts.store,
       now: parts.now,
-      run: (job, signal) => runJob(ctx, job, signal),
+      run: (job, signal) => (job.action === 'chat' ? chat.answerTurn({ ctx, job, signal }) : runJob(ctx, job, signal)),
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),
       failed: (job, error) => lifecycle.runFailed(ctx, job, error),
-      cancelled: (job) => lifecycle.runCancelled(ctx, job),
+      cancelled: (job) => (job.action === 'chat' ? chat.turnCancelled(ctx, job) : lifecycle.runCancelled(ctx, job)),
     }),
   };
   return ctx;

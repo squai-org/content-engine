@@ -141,6 +141,7 @@ export const ACTION_LABEL: Record<string, string> = {
   produce: 'Producir propuesta',
   revise: 'Aplicar ajustes',
   report: 'Informe semanal',
+  chat: 'Responder en el chat',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {

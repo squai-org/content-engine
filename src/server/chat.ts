@@ -1,0 +1,261 @@
+/**
+ * El chat de cada perfil: guarda la pregunta, la responde con el agente `coordinador` y conserva el hilo. El servidor
+ * decide qué datos recibe el agente (solo los del perfil del hilo); cómo responde lo dice `.claude/agents/coordinador.md`.
+ */
+import { createHash } from 'node:crypto';
+import { ask, log, type Run } from './agents.ts';
+import type { Context } from './context.ts';
+import type { Conversation, ConversationView, Message, Question, Reference } from './conversations.ts';
+import { FinalError, InputError, type Item, type ItemView, type Job, LimitReachedError, localClock, ProviderAuthError } from './domain.ts';
+import * as lifecycle from './lifecycle.ts';
+
+export const COORDINATOR = 'coordinador';
+
+/** Lo máximo que dura un turno: acota también cuánto retiene un despliegue (`/api/health`). */
+const TURN_MS = 5 * 60 * 1000;
+const MAX_TEXT = 8000;
+const MAX_REFS = 10;
+const MAX_TITLE = 60;
+/** Cuánto del hilo recibe el agente al reconstruirlo, desde lo más reciente. */
+const HISTORY_CHARS = 40_000;
+const MAX_PUBLISHED = 20;
+const MAX_PIECES = 100;
+
+const REPLY_SCHEMA = {
+  type: 'object',
+  properties: {
+    respuesta: { type: 'string', description: 'La respuesta para la persona, en Markdown sencillo.' },
+    piezas: { type: 'array', items: { type: 'string' }, description: 'Los id de las piezas de las que habla la respuesta.' },
+  },
+  required: ['respuesta', 'piezas'],
+  additionalProperties: false,
+};
+type Reply = { respuesta?: unknown; piezas?: unknown };
+
+/** Una pieza que espera a la persona, y qué espera. */
+export type Pending = { reason: string; item: ItemView };
+
+function pendingReason(ctx: Context, item: ItemView): string | null {
+  if (item.status === 'error') return 'Resolver el error';
+  if (item.status === 'revision') return 'Revisar la versión';
+  if (item.status === 'preproduccion') return item.allowed.approve ? 'Aprobar la preproducción' : null;
+  if (item.status === 'esperando-material') return 'Subir el material';
+  if (item.active_channels.some(({ status }) => status === 'error' || status === 'esperando-reconexion')) return 'Revisar la publicación';
+  if (item.status !== 'idea') return null;
+  const job = ctx.store.latestJob(item.id);
+  return job?.status === 'queued' || job?.status === 'running' ? null : 'Producir la idea';
+}
+
+const owned = (ctx: Context, profile: string): Item[] => ctx.store.listItems().filter((item) => item.profile_id === profile);
+
+function ownPiece(ctx: Context, profile: string, id: string): Item | null {
+  const item = ctx.store.getItem(id);
+  return item?.profile_id === profile ? item : null;
+}
+
+export function pending(ctx: Context, profile: string): Pending[] {
+  return owned(ctx, profile).flatMap((piece) => {
+    const item = lifecycle.view(ctx, piece);
+    const reason = pendingReason(ctx, item);
+    return reason ? [{ reason, item }] : [];
+  });
+}
+
+const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
+
+function question(ctx: Context, profile: string, body: unknown): Question {
+  const { text, key, refs = [] } = (body ?? {}) as Record<string, unknown>;
+  if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
+  if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
+  if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
+  if (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((ref) => ref?.kind !== 'pieza' || typeof ref.id !== 'string')) {
+    throw new InputError('Referencias inválidas.');
+  }
+  return {
+    key,
+    text: text.trim(),
+    refs: refs.map(({ id }: { id: string }) => {
+      const item = ownPiece(ctx, profile, id);
+      if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+      return reference(item);
+    }),
+  };
+}
+
+function conversation(ctx: Context, profile: string, id: string): Conversation {
+  const found = ctx.store.conversations.get(profile, id);
+  if (!found) throw new InputError('No existe esa conversación.', 404);
+  return found;
+}
+
+export function view(ctx: Context, profile: string, id: string): ConversationView {
+  const { title } = conversation(ctx, profile, id);
+  const messages = ctx.store.conversations.messages(id).map(({ conversation_id: _conversation, reply_to: _reply, ...message }) => ({
+    ...message,
+    refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
+  }));
+  return { id, profile_id: profile, title, messages };
+}
+
+const enqueue = (ctx: Context) => () => ctx.store.enqueue('chat', COORDINATOR, null) as Job;
+
+const titleOf = (text: string) => {
+  const line = text.replace(/\s+/g, ' ');
+  return line.length > MAX_TITLE ? `${line.slice(0, MAX_TITLE - 1).trimEnd()}…` : line;
+};
+
+/** Abre un hilo con el mensaje. Un envío repetido (misma clave) devuelve el hilo que ya abrió. */
+export function start(ctx: Context, profile: string, body: unknown): ConversationView {
+  const asked = question(ctx, profile, body);
+  const sent = ctx.store.conversations.withKey(asked.key);
+  if (sent && sent.profile_id !== profile) throw new InputError('Ese mensaje ya se envió.', 409);
+  return view(ctx, profile, sent?.id ?? ctx.store.conversations.open(profile, titleOf(asked.text), asked, enqueue(ctx)));
+}
+
+export function send(ctx: Context, profile: string, id: string, body: unknown): ConversationView {
+  conversation(ctx, profile, id);
+  const asked = question(ctx, profile, body);
+  const sent = ctx.store.conversations.withKey(asked.key);
+  if (sent && sent.id !== id) throw new InputError('Ese mensaje ya se envió.', 409);
+  if (!sent) {
+    if (ctx.store.conversations.messages(id).at(-1)?.status === 'pendiente') throw new InputError('Espera la respuesta anterior.', 409);
+    ctx.store.conversations.add(id, asked, enqueue(ctx));
+  }
+  return view(ctx, profile, id);
+}
+
+/** Vuelve a pedir la respuesta del último mensaje, si falló. */
+export function retry(ctx: Context, profile: string, id: string, messageId: number): ConversationView {
+  conversation(ctx, profile, id);
+  const last = ctx.store.conversations.messages(id).at(-1);
+  if (last?.id !== messageId || last.status !== 'fallido') throw new InputError('Ese mensaje no espera un reintento.', 409);
+  ctx.store.conversations.retry(messageId, enqueue(ctx));
+  return view(ctx, profile, id);
+}
+
+const localTime = (ctx: Context, date: Date) => {
+  const clock = localClock(date, ctx.config.timezone);
+  return `${clock.date} ${clock.time}`;
+};
+
+/** Las piezas del perfil, resumidas. Cualquier cambio en una cambia este texto, y con él la huella de la sesión. */
+function piecesText(ctx: Context, profile: string): string {
+  const all = owned(ctx, profile);
+  const published = all.filter((item) => item.status === 'publicada').sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const pieces = [...all.filter((item) => item.status !== 'publicada'), ...published.slice(0, MAX_PUBLISHED)].slice(0, MAX_PIECES);
+  const lines = pieces.map((piece) => {
+    const item = lifecycle.view(ctx, piece);
+    return JSON.stringify({
+      id: item.id,
+      titulo: item.title,
+      formato: item.format,
+      estado: item.status,
+      espera_de_la_persona: pendingReason(ctx, item),
+      fecha: item.scheduled_at && localTime(ctx, new Date(item.scheduled_at)),
+      version: item.iteration,
+      actualizada: item.updated_at,
+    });
+  });
+  const missing = all.length - pieces.length;
+  return [lines.join('\n') || 'El perfil no tiene piezas.', ...(missing ? [`Faltan ${missing} piezas en esta lista.`] : [])].join('\n');
+}
+
+function referencesText(ctx: Context, profile: string, refs: Reference[]): string {
+  return refs
+    .flatMap(({ id, version }) => {
+      const item = ownPiece(ctx, profile, id);
+      if (!item) return [];
+      const { title, message, status, error, annotations, spec, iteration } = item;
+      const copies = ctx.store.listPublications(id).map(({ network, copy }) => ({ network, copy }));
+      return [JSON.stringify({ id, version, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, copies })];
+    })
+    .join('\n');
+}
+
+/**
+ * El hilo guardado, desde lo más reciente hasta el tope. Un intercambio sobre una pieza que el perfil ya no tiene no
+ * vuelve al proveedor.
+ */
+function historyText(ctx: Context, profile: string, history: Message[]): string {
+  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  const kept: string[] = [];
+  let size = 0;
+  let missing = 0;
+  for (const message of [...history].reverse()) {
+    const pair = message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to);
+    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs });
+    if (gone(message) || gone(pair)) missing += 1;
+    else if (size + text.length > HISTORY_CHARS) {
+      missing += history.indexOf(message) + 1;
+      break;
+    } else {
+      kept.unshift(text);
+      size += text.length;
+    }
+  }
+  return [...(missing ? [`Faltan ${missing} mensajes anteriores.`] : []), ...kept].join('\n');
+}
+
+const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
+
+/** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
+async function consult(run: Run, { session, profile_id: profile, id }: Conversation, message: Message): Promise<{ reply: Reply; context: string }> {
+  const { ctx } = run;
+  const name = ctx.store.getProfile(profile)?.name ?? profile;
+  const base = [...section('Perfil', name), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
+  const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
+  const turn = [
+    ...section('Ahora', localTime(ctx, ctx.now())),
+    ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
+    ...section('Mensaje de la persona', message.text),
+  ];
+  const request = (parts: string[], resume: string | null) =>
+    ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, session: { resume } });
+  if (session?.context === context) {
+    try {
+      return { reply: await request(turn, session.id), context };
+    } catch (error) {
+      if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError) throw error;
+      log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
+    }
+  }
+  const history = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
+  return { reply: await request([...base, ...section('Conversación hasta ahora', historyText(ctx, profile, history)), ...turn], null), context };
+}
+
+/** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
+function explain(error: unknown, late: boolean): string {
+  if (late) return 'La respuesta tardó demasiado. Reinténtalo.';
+  if (error instanceof ProviderAuthError) return 'Claude no tiene la sesión iniciada en el servidor. Iníciala allí y reinténtalo.';
+  if (error instanceof LimitReachedError) return 'La respuesta superó el límite de la ejecución. Prueba con una pregunta más concreta.';
+  return 'No se pudo obtener la respuesta. Reinténtalo.';
+}
+
+/** Corre el turno de una ejecución de la cola. Si ya se respondió (un reinicio justo después de guardar), no repite nada. */
+export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
+  const { conversations } = ctx.store;
+  const turn = conversations.turn(job.id);
+  if (!turn) return;
+  const { conversation: thread, message } = turn;
+  const limit = AbortSignal.timeout(TURN_MS);
+  try {
+    const { reply, context } = await consult({ ctx, job, signal: signal ? AbortSignal.any([signal, limit]) : limit }, thread, message);
+    signal?.throwIfAborted();
+    const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
+    if (!text) throw new Error('El coordinador respondió sin texto.');
+    const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
+    const session = ctx.store.getJob(job.id)?.session_id;
+    conversations.answer(message, text, cited.map(reference), session ? { id: session, context } : null);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    conversations.fail(message.id, explain(error, limit.aborted));
+    // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
+    throw new FinalError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+export function turnCancelled(ctx: Context, job: Job): void {
+  const turn = ctx.store.conversations.turn(job.id);
+  if (turn) ctx.store.conversations.fail(turn.message.id, 'Se canceló la respuesta.');
+}

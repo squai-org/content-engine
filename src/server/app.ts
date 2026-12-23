@@ -53,6 +53,7 @@ import { compositionFolder } from './composicion.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
+import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
@@ -608,6 +609,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   registerProfiles(app, ctx);
+  registerConversations(app, ctx);
 
   /**
    * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una

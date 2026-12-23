@@ -62,14 +62,14 @@ export type LibraryScope = 'general' | 'perfil';
 export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'chat'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
-export type PieceAction = Exclude<Action, 'plan' | 'report'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, y `chat` responde en un hilo. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'chat'>;
 
-/** Si la acción trabaja sobre una pieza (producir o ajustar); el planner y el informe semanal no tienen pieza. */
+/** Si la acción trabaja sobre una pieza (producir o ajustar); el planner, el informe semanal y el chat no tienen pieza. */
 export function isPieceAction(action: Action): action is PieceAction {
-  return action !== 'plan' && action !== 'report';
+  return action === 'produce' || action === 'revise';
 }
 
 export const SLIDE_ALIGNS = ['left', 'right', 'center'] as const;
@@ -434,6 +434,9 @@ export class FinalError extends Error {}
  * volvería a gastar hasta el mismo tope.
  */
 export class LimitReachedError extends FinalError {}
+
+/** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
+export class ProviderAuthError extends Error {}
 
 export type Job = Usage & {
   id: string;
