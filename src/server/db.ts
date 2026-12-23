@@ -41,6 +41,8 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
+import type { Lane } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -531,6 +533,7 @@ const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  db.exec(CONVERSATIONS_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -955,12 +958,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
     },
 
-    claimJob(nowIso: string): Job | null {
+    claimJob(nowIso: string, lane: Lane = 'produccion'): Job | null {
       const row = db
         .prepare(
-          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY created_at LIMIT 1`,
+          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND (action = 'chat') = ? ORDER BY created_at LIMIT 1`,
         )
-        .get(nowIso) as Row | undefined;
+        .get(nowIso, lane === 'chat' ? 1 : 0) as Row | undefined;
       if (!row) return null;
       db.prepare(
         `UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ?`,
@@ -1080,11 +1083,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(jobId, afterId) as unknown as JobEvent[];
     },
 
+    /** El chat se cuenta aparte: sus muchas ejecuciones no desplazan el historial de las piezas. */
     pruneJobs(keep = KEEP_JOBS): void {
-      db.prepare(
-        `DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled')
-         AND id NOT IN (SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?)`,
-      ).run(keep);
+      for (const chat of [0, 1]) {
+        db.prepare(
+          `DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND (action = 'chat') = ?1
+           AND id NOT IN (SELECT id FROM jobs WHERE (action = 'chat') = ?1 ORDER BY created_at DESC LIMIT ?2)`,
+        ).run(chat, keep);
+      }
       db.exec('DELETE FROM job_events WHERE job_id NOT IN (SELECT id FROM jobs)');
     },
 
@@ -1444,6 +1450,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
     },
+
+    /** Los hilos del chat de cada perfil. */
+    conversations: createConversations(db, now),
 
     close(): void {
       db.close();

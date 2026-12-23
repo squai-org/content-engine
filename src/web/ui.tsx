@@ -10,6 +10,7 @@ import {
 import { isVideo, isVideoFormat, type ItemView } from './api.ts';
 
 const ICONS: Record<string, string> = {
+  home: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z',
   calendar: 'M7 3v3M17 3v3M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
   check: 'M4 12.5 9.5 18 20 6.5',
   chart: 'M5 20V11M12 20V4M19 20v-6',

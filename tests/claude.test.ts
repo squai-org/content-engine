@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import type { AgentEvent } from '../src/server/agents.ts';
 import type { Usage } from '../src/server/domain.ts';
 import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
 import { loadConfig } from '../src/server/config.ts';
-import { LimitReachedError, SAFE_TOOLS } from '../src/server/domain.ts';
+import { LimitReachedError, ProviderAuthError, SAFE_TOOLS } from '../src/server/domain.ts';
 
 const fixture = (name: string) => readFileSync(join('tests/fixtures/claude', `${name}.jsonl`), 'utf8');
 
@@ -268,6 +268,37 @@ test('argumentos de claude: la sesión no se guarda en disco, ningún agente la 
   const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read'] }, 3);
   assert.ok(args.includes('--no-session-persistence'));
   assert.ok(!args.includes('--resume') && !args.includes('--continue'));
+});
+
+test('argumentos de claude: un hilo del chat guarda su sesión y retoma solo la suya, sin herramientas ni servidores de la máquina', () => {
+  const input = { agent: 'coordinador', prompt: 'p', schema: SCHEMA, tools: ['Read'], noTools: true };
+  const first = claudeArgs({ ...input, session: { resume: null } }, 3);
+  assert.ok(!first.includes('--no-session-persistence') && !first.includes('--resume'));
+  const next = claudeArgs({ ...input, session: { resume: '3c1f' } }, 3);
+  assert.equal(next[next.indexOf('--resume') + 1], '3c1f');
+  assert.ok(!next.includes('--continue') && !next.includes('--allowedTools'));
+  assert.equal(next[next.indexOf('--tools') + 1], '');
+  assert.ok(next.includes('--strict-mcp-config'));
+});
+
+test('stream de claude: sin sesión iniciada en el servidor, el error se distingue de cualquier otro', () => {
+  const lines = (error?: string) => [
+    { type: 'assistant', error, message: { content: [{ type: 'text', text: 'Not logged in · Please run /login' }] } },
+    { type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' },
+  ].map((line) => JSON.stringify(line)).join('\n');
+  assert.deepEqual(read(lines('authentication_failed')).answer, { error: 'Not logged in · Please run /login', auth: true });
+  assert.deepEqual(read(lines()).answer, { error: 'Not logged in · Please run /login' });
+});
+
+test('claude sin sesión iniciada rechaza con su propio error', { skip: process.platform === 'win32' }, async () => {
+  const bin = join(tmpdir(), `claude-sin-sesion-${process.pid}`);
+  writeFileSync(bin, `#!/usr/bin/env node
+console.log(JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [] } }));
+console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' }));
+`);
+  chmodSync(bin, 0o755);
+  const asked = claudeExecutor(bin, 3)({ agent: 'coordinador', prompt: 'p', schema: SCHEMA, tools: [], cwd: tmpdir() });
+  await assert.rejects(asked, ProviderAuthError);
 });
 
 test('argumentos de claude: los servidores MCP del servidor son los únicos y sus herramientas quedan permitidas', () => {
