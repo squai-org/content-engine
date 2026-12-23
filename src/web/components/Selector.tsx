@@ -35,20 +35,20 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu,
  * Pone la lista junto al botón, donde quepa. Va en la capa superior del navegador (`popover`), así que ningún contenedor
  * la recorta ni la tapa; solo hay que ajustarla a la pantalla.
  */
-export function fit(list: HTMLElement, button: HTMLElement, max = WIDTH, need = 240) {
+export function fit(list: HTMLElement, button: HTMLElement, { width: max = WIDTH, gap = GAP, room = 240 } = {}) {
   const { left, right, top, bottom } = button.getBoundingClientRect();
   const screen = document.documentElement.clientWidth;
   // Con el teclado del teléfono abierto solo se ve una parte de la página.
   const visible = window.visualViewport?.height ?? window.innerHeight;
   const width = Math.min(max, screen - 2 * EDGE);
   const start = left + width <= screen - EDGE ? left : right - width;
-  const below = visible - bottom - GAP - EDGE;
-  const above = top - GAP - EDGE;
-  const under = below >= need || below >= above;
+  const below = visible - bottom - gap - EDGE;
+  const above = top - gap - EDGE;
+  const under = below >= room || below >= above;
   list.style.width = `${width}px`;
   list.style.left = `${Math.max(EDGE, Math.min(start, screen - EDGE - width))}px`;
-  list.style.top = under ? `${bottom + GAP}px` : 'auto';
-  list.style.bottom = under ? 'auto' : `${window.innerHeight - top + GAP}px`;
+  list.style.top = under ? `${bottom + gap}px` : 'auto';
+  list.style.bottom = under ? 'auto' : `${window.innerHeight - top + gap}px`;
   list.style.maxHeight = `${under ? below : above}px`;
 }
 

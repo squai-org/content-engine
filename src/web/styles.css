@@ -238,16 +238,12 @@ a:focus-visible {
 
 /* Los controles nativos (desplegables, calendario, reloj) siguen el tema para que sus opciones se lean. */
 select,
-input[type='date'],
-input[type='time'],
-input[type='datetime-local'] {
+input[type='date'] {
   cursor: pointer;
 }
 
 select:disabled,
-input[type='date']:disabled,
-input[type='time']:disabled,
-input[type='datetime-local']:disabled {
+input[type='date']:disabled {
   cursor: not-allowed;
 }
 
