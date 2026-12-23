@@ -58,7 +58,7 @@ const HEIGHT = 420;
 /** En una pantalla pequeña el calendario es una hoja que sube desde abajo; la pone el CSS. */
 function place(popup: HTMLElement, anchor: HTMLElement) {
   if (window.matchMedia('(max-width: 600px)').matches) popup.removeAttribute('style');
-  else fit(popup, anchor, WIDTH, HEIGHT);
+  else fit(popup, anchor, { width: WIDTH, room: HEIGHT });
 }
 
 /** Campo de fecha con calendario. Lo elegido en el calendario solo se aplica con Aceptar. */

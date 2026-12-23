@@ -51,9 +51,10 @@ export async function openApp(
   t: TestContext,
   names: string[] = [],
   context: BrowserContextOptions = {},
-  prepare: (page: Page, ctx: Context) => Promise<unknown> = async () => {},
+  prepare: (page: Page, ctx: Context, clock: ReturnType<typeof setup>['clock']) => Promise<unknown> = async () => {},
+  env: Record<string, string> = {},
 ) {
-  const { ctx } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1' });
+  const { ctx, clock } = setup(async () => assert.fail('No corresponde llamar a Claude'), { PUBLIC_URL: 'http://127.0.0.1', ...env });
   for (const name of names) profiles.create(ctx, { name, type: 'persona' });
   const app = createApp({ ...ctx, config: { ...ctx.config, webDir } });
   const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 });
@@ -67,7 +68,7 @@ export async function openApp(
   });
   await session.route('**/*', (route) => (new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort()));
   const page = await session.newPage();
-  await prepare(page, ctx);
+  await prepare(page, ctx, clock);
   await page.goto(url);
   await page.getByPlaceholder('Contraseña').fill('clave');
   await page.getByRole('button', { name: 'Entrar' }).click();
