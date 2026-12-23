@@ -1,0 +1,10 @@
+[Unit]
+Description=Respaldo diario de Content Engine v2
+
+[Service]
+Type=oneshot
+Nice=15
+CPUQuota=60%
+IOWeight=20
+InaccessiblePaths=/opt/content-engine /var/lib/content-engine /etc/content-engine.env /var/backups/content-engine
+ExecStart=/usr/local/libexec/content-engine-v2/backup.sh

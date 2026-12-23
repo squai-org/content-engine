@@ -1,0 +1,16 @@
+contenido.squai.io {
+	encode zstd gzip
+	request_body {
+		max_size 2GB
+	}
+	redir /v2 /v2/ 308
+	handle_path /v2/* {
+		header Cache-Control "private, no-store"
+		reverse_proxy 127.0.0.1:8788 {
+			header_up Cookie "(^|;[ ]*)ce_(session|oauth)=[^;]*" ""
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8787
+	}
+}

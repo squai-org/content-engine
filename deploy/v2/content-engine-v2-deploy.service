@@ -1,0 +1,12 @@
+[Unit]
+Description=Aplicar el último push validado de Content Engine v2
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/content-engine-v2/deploy.sh
+TimeoutStartSec=15min
+Nice=10
+CPUWeight=20
+IOWeight=20
+InaccessiblePaths=/opt/content-engine /var/lib/content-engine /etc/content-engine.env /var/backups/content-engine

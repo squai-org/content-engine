@@ -55,6 +55,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npx playwright-core install --with-deps --only-shell chromium
       - name: Verificar el build bajo /v2
         env:
           PUBLIC_URL: https://contenido.squai.io/v2
@@ -62,6 +63,7 @@ jobs:
           npm run build
           grep -q 'src="/v2/assets/' dist/web/index.html
           grep -q 'href="/v2/assets/' dist/web/index.html
+          node deploy/v2/check-build.mjs
           for script in deploy/v2/*.sh; do
             if test -f "$script"; then bash -n "$script"; fi
           done
