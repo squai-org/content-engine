@@ -84,6 +84,7 @@ export const VIEWS: Record<View, ViewSpec> = {
         open={place.profile}
         onOpen={(profile) => go({ view: 'perfiles', profile })}
         taxonomy={status.taxonomy}
+        timezone={status.timezone}
         onOpenItem={openItem}
         onTaxonomySaved={boot}
         onChannelsChanged={boot}

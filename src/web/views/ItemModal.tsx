@@ -1,5 +1,6 @@
 import { appBase } from '../api.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SelectorHora } from '../components/SelectorHora.tsx';
 import {
   type Annotation,
   type AnnotationTarget,
@@ -14,7 +15,7 @@ import {
   type Format,
   type Propuesta,
   PROPUESTA_LABEL,
-  fromZonedInput,
+  readSchedule,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
@@ -83,7 +84,9 @@ type Fields = {
   cta_word: string;
   hook: string;
   situation: string;
-  scheduled_at: string;
+  /** La fecha y la hora del reloj de la zona configurada, "YYYY-MM-DD" y "HH:MM", o vacías. */
+  scheduled_date: string;
+  scheduled_time: string;
   notes: Notes;
   keep_visible: string;
   conversions: string;
@@ -150,6 +153,11 @@ const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
 const PROPUESTA_PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
 
+function scheduleFields(at: string | null, timezone: string) {
+  const [scheduled_date = '', scheduled_time = ''] = toZonedInput(at, timezone).split('T');
+  return { scheduled_date, scheduled_time };
+}
+
 function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string): Fields {
   return {
     title: item?.title ?? '',
@@ -164,7 +172,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     cta_word: item?.cta_word ?? '',
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
-    scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
+    ...scheduleFields(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     notes: notesOf(item?.annotations ?? []),
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
@@ -263,12 +271,20 @@ export function ItemModal({
     }
   }
 
-  const payload = () => {
-    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, ...rest } = fields;
+  const schedule = readSchedule(fields.scheduled_date, fields.scheduled_time, timezone, new Date(), itemId ? (item?.scheduled_at ?? null) : undefined);
+
+  const scheduledAt = () => {
+    if (schedule.error) throw new Error(schedule.error);
+    return schedule.at;
+  };
+
+  /** Lo editado, tal como lo guarda la API. Publicar ahora pone su propio instante en `scheduled_at`. */
+  const payload = (scheduled_at = scheduledAt()) => {
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, scheduled_date, scheduled_time, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
-      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      scheduled_at,
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
       ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
@@ -317,8 +333,7 @@ export function ItemModal({
     run(async () => {
       await saveTexts();
       await api(`/items/${itemId}`, 'PATCH', {
-        ...payload(),
-        scheduled_at: new Date().toISOString(),
+        ...payload(new Date().toISOString()),
         status: 'aprobada',
       });
     });
@@ -341,8 +356,10 @@ export function ItemModal({
     try {
       const query = itemId ? `?except=${itemId}` : '';
       const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
-      if (at) set('scheduled_at', toZonedInput(at, timezone));
-      else setError('No hay horarios definidos. Agrégalos en Automatización.');
+      if (at) {
+        setFields((current) => ({ ...current, ...scheduleFields(at, timezone) }));
+        setDirty(true);
+      } else setError('No hay horarios definidos. Agrégalos en Automatización.');
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -718,12 +735,12 @@ export function ItemModal({
               </label>
             )}
             <div className="row">
-              <span title={`Hora de ${timezone}`}>Fecha</span>
+              <span>Fecha</span>
               <input
-                type="datetime-local"
-                value={fields.scheduled_at}
+                type="date"
+                value={fields.scheduled_date}
                 disabled={locked}
-                onChange={(event) => set('scheduled_at', event.target.value)}
+                onChange={(event) => set('scheduled_date', event.target.value)}
               />
               {!locked && (
                 <button type="button" className="plain" onClick={nextSlot} title="Usar el siguiente horario libre">
@@ -731,6 +748,20 @@ export function ItemModal({
                   Siguiente libre
                 </button>
               )}
+            </div>
+            <div className="row">
+              <span>Hora</span>
+              <SelectorHora
+                compact
+                label="Hora"
+                zone={timezone}
+                value={fields.scheduled_time || null}
+                disabled={locked}
+                onChange={(time) => set('scheduled_time', time ?? '')}
+                warning={locked ? undefined : schedule.warning}
+                error={locked ? undefined : schedule.error}
+              />
+              <span className="muted note">HH:MM · {timezone}</span>
             </div>
             {(
               [
