@@ -55,6 +55,8 @@ type Props = {
   /** La ejecución que se abre al entrar, si viene de la Cola. */
   runId: string | null;
   draft: Draft | null;
+  /** El perfil activo: el dueño que se propone para una pieza nueva. */
+  profile: string;
   taxonomy: Taxonomy;
   /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
   timezone: string;
@@ -178,6 +180,7 @@ export function ItemModal({
   itemId,
   runId,
   draft,
+  profile,
   taxonomy,
   timezone,
   onClose,
@@ -582,7 +585,7 @@ export function ItemModal({
             </p>
           )}
 
-          {!itemId && <OwnerFields onChange={setOwner} />}
+          {!itemId && <OwnerFields profile={profile} onChange={setOwner} />}
 
           {item?.duration_range && (
             <label className="field">

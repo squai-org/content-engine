@@ -18,7 +18,7 @@ import { Settings } from './views/Settings.tsx';
 /** Lo que la app le da a cada vista. */
 export type Shell = {
   status: AppStatus;
-  /** El perfil activo, para Principal y el chat. */
+  /** El perfil activo: el elegido en la cabecera, para todo lo que no indique otro. */
   profile: string;
   items: ItemView[];
   place: Place;
@@ -59,13 +59,12 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Principal',
     icon: 'home',
     tone: 'indigo',
-    render: ({ profile, items, status, go, openItem }) => (
+    render: ({ profile: active, items, status, place: { profile = active }, go, openItem }) => (
       <Principal
         key={profile}
         profile={profile}
         items={items}
         timezone={status.timezone}
-        onProfile={(id) => go({ view: 'principal', profile: id })}
         onThread={(thread) => go({ view: 'chat', profile, thread })}
         onNew={() => go({ view: 'chat', profile })}
         onOpen={openItem}
@@ -77,7 +76,7 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Chat',
     icon: 'home',
     tone: 'indigo',
-    render: ({ profile, place: { thread }, go, openItem }) => (
+    render: ({ profile: active, place: { profile = active, thread }, go, openItem }) => (
       <Chat
         key={`${profile}/${thread ?? ''}`}
         profile={profile}
@@ -93,8 +92,8 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Calendario',
     icon: 'calendar',
     tone: 'red',
-    render: ({ items, status, openItem, createItem, refresh }) => (
-      <Calendar items={items} timezone={status.timezone} onOpen={openItem} onCreate={createItem} onChanged={refresh} />
+    render: ({ items, status, profile, openItem, createItem, refresh }) => (
+      <Calendar items={items} owner={profile} timezone={status.timezone} onOpen={openItem} onCreate={createItem} onChanged={refresh} />
     ),
   },
   revision: {

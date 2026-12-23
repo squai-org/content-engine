@@ -57,7 +57,11 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
   };
   let page = await open({ viewport: { width: 1280, height: 860 } });
   const box = () => page.getByRole('textbox', { name: 'Mensaje' });
-  const profile = (name: string) => page.getByRole('group', { name: 'Perfil activo' }).getByRole('button', { name });
+  const active = (name: string) => page.getByRole('button', { name: new RegExp(`^Perfil: ?${name}`) });
+  const choose = async (name: string) => {
+    await active('').click();
+    await page.getByRole('option', { name }).click();
+  };
   const shot = async (name: string) => {
     if (!captures) return;
     mkdirSync(captures, { recursive: true });
@@ -104,11 +108,14 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
   await step('borradores separados', 'el texto y la pieza citada se quedan en su perfil', async () => {
     await page.getByRole('button', { name: 'Citar Pieza de Squai' }).click();
     await box().fill('¿Qué falta?');
-    await profile('Lago').click();
+    await choose('Lago');
     await page.getByRole('heading', { name: 'Hoy en Lago' }).waitFor();
     assert.equal(await box().inputValue(), '');
     assert.equal(await page.getByText('Pieza de Squai').count(), 0);
-    await profile('Squai').click();
+    // Volver atrás también devuelve el perfil activo.
+    await active('Lago').waitFor();
+    await page.goBack();
+    await active('Squai').waitFor();
     await page.getByRole('button', { name: 'Quitar Pieza de Squai' }).waitFor();
     assert.equal(await box().inputValue(), '¿Qué falta?');
   });

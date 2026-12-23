@@ -4,7 +4,7 @@ A person opens Principal, sees what waits for them in the active profile, and as
 
 ## Sub-features
 
-- `chat-home` covers Principal: `Pendientes`, `Conversaciones`, the `Perfil activo` buttons, and `Nuevo chat`.
+- `chat-home` covers Principal: `Pendientes`, `Conversaciones`, the profile chosen in the header, and `Nuevo chat`.
 - `chat-cite` covers `Citar` on a pending piece and `Quitar <title>` in the composer. A sent reference keeps the version it had.
 - `chat-thread` covers sending with Enter, the wait, reloading, and opening a cited piece.
 - `chat-failure` covers a provider failure, `Reintentar`, and a thread that does not exist in the profile.
@@ -26,7 +26,7 @@ Preconditions:
   node $H api --run <id> GET api/profiles/squai/pending   # until "reason":"Revisar la versión"
   ```
 
-- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/chat-por-perfil.json`. It ends with `OK 63 pasos`.
+- **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/chat-por-perfil.json`. It ends with `OK 65 pasos`.
 - **Second view.** `GET api/profiles/squai/conversations` lists the thread; the same id under `api/profiles/verify-ana/conversations/<id>` answers 404.
 - **Restart.** `stop` and `launch` create a new data folder, so restart is covered by `tests/chat-por-perfil.test.ts`.
 

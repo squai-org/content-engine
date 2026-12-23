@@ -2,34 +2,16 @@ import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
 import { Markdown } from '../ui.tsx';
+import { Boton } from './Boton.tsx';
+import { Icono } from './Icono.tsx';
 import './Chat.css';
-
-/** Íconos de Iconoir 7.12.2, los que usa el kit en estos lugares. */
-const TRAZOS = {
-  enviar: 'M12 21L12 3M12 3L20.5 11.5M12 3L3.5 11.5',
-  bajar: 'M6 9L12 15L18 9',
-  volver: 'M15 6L9 12L15 18',
-  quitar: 'M6.75827 17.2426L12.0009 12M17.2435 6.75736L12.0009 12M12.0009 12L6.75827 6.75736M12.0009 12L17.2435 17.2426',
-};
-
-export function Trazo({ name, size = 16 }: { name: keyof typeof TRAZOS; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={TRAZOS[name]} />
-    </svg>
-  );
-}
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
 export function Fallo({ children, action, onAction }: { children: ReactNode; action?: string; onAction?: () => void }) {
   return (
     <div className="sq-chat-fallo" role="alert">
       <p className="cuerpo">{children}</p>
-      {action && (
-        <button type="button" className="sq-chat-boton sq-chat-boton-error" onClick={onAction}>
-          {action}
-        </button>
-      )}
+      {action && <Boton onClick={onAction}>{action}</Boton>}
     </div>
   );
 }
@@ -91,7 +73,7 @@ export function ChatSurface({ header, children, composer, follow }: SurfaceProps
                 feed.current?.scrollTo({ top: feed.current.scrollHeight, behavior });
               }}
             >
-              <Trazo name="bajar" size={14} />
+              <Icono name="abajo" />
               Ir al final
             </button>
           )}
@@ -183,7 +165,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, wai
                   area.current?.focus();
                 }}
               >
-                <Trazo name="quitar" size={14} />
+                <Icono name="cerrar" />
               </button>
             </li>
           ))}
@@ -203,7 +185,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, wai
       />
       <div className="sq-chat-acciones">
         <button type="submit" className="sq-chat-enviar" aria-label="Enviar" disabled={!ready}>
-          <Trazo name="enviar" size={18} />
+          <Icono name="enviar" size={20} />
         </button>
       </div>
     </form>

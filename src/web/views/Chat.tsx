@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, type ConversationView } from '../api.ts';
-import { ChatSurface, Composer, Fallo, Messages, Trazo } from '../components/Chat.tsx';
+import { Boton } from '../components/Boton.tsx';
+import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
+import { Icono } from '../components/Icono.tsx';
 import { useDraft } from '../drafts.ts';
 
 const POLL_MS = 1000;
@@ -68,13 +70,13 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
       header={
         <header className="sq-chat-cabecera">
           <button type="button" className="sq-chat-volver" aria-label="Volver a Principal" onClick={onHome}>
-            <Trazo name="volver" size={20} />
+            <Icono name="volver" size={20} />
           </button>
           <h1 className="titulo-3">{thread?.title ?? (id ? 'Conversación' : 'Chat nuevo')}</h1>
           {id && (
-            <button type="button" className="sq-chat-boton" onClick={onNew}>
+            <Boton tone="texto" onClick={onNew}>
               Nuevo chat
-            </button>
+            </Boton>
           )}
         </header>
       }

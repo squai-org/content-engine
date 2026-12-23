@@ -21,25 +21,6 @@
   gap: var(--espacio-12);
 }
 
-.sq-principal-perfiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--espacio-8);
-}
-
-.sq-principal-perfil {
-  height: 32px;
-  padding: 0 var(--espacio-12);
-  border-radius: var(--radio-8);
-  font: 600 14px/20px var(--font-texto);
-  --sq-fondo: var(--relleno-2);
-}
-
-.sq-principal-perfil[aria-pressed='true'] {
-  --sq-fondo: var(--acento-tonal);
-  --sq-texto: var(--acento-texto);
-}
-
 .sq-principal-lista {
   display: flex;
   flex-direction: column;
@@ -136,12 +117,6 @@
 
 .sq-principal-abrir:focus-visible :is(.sq-principal-apoyo, .sq-principal-insignia, .sq-principal-imagen) {
   color: inherit;
-}
-
-@media (pointer: coarse) {
-  .sq-principal-perfil {
-    height: 44px;
-  }
 }
 
 /* En estrecho, el motivo de cada fila ya dice el estado. */

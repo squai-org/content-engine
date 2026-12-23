@@ -9,8 +9,9 @@
   font: 400 14px/20px var(--font-texto);
 }
 
-/* Los botones de esta superficie: cada clase da su fondo y su texto, y estas reglas ganan a `button` de `styles.css`. */
-.sq-chat button[class^='sq-'] {
+/* Los botones propios de esta superficie: cada clase da su fondo y su texto. El foco con teclado está en `base.css`. */
+.sq-chat button[class^='sq-chat-'],
+.sq-chat button[class^='sq-principal-'] {
   border: 0;
   background: linear-gradient(var(--sq-capa, transparent), var(--sq-capa, transparent)), var(--sq-fondo, transparent);
   backdrop-filter: var(--sq-desenfoque, none);
@@ -20,45 +21,17 @@
   transform: none;
 }
 
-.sq-chat button[class^='sq-']:hover:not(:disabled) {
+.sq-chat button:hover:not(:disabled) {
   --sq-capa: color-mix(in srgb, currentColor calc(var(--capa-hover) * 100%), transparent);
 }
 
-.sq-chat button[class^='sq-']:active:not(:disabled) {
+.sq-chat button:active:not(:disabled) {
   --sq-capa: color-mix(in srgb, currentColor calc(var(--capa-presionado) * 100%), transparent);
 }
 
-.sq-chat button[class^='sq-']:disabled {
+.sq-chat button:disabled {
   opacity: var(--deshabilitado);
   cursor: default;
-}
-
-/* Foco con teclado del kit: sin anillo. */
-.sq-chat button[class^='sq-']:focus-visible {
-  outline: none;
-  background: var(--texto-1);
-  box-shadow: var(--foco-sombra);
-  color: var(--fondo-base);
-  transform: scale(var(--foco-escala));
-  transition: transform var(--duracion-2) var(--curva-estandar), box-shadow var(--duracion-2) var(--curva-estandar);
-}
-
-.sq-chat-boton {
-  flex: none;
-  height: 40px;
-  padding: 0 var(--espacio-16);
-  border-radius: var(--radio-capsula);
-  font: 600 14px/20px var(--font-texto);
-  --sq-texto: var(--acento-texto);
-}
-
-.sq-chat-boton-neutro {
-  --sq-fondo: var(--relleno-1);
-  --sq-texto: var(--texto-1);
-}
-
-.sq-chat-boton-error {
-  --sq-texto: var(--error);
 }
 
 .sq-chat-marco {
@@ -300,7 +273,7 @@
 
 /* Al tacto, lo que se pulsa mide al menos 44 px. */
 @media (pointer: coarse) {
-  .sq-chat-boton,
+  .sq-chat .sq-boton,
   .sq-chat-enviar,
   .sq-chat-volver,
   .sq-chat-quitar,
@@ -317,12 +290,6 @@
 @media (max-width: 679px) {
   .sq-chat-mensaje {
     max-width: 88%;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sq-chat button[class^='sq-']:focus-visible {
-    transition: none;
   }
 }
 
