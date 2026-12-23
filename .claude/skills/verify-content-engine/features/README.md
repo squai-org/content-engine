@@ -34,6 +34,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 All recipes passed together on one fresh `--agentes-falsos` instance at commit c342fc2, in this order:
 
+- [Navegación](./navegacion.md) covers the view and profile in the URL, Back, and direct links. Either mode.
 - [Crear idea](./crear-idea.md) covers creating a piece from Calendario and seeing it in Revisión. Either mode.
 - [Documentos](./documentos.md) covers editing a workspace document and checking its version history. Either mode.
 - [Automatización](./automatizacion.md) covers viewing, toggling, and firing the six default automations. Either mode.

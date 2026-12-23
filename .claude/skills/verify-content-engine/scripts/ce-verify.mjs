@@ -284,6 +284,8 @@ async function browse(flags, rest) {
       else if (kind === 'fill') await locate(page, arg).fill(arg.value, { timeout });
       else if (kind === 'select') await locate(page, arg).selectOption(arg.value, { timeout });
       else if (kind === 'upload') await locate(page, arg).setInputFiles(arg.files.map((file) => resolve(ROOT, file)), { timeout });
+      else if (kind === 'back') await page.goBack({ timeout });
+      else if (kind === 'url') await page.waitForURL(`${state.url}${arg}`, { timeout });
       else if (kind === 'press') await page.keyboard.press(arg);
       else if (kind === 'drag') {
         // Arrastra desde `from` (fracción de la caja de L; el centro si falta) en `steps` movimientos y anota las
