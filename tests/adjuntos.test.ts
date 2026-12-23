@@ -174,7 +174,7 @@ test('se quita un adjunto sin enviar, y los olvidados caducan', async () => {
 });
 
 test('al reconstruir el hilo vuelven los adjuntos ya respondidos, no el que hizo fallar un turno', async () => {
-  const { ctx, put, send, asked, state } = await scene();
+  const { ctx, put, send, request, asked, state } = await scene();
   const photo = await put('squai', 'foto.png', PNG);
   const { body: thread } = await send('squai', [{ id: photo.id, use: 'referencia' }]);
   await ctx.queue.work('chat');
@@ -182,12 +182,29 @@ test('al reconstruir el hilo vuelven los adjuntos ya respondidos, no el que hizo
   const broken = await put('squai', 'rota.pdf', PDF);
   await send('squai', [{ id: broken.id, use: 'referencia' }], { thread: thread.id });
   await ctx.queue.work('chat');
+  const failed = (await (await request(`/api/profiles/squai/conversations/${thread.id}`)).json()) as any;
+  assert.match(failed.messages.at(-1).error, /sin los adjuntos/);
   state.fail = false;
   await send('squai', [], { thread: thread.id, text: '¿Y la foto?' });
   await ctx.queue.work('chat');
   const last = asked.at(-1)!;
   assert.deepEqual(last.media?.map(({ mime }) => mime), ['image/png']);
-  assert.match(last.prompt, /"nombre":"rota\.pdf"/);
+  assert.match(last.prompt, /"nombre":"rota\.pdf"[^}]*"aviso"/);
+});
+
+test('el adjunto de un intercambio sobre una pieza que el perfil ya no tiene no vuelve al proveedor', async () => {
+  const { ctx, put, request, asked } = await scene();
+  const piece = ctx.store.createItem({ title: 'Se va', format: 'post', profile_id: 'squai' });
+  const secret = await put('squai', 'secreto.md', 'Dato reservado');
+  const post = async (path: string, body: object) =>
+    (await (await request(`/api/profiles/squai/conversations${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: crypto.randomUUID(), ...body }) })).json()) as any;
+  const thread = await post('', { text: 'Mira', refs: [{ kind: 'pieza', id: piece.id }], attachments: [{ id: secret.id, use: 'referencia' }] });
+  await ctx.queue.work('chat');
+  assert.match(asked[0].prompt, /Dato reservado/);
+  ctx.store.deleteItem(piece.id);
+  await post(`/${thread.id}/messages`, { text: '¿Sigues?' });
+  await ctx.queue.work('chat');
+  assert.doesNotMatch(asked.at(-1)!.prompt, /Dato reservado|secreto\.md/);
 });
 
 test('claude recibe los adjuntos como contenido del mensaje, no como rutas', () => {

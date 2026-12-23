@@ -196,19 +196,27 @@ function referencesText(ctx: Context, profile: string, refs: Reference[]): strin
     .join('\n');
 }
 
+/** Si un mensaje, o el que le responde, trata de una pieza que el perfil ya no tiene. */
+function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
+  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  return (message) =>
+    gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
+}
+
 /**
  * El hilo guardado, desde lo más reciente hasta el tope. Un intercambio sobre una pieza que el perfil ya no tiene no
  * vuelve al proveedor.
  */
 function historyText(ctx: Context, profile: string, history: Message[]): string {
-  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  const gone = withdrawn(ctx, profile, history);
   const kept: string[] = [];
   let size = 0;
   let missing = 0;
   for (const message of [...history].reverse()) {
-    const pair = message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to);
-    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(message.attachments.length ? { adjuntos: message.attachments.map(attachmentLabel) } : {}) });
-    if (gone(message) || gone(pair)) missing += 1;
+    const unread = message.status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' } : {};
+    const adjuntos = message.attachments.map((attachment) => ({ ...attachmentLabel(attachment), ...unread }));
+    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(adjuntos.length ? { adjuntos } : {}) });
+    if (gone(message)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
       break;
@@ -231,7 +239,8 @@ async function consult(run: Run, { session, profile_id: profile, id }: Conversat
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
-  const earlier = past.filter(({ status }) => status === 'respondido').flatMap(({ attachments }) => attachments).reverse();
+  const gone = withdrawn(ctx, profile, past);
+  const earlier = past.filter((entry) => entry.status === 'respondido' && !gone(entry)).flatMap(({ attachments }) => attachments).reverse();
   const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
@@ -261,11 +270,11 @@ async function consult(run: Run, { session, profile_id: profile, id }: Conversat
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
-function explain(error: unknown, late: boolean): string {
+function explain(error: unknown, late: boolean, attached: boolean): string {
   if (late) return 'La respuesta tardó demasiado. Reinténtalo.';
   if (error instanceof ProviderAuthError) return 'Claude no tiene la sesión iniciada en el servidor. Iníciala allí y reinténtalo.';
   if (error instanceof LimitReachedError) return 'La respuesta superó el límite de la ejecución. Prueba con una pregunta más concreta.';
-  return 'No se pudo obtener la respuesta. Reinténtalo.';
+  return `No se pudo obtener la respuesta. Reinténtalo${attached ? ' o envía el mensaje sin los adjuntos: puede que uno no se pueda leer' : ''}.`;
 }
 
 /** Corre el turno de una ejecución de la cola. Si ya se respondió (un reinicio justo después de guardar), no repite nada. */
@@ -285,7 +294,7 @@ export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
     conversations.answer(message, text, cited.map(reference), session ? { id: session, context } : null);
   } catch (error) {
     if (signal?.aborted) throw error;
-    conversations.fail(message.id, explain(error, limit.aborted));
+    conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
     throw new FinalError(error instanceof Error ? error.message : String(error));
   }
