@@ -5,8 +5,22 @@
 import { createHash } from 'node:crypto';
 import { ask, log, type Run } from './agents.ts';
 import type { Context } from './context.ts';
-import type { Conversation, ConversationView, Message, Question, Reference } from './conversations.ts';
-import { FinalError, InputError, type Item, type ItemView, type Job, LimitReachedError, localClock, ProviderAuthError } from './domain.ts';
+import type { Question } from './conversations.ts';
+import {
+  type Conversation,
+  type ConversationView,
+  FinalError,
+  InputError,
+  type Item,
+  type ItemView,
+  type Job,
+  LimitReachedError,
+  localClock,
+  type Message,
+  type Pending,
+  ProviderAuthError,
+  type Reference,
+} from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 
 export const COORDINATOR = 'coordinador';
@@ -31,9 +45,6 @@ const REPLY_SCHEMA = {
   additionalProperties: false,
 };
 type Reply = { respuesta?: unknown; piezas?: unknown };
-
-/** Una pieza que espera a la persona, y qué espera. */
-export type Pending = { reason: string; item: ItemView };
 
 function pendingReason(ctx: Context, item: ItemView): string | null {
   if (item.status === 'error') return 'Resolver el error';

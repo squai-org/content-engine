@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Job, Profile } from './domain.ts';
+import type { Conversation, ConversationSummary, Job, Message, Profile, ProviderSession, Reference } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -30,39 +30,6 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
 CREATE INDEX IF NOT EXISTS conversation_messages_conversation ON conversation_messages (conversation_id, id);
 CREATE INDEX IF NOT EXISTS conversation_messages_job ON conversation_messages (job_id);
 `;
-
-/** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
-export type Reference = { kind: 'pieza'; id: string; version: number };
-export type Message = {
-  id: number;
-  conversation_id: string;
-  author: 'persona' | 'coordinador';
-  text: string;
-  refs: Reference[];
-  /** De un mensaje de la persona: si ya tiene respuesta. Una respuesta nace `respondido`. */
-  status: 'pendiente' | 'respondido' | 'fallido';
-  error: string | null;
-  /** El mensaje de la persona que responde. */
-  reply_to: number | null;
-  created_at: string;
-};
-/** La sesión del proveedor de un hilo y la huella del contexto con que se abrió. */
-export type ProviderSession = { id: string; context: string };
-export type Conversation = {
-  id: string;
-  profile_id: string;
-  title: string;
-  session: ProviderSession | null;
-  created_at: string;
-  updated_at: string;
-};
-
-/** Un hilo en la lista de su perfil. */
-export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
-/** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
-export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
-  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
-};
 
 /** Un mensaje de la persona por guardar. `key` lo identifica: repetir el envío no lo duplica. */
 export type Question = { key: string; text: string; refs: Reference[] };

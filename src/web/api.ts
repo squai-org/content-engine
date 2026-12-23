@@ -49,8 +49,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { ConversationSummary, ConversationView } from '../server/conversations.ts';
-export type { Pending } from '../server/chat.ts';
+export type { ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
 export {
   RESOURCE_KINDS,
   resourceKey,
