@@ -10,7 +10,7 @@ The sound library for reels: mood labels (`Ánimos`), uploaded music tracks with
 
 ## How to get to it (user POV)
 
-- Nav `Biblioteca`, `Ámbito de la Biblioteca` set to `general`, then `Mantenimiento`, then the tab `Sonidos`.
+- Nav `Biblioteca`, `Ámbito de la Biblioteca` (menu button, then option) set to `General`, then `Mantenimiento`, then the tab `Sonidos`.
 
 ## Driving it with ce-verify
 
