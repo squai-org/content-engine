@@ -16,6 +16,8 @@ import { Settings } from './views/Settings.tsx';
 /** Lo que la app le da a cada vista. */
 export type Shell = {
   status: AppStatus;
+  /** El perfil activo: el elegido en la cabecera, para todo lo que no indique otro. */
+  profile: string;
   items: ItemView[];
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
@@ -55,8 +57,8 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Calendario',
     icon: 'calendar',
     tone: 'red',
-    render: ({ items, status, openItem, createItem, refresh }) => (
-      <Calendar items={items} timezone={status.timezone} onOpen={openItem} onCreate={createItem} onChanged={refresh} />
+    render: ({ items, status, profile, openItem, createItem, refresh }) => (
+      <Calendar items={items} owner={profile} timezone={status.timezone} onOpen={openItem} onCreate={createItem} onChanged={refresh} />
     ),
   },
   revision: {

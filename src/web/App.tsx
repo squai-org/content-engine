@@ -1,6 +1,8 @@
 import { appBase } from './api.ts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
-import { type AppStatus, api, type FileLink, type ItemView, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { type AppStatus, api, type FileLink, type ItemView, type Profile, SQUAI, type Taxonomy, Unauthorized } from './api.ts';
+import { Cabecera } from './components/Cabecera.tsx';
+import { savedProfile, saveProfile } from './preferences.ts';
 import { Icon } from './ui.tsx';
 import { parsePlace, type Place, placeHref, type View } from './place.ts';
 import { NAV, type Shell, VIEWS } from './views.tsx';
@@ -63,11 +65,19 @@ export function App() {
   const [run, setRun] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogsScope | undefined>(undefined);
   const [file, setFile] = useState<string | undefined>(undefined);
+  const [profiles, setProfiles] = useState<Profile[] | null>(null);
+  const [profilesError, setProfilesError] = useState('');
+  const [storedProfile, setStoredProfile] = useState(savedProfile);
+  // El guardado puede ser de un perfil que ya no existe.
+  const profile = profiles && !profiles.some(({ id }) => id === storedProfile) ? SQUAI.id : storedProfile;
   // De qué perfil se ven las bases, fichas, research, templates y skills de la biblioteca, y los servicios de ese perfil.
-  // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él.
-  const [lastLibrary, setLastLibrary] = useState(SQUAI.id);
-  const library = (place.view === 'biblioteca' && place.profile) || lastLibrary;
-  useEffect(() => setLastLibrary(library), [library]);
+  // Fuera de la Biblioteca se recuerda el último ámbito elegido, para volver a él; si no hay, es el perfil activo.
+  const [lastLibrary, setLastLibrary] = useState<string>();
+  const chosenLibrary = place.view === 'biblioteca' ? place.profile : undefined;
+  const library = chosenLibrary ?? lastLibrary ?? profile;
+  useEffect(() => {
+    if (chosenLibrary) setLastLibrary(chosenLibrary);
+  }, [chosenLibrary]);
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('consulta');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
@@ -118,6 +128,19 @@ export function App() {
   }, []);
 
   const signedIn = status !== null;
+  const loadProfiles = useCallback(async () => {
+    try {
+      setProfiles(await api<Profile[]>('/profiles'));
+      setProfilesError('');
+    } catch (failure) {
+      if (failure instanceof Unauthorized) setLocked(true);
+      else setProfilesError('No se pudieron cargar los perfiles.');
+    }
+  }, []);
+  useEffect(() => {
+    if (signedIn) loadProfiles();
+  }, [signedIn, loadProfiles]);
+
   useEffect(() => {
     if (!signedIn || library === GENERAL) return;
     api<Taxonomy>(`/profiles/${library}/taxonomy`)
@@ -139,6 +162,12 @@ export function App() {
   const choose = (view: View) => {
     if (view === place.view) go(place);
     else go({ view, profile: view === 'biblioteca' ? library : undefined });
+  };
+  const chooseProfile = (id: string) => {
+    saveProfile(id);
+    setStoredProfile(id);
+    setLastLibrary(undefined);
+    if (place.view === 'biblioteca') go({ view: 'biblioteca', profile: id });
   };
   const open = (id: string) => {
     setDraft(null);
@@ -163,6 +192,7 @@ export function App() {
 
   const shell: Shell = {
     status,
+    profile,
     items,
     place,
     go,
@@ -226,16 +256,26 @@ export function App() {
           {status.instagram ? 'Instagram conectado' : 'Instagram sin conectar'}
         </button>
       </nav>
-      <main className="content glass">
-        {status.paused && <p className="banner error flush">{status.paused}</p>}
-        {VIEWS[place.view].render(shell)}
-      </main>
+      <div className="sq-columna">
+        <Cabecera
+          profile={profile}
+          profiles={profiles}
+          profilesError={profilesError}
+          onLoadProfiles={loadProfiles}
+          onProfile={chooseProfile}
+        />
+        <main className="content glass">
+          {status.paused && <p className="banner error flush">{status.paused}</p>}
+          {VIEWS[place.view].render(shell)}
+        </main>
+      </div>
       {(selected !== null || draft !== null) && (
         <ItemModal
           key={selected ?? 'nuevo'}
           itemId={selected}
           runId={run}
           draft={draft}
+          profile={profile}
           taxonomy={status.taxonomy}
           timezone={status.timezone}
           onClose={close}

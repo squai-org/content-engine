@@ -1,0 +1,51 @@
+.sq-boton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espacio-8);
+  height: 40px;
+  padding: 0 var(--espacio-16);
+  border: 0;
+  border-radius: var(--radio-capsula);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  font: 600 14px/20px var(--font-texto);
+  isolation: isolate;
+}
+
+.sq-boton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+}
+
+.sq-boton:hover:not(:disabled)::after {
+  opacity: var(--capa-hover);
+}
+
+.sq-boton:active:not(:disabled)::after {
+  opacity: var(--capa-presionado);
+}
+
+.sq-boton:disabled {
+  opacity: var(--deshabilitado);
+  cursor: default;
+}
+
+.sq-boton-principal,
+.sq-boton-principal:hover {
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+
+.sq-boton-neutro,
+.sq-boton-neutro:hover {
+  background: var(--relleno-1);
+  color: var(--texto-1);
+}

@@ -50,6 +50,10 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Preproducción](./preproduccion.md) covers stopping in preproducción, editing the script, approving it, the three video formats up to their MP4, and recovering a missing video skill. `--agentes-falsos`. Run it last.
 - [Cola y agentes](./cola-agentes.md) covers requesting an agent run and watching its job. API steps plus a Cola check, with no recipe file.
 
+Added later, run on its own fresh instance:
+
+- [Selector de perfil y temas](./selector-perfil-temas.md) covers the theme and active profile menus. Either mode, with extra profiles.
+
 ## Not verified here
 
 These need real Claude, real network accounts, or material and models this harness does not ship. Report them as unverified, never as passed:
