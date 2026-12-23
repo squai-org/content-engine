@@ -4,6 +4,7 @@ import {
   channelId,
   createFromMaterial,
   DAY_MS,
+  DEFAULT_TIME,
   FORMAT_LABEL,
   type GridFilter,
   guionText,
@@ -50,7 +51,6 @@ function filterOptions(items: ItemView[]) {
   }
   return { profiles: [...profiles], channels: [...channels.values()] };
 }
-const DEFAULT_TIME = '12:00';
 
 function startOfWeek(date: Date): Date {
   const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
