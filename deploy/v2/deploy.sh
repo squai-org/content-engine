@@ -21,7 +21,7 @@ previous=$(basename "$(readlink "$base/current")")
 if [[ $candidate == "$previous" ]]; then exit 0; fi
 if [[ -f "$backups/failed-$candidate" ]]; then exit 0; fi
 # El mismo commit debe ser el último push de v2 con el workflow completo en verde.
-if ! curl -fsS --max-time 25 "$api?branch=v2&event=push&per_page=1" |
+if ! curl -fsS --max-time 25 "$api?branch=v2&event=push&per_page=1&head_sha=$candidate" |
   jq -e --arg sha "$candidate" '.workflow_runs[0] | .head_sha==$sha and .head_branch=="v2" and .event=="push" and .conclusion=="success" and .head_repository.full_name=="squai-org/content-engine"' >/dev/null; then
   echo "Sin CI aprobado para $candidate. Se conserva $previous."
   exit 0
