@@ -1,0 +1,26 @@
+/*
+ * Foco con teclado del kit (`components/bundle.css`), solo para los controles nuevos: los que tienen una clase `sq-` como
+ * primera clase. Al retirar `styles.css`, se cambia por el archivo del kit.
+ */
+:is(button, summary, [role='button'], [role='tab'], [role='link'])[class^='sq-']:not([role='option'], [role^='menuitem'], [role='checkbox'], [role='radio'], [role='switch']):focus-visible {
+  outline: none;
+  background: var(--texto-1);
+  color: var(--fondo-base);
+  box-shadow: var(--foco-sombra);
+  transform: scale(var(--foco-escala));
+  transition: transform var(--duracion-2) var(--curva-estandar), box-shadow var(--duracion-2) var(--curva-estandar);
+}
+
+[class^='sq-']:is(input, textarea):focus-visible {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [class^='sq-'],
+  [class^='sq-']::before,
+  [class^='sq-']::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -68,7 +68,7 @@ Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
-Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
 **Costo de la ejecución**:
@@ -80,7 +80,7 @@ La regla que encola una ejecución sola: cuando una pieza entra a un estado o ca
 _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
-El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones, de a una por vez.
+El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render.
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
@@ -131,10 +131,25 @@ El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recu
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
-Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
+Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca. Un recurso retirado se puede recuperar, y restaurar una versión anterior crea otra nueva. El logo de un perfil se cambia en el chat.
+
+**Descripción de un recurso**:
+Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no diga nada. La aporta la persona, si quiere, o la deduce el agente `bibliotecario` al leer el archivo; siempre se distingue cuál es cuál. Es de esa versión: sustituir el recurso pide otra. Si no se pudo leer, el archivo se conserva y se dice qué falló.
 
 **Paquete de recursos**:
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
+
+**Conversación**:
+Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
+_Avoid_: sesión (eso es del proveedor), chat (para un hilo)
+
+**Coordinador**:
+El agente que responde en las conversaciones de un perfil con las piezas y los pendientes de ese perfil. Por ahora solo consulta: no produce, cambia ni publica.
+_Avoid_: asistente, bot
+
+**Pendiente**:
+Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.
+_Avoid_: tarea, notificación
 
 **Perfil dueño**:
 El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.

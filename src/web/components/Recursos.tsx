@@ -1,8 +1,10 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ResourceDetail, ResourceHit, ResourcePage } from '../../server/domain.ts';
 import { api, appBase, RESOURCE_KINDS, resourceKey, type ResourceKind, type VisualResource } from '../api.ts';
-import { Icon } from '../ui.tsx';
 import { when } from '../views/History.tsx';
+import { Boton } from './Boton.tsx';
+import { Busqueda } from './Busqueda.tsx';
+import { Icono } from './Icono.tsx';
 import { Selector } from './Selector.tsx';
 import './Recursos.css';
 
@@ -46,9 +48,9 @@ export function Recursos({ path, owner, title = 'Recursos visuales', kinds = RES
         <h2 className="titulo-3">{title}</h2>
         {panel.type === 'lista' && (
           <>
-            <button type="button" className="sq-recursos-boton" onClick={() => show({ type: 'retirados' })}>Ver retirados</button>
+            <Boton onClick={() => show({ type: 'retirados' })}>Ver retirados</Boton>
             {managed.length > 0 && (
-              <button type="button" className="sq-recursos-boton" data-estilo="principal" onClick={() => show({ type: 'subir' })}>Añadir recursos</button>
+              <Boton tone="principal" onClick={() => show({ type: 'subir' })}>Añadir recursos</Boton>
             )}
           </>
         )}
@@ -120,7 +122,6 @@ function Lista({ path, owner, kinds, query, page, onQuery, onPage, onOpen }: {
 }) {
   const [found, setFound] = useState<ResourcePage | null>(null);
   const [error, setError] = useState('');
-  const input = useRef<HTMLInputElement>(null);
   const wanted = kinds.join(',');
   const general = path === '/resources';
 
@@ -155,18 +156,7 @@ function Lista({ path, owner, kinds, query, page, onQuery, onPage, onOpen }: {
 
   return (
     <>
-      <div className="sq-recursos-busqueda">
-        <Icon name="search" size={20} />
-        <input
-          ref={input} type="text" role="searchbox" value={query} aria-label="Buscar recursos"
-          placeholder="Buscar por contenido, nombre u origen" onChange={(event) => onQuery(event.target.value)}
-        />
-        {query && (
-          <button type="button" aria-label="Borrar la búsqueda" onClick={() => { onQuery(''); input.current?.focus(); }}>
-            <Icon name="close" size={16} />
-          </button>
-        )}
-      </div>
+      <Busqueda value={query} onChange={onQuery} aria-label="Buscar recursos" placeholder="Buscar por contenido, nombre u origen" />
       {error && <p className="sq-recursos-error cuerpo" role="alert">No se pudieron cargar los recursos: {error}</p>}
       {!found && !error && <p className="sq-recursos-nota cuerpo">Cargando…</p>}
       {found && !results.length && (
@@ -206,15 +196,15 @@ function pagesAround(current: number, total: number): (number | null)[] {
 function Paginas({ current, total, onPage }: { current: number; total: number; onPage: (page: number) => void }) {
   return (
     <nav className="sq-recursos-paginas" aria-label="Paginación">
-      <button type="button" aria-label="Página anterior" disabled={current === 0} onClick={() => onPage(current - 1)}><Icon name="left" size={16} /></button>
+      <button type="button" className="sq-recursos-pagina" aria-label="Página anterior" disabled={current === 0} onClick={() => onPage(current - 1)}><Icono name="volver" /></button>
       {pagesAround(current, total).map((page, index) => (page === null
         ? <span key={`puntos-${index}`} aria-hidden="true">…</span>
         : (
-          <button key={page} type="button" aria-label={`Página ${page + 1}`} aria-current={page === current ? 'page' : undefined} onClick={() => onPage(page)}>
+          <button key={page} type="button" className="sq-recursos-pagina" aria-label={`Página ${page + 1}`} aria-current={page === current ? 'page' : undefined} onClick={() => onPage(page)}>
             {page + 1}
           </button>
         )))}
-      <button type="button" aria-label="Página siguiente" disabled={current >= total - 1} onClick={() => onPage(current + 1)}><Icon name="right" size={16} /></button>
+      <button type="button" className="sq-recursos-pagina" aria-label="Página siguiente" disabled={current >= total - 1} onClick={() => onPage(current + 1)}><Icono name="siguiente" /></button>
     </nav>
   );
 }
@@ -256,11 +246,11 @@ function Ficha({ path, owner, general, id, onBack, onReplace, onRetired }: {
   return (
     <article className="sq-recursos-ficha">
       <div className="sq-recursos-acciones">
-        <button type="button" className="sq-recursos-boton" ref={back} onClick={onBack}>Volver</button>
+        <Boton ref={back} onClick={onBack}>Volver</Boton>
         {detail && managed && (
           <>
-            <button type="button" className="sq-recursos-boton" disabled={busy} onClick={() => onReplace(detail)}>Sustituir</button>
-            <button type="button" className="sq-recursos-boton" data-estilo="destructivo" disabled={busy || !uses} onClick={() => setRetiring(true)}>Retirar</button>
+            <Boton disabled={busy} onClick={() => onReplace(detail)}>Sustituir</Boton>
+            <Boton tone="destructivo" disabled={busy || !uses} onClick={() => setRetiring(true)}>Retirar</Boton>
           </>
         )}
       </div>
@@ -282,12 +272,11 @@ function Ficha({ path, owner, general, id, onBack, onReplace, onRetired }: {
               <Dato name="No se pudo leer el contenido">
                 <p>{detail.unread} El archivo se conserva.</p>
                 {managed && detail.current && (
-                  <button
-                    type="button" className="sq-recursos-boton" disabled={busy}
+                  <Boton disabled={busy}
                     onClick={() => run(async () => { await api(`${target}/describe`, 'POST', {}); await load(); })}
                   >
                     Leer de nuevo
-                  </button>
+                  </Boton>
                 )}
               </Dato>
             )}
@@ -312,12 +301,11 @@ function Ficha({ path, owner, general, id, onBack, onReplace, onRetired }: {
                     </span>
                   </button>
                   {managed && !row.current && (
-                    <button
-                      type="button" className="sq-recursos-boton" disabled={busy} aria-label={`Restaurar la versión ${row.version}`}
+                    <Boton disabled={busy} aria-label={`Restaurar la versión ${row.version}`}
                       onClick={() => run(async () => { await api(`${target}/restore`, 'POST', { version: row.version }); await load(); })}
                     >
                       Restaurar
-                    </button>
+                    </Boton>
                   )}
                 </li>
               ))}
@@ -361,8 +349,8 @@ function Dialogo({ title, confirm, onConfirm, onClose, children }: {
       <h2 className="titulo-3">{title}</h2>
       {children}
       <div className="sq-recursos-acciones">
-        <button type="button" className="sq-recursos-boton" data-estilo="texto" onClick={() => dialog.current?.close()}>Cancelar</button>
-        <button type="button" className="sq-recursos-boton" data-estilo="principal" onClick={onConfirm}>{confirm}</button>
+        <Boton tone="texto" onClick={() => dialog.current?.close()}>Cancelar</Boton>
+        <Boton tone="principal" onClick={onConfirm}>{confirm}</Boton>
       </div>
     </dialog>
   );
@@ -388,7 +376,7 @@ function Retirados({ path, owner, kinds, onBack, onRestored }: {
 
   return (
     <>
-      <div className="sq-recursos-acciones"><button type="button" className="sq-recursos-boton" autoFocus onClick={onBack}>Volver</button></div>
+      <div className="sq-recursos-acciones"><Boton autoFocus onClick={onBack}>Volver</Boton></div>
       {error && <p className="sq-recursos-error cuerpo" role="alert">{error}</p>}
       {shown?.length === 0 && <p className="sq-recursos-nota cuerpo">No hay recursos retirados de {owner}.</p>}
       {!!shown?.length && (
@@ -404,7 +392,7 @@ function Retirados({ path, owner, kinds, onBack, onRestored }: {
                     <span className="cuerpo">{KIND[row.kind]} · Versión {row.version}</span>
                   </span>
                 </span>
-                <button type="button" className="sq-recursos-boton" disabled={busy} aria-label={`Recuperar ${row.name}`} onClick={() => restore(row)}>Recuperar</button>
+                <Boton disabled={busy} aria-label={`Recuperar ${row.name}`} onClick={() => restore(row)}>Recuperar</Boton>
               </li>
             ))}
           </ul>
@@ -483,7 +471,9 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
         {replaces && ' La versión actual se conserva y lo que ya la usa no cambia.'}
       </p>
       {!replaces && kinds.length > 1 && (
-        <Selector label="Tipo de recurso" options={kinds.map((value) => ({ value, label: KIND[value] }))} value={kind} onChange={setKind} disabled={busy} />
+        <Eleccion label="Tipo de recurso">
+          <Selector label="Tipo de recurso" options={kinds.map((value) => ({ value, label: KIND[value] }))} value={kind} onChange={(value) => setKind(value as ResourceKind)} disabled={busy} />
+        </Eleccion>
       )}
       <div>
         <h4 className="etiqueta">{replaces ? 'Archivo nuevo' : 'Archivos del mismo tipo'}</h4>
@@ -502,7 +492,7 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
           accept={kind === 'fuente' ? '.woff2' : kind === 'svg' ? '.svg' : '.jpg,.jpeg,.png,.webp,.svg'}
           onChange={(event) => { add(event.target.files); event.target.value = ''; }}
         />
-        <Icon name="upload" size={24} />
+        <Icono name="subir" size={24} />
         <span>Arrastra el archivo aquí o <b>elige uno</b></span>
       </label>
       {files.length === 1 && <Vista key={files[0].url} url={files[0].url} kind={kind} name={files[0].file.name} />}
@@ -512,8 +502,8 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
             <li key={row.url}>
               {files.length > 1 && <Mini kind={kind} url={row.url} />}
               <span className="cuerpo">{row.file.name}</span>
-              <button type="button" aria-label={`Quitar ${row.file.name}`} disabled={busy} onClick={() => setFiles(files.filter((other) => other !== row))}>
-                <Icon name="close" size={16} />
+              <button type="button" className="sq-recursos-quitar" aria-label={`Quitar ${row.file.name}`} disabled={busy} onClick={() => setFiles(files.filter((other) => other !== row))}>
+                <Icono name="cerrar" />
               </button>
             </li>
           ))}
@@ -529,18 +519,24 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
       )}
       {error && <p className="sq-recursos-error cuerpo" role="alert">{error}</p>}
       <div className="sq-recursos-acciones">
-        <button type="button" className="sq-recursos-boton" data-estilo="texto" onClick={onCancel}>Cancelar</button>
-        <button type="submit" className="sq-recursos-boton" data-estilo="principal" disabled={busy || !files.length}>{busy ? 'Validando…' : `Guardar en ${owner}`}</button>
+        <Boton tone="texto" onClick={onCancel}>Cancelar</Boton>
+        <Boton type="submit" tone="principal" disabled={busy || !files.length}>{busy ? 'Validando…' : `Guardar en ${owner}`}</Boton>
       </div>
       {common.length > 0 && (
         <div className="sq-recursos-comunes">
-          <Selector label="O copia un recurso común de video" options={common.map((value) => ({ value, label: value }))} value={copied || common[0]} onChange={setCopied} disabled={busy} />
-          <button type="button" className="sq-recursos-boton" disabled={busy} onClick={copy}>Copiar a {owner}</button>
+          <Eleccion label="O copia un recurso común de video">
+            <Selector label="Recurso común de video" options={common.map((value) => ({ value, label: value }))} value={copied || common[0]} onChange={setCopied} disabled={busy} />
+          </Eleccion>
+          <Boton disabled={busy} onClick={copy}>Copiar a {owner}</Boton>
         </div>
       )}
     </form>
   );
 }
+
+const Eleccion = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="sq-recursos-eleccion"><span className="etiqueta" aria-hidden="true">{label}</span>{children}</div>
+);
 
 function Campo({ label, help, ...input }: {
   label: string; help?: string; name: string; required?: boolean; disabled?: boolean; defaultValue?: string; maxLength?: number;
@@ -548,7 +544,7 @@ function Campo({ label, help, ...input }: {
   return (
     <label className="sq-recursos-campo">
       <span className="etiqueta">{label}</span>
-      <input type="text" {...input} />
+      <input type="text" className="sq-recursos-entrada" {...input} />
       {help && <span className="nota">{help}</span>}
     </label>
   );

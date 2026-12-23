@@ -128,7 +128,8 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
   });
 
   await step('otro perfil', 'sin datos de Squai; la estrategia se pide en el chat', async () => {
-    await page.getByRole('combobox', { name: 'Ámbito de la Biblioteca' }).selectOption('lago');
+    await page.getByRole('button', { name: /^Ámbito de la Biblioteca:/ }).click();
+    await page.getByRole('option', { name: 'Lago' }).click();
     await view('Recursos').click();
     await row('Estrategia').click();
     await consulting.getByText('Pídela en el chat: «Crea la estrategia de Lago».', { exact: false }).waitFor();
@@ -169,6 +170,18 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
     await narrowEnough(page);
     await page.waitForTimeout(500);
     await shot('estrecho-oscuro');
+  });
+
+  await step('pedir la estrategia en el chat', 'el chat nuevo de Lago trae la petición escrita, sin enviarla, y Lago queda activo', async () => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.emulateMedia({ colorScheme: 'light' });
+    await view('Recursos').click();
+    await row('Estrategia').click();
+    await consulting.getByRole('button', { name: 'Pedir en el chat' }).click();
+    await page.waitForURL(`${origin}/?vista=chat&perfil=lago`);
+    assert.equal(await page.getByRole('textbox', { name: 'Mensaje' }).inputValue(), 'Crea la estrategia de Lago');
+    await page.getByRole('button', { name: 'Perfil: Lago', exact: true }).waitFor();
+    await shot('estrategia-en-el-chat');
   });
 
   await step('sin escrituras', 'consultar no modifica nada', async () => {

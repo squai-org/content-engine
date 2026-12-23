@@ -13,7 +13,6 @@ import {
   localClock,
   NETWORK_LABEL,
   type Network,
-  SQUAI,
   STATUS_LABEL,
   zonedToUtc,
 } from '../api.ts';
@@ -22,6 +21,8 @@ import { Icon, Segmented, Thumb } from '../ui.tsx';
 type Mode = 'mes' | 'semana';
 type Props = {
   items: ItemView[];
+  /** El perfil activo: dueño de lo que se crea sin filtrar por otro. */
+  owner: string;
   /** La zona horaria del servidor: los días y las horas de las piezas se leen y se fijan en ella. */
   timezone: string;
   onOpen: (id: string) => void;
@@ -78,7 +79,7 @@ function today(timezone: string): Date {
   return new Date(year, month - 1, day);
 }
 
-export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props) {
+export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }: Props) {
   const [mode, setMode] = useState<Mode>('mes');
   const [cursor, setCursor] = useState(() => today(timezone));
   const [target, setTarget] = useState<string | null>(null);
@@ -88,11 +89,11 @@ export function Calendar({ items, timezone, onOpen, onCreate, onChanged }: Props
   const photoInput = useRef<HTMLInputElement>(null);
   const [fromMaterial, setFromMaterial] = useState<{ busy: 'video' | 'photo' | null; error: string }>({ busy: null, error: '' });
 
-  /** La pieza nace del video o de la foto, a nombre del perfil filtrado: el planner la completa y se abre para seguirla. */
+  /** La pieza nace del video o de la foto, a nombre del perfil filtrado o, sin filtro, del activo: el planner la completa y se abre para seguirla. */
   async function sendMaterial(kind: 'video' | 'photo', file: File) {
     setFromMaterial({ busy: kind, error: '' });
     try {
-      const created = await createFromMaterial(kind, file, profile || SQUAI.id);
+      const created = await createFromMaterial(kind, file, profile || owner);
       setFromMaterial({ busy: null, error: '' });
       onChanged();
       onOpen(created.id);

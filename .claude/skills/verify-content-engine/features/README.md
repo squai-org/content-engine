@@ -9,7 +9,7 @@ This directory is the maintained source for verifying what a content-engine user
   - `--agentes-falsos`: the `tests/fixtures/workspace` workspace, which has templates, and a fake `claude` that answers from `scripts/respuestas/<agente>.json`. Pieces go through preproducción, production (a real Chromium render), and revisión. It spends nothing.
 - `node $H doctor --run <id>` passes every check.
 - The `squai` profile is active, with the seeded `Squai · Instagram @verify_squai` channel. With `--bare` it is inactive and rejects new pieces.
-- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `planner`, `productor`, `revisor`.
+- Either mode has the bases `estrategia`, `ficha`, `icp`, `personajes`, `research`, `sistema-de-diseno`, `sistema-de-video`, `voz-y-tono`, and the agents `bibliotecario`, `planner`, `productor`, `revisor`.
 - A recipe that changes an automation leaves it changed on that instance. Run every recipe on a fresh instance, or run the full list in the order of the index below on one `--agentes-falsos` instance (`preproduccion` last).
 
 ## Driving conventions
@@ -41,6 +41,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Revisión y ajustes](./revision-ajustes.md) covers annotations and `Pedir ajustes` through to version 2. `--agentes-falsos`.
 - [Aprobar y publicar](./aprobar-publicar.md) covers `Siguiente libre`, approving, going back to review, `Publicar ahora`, a failed publication, and `Reintentar`. `--agentes-falsos`.
 - [Perfiles](./perfiles.md) covers creating a profile and its Canales and Taxonomía tabs. Either mode.
+- [Chat por perfil](./chat-por-perfil.md) covers Principal, pending pieces, threads, drafts per profile, and a provider failure. `--agentes-falsos`.
 - [Templates](./templates.md) covers the template previews and the `Diseño` and `Código` tabs. `--agentes-falsos`.
 - [Sonidos](./sonidos.md) covers uploading a music track and the moods and effects. Either mode.
 - [Ajustes](./ajustes.md) covers storing the LinkedIn app credentials. Either mode.
@@ -49,6 +50,11 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Desde foto y desde video](./desde-foto.md) covers creating a story from an uploaded photo. `--agentes-falsos`.
 - [Preproducción](./preproduccion.md) covers stopping in preproducción, editing the script, approving it, the three video formats up to their MP4, and recovering a missing video skill. `--agentes-falsos`. Run it last.
 - [Cola y agentes](./cola-agentes.md) covers requesting an agent run and watching its job. API steps plus a Cola check, with no recipe file.
+
+Added later, run on its own fresh instance:
+
+- [Selector de perfil y temas](./selector-perfil-temas.md) covers the theme and active profile menus. Either mode, with extra profiles.
+- [Recursos visuales](./recursos.md) covers search, versions, scope, retirement, and recovery of visual resources, and who can open `/media/*`. Driven by its browser test, with no recipe file.
 
 ## Not verified here
 

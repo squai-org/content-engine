@@ -4,6 +4,7 @@ import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, STATUS_LABEL, 
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { originLabel, when } from '../views/History.tsx';
 import { usePreview } from '../views/Templates.tsx';
+import { Boton } from './Boton.tsx';
 import './Consulta.css';
 
 export type ConsultaView = LibrarySection | 'todo';
@@ -33,10 +34,12 @@ type Props = {
   name: string;
   view: ConsultaView;
   onView: (view: ConsultaView) => void;
+  /** Abre el chat del perfil con esta petición escrita, sin enviarla. */
+  onAsk: (text: string) => void;
 };
 
 /** La Biblioteca en solo lectura: seis vistas sobre una misma lista. Los cambios se piden en el chat. */
-export function Consulta({ scope, name, view, onView }: Props) {
+export function Consulta({ scope, name, view, onView, onAsk }: Props) {
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export function Consulta({ scope, name, view, onView }: Props) {
           scope={scope}
           research={entries?.find((entry) => entry.id === 'recursos:bases/research.md')}
           onOpen={setOpen}
+          onAsk={onAsk}
           onBack={() => {
             returned.current = current.id;
             setOpen(null);
@@ -123,13 +127,14 @@ export function Consulta({ scope, name, view, onView }: Props) {
   );
 }
 
-function Ficha({ entry, owner, scope, research, onOpen, onBack }: {
+function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
   entry: LibraryEntry;
   owner: string;
   scope: string;
   /** El research del perfil: las fuentes en las que se apoya la estrategia. */
   research?: LibraryEntry;
   onOpen: (id: string) => void;
+  onAsk: (text: string) => void;
   onBack: () => void;
 }) {
   const back = useRef<HTMLButtonElement>(null);
@@ -149,6 +154,7 @@ function Ficha({ entry, owner, scope, research, onOpen, onBack }: {
         <div className="sq-consulta-vacio">
           <h3 className="titulo-3">{owner} todavía no tiene estrategia</h3>
           <p className="cuerpo">Pídela en el chat: «Crea la estrategia de {owner}». Puedes seguir creando piezas sin ella.</p>
+          <Boton onClick={() => onAsk(`Crea la estrategia de ${owner}`)}>Pedir en el chat</Boton>
         </div>
       ) : open.type === 'file' ? (
         <Documento kind={open.kind} name={open.name} profile={profile} about={entry.detail} />

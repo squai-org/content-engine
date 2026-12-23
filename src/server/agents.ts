@@ -136,6 +136,11 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /**
+   * Guarda la sesión del proveedor y, con `resume`, retoma exactamente esa. Sin este campo no se guarda ninguna: es una
+   * optimización que puede faltar, nunca la única copia de la conversación.
+   */
+  session?: { resume: string | null };
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -856,13 +861,13 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 }
 
 
-type Run = { ctx: Context; job: Job; signal?: AbortSignal };
+export type Run = { ctx: Context; job: Job; signal?: AbortSignal };
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
+export function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
   run.ctx.store.addJobEvent(run.job.id, kind, name, body);
 }
 
@@ -898,11 +903,11 @@ function resourceServers({ ctx, job }: Run): McpServer[] {
 }
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
-function ask<T>(
+export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string; servers?: McpServer[] } = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session'> = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
@@ -916,6 +921,8 @@ function ask<T>(
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
     ...(available.length ? { servers: available } : {}),
+    ...(noTools ? { noTools } : {}),
+    ...(session ? { session } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),

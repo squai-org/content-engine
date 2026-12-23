@@ -21,6 +21,18 @@ systemctl list-timers 'content-engine-v2-*'
 sudo journalctl -u content-engine-v2-deploy -n 30 --no-pager
 ```
 
+## Claude en V2
+
+V2 usa su propia sesión de Claude Code, en `HOME=/var/lib/contenido-v2/home`. No se copia de producción ni de una cuenta personal (`clone-once.sh` la deja fuera) y el respaldo no la incluye. Es una credencial del servicio: quien entra en la app no la ve ni aporta la suya. Comprobarla en la VM, sin gastar, con el usuario del servicio y ese `HOME`:
+
+```sh
+claude auth status
+```
+
+Si falta o venció, el chat conserva el mensaje y avisa «Claude no tiene la sesión iniciada en el servidor». Iniciarla allí y pulsar «Reintentar». Los hilos viven en `content.db`: perder la sesión, o sus archivos bajo ese `HOME`, no pierde conversaciones.
+
+Una respuesta del chat cuenta en `busy` de `/api/health`, igual que una producción, y dura como mucho 5 minutos. El despliegue la espera y lo intenta en el siguiente ciclo. Una respuesta en cola no lo retiene: se conserva y corre tras el reinicio.
+
 ## Datos y recuperación
 
 La copia inicial única está en el workspace independiente de V2. El script de clonación nunca se invoca desde CI y rechaza una instalación existente. Las automatizaciones heredadas se desactivaron en la copia. Las autorizaciones de redes se validaron con lecturas. Antes de reconectar, comprobar que cada proveedor admite el retorno de V2 indicado en la configuración.

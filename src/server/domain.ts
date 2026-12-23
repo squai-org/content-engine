@@ -120,10 +120,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, y `describe` lee recursos. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos y `chat` responde en un hilo. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -492,6 +492,9 @@ export class FinalError extends Error {}
  * volvería a gastar hasta el mismo tope.
  */
 export class LimitReachedError extends FinalError {}
+
+/** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
+export class ProviderAuthError extends Error {}
 
 export type Job = Usage & {
   id: string;
@@ -1961,3 +1964,39 @@ export function slidePosition(index: number, total: number): SlidePosition {
   if (total === 1) return 'single';
   return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
 }
+
+/** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
+export type Reference = { kind: 'pieza'; id: string; version: number };
+export type Message = {
+  id: number;
+  conversation_id: string;
+  author: 'persona' | 'coordinador';
+  text: string;
+  refs: Reference[];
+  /** De un mensaje de la persona: si ya tiene respuesta. Una respuesta nace `respondido`. */
+  status: 'pendiente' | 'respondido' | 'fallido';
+  error: string | null;
+  /** El mensaje de la persona que responde. */
+  reply_to: number | null;
+  created_at: string;
+};
+/** La sesión del proveedor de un hilo y la huella del contexto con que se abrió. */
+export type ProviderSession = { id: string; context: string };
+export type Conversation = {
+  id: string;
+  profile_id: string;
+  title: string;
+  session: ProviderSession | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Un hilo en la lista de su perfil. */
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
+/** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
+export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
+  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
+};
+
+/** Una pieza que espera a la persona, y qué espera. */
+export type Pending = { reason: string; item: ItemView };
