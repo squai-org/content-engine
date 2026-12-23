@@ -33,7 +33,7 @@ Preconditions:
 
 Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/preproduccion-video.json` on a fresh `--agentes-falsos` instance. It takes several minutes, because the MP4 renders are real.
 
-- **Music.** The recipe first uploads `samples/tema.wav` in Biblioteca → General → Sonidos, and the fake productor picks it. Without music in Sonidos the piece keeps looking and waits in the queue.
+- **Music.** The recipe first uploads `samples/tema.wav` in Biblioteca → General → Mantenimiento → Sonidos, and the fake productor picks it. Without music in Sonidos the piece keeps looking and waits in the queue.
 - For each format it edits `Guion` and `Dirección visual`, checks that `Música de la pieza` and `Skills de video` are absent, and approves once. At each capture it checks every control of the piece with `reach` at 1440×900 and 390×844.
 - The reel and the story de video start with `Preproducir`, because a piece that waits for material is not preproduced on its own, and stop at `Esperando material` with the approved proposal open. Uploading `samples/grabacion.mp4` starts production. The motion goes straight to production.
 - In `En revisión`, `Propuesta de composición aprobada` shows the edited text.

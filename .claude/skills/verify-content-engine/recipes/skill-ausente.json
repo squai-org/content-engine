@@ -2,6 +2,7 @@
   {"login": true},
   {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
   {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+  {"click": {"role": "button", "name": "Mantenimiento"}},
   {"click": {"role": "tab", "name": "Skills", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
   {"click": {"role": "button", "name": "propuesta-de-composicion"}},
   {"see": {"role": "button", "name": "Eliminar"}},

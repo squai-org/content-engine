@@ -68,7 +68,7 @@ export function App() {
   const [lastLibrary, setLastLibrary] = useState(SQUAI.id);
   const library = (place.view === 'biblioteca' && place.profile) || lastLibrary;
   useEffect(() => setLastLibrary(library), [library]);
-  const [libraryTab, setLibraryTab] = useState<LibraryTab>('bases');
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('consulta');
   const [libraryServices, setLibraryServices] = useState<string[]>([]);
   const refresh = useCallback(async () => {
     try {
