@@ -1,0 +1,25 @@
+.sq-columna {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+  min-width: 0;
+  min-height: 0;
+}
+
+.sq-columna > main {
+  flex: 1;
+}
+
+.sq-cabecera {
+  display: flex;
+  flex-shrink: 0;
+  align-self: flex-end;
+  align-items: center;
+  gap: var(--espacio-4);
+  max-width: min(100%, 360px);
+  padding: var(--espacio-4);
+  border-radius: var(--radio-capsula);
+  background: var(--vidrio);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+}

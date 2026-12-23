@@ -1,0 +1,2 @@
+/* Los estilos anteriores al kit van en su propia capa: los de `kit/` y `components/`, sin capa, siempre les ganan. */
+@import './styles.css' layer(anterior);
