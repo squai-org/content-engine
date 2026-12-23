@@ -43,6 +43,7 @@ test('Templates abre el HTML original de foto y carrusel en Diseño y Código si
           (pathname.startsWith('/api/files/templates') && request.method() !== 'GET')) unexpected.push(pathname);
     });
     await button('Biblioteca').click();
+    await button('Mantenimiento').click();
     await page.getByRole('tab', { name: 'Templates', exact: true }).click();
     for (const name of templates) {
       const original = files.read('templates', name)!;

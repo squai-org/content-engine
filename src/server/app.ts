@@ -54,6 +54,7 @@ import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
+import { register as registerLibrary } from './routes/library.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
@@ -608,6 +609,7 @@ export function createApp(ctx: Context): Hono {
   });
 
   registerProfiles(app, ctx);
+  registerLibrary(app, ctx);
 
   /**
    * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una

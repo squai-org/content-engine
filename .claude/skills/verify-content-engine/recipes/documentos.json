@@ -1,6 +1,7 @@
 [
   { "login": true },
   {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+  {"click": {"role": "button", "name": "Mantenimiento"}},
   {"click": {"role": "tab", "name": "Documentos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
   { "see": { "role": "heading", "name": "Documentos", "level": 1 } },
   { "click": { "role": "button", "name": "voz-y-tono Perfil", "exact": true } },

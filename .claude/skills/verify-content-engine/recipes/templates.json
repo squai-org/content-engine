@@ -3,6 +3,7 @@
   "login": true
  },
  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+ {"click": {"role": "button", "name": "Mantenimiento"}},
  {"click": {"role": "tab", "name": "Templates", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
  {
   "click": {
