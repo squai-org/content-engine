@@ -1,0 +1,40 @@
+# Transición de la taxonomía a la estrategia
+
+Al arrancar, el servidor recupera la taxonomía de cada perfil como contexto de su estrategia (#234, `src/server/editorial.ts`). La taxonomía y su editor siguen funcionando hasta #235 y #236.
+
+## Qué hace con cada dato
+
+| Dato | Resultado |
+|---|---|
+| Pilares, etapas, ganchos, situaciones y llamadas a la acción propios | Se añaden al final de `estrategia.md`, en «Referencias editoriales», como ejemplos opcionales. Un perfil sin estrategia la recibe solo si tiene datos propios |
+| Llamadas con palabra por mensaje directo | Una línea de la misma sección, como preferencia |
+| Tema que la estrategia ya trata | Se omite lo que ya nombra. Lo que no nombra queda pendiente y la estrategia no cambia |
+| Servicio con ficha | Se reutiliza `servicios/<nombre>.md`. No se copia ni se edita |
+| Servicio sin ficha, o varios nombres para una misma ficha | Pendiente |
+| Valor de fábrica en Squai que nadie guardó a mano | Se omite |
+| Valor de la configuración de ejemplo en otra marca | Pendiente |
+| Frecuencia propia | Se anota y sigue en la planificación. No crea rutinas ni mueve publicaciones |
+
+El registro de cada perfil está en `settings`, clave `editorial:<perfil>`: la taxonomía original, el balance y el texto añadido. Las versiones de `taxonomia.json` y de `estrategia.md` siguen en `.versiones/`.
+
+## Operación
+
+Las rutas piden sesión.
+
+- `GET /api/profiles/<perfil>/editorial`: el balance.
+- `POST /api/profiles/<perfil>/editorial/migrate`: repite la migración, reanuda una interrumpida o rehace una revertida.
+- `POST /api/profiles/<perfil>/editorial/discard` con `{"field", "value"}`: descarta un pendiente.
+- `POST /api/profiles/<perfil>/editorial/revert`: retira de la estrategia solo lo añadido y conserva los cambios posteriores. Si la persona editó ese texto, no toca nada y responde `"kept": true`.
+
+Un pendiente también se cierra al nombrarlo en la estrategia o al crear su ficha. Un perfil revertido no se migra solo en los siguientes arranques.
+
+## Pasos para #236 y #230
+
+1. Respaldar la base de datos y el workspace juntos: el registro y los archivos se corresponden.
+2. Arrancar la versión candidata sobre una copia y revisar en los registros los errores `editorial.migracion`.
+3. Consultar el balance de cada perfil. Con datos en `taxonomia.json`, seguir solo si `state` es `hecho`. `sin migrar` con datos indica un fallo: corregirlo y repetir.
+4. Resolver o descartar cada pendiente con su responsable. No retirar la taxonomía de un perfil con pendientes.
+5. Arrancar otra vez y comprobar que ni la estrategia ni su historial cambiaron.
+6. Al retirar `taxonomia.json`, conservar su historial en `.versiones/` y la clave `editorial:<perfil>`: son el original recuperable.
+
+Para volver atrás, revertir cada perfil **antes** de instalar la versión anterior, que no conoce estas rutas. Si `taxonomia.json` ya se retiró, recuperarlo de `original` en el balance. La versión anterior funciona también sin revertir: lee la estrategia como un documento más.

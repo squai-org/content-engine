@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LIBRARY_SECTIONS, type LibraryEntry, type LibrarySection } from '../../server/domain.ts';
+import { EDITORIAL_LABEL, type EditorialBalance, LIBRARY_SECTIONS, type LibraryEntry, type LibrarySection } from '../../server/domain.ts';
 import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, STATUS_LABEL, WEEKDAYS } from '../api.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { originLabel, when } from '../views/History.tsx';
@@ -180,6 +180,7 @@ function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
           <dd>{open.hook.enabled ? 'Activa' : 'Pausada'}</dd>
         </dl>
       )}
+      {entry.id === 'recursos:bases/estrategia.md' && profile && <PorConfirmar profile={profile} owner={owner} onAsk={onAsk} />}
       {entry.id === 'recursos:bases/estrategia.md' && research && (
         <section className="sq-consulta-fuentes">
           <h3 className="etiqueta">Fuentes</h3>
@@ -193,6 +194,34 @@ function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
 }
 
 /** Un documento del workspace: la versión vigente y, si se pide, cualquiera de las anteriores. */
+/** Lo que la migración de la configuración anterior dejó sin resolver: no rige hasta que la persona lo decide en el chat. */
+function PorConfirmar({ profile, owner, onAsk }: { profile: string; owner: string; onAsk: (text: string) => void }) {
+  const [balance, setBalance] = useState<EditorialBalance | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<EditorialBalance>(`/profiles/${profile}/editorial`).then(setBalance, (failure: Error) => setError(failure.message));
+  }, [profile]);
+  if (error) return <p className="sq-consulta-error" role="alert">{error}</p>;
+  const pending = balance?.state === 'revertido' ? [] : (balance?.entries ?? []).filter(({ state }) => state === 'pendiente');
+  if (!pending.length) return null;
+  const names = pending.map(({ field, value }) => `${EDITORIAL_LABEL[field]}: ${value}`);
+  return (
+    <section className="sq-consulta-historial" aria-labelledby="por-confirmar">
+      <h3 className="etiqueta" id="por-confirmar">Por confirmar</h3>
+      <p className="sq-consulta-nota cuerpo">Venían de la configuración anterior de {owner} y no se usan hasta que lo decidas.</p>
+      <ul className="sq-consulta-pendientes">
+        {pending.map(({ field, value, reason }) => (
+          <li key={`${field}:${value}`}>
+            <span className="cuerpo">{EDITORIAL_LABEL[field]}: {value}</span>
+            <span className="sq-consulta-nota nota">{reason}</span>
+          </li>
+        ))}
+      </ul>
+      <Boton onClick={() => onAsk(`Revisemos lo que falta confirmar de ${owner}:\n${names.map((name) => `- ${name}`).join('\n')}`)}>Resolver en el chat</Boton>
+    </section>
+  );
+}
+
 function Documento({ kind, name, profile, about }: { kind: string; name: string; profile?: string; about: string }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [versions, setVersions] = useState<FileVersion[]>([]);

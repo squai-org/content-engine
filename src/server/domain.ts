@@ -817,6 +817,41 @@ export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
   return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? false);
 }
 
+/** Un dato de la configuración editorial anterior: el campo de la taxonomía o la frecuencia de la planificación. */
+export type EditorialField = keyof Taxonomy | 'frequency';
+export const EDITORIAL_LABEL: Record<EditorialField, string> = {
+  pillars: 'Pilares',
+  services: 'Servicios',
+  funnel: 'Etapas del embudo',
+  ctas: 'Llamadas a la acción',
+  ctasWithWord: 'Palabra por mensaje directo',
+  hooks: 'Ganchos',
+  situations: 'Situaciones',
+  frequency: 'Frecuencia',
+};
+/**
+ * Qué pasó con un dato al recuperarlo como contexto del perfil: `migrado` está en su estrategia o en su ficha,
+ * `omitido` no hacía falta y `pendiente` espera que la persona lo resuelva; hasta entonces no rige nada.
+ */
+export type EditorialEntry = {
+  field: EditorialField;
+  value: string;
+  state: 'migrado' | 'omitido' | 'pendiente';
+  reason: string;
+  /** La ficha vigente de un servicio: su referencia, quién escribió esa versión y hasta cuándo valen sus datos. */
+  sheet?: { ref: string; version: number; origin: VersionOrigin; at: string; valid_until: string[] };
+};
+/** Lo que devuelve GET /api/profiles/:id/editorial: el balance de la migración de un perfil y su original. */
+export type EditorialBalance = {
+  state: 'sin migrar' | 'en curso' | 'hecho' | 'revertido';
+  at: string | null;
+  /** La taxonomía tal como estaba al migrar; null si no había. */
+  original: Partial<Taxonomy> | null;
+  entries: EditorialEntry[];
+  /** Tras revertir: la persona había cambiado lo migrado y su estrategia se dejó como estaba. */
+  kept: boolean;
+};
+
 export type Slot = { weekday: number; time: string };
 /**
  * La planificación de un perfil: cuántas piezas y en qué horarios, y los números del planner y del análisis.
