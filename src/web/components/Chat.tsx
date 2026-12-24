@@ -215,7 +215,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
           disabled={sending}
           onBusy={setDictating}
           onText={(text) => {
-            change({ text: [draft.text.trimEnd(), text].filter(Boolean).join(' ').slice(0, 8000) });
+            change((now) => ({ text: [now.text.trimEnd(), text].filter(Boolean).join(' ').slice(0, 8000) }));
             area.current?.focus();
           }}
         />
