@@ -8,6 +8,7 @@ import { pieceOf } from './assignments.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, InputError, type Item } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as profiles from './profiles.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   payload: P;
@@ -68,7 +69,27 @@ const produce: ActionKind<{ item: string }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce };
+const createProfile: ActionKind<{ name: string; type: string }> = {
+  prepare(ctx, _profile, { nombre, tipo }) {
+    const { name, type } = profiles.draft(ctx, { name: nombre, type: tipo });
+    return {
+      payload: { name, type },
+      // Un alta por hilo espera confirmación: la corregida reemplaza a la anterior, cambie o no el nombre.
+      target: 'alta',
+      summary: {
+        title: `Crear el perfil «${name}»`,
+        detail: `Perfil de ${type}. Nace sin identidad, instrucciones, cuentas ni piezas de otra marca. Las referencias generales siguen disponibles y las cuentas se conectan después.`,
+        confirm: 'Crear perfil',
+      },
+    };
+  },
+  run(ctx, payload) {
+    const { name } = profiles.create(ctx, payload);
+    return `El perfil «${name}» ya está creado. Elígelo en el selector de perfil.`;
+  },
+};
+
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

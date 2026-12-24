@@ -6,7 +6,7 @@
 import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
-import { type Assignment, InputError, type Message } from './domain.ts';
+import { type Assignment, InputError, type Message, PROFILE_TYPES } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { propose } from './proposals.ts';
 
@@ -94,6 +94,23 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       const { id, status, summary } = propose(turn.run.ctx, originOf(turn), 'producir', args);
+      return { propuesta: id, estado: status, titulo: summary.title };
+    },
+  },
+  {
+    name: 'proponer_alta_perfil',
+    description: 'Prepara el alta de un perfil (una marca nueva) y se la muestra a la persona para que la confirme. No lo crea.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nombre: { ...string, description: 'El nombre del perfil, como lo dio la persona.' },
+        tipo: { ...string, enum: [...PROFILE_TYPES], description: 'Si es una empresa o una persona.' },
+      },
+      required: ['nombre', 'tipo'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      const { id, status, summary } = propose(turn.run.ctx, originOf(turn), 'crear_perfil', args);
       return { propuesta: id, estado: status, titulo: summary.title };
     },
   },

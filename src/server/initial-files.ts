@@ -45,7 +45,8 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
     [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES + '\n' + STORY_TEXT_VALUES),
     [`${dir}/sistema-de-video.md`]: currentVideoSystem(factoryVideoSystem()),
-    [`${dir}/personajes.md`]: PERSONAJES,
+    // Los personajes de marca son de Squai: otro perfil no los hereda.
+    ...(id === SQUAI.id && { [`${dir}/personajes.md`]: PERSONAJES }),
     // La marca de video del perfil: Squai traslada la suya; los demás nacen sin reglas ajenas.
     [`${dir}/DESIGN.md`]: designWithOptions(id),
   };

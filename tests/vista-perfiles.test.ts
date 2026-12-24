@@ -46,7 +46,6 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
     'DESIGN.md',
     'ficha.md',
     'icp.md',
-    'personajes.md',
     'research.md',
     'sistema-de-diseno.md',
     'sistema-de-video.md',
