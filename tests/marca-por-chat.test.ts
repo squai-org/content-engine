@@ -178,7 +178,7 @@ test('«solo en este» ajusta la pieza y «en próximos» propone una preferenci
 
   const refused: [Call, RegExp][] = [
     [['proponer_marca', brand('voz', 'todas', [{ fuente: 'voz-y-tono.md', instruccion: rule }])], /ya está en «Guía de diseño»/],
-    [['proponer_marca', brand('composicion', 'todas', [{ fuente: 'sistema-de-diseno.md', instruccion: `Usa recurso:${resourceKey(ajeno)}.` }])], /no encontrado|no existe/i],
+    [['proponer_marca', brand('composicion', 'todas', [{ fuente: 'sistema-de-diseno.md', instruccion: `Usa recurso:${resourceKey(ajeno)}.` }])], /no encontrad[oa]|no existe/i],
     [['proponer_ajuste', { pieza: 'no-existe', indicacion: 'x' }], /No existe esa pieza/],
   ];
   for (const [attempt, message] of refused) {
