@@ -23,7 +23,7 @@ const INSIGHTS_TTL_MS = 15 * 60 * 1000;
 type Deps = Pick<Context, 'store' | 'networks' | 'now'>;
 
 function insightsKey(channel: Channel): string {
-  return `insights:${channel.id}`;
+  return `insights:${channel.id}:${channel.accountId}`;
 }
 
 /** Cómo está cada red en el perfil: si el servidor puede conectarla y el canal, si lo hay. */

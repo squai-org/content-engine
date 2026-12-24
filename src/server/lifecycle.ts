@@ -701,12 +701,12 @@ function about(ctx: Context, item: Item, publication: Publication, text: string)
   return ctx.store.listPublications(item.id).length > 1 ? `${where(ctx, publication)}: ${text}` : text;
 }
 
-function publicationDone(ctx: Context, item: Item, publication: Publication, result: Published): void {
+function publicationDone(ctx: Context, item: Item, publication: Publication, result: Published, channel: Channel): void {
   ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
     status: 'publicada',
     permalink: result.permalink,
     error: null,
-  });
+  }, channel.accountId);
   ctx.store.addEvent(item.id, 'publicada', about(ctx, item, publication, result.permalink ?? result.id));
   if (result.warning) {
     ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, result.warning));
@@ -795,7 +795,7 @@ export async function publishDue(ctx: Context): Promise<void> {
           mediaUrls: assets.map((asset) => sharedMediaUrl(ctx.config, asset, ctx.now())),
           files: assets.map(media.path),
         });
-        publicationDone(ctx, publishing, publication, result);
+        publicationDone(ctx, publishing, publication, result, channel);
       } catch (error) {
         if (error instanceof ChannelDisconnected) {
           ctx.store.disconnectChannel(publication.profile_id, publication.network);

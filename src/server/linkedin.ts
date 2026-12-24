@@ -22,6 +22,7 @@ const COMPANY_SCOPE = 'r_basicprofile rw_organization_admin w_organization_socia
 const VERSION = '202611';
 const isPage = (channel: Pick<Channel, 'accountId'>) => channel.accountId.startsWith('urn:li:organization:');
 class MissingPost extends Error {}
+class InaccessiblePost extends MissingPost {}
 const appId = (company = false) => company ? 'linkedin-empresa' : 'linkedin';
 /** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
 const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
@@ -61,7 +62,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
     if (!response.ok) {
       const text = String(body.message ?? body.error_description ?? body.error ?? `HTTP ${response.status}`);
       if (response.status === 401) throw new ChannelDisconnected(`LinkedIn: ${text}`);
-      if (response.status === 404) throw new MissingPost(`LinkedIn: ${text}`);
+      if (response.status === 404) throw new InaccessiblePost(`LinkedIn: ${text}`);
       throw new Error(`LinkedIn: ${text}`);
     }
     return { body, headers: response.headers };
@@ -320,6 +321,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       const company = isPage(channel);
       const posts = store.channelPosts(channel);
       const media = new Map(previous?.media.map(entry => [entry.permalink, entry]));
+      const inaccessible = new Set(previous?.inaccessible);
       const get = async (path: string) => {
         const { body } = await call(`${API_URL}/rest/${path}`, { headers: restHeaders(channel, true) });
         return (body.elements as Payload[])?.[0];
@@ -343,6 +345,9 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
             if (!stats) throw new MissingPost();
             entry.likes = stats.likeCount ?? 0;
             entry.comments = stats.commentCount ?? 0;
+            entry.unreported = [];
+            if (stats.likeCount == null) entry.unreported.push('likes');
+            if (stats.commentCount == null) entry.unreported.push('comments');
             entry.shares = stats.shareCount ?? null;
             entry.reach = stats.uniqueImpressionsCount ?? null;
             entry.views = stats.impressionCount ?? null;
@@ -360,11 +365,17 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
             entry.shares = await count('RESHARE');
           }
           measured = true;
+          entry.measuredAt = now().getTime();
+          inaccessible.delete(post.permalink);
           media.delete(post.permalink);
           media.set(post.permalink, entry);
         } catch (error) {
           if (error instanceof ChannelDisconnected) throw error;
           if (error instanceof MissingPost) {
+            if (error instanceof InaccessiblePost) {
+              inaccessible.add(post.permalink);
+              media.delete(post.permalink);
+            }
             warning = 'LinkedIn no devolvió todas las métricas. Se conservan las últimas disponibles.';
             continue;
           }
@@ -374,7 +385,8 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       }
       const links = new Set(posts.map(post => post.permalink));
       return { fetchedAt: !measured && warning && previous ? previous.fetchedAt : now().getTime(), username: channel.username, followers: 0, mediaCount: posts.length,
-        media: [...media.values()].filter(entry => links.has(entry.permalink)), warning };
+        media: [...media.values()].filter(entry => links.has(entry.permalink)),
+        inaccessible: [...inaccessible].filter(link => links.has(link)), warning };
     },
   };
 }
