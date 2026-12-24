@@ -54,6 +54,7 @@ import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConversations } from './routes/conversations.ts';
+import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerResources } from './routes/resources.ts';
@@ -625,6 +626,7 @@ export function createApp(ctx: Context): Hono {
   registerConversations(app, ctx);
   registerDictation(app, ctx);
   registerAttachments(app, ctx);
+  registerCoordination(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
 

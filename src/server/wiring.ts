@@ -1,4 +1,5 @@
 import { runJob } from './agents.ts';
+import * as assignments from './assignments.ts';
 import { seedDefaults } from './automations.ts';
 import * as chat from './chat.ts';
 import type { Context } from './context.ts';
@@ -6,6 +7,7 @@ import { SQUAI, type Taxonomy } from './domain.ts';
 import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
+import { RESTARTED } from './proposals.ts';
 import { createQueue } from './queue.ts';
 import { SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -20,16 +22,25 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
   importLegacy(parts);
   migrateTaxonomy(parts);
   migrateInstagram(parts);
+  parts.store.coordination.interruptConfirming(RESTARTED);
   const ctx: Context = {
     ...parts,
     queue: createQueue({
       store: parts.store,
       now: parts.now,
-      run: (job, signal) => (job.action === 'chat' ? chat.answerTurn({ ctx, job, signal }) : runJob(ctx, job, signal)),
+      run: (job, signal) => {
+        if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
+        if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal });
+        return runJob(ctx, job, signal);
+      },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),
       failed: (job, error) => lifecycle.runFailed(ctx, job, error),
-      cancelled: (job) => (job.action === 'chat' ? chat.turnCancelled(ctx, job) : lifecycle.runCancelled(ctx, job)),
+      cancelled: (job) => {
+        if (job.action === 'chat') return chat.turnCancelled(ctx, job);
+        if (job.action === 'encargo') return assignments.assignmentCancelled(ctx, job);
+        return lifecycle.runCancelled(ctx, job);
+      },
     }),
   };
   return ctx;

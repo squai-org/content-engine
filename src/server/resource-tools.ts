@@ -6,8 +6,8 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { InputError, RESOURCE_KINDS, resourceKey } from './domain.ts';
-import { answerMessage, type McpMessage, type McpResult, type McpServer, serveMcp } from './mcp.ts';
+import { InputError, RESOURCE_KINDS, type ResourceDetail, resourceKey } from './domain.ts';
+import { answerMessage, type McpContent, type McpMessage, type McpResult, type StdioServer, serveMcp } from './mcp.ts';
 import { createResourceDescriptions } from './resource-descriptions.ts';
 import { resourceDetail, searchResources, type Shelf } from './resource-search.ts';
 import { profileResources } from './workspace.ts';
@@ -20,7 +20,7 @@ const MAX_SVG_CHARS = 20_000;
 
 type Fixed = { root: string; database: string; profile: string };
 
-export function resourceServer(config: { dataDir: string }, root: string, profile: string): McpServer {
+export function resourceServer(config: { dataDir: string }, root: string, profile: string): StdioServer {
   const fixed: Fixed = { root, database: join(config.dataDir, 'content.db'), profile };
   return { name: RESOURCE_SERVER, command: process.execPath, args: [fileURLToPath(import.meta.url), JSON.stringify(fixed)] };
 }
@@ -50,20 +50,23 @@ const TOOLS = [
   },
 ];
 
+/** Lo que un agente ve de una versión: la imagen o, de un SVG, su código. */
+export function resourcePreview(shelf: Shelf, found: Pick<ResourceDetail, 'id' | 'version' | 'mime'>): McpContent {
+  const text = (value: string): McpContent => ({ type: 'text', text: value });
+  const { bytes } = shelf.library.read(resourceKey(found));
+  if (found.mime === 'image/svg+xml') return text(bytes.toString('utf8').slice(0, MAX_SVG_CHARS));
+  if (!found.mime.startsWith('image/')) return text('Este recurso no tiene vista previa: consulta su descripción.');
+  if (bytes.length > MAX_IMAGE_BYTES) return text('La imagen es demasiado grande para mostrarla aquí: consulta su descripción.');
+  return { type: 'image', data: bytes.toString('base64'), mimeType: found.mime };
+}
+
 function run(shelf: Shelf, tool: string, args: Record<string, unknown>): McpResult {
   const text = (value: string, isError = false): McpResult => ({ content: [{ type: 'text', text: value }], isError });
   const detail = () => resourceDetail(shelf, String(args.id ?? ''), args.version === undefined ? undefined : Number(args.version));
   try {
     if (tool === 'buscar') return text(JSON.stringify(searchResources(shelf, { q: args.texto, kind: args.tipo, offset: args.offset, limit: args.limit })));
     if (tool === 'consultar') return text(JSON.stringify(detail()));
-    if (tool === 'ver') {
-      const found = detail();
-      const { bytes } = shelf.library.read(resourceKey(found));
-      if (found.mime === 'image/svg+xml') return text(bytes.toString('utf8').slice(0, MAX_SVG_CHARS));
-      if (!found.mime.startsWith('image/')) return text('Este recurso no tiene vista previa: consulta su descripción.');
-      if (bytes.length > MAX_IMAGE_BYTES) return text('La imagen es demasiado grande para mostrarla aquí: consulta su descripción.');
-      return { content: [{ type: 'image', data: bytes.toString('base64'), mimeType: found.mime }], isError: false };
-    }
+    if (tool === 'ver') return { content: [resourcePreview(shelf, detail())], isError: false };
     return text(`Herramienta desconocida: ${tool}`, true);
   } catch (error) {
     if (error instanceof InputError) return text(error.message, true);

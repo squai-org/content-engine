@@ -36,7 +36,7 @@ const scopeOf = (resource: VisualResource) => resource.scope ?? 'general';
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const short = (text: string) => (text.length > SUMMARY ? `${text.slice(0, SUMMARY - 1).trimEnd()}…` : text);
 
-function provenanceOf({ origin, pack }: VisualResource): string {
+export function provenanceOf({ origin, pack }: VisualResource): string {
   const from =
     origin?.type === 'comun' ? `Biblioteca común de video (${origin.path})`
     : origin?.type === 'restauracion' ? `Restaurado de la versión ${origin.version}`
@@ -48,7 +48,7 @@ function provenanceOf({ origin, pack }: VisualResource): string {
 const inferredOf = (shelf: Shelf, resource: VisualResource) =>
   shelf.descriptions.get(descriptionKey(scopeOf(resource) === 'perfil' ? shelf.profile : null, resource));
 
-function descriptionsOf(shelf: Shelf, resource: VisualResource): ResourceDescription[] {
+export function descriptionsOf(shelf: Shelf, resource: VisualResource): ResourceDescription[] {
   const inferred = inferredOf(shelf, resource)?.description;
   return [
     ...(resource.description ? [{ text: resource.description, from: 'persona' as const }] : []),

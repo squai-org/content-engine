@@ -6,6 +6,7 @@ import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from 
 import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
+import { Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -236,10 +237,12 @@ type MessagesProps = {
   thread: ConversationView;
   onOpen: (item: string) => void;
   onRetry: (message: number) => void;
+  /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
+  onChanged: () => void;
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, onOpen, onRetry }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
@@ -266,6 +269,9 @@ export function Messages({ thread: { profile_id: profile, messages }, onOpen, on
               </ul>
             )}
           </div>
+          {message.cards.map((card) => (
+            <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+          ))}
           {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Revisando las piezas del perfil</p>}
           {message.status === 'fallido' && (
             <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>

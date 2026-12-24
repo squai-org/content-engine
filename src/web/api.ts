@@ -49,7 +49,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { AttachmentUse, AttachmentView, ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
+export type { AttachmentUse, AttachmentView, Card, ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   RESOURCE_KINDS,
@@ -149,6 +149,7 @@ export const ACTION_LABEL: Record<string, string> = {
   report: 'Informe semanal',
   describe: 'Leer recursos de la Biblioteca',
   chat: 'Responder en el chat',
+  encargo: 'Encargo del chat',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {

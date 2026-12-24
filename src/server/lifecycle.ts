@@ -628,7 +628,7 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
     if (!job) throw new LifecycleError('Ya hay una lectura de recursos en cola.', 400);
     return job;
   }
-  if (action === 'chat') throw new LifecycleError('Una respuesta del chat se reintenta desde su hilo.', 409);
+  if (action === 'chat' || action === 'encargo') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {

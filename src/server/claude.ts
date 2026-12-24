@@ -220,9 +220,9 @@ function agentOverride(agent: string, markdown: string, tools: string[]) {
   return { [agent]: { description: description || agent, prompt, tools, ...(skills.length ? { skills } : {}) } };
 }
 
-/** `--mcp-config` en línea: cada servidor por stdio con su comando fijo. */
+/** `--mcp-config` en línea: cada servidor propio, por stdio con su comando fijo o por HTTP en esta máquina. */
 function mcpConfig(servers: McpServer[]) {
-  return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
+  return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
 
 /** El mensaje que entra por stdin cuando el pedido trae adjuntos. */
@@ -243,7 +243,8 @@ export function claudeArgs(
   const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
   const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable, dirs) : null;
   const available = scoped?.available ?? safe;
-  const mcp = noTools ? [] : servers;
+  // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
+  const mcp = servers;
   const allowed = [...(scoped?.rules ?? safe), ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',

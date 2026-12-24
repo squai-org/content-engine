@@ -148,8 +148,16 @@ Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que 
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
 **Coordinador**:
-El agente que responde en las conversaciones de un perfil con las piezas y los pendientes de ese perfil. Por ahora solo consulta: no produce, cambia ni publica.
+El agente que responde en las conversaciones de un perfil con sus piezas, sus materiales y sus pendientes. Delega trabajo con encargos y prepara acciones con propuestas; no aprueba, programa ni publica.
 _Avoid_: asistente, bot
+
+**Encargo**:
+Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó.
+_Avoid_: tarea, subagente
+
+**Propuesta de acción**:
+Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
+_Avoid_: sugerencia, permiso
 
 **Pendiente**:
 Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.

@@ -201,6 +201,7 @@ test('el productor revisa su carpeta con las operaciones de HyperFrames de esa c
   assert.equal(input.servers?.length, 1);
   const [server] = input.servers!;
   assert.equal(server.name, 'hyperframes');
+  assert.ok('args' in server);
   assert.equal(JSON.parse(server.args.at(-1) as string).dir, input.writable);
   assert.match(input.prompt, /`hyperframes` \(lint, check, snapshot, audio\)/);
   // La skill instalada le dice qué mirar: escenas, cortes, móvil, instantes extra y audio del render.

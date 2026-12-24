@@ -6,6 +6,17 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
+// Las herramientas del servidor, por el mismo transporte que usa el CLI.
+const tools = args.includes('--mcp-config') ? JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.contenido : undefined;
+async function tool(name, input) {
+  const response = await fetch(tools.url, {
+    method: 'POST',
+    headers: { ...tools.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }),
+  });
+  const { result } = await response.json();
+  return result.isError ? null : JSON.parse(result.content[0].text);
+}
 const agent = args[args.indexOf('--agent') + 1] ?? '';
 const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}');
 const asked = schema.properties ?? {};
@@ -34,11 +45,11 @@ line({ type: 'system', subtype: 'init', session_id: 'verify', tools: [], model: 
 if (audio) {
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: 'Audio.', structured_output: audio });
-} else if (failing || !existsSync(file)) {
+} else if (failing || !(existsSync(file) || (agent === 'planner' && tools))) {
   line({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: `claude falso: no hay respuesta guardada para el agente ${agent}` });
 } else {
-  const answer = JSON.parse(readFileSync(file, 'utf8'));
+  const answer = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
   // Componer escribe la carpeta de la pieza, la que nombra el encargo: una escena mínima que el render real acepta.
   const folder = asked.revision && /HyperFrames en la carpeta `([^`]+)`/.exec(prompt)?.[1];
   if (folder) writeFileSync(join(folder, 'index.html'), readFileSync(new URL('./respuestas/composicion.html', import.meta.url), 'utf8'));
@@ -51,6 +62,30 @@ if (audio) {
     answer.respuesta = asking.includes('(largo)')
       ? Array.from({ length: 30 }, (_, index) => `Punto ${index + 1}. Una línea de la respuesta larga.`).join('\n\n')
       : `Pendientes: ${pieces.map(([, , title]) => `**${title}**`).join(', ') || 'ninguno'}.`;
+  }
+  if (agent === 'coordinador' && tools) {
+    // `(idea)` encarga una idea, `(aclara)` retoma la que espera un dato y `(producir)` propone producir la primera pieza.
+    const waiting = /^\{"encargo":"([^"]+)".*"estado":"aclaracion"/m.exec(prompt)?.[1];
+    if (asking.includes('(idea)')) await tool('encargar_idea', { encargo: asking, referencias: [] });
+    if (asking.includes('(aclara)') && waiting) await tool('retomar_encargo', { encargo: waiting, aclaracion: asking });
+    if (asking.includes('(producir)') && answer.piezas[0]) await tool('proponer_produccion', { pieza: answer.piezas[0] });
+  }
+  if (agent === 'planner' && tools) {
+    // Un encargo del chat: usa la estrategia del perfil si existe. `(vago)` pide un dato la primera vez.
+    const vague = prompt.includes('(vago)') && !prompt.includes('Aclaración:');
+    const found = (await tool('buscar', { texto: 'estrategia', seccion: 'recursos' }))?.resultados.find(({ titulo }) => titulo === 'Estrategia');
+    const read = found && (await tool('abrir', { id: found.id }));
+    if (prompt.includes('(lento)')) await new Promise((done) => setTimeout(done, 4000));
+    for (const key of Object.keys(answer)) delete answer[key];
+    Object.assign(answer, {
+      aclaracion: vague ? '¿Para qué servicio es la idea?' : '',
+      idea: vague ? null : {
+        title: 'Idea pedida en el chat', message: 'Una idea con un solo mensaje.', pillar: '', format: 'post', service: '',
+        funnel: '', cta: '', hook: '', situation: '', scheduled_at: '', channels: [],
+      },
+      motivo: vague ? '' : 'Responde a lo que pediste con un solo mensaje.',
+      referencias: read && !vague ? [{ id: read.id, motivo: 'Marca de qué habla el perfil' }] : [],
+    });
   }
   // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
   if (typeof answer.cta_word === 'string' && answer.cta_word) {
