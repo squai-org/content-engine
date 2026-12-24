@@ -1,0 +1,42 @@
+/* Lo que la semana añade a la parrilla: la agenda con huecos, pendientes y mover. */
+.grid.semana .day > .sq-agenda-accion {
+  flex-shrink: 0;
+  width: 100%;
+  justify-content: center;
+}
+
+.sq-agenda-pendientes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-4) var(--espacio-8);
+  padding: 0 var(--espacio-8) var(--espacio-8);
+}
+
+.sq-agenda-pendientes > span,
+.sq-agenda-nota {
+  color: var(--texto-2);
+}
+
+.sq-agenda-nota {
+  margin: 0;
+  padding: 0 var(--espacio-8) var(--espacio-8);
+}
+
+/* En una ventana estrecha la semana es una lista de días. */
+@media (max-width: 900px) {
+  .sq-agenda-semana .weekdays {
+    display: none;
+  }
+
+  .grid.semana {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+  }
+
+  .grid.semana .day {
+    overflow: visible;
+    min-height: max-content;
+  }
+}

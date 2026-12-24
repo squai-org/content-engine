@@ -29,15 +29,18 @@ type SurfaceProps = {
   composer: ReactNode;
   /** Cambia con cada mensaje: la vista sigue el final mientras la persona no haya subido. Sin él, abre arriba. */
   follow?: string;
+  /** El mensaje donde abre, en vez del final. */
+  target?: number;
 };
 
 /** El contenido se desplaza por detrás de la caja flotante, y al final deja libre justo el alto que ella ocupa. */
-export function ChatSurface({ header, children, composer, follow }: SurfaceProps) {
+export function ChatSurface({ header, children, composer, follow, target }: SurfaceProps) {
   const feed = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const following = follow !== undefined;
   const stick = useRef(following);
   const [away, setAway] = useState(false);
+  const sought = useRef<number>(undefined);
 
   const settle = () => {
     const node = feed.current;
@@ -50,7 +53,16 @@ export function ChatSurface({ header, children, composer, follow }: SurfaceProps
     setAway(!stick.current);
   };
 
-  useLayoutEffect(settle, [follow]);
+  useLayoutEffect(() => {
+    const found = target === sought.current ? null : feed.current?.querySelector<HTMLElement>(`[data-message="${target}"]`);
+    if (!found) return settle();
+    sought.current = target;
+    stick.current = false;
+    found.scrollIntoView({ block: 'center' });
+    found.focus({ preventScroll: true });
+    // Según dónde quedó: si el hilo cabe entero sigue al final y no ofrece bajar.
+    onScroll();
+  }, [follow, target]);
   useLayoutEffect(() => {
     const [node, floating] = [feed.current, box.current];
     if (!node || !floating) return;
@@ -233,7 +245,7 @@ export function Messages({ thread: { profile_id: profile, messages }, onOpen, on
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
       {messages.map((message) => (
         <div key={message.id} className="sq-chat-turno">
-          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`}>
+          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
             <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
             {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
             <SentAttachments profile={profile} attachments={message.attachments} />

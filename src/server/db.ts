@@ -49,7 +49,9 @@ import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-plani
 
 
 /** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; target_seconds?: number | null };
+export type ItemSeed = Pick<NewItem, 'title'> &
+  Partial<NewItem> &
+  Partial<Pick<Item, 'conversation_id' | 'message_id'>> & { profile_id?: string; target_seconds?: number | null };
 
 type Row = Record<string, unknown>;
 
@@ -554,6 +556,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Las skills de generación con que se publicó cada versión de una plantilla visual: el aviso si cambian.
   addColumn(db, 'visual_template_versions', 'skills', 'TEXT');
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'conversation_id', 'TEXT');
+  addColumn(db, 'items', 'message_id', 'INTEGER');
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversions', 'INTEGER');
   // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
@@ -729,8 +733,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, conversation_id, message_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -747,6 +751,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.target_seconds ?? null,
         input.story_material ?? 'foto',
         input.voiceover ? 1 : 0,
+        input.conversation_id ?? null,
+        input.message_id ?? null,
         at,
         at,
       );

@@ -61,6 +61,7 @@ export {
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
+  freeSlotsByDay,
   fromZonedInput,
   guionText,
   hasBackdrop,

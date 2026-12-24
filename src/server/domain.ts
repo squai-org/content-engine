@@ -217,6 +217,9 @@ export type Item = {
   conversions: number | null;
   /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
   profile_id: string;
+  /** El hilo y el mensaje que pidieron la pieza; null en las que no nacieron en una conversación. */
+  conversation_id: string | null;
+  message_id: number | null;
   scheduled_at: string | null;
   status: Status;
   /**
@@ -1211,6 +1214,16 @@ export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
   const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * DAY_MS);
   return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
+}
+
+/** Los huecos libres y por venir de la planificación, agrupados por su día en `timezone`. */
+export function freeSlotsByDay(slots: Slot[], taken: string[], now: Date, timezone: string): Map<string, string[]> {
+  const byDay = new Map<string, string[]>();
+  for (const iso of freeSlots(slots, taken, now, timezone)) {
+    const { date } = localClock(new Date(iso), timezone);
+    byDay.set(date, [...(byDay.get(date) ?? []), iso]);
+  }
+  return byDay;
 }
 
 function clockMatches(date: string, time: string, timezone: string): { valid: number[]; before: number } {
