@@ -3,16 +3,18 @@ import { api, type ConversationView } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { Icono } from '../components/Icono.tsx';
+import { working } from '../components/Tarjetas.tsx';
 import { useDraft } from '../drafts.ts';
 
 const POLL_MS = 1000;
 
-/** El hilo guardado. Mientras espera una respuesta lo vuelve a pedir, también después de recargar o de un corte de red. */
+/** El hilo guardado. Mientras espera una respuesta o un encargo lo vuelve a pedir, también después de recargar o de un corte de red. */
 function useThread(path: string | null) {
   const [thread, setThread] = useState<ConversationView | null>(null);
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
   const waiting = thread?.messages.at(-1)?.status === 'pendiente';
+  const polling = waiting || !!thread?.messages.some(({ cards }) => cards.some(working));
 
   useEffect(() => {
     if (!path) return;
@@ -28,14 +30,14 @@ function useThread(path: string | null) {
         if (!live) return;
         setError((failure as Error).message);
       }
-      if (waiting) timer = setTimeout(poll, POLL_MS, url);
+      if (polling) timer = setTimeout(poll, POLL_MS, url);
     }
     poll(path);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [path, round, waiting]);
+  }, [path, round, polling]);
 
   return { thread, setThread, error, setError, waiting, reload: () => setRound((value) => value + 1) };
 }
@@ -97,7 +99,7 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} onOpen={onOpen} onRetry={(message) => act('retry', message)} />}
+      {thread && <Messages thread={thread} onOpen={onOpen} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
         <p className="sq-chat-espera cuerpo" role="status">
           Cargando la conversación…
@@ -106,7 +108,7 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
       {!id && (
         <div className="sq-chat-vacio cuerpo">
           <h2 className="titulo-3">Sin mensajes</h2>
-          <p>Pregunta por los pendientes, las fechas o el estado de una pieza de este perfil.</p>
+          <p>Pide una idea o pregunta por los pendientes, las fechas o el estado de una pieza de este perfil.</p>
         </div>
       )}
     </ChatSurface>

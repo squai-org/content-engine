@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
 import { type AgentSettings, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import type { McpServer } from './revision.ts';
+import type { McpServer } from './mcp.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -213,16 +213,16 @@ function writableArgs(tools: string[], writable: string, readable: string[] = []
 
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
- * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura se redefine el agente con las de esta ejecución.
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura o servidores propios se redefine el agente con las de esta ejecución.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
   return { [agent]: { description: description || agent, prompt, tools, ...(skills.length ? { skills } : {}) } };
 }
 
-/** `--mcp-config` en línea: cada servidor por stdio con su comando fijo. */
+/** `--mcp-config` en línea: cada servidor propio, por stdio con su comando fijo o por HTTP en esta máquina. */
 function mcpConfig(servers: McpServer[]) {
-  return { mcpServers: Object.fromEntries(servers.map(({ name, command, args }) => [name, { type: 'stdio', command, args }])) };
+  return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
 
 export function claudeArgs(
@@ -234,14 +234,15 @@ export function claudeArgs(
   const safe = noTools ? [] : tools.length ? tools.filter((tool) => SAFE_TOOLS.includes(tool)) : SAFE_TOOLS;
   const scoped = writable && !noTools ? writableArgs(tools.length ? tools : SAFE_TOOLS, writable, dirs) : null;
   const available = scoped?.available ?? safe;
-  const mcp = noTools ? [] : servers;
+  // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
+  const mcp = servers;
   const allowed = [...(scoped?.rules ?? safe), ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
     prompt,
     '--agent',
     agent,
-    ...(scoped && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
+    ...((scoped || mcp.length) && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -283,7 +284,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
-      const definition = input.writable && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const definition = (input.writable || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
       const args = claudeArgs({ ...input, definition }, maxBudgetUsd);
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.

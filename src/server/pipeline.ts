@@ -53,11 +53,11 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       console.error(message(error));
     }
   }, 3000);
-  // El chat va por su carril: responde aunque la producción esté ocupada.
+  // El chat y lo que delega van por su carril: avanzan aunque la producción esté ocupada.
   const chat = setInterval(async () => {
     if (paused()) return;
     try {
-      await ctx.queue.work('chat');
+      await Promise.all([ctx.queue.work('chat'), ctx.queue.work('encargo')]);
     } catch (error) {
       console.error(message(error));
     }

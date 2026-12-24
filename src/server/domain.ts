@@ -81,10 +81,10 @@ export type LibraryEntry = {
 export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'chat'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'chat', 'encargo'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, y `chat` responde en un hilo. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'chat'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'chat' | 'encargo'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); el planner, el informe semanal y el chat no tienen pieza. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -178,6 +178,9 @@ export type Item = {
   conversions: number | null;
   /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
   profile_id: string;
+  /** El hilo y el mensaje que pidieron la pieza; null en las que no nacieron en una conversación. */
+  conversation_id: string | null;
+  message_id: number | null;
   scheduled_at: string | null;
   status: Status;
   /**
@@ -1997,8 +2000,70 @@ export type Conversation = {
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
-  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
+  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[]; cards: Card[] })[];
 };
+
+/** Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. */
+export type UsedReference = { id: string; title: string; version: string; reason: string };
+/** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
+export type Assignment = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  /** Qué se encargó: la clave en `ASSIGNMENT_KINDS` (assignments.ts). */
+  kind: string;
+  brief: string;
+  /** Los materiales del catálogo que señaló el coordinador. */
+  refs: string[];
+  status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
+  job_id: string;
+  /** Lo que el especialista necesita saber para seguir. */
+  question: string | null;
+  item_id: string | null;
+  /** La relación del resultado con el pedido, en palabras del especialista. */
+  note: string;
+  used: UsedReference[];
+  error: string | null;
+  created_at: string;
+};
+/** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
+export type ActionProposal = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  /** Qué hace: la clave en `ACTION_KINDS` (proposals.ts). */
+  kind: string;
+  payload: unknown;
+  /** Sobre qué actúa; otra propuesta igual sobre lo mismo en el hilo reemplaza a la anterior. */
+  target: string | null;
+  /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
+  expected_version: string | null;
+  /** Lo que leyó la persona al confirmar. */
+  summary: { title: string; detail: string; confirm: string };
+  status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
+  /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
+  error: string | null;
+  outcome: string | null;
+  item_id: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+};
+type CardPiece = { id: string; title: string; status: Status };
+/** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
+export type Card =
+  | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
+      type: 'encargo';
+      /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
+      running: boolean;
+      /** null si no hay o si el perfil ya no la tiene. */
+      piece: CardPiece | null;
+      /** `changed`: el material cambió o ya no está desde que se usó. */
+      used: (UsedReference & { changed: boolean })[];
+    })
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null });
 
 /** Una pieza que espera a la persona, y qué espera. */
 export type Pending = { reason: string; item: ItemView };

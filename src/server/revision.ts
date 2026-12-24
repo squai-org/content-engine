@@ -8,15 +8,13 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { FolderReviewer } from './composicion.ts';
 import { type FolderConfig, folderReviewer } from './engines.ts';
+import { answerRpc, type McpMessage, type StdioServer, toolText } from './mcp.ts';
 
 /** El nombre del servidor: sus herramientas llegan al agente como `mcp__hyperframes__<operación>`. */
 export const REVIEW_SERVER = 'hyperframes';
 
-/** Un servidor MCP por stdio, como lo declara `--mcp-config` de Claude Code. */
-export type McpServer = { name: string; command: string; args: string[] };
-
 /** El servidor de revisión para la carpeta `dir`, con la misma config de render que el servidor. */
-export function reviewServer(config: FolderConfig, dir: string): McpServer {
+export function reviewServer(config: FolderConfig, dir: string): StdioServer {
   const fixed = { dir, dataDir: config.dataDir, ffmpegPath: config.ffmpegPath, headlessShellPath: config.headlessShellPath };
   return { name: REVIEW_SERVER, command: process.execPath, args: [fileURLToPath(import.meta.url), JSON.stringify(fixed)] };
 }
@@ -54,8 +52,6 @@ const TOOLS = [
   },
 ];
 
-type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } };
-
 const times = (value: unknown): number[] =>
   Array.isArray(value) ? value.filter((time): time is number => typeof time === 'number' && Number.isFinite(time) && time >= 0).slice(0, 24) : [];
 
@@ -63,33 +59,23 @@ const times = (value: unknown): number[] =>
  * Atiende un mensaje JSON-RPC del protocolo MCP con las operaciones de `reviewer` sobre `dir`. Devuelve la respuesta,
  * o null para una notificación. Solo existen las cuatro operaciones, siempre sobre `dir`.
  */
-export async function answerMcp(reviewer: FolderReviewer, dir: string, message: Message): Promise<object | null> {
-  const { id, method, params } = message;
-  if (id === undefined || id === null) return null;
-  const reply = (result: object) => ({ jsonrpc: '2.0', id, result });
-  if (method === 'initialize') {
-    return reply({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: REVIEW_SERVER, version: '1.0.0' } });
-  }
-  if (method === 'ping') return reply({});
-  if (method === 'tools/list') return reply({ tools: TOOLS });
-  if (method === 'tools/call') {
-    const args = params?.arguments ?? {};
+export function answerMcp(reviewer: FolderReviewer, dir: string, message: McpMessage): Promise<object | null> {
+  return answerRpc(REVIEW_SERVER, TOOLS, async (name, args) => {
     const operations: Record<string, () => Promise<{ ok: boolean; report: unknown }>> = {
       lint: () => reviewer.lint(dir),
       check: () => reviewer.check(dir, { at: times(args.at), transitions: args.transiciones === true }),
       snapshot: () => reviewer.snapshot(dir, { at: times(args.at) }),
       audio: () => reviewer.audio(dir),
     };
-    const operation = operations[params?.name ?? ''];
-    if (!operation) return reply({ content: [{ type: 'text', text: `No existe la operación ${params?.name}.` }], isError: true });
+    const operation = operations[name];
+    if (!operation) return toolText(`No existe la operación ${name}.`, true);
     try {
       const { ok, report } = await operation();
-      return reply({ content: [{ type: 'text', text: JSON.stringify(report, null, 1) }], isError: !ok && !!(report as { error?: unknown })?.error });
+      return toolText(JSON.stringify(report, null, 1), !ok && !!(report as { error?: unknown })?.error);
     } catch (error) {
-      return reply({ content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true });
+      return toolText(error instanceof Error ? error.message : String(error), true);
     }
-  }
-  return { jsonrpc: '2.0', id, error: { code: -32601, message: `Método desconocido: ${method}` } };
+  }, message);
 }
 
 /** Sirve MCP por stdio: un mensaje JSON por línea, como lo habla Claude Code. */
@@ -97,9 +83,9 @@ function serve(config: FolderConfig & { dir: string }) {
   const reviewer = folderReviewer(config);
   createInterface({ input: process.stdin }).on('line', async (line) => {
     if (!line.trim()) return;
-    let message: Message;
+    let message: McpMessage;
     try {
-      message = JSON.parse(line) as Message;
+      message = JSON.parse(line) as McpMessage;
     } catch {
       return;
     }

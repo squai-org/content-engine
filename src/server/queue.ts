@@ -1,13 +1,15 @@
 import type { Store } from './db.ts';
-import { FinalError, type Job } from './domain.ts';
+import { type Action, ACTIONS, FinalError, type Job } from './domain.ts';
 
 const MAX_ATTEMPTS = 3;
 const RETRY_MINUTES = 10;
 const CANCEL_WAIT_MS = 30_000;
 
 /** Cuántas ejecuciones corren a la vez en cada carril: un render largo no hace esperar al chat. */
-const LANES = { produccion: 1, chat: 3 };
+const LANES = { produccion: 1, chat: 3, encargo: 2 };
 export type Lane = keyof typeof LANES;
+const laneOf = (action: Action): Lane => (action === 'chat' || action === 'encargo' ? action : 'produccion');
+export const laneActions = (lane: Lane): Action[] => ACTIONS.filter((action) => laneOf(action) === lane);
 
 /** Lo que la cola necesita de afuera: dónde guardar, qué hora es, cómo correr y a quién avisar. */
 export type QueueDeps = {
@@ -41,7 +43,7 @@ function message(error: unknown): string {
 export function createQueue(deps: QueueDeps): Queue {
   const { store, now } = deps;
   const running = new Map<string, { controller: AbortController; settled: Promise<void> }>();
-  const working: Record<Lane, number> = { produccion: 0, chat: 0 };
+  const working: Record<Lane, number> = { produccion: 0, chat: 0, encargo: 0 };
   store.requeueInterrupted();
 
   async function run(job: Job, controller: AbortController): Promise<void> {

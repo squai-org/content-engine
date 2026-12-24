@@ -275,6 +275,20 @@ export function setup(
   return { ctx, clock, output, rendered, published: instagram.published, instagram, linkedin, folderRenders, failRender };
 }
 
+/** Llama a una herramienta como lo hace el agente: por el servidor MCP que recibió esa ejecución. */
+export async function useTool(input: ExecutorInput, name: string, args: Record<string, unknown> = {}) {
+  const server = input.servers?.find((candidate) => 'url' in candidate);
+  if (!server || !('url' in server)) throw new Error('La ejecución no recibió herramientas.');
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers: { ...server.headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  });
+  const { result } = (await response.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+  const [{ text }] = result.content;
+  return result.isError ? { error: text } : JSON.parse(text);
+}
+
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
   const response = await app.request('/api/login', {
     method: 'POST',

@@ -42,12 +42,15 @@ import {
   isBackdropFile,
 } from './domain.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
-import type { Lane } from './queue.ts';
+import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
+import { type Lane, laneActions } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
 /** Lo mínimo para guardar una pieza: el título; lo demás toma su valor por defecto (el perfil dueño, squai). */
-export type ItemSeed = Pick<NewItem, 'title'> & Partial<NewItem> & { profile_id?: string; target_seconds?: number | null };
+export type ItemSeed = Pick<NewItem, 'title'> &
+  Partial<NewItem> &
+  Partial<Pick<Item, 'conversation_id' | 'message_id'>> & { profile_id?: string; target_seconds?: number | null };
 
 type Row = Record<string, unknown>;
 
@@ -534,6 +537,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
   db.exec(CONVERSATIONS_SCHEMA);
+  db.exec(COORDINATION_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -549,6 +553,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // Las skills de generación con que se publicó cada versión de una plantilla visual: el aviso si cambian.
   addColumn(db, 'visual_template_versions', 'skills', 'TEXT');
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'items', 'conversation_id', 'TEXT');
+  addColumn(db, 'items', 'message_id', 'INTEGER');
   addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversions', 'INTEGER');
   // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
@@ -724,8 +730,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       const at = now();
       const owner = input.profile_id ?? SQUAI.id;
       db.prepare(
-        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO items (id, profile_id, title, message, pillar, format, service, funnel, cta, hook, situation, scheduled_at, target_seconds, story_material, voiceover, conversation_id, message_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         owner,
@@ -742,6 +748,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         input.target_seconds ?? null,
         input.story_material ?? 'foto',
         input.voiceover ? 1 : 0,
+        input.conversation_id ?? null,
+        input.message_id ?? null,
         at,
         at,
       );
@@ -961,9 +969,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     claimJob(nowIso: string, lane: Lane = 'produccion'): Job | null {
       const row = db
         .prepare(
-          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND (action = 'chat') = ? ORDER BY created_at LIMIT 1`,
+          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND action IN (SELECT value FROM json_each(?)) ORDER BY created_at LIMIT 1`,
         )
-        .get(nowIso, lane === 'chat' ? 1 : 0) as Row | undefined;
+        .get(nowIso, JSON.stringify(laneActions(lane))) as Row | undefined;
       if (!row) return null;
       db.prepare(
         `UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ?`,
@@ -1453,6 +1461,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Los hilos del chat de cada perfil. */
     conversations: createConversations(db, now),
+    /** Lo que el coordinador delega y propone en esos hilos. */
+    coordination: createCoordination(db, now),
 
     close(): void {
       db.close();

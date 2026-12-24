@@ -52,6 +52,7 @@ import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { CampoFecha } from '../components/CampoFecha.tsx';
+import { Origen } from '../components/Origen.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
 type Props = {
@@ -1098,6 +1099,7 @@ export function ItemModal({
           )}
 
 
+          {item?.message_id && <Origen item={item.id} profile={item.profile_id} />}
           {item?.jobs && item.jobs.length > 0 && <ItemRuns jobs={item.jobs} initial={runId} onAct={run} onShowLogs={onShowLogs} />}
 
           {item?.events && item.events.length > 0 && (
