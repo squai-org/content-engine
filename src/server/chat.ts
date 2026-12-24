@@ -7,6 +7,7 @@ import { ask, log, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import type { Context } from './context.ts';
+import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
 import type { Question } from './conversations.ts';
 import {
@@ -119,6 +120,7 @@ function cardsOf(ctx: Context, id: string): Map<number, Card[]> {
   const add = (message: number, card: Card) => cards.set(message, [...(cards.get(message) ?? []), card]);
   for (const assignment of coordination.assignments(id)) add(assignment.message_id, assignments.card(ctx, assignment));
   for (const proposal of coordination.proposals(id)) add(proposal.message_id, proposals.card(ctx, proposal));
+  for (const { message_id, card } of resultsCards(ctx, id)) add(message_id, card);
   return cards;
 }
 
@@ -266,7 +268,9 @@ function workText(ctx: Context, profile: string, id: string): string {
       item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error } }],
     ),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)).join('\n');
+  // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.
+  const suggested = coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : []));
+  return [...work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)), ...suggested.slice(-1)].join('\n');
 }
 
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);

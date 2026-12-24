@@ -43,6 +43,16 @@ CREATE TABLE IF NOT EXISTS action_proposals (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS action_proposals_conversation ON action_proposals (conversation_id);
+CREATE TABLE IF NOT EXISTS result_queries (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  query TEXT NOT NULL,
+  report TEXT NOT NULL,
+  suggestion TEXT,
+  UNIQUE (message_id, query)
+);
+CREATE INDEX IF NOT EXISTS result_queries_conversation ON result_queries (conversation_id);
 `;
 
 type Row = Record<string, unknown>;
@@ -115,6 +125,18 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     end(id: string, status: 'fallido' | 'cancelado', error: string): void {
       db.prepare("UPDATE assignments SET status = ?, error = ? WHERE id = ? AND status = 'pendiente'").run(status, error, id);
     },
+
+    /** La misma consulta del mismo mensaje se actualiza; una sugerencia ya hecha no se pierde al repetirla. */
+    saveResults(origin: Origin, query: string, report: unknown, suggestion: string | null): void {
+      db.prepare(
+        `INSERT INTO result_queries (id, conversation_id, message_id, query, report, suggestion) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (message_id, query) DO UPDATE SET report = excluded.report, suggestion = COALESCE(excluded.suggestion, suggestion)`,
+      ).run(randomUUID(), origin.conversation_id, origin.message_id, query, JSON.stringify(report), suggestion);
+    },
+    results: (conversation: string) =>
+      (db.prepare('SELECT * FROM result_queries WHERE conversation_id = ? ORDER BY rowid').all(conversation) as Row[]).map(
+        (row) => ({ ...row, report: JSON.parse(String(row.report)) }) as unknown as { id: string; message_id: number; report: unknown; suggestion: string | null },
+      ),
 
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,

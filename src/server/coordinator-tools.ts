@@ -6,6 +6,7 @@
 import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
+import { consultResults } from './coordinator-results.ts';
 import { type Assignment, InputError, type Message } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { propose } from './proposals.ts';
@@ -81,6 +82,26 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       if (found?.conversation_id !== message.conversation_id) throw new InputError('No existe ese encargo en este hilo.', 404);
       const { id, status } = resume(ctx, found, typeof aclaracion === 'string' ? aclaracion.trim() : '');
       return { encargo: id, estado: status };
+    },
+  },
+  {
+    name: 'consultar_resultados',
+    description:
+      'Lee las métricas de las publicaciones de este perfil y las muestra en una tarjeta del hilo. Sin argumentos usa el período reciente. `sugerencia` ofrece un siguiente encargo sin crearlo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        desde: { ...string, description: 'Primer día, AAAA-MM-DD.' },
+        hasta: { ...string, description: 'Último día, AAAA-MM-DD.' },
+        red: { ...string, description: 'instagram o linkedin.' },
+        cuenta: { ...string, description: 'El id de cuenta que devolvió una consulta anterior; requiere red.' },
+        pieza: { ...string, description: 'El id de una pieza.' },
+        sugerencia: { ...string, description: 'El siguiente encargo que propones, en una o dos frases.' },
+      },
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return consultResults(turn.run.ctx, originOf(turn), args);
     },
   },
   {

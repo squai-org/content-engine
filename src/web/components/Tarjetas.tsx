@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { api, type Card, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Resultados } from './Resultados.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -27,7 +28,8 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 };
 
 /** Si algo del hilo sigue avanzando sin la persona. */
-export const working = (card: Card) => (card.type === 'encargo' ? card.status === 'pendiente' : card.status === 'confirmando');
+export const working = (card: Card) =>
+  card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && card.status === 'confirmando';
 
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto' };
 type FrameProps = { title: string; badge: [string, Tono]; error: string | null; acts: Act[]; piece: Card['piece']; onOpen: (item: string) => void; onDone: () => void; children: ReactNode };
@@ -113,6 +115,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
       </Frame>
     );
   }
+  if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const { id, kind, brief, status, running, question, note, error, piece, used } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const acts: Act[] =

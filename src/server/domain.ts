@@ -2184,7 +2184,9 @@ export type Card =
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })
-  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null });
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null })
+  /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
+  | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };
 
 /** Una pieza que espera a la persona, y qué espera. */
 export type Pending = { reason: string; item: ItemView };
