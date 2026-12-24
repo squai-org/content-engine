@@ -62,7 +62,7 @@ test('una instalación con las copias de fábrica queda sin las instrucciones de
 
   const manifest = parseManifest(read('contexto/manifiesto.md') as string);
   assert.equal(manifest.animador, undefined);
-  assert.deepEqual(Object.keys(manifest.revisor), ['todos'], 'el revisor solo corrige piezas estáticas');
+  assert.deepEqual(Object.keys(manifest.revisor), ['todos', 'texto'], 'el revisor solo corrige piezas estáticas');
   for (const names of Object.values(manifest).flatMap((keys) => Object.values(keys))) {
     for (const skill of RETIRED_SKILLS) assert.ok(!names.includes(skill), skill);
   }

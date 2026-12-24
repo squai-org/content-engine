@@ -79,16 +79,20 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Chat',
     icon: 'home',
     tone: 'indigo',
-    render: ({ profile: active, place: { profile = active, thread, message }, go, openItem }) => (
+    render: ({ profile: active, place: { profile = active, thread, message, piece }, go, adjust, openItem }) => (
       <Chat
         key={`${profile}/${thread ?? ''}`}
         profile={profile}
         thread={thread}
         message={message}
+        piece={piece}
+        // Abrir el visor suma un paso al historial: el botón de volver del teléfono lo cierra.
+        onPiece={(id) => (piece ? adjust({ piece: id }) : go({ view: 'chat', profile, thread, message, piece: id }))}
+        onClosePiece={() => (window.history.state?.beside ? window.history.back() : adjust({ piece: undefined }))}
         onThread={(id) => go({ view: 'chat', profile, thread: id })}
         onNew={() => go({ view: 'chat', profile })}
         back={window.history.state?.from === 'calendario' ? 'Calendario' : 'Principal'}
-        onBack={() => (window.history.state?.from === 'calendario' ? window.history.back() : go({ view: 'principal', profile }))}
+        onBack={() => (window.history.state?.from === 'calendario' ? window.history.go(window.history.state.beside ? -2 : -1) : go({ view: 'principal', profile }))}
         onOpen={openItem}
       />
     ),

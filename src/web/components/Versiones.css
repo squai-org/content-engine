@@ -1,0 +1,34 @@
+.sq-versiones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.sq-comparacion > * {
+  display: block;
+  min-height: 20px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  white-space: pre-wrap;
+}
+
+.sq-comparacion > :is(ins, del) {
+  position: relative;
+  padding: 0 var(--espacio-8) 0 var(--espacio-24);
+  border-radius: var(--radio-4);
+}
+
+.sq-comparacion > :is(ins, del) > span:first-child {
+  position: absolute;
+  left: var(--espacio-8);
+  font-weight: 600;
+}
+
+.sq-comparacion-add {
+  background: var(--exito-tinte);
+}
+
+.sq-comparacion-remove {
+  background: var(--error-tinte);
+}

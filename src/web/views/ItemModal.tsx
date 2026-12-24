@@ -53,6 +53,8 @@ import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { CampoFecha } from '../components/CampoFecha.tsx';
+import { Anotaciones, annotationsOf, type Notes, notesOf } from '../components/Anotaciones.tsx';
+import { Medios } from '../components/Medios.tsx';
 import { Origen } from '../components/Origen.tsx';
 import { limitText, useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
 import { useVideoLimit } from '../video-upload.ts';
@@ -110,34 +112,6 @@ type Fields = {
   propuesta: Propuesta;
   slides: Pick<Slide, 'kicker' | 'title' | 'body'>[];
 };
-
-/**
- * El texto de cada anotación por destino: 'general', 'copy', 'guion', `perfil/red`, el número de lámina (o de beat,
- * en un reel animado) o `@segundos` para un instante del video.
- */
-type Notes = Record<string, string>;
-
-const AT = /^@(\d+(?:\.\d+)?)$/;
-
-function notesOf(annotations: Annotation[]): Notes {
-  const notes: Notes = {};
-  for (const { target, text, at } of annotations) {
-    const key = at === undefined ? String(target) : `@${at}`;
-    notes[key] = notes[key] ? `${notes[key]}
-${text}` : text;
-  }
-  return notes;
-}
-
-function annotationsOf(notes: Notes): Annotation[] {
-  return Object.entries(notes)
-    .filter(([, text]) => text.trim())
-    .map(([key, text]): Annotation => {
-      const at = AT.exec(key);
-      if (at) return { target: 'general', at: Number(at[1]), text };
-      return { target: /^\d+$/.test(key) ? Number(key) : (key as AnnotationTarget), text };
-    });
-}
 
 /** El copy y el primer comentario de cada canal activo, por `perfil/red`. */
 type Texts = Record<string, Pick<Publication, 'copy' | 'first_comment'>>;
@@ -340,7 +314,6 @@ export function ItemModal({
       if (dirty) await persist();
       await api(`/items/${itemId}/${asIs ? 'approve-as-is' : 'approve'}`, 'POST');
     });
-  const note = (target: AnnotationTarget, text: string) => set('notes', { ...fields.notes, [String(target)]: text });
 
   async function create() {
     setError('');
@@ -502,24 +475,7 @@ export function ItemModal({
       <div className={`sheet-body${produced ? ' columns' : ''}`}>
         {produced && (
           <div className="sheet-media">
-            {item.assets.length > 0 ? (
-              <div className="assets">
-                {item.assets.map((asset) =>
-                  isVideo(asset) ? (
-                    <video key={asset} ref={videoRef} src={`${appBase}media/${asset}`} controls playsInline />
-                  ) : (
-                    <a key={asset} href={`${appBase}media/${asset}`} target="_blank" rel="noreferrer">
-                      <img src={`${appBase}media/${asset}`} alt="" />
-                    </a>
-                  ),
-                )}
-              </div>
-            ) : (
-              <p className="empty">Esta pieza aún no tiene archivo.</p>
-            )}
-            {item.assets.length > 1 && (
-              <p className="muted note">{item.assets.length} láminas. Desliza para verlas.</p>
-            )}
+            {item.assets.length > 0 ? <Medios assets={item.assets} video={videoRef} /> : <p className="empty">Esta pieza aún no tiene archivo.</p>}
             {guion && (
               <div className="field">
                 <span>Guion</span>
@@ -989,6 +945,15 @@ export function ItemModal({
                 {PUBLICATION_LABEL[shown.status]}
                 {shown.error && `: ${shown.error}`}
               </p>
+              {shown.withdrawn && item?.status === 'aprobada' && (
+                <p className="banner warning">
+                  El texto cambió después de aprobarse. No sale en este canal hasta que lo apruebes.
+                  <span className="spacer" />
+                  <button type="button" className="primary" disabled={dirty} onClick={() => run(() => api(`${publicationPath(shown.profile_id, shown.network)}/approve`, 'POST', { expected: shown.copy_version }))}>
+                    Aprobar texto
+                  </button>
+                </p>
+              )}
               <label className="field">
                 <span>Copy</span>
                 <textarea
@@ -1100,52 +1065,13 @@ export function ItemModal({
           {can?.moves.includes('ajustes') && (
             <div className="field">
               <span>Anotaciones para el agente</span>
-              <div className="group annotations">
-                {item?.assets.some(isVideo) && (
-                  <button
-                    type="button"
-                    title="Anotar el instante en que está detenido el video"
-                    onClick={() => {
-                      const at = Math.round((videoRef.current?.currentTime ?? 0) * 10) / 10;
-                      if (!(`@${at}` in fields.notes)) set('notes', { ...fields.notes, [`@${at}`]: '' });
-                    }}
-                  >
-                    Anotar este instante del video
-                  </button>
-                )}
-                {Object.keys(fields.notes).filter((key) => AT.test(key)).sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map((key) => (
-                  <label key={key} className="row">
-                    <span>En {instant(Number(key.slice(1)))}</span>
-                    <textarea
-                      rows={1}
-                      placeholder="Qué cambiar en este momento del video"
-                      value={fields.notes[key]}
-                      onChange={(event) => set('notes', { ...fields.notes, [key]: event.target.value })}
-                    />
-                  </label>
-                ))}
-                {targets.map(([target, label, placeholder]) => (
-                  <label key={target} className="row">
-                    <span>{label}</span>
-                    <textarea
-                      rows={target === 'general' ? 2 : 1}
-                      placeholder={placeholder}
-                      value={fields.notes[String(target)] ?? ''}
-                      onChange={(event) => note(target, event.target.value)}
-                    />
-                    {can.regenerate && (target === 'copy' || typeof target === 'number') && (
-                      <button
-                        type="button"
-                        title={`Regenerar solo ${typeof target === 'number' ? `la lámina ${target}` : 'el copy'}`}
-                        onClick={() => regenerate(target)}
-                      >
-                        <Icon name="refresh" size={12} />
-                        Regenerar
-                      </button>
-                    )}
-                  </label>
-                ))}
-              </div>
+              <Anotaciones
+                notes={fields.notes}
+                targets={targets}
+                onChange={(notes) => set('notes', notes)}
+                video={item?.assets.some(isVideo) ? videoRef : undefined}
+                onRegenerate={can.regenerate ? regenerate : undefined}
+              />
               <small className="muted">
                 El agente cambia solo lo que anotes. La general vale para toda la pieza. Regenerar escribe de nuevo solo esa
                 lámina o el copy, con su anotación si la escribiste.

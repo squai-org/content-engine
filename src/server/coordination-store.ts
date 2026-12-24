@@ -57,13 +57,13 @@ CREATE INDEX IF NOT EXISTS result_queries_conversation ON result_queries (conver
 
 type Row = Record<string, unknown>;
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
-export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs'>;
+export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'>;
 export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
 /** Con qué terminó un encargo: una pieza nueva o una pregunta para la persona. */
 export type Outcome = { question: string } | ({ create: () => Item } & Pick<Assignment, 'note' | 'used'>);
 
 const toAssignment = (row: Row) =>
-  ({ ...row, refs: JSON.parse(String(row.refs)), used: JSON.parse(String(row.used)) }) as unknown as Assignment;
+  ({ ...row, refs: JSON.parse(String(row.refs)), target: row.target ? JSON.parse(String(row.target)) : null, used: JSON.parse(String(row.used)) }) as unknown as Assignment;
 const toProposal = (row: Row) =>
   ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)) }) as unknown as ActionProposal;
 
@@ -96,9 +96,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return transaction(() => {
         const id = randomUUID();
         db.prepare(
-          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, status, job_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
-        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), enqueue().id, now());
+          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, target, status, job_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), input.target && JSON.stringify(input.target), enqueue().id, now());
         return assignments('id = ?', id)[0];
       });
     },

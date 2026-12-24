@@ -85,7 +85,7 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
   await step('marca sin edición', 'la identidad y los templates se abren en solo lectura', async () => {
     await view('Marca').click();
     await shot('marca');
-    await row('Voz y tono').click();
+    await row('Guía de voz y tono').click();
     await consulting.getByText('Solo lectura').waitFor();
     await consulting.getByText('Sin cambios desde que se creó.').or(consulting.getByText('Vigente')).first().waitFor();
     await readOnly();

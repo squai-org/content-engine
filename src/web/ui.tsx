@@ -337,10 +337,10 @@ function cells(line: string): string[] {
 }
 
 export function splitFrontmatter(source: string): { meta: [string, string][]; body: string } {
-  const match = /^---\n([\s\S]*?)\n---\n?/.exec(source);
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n)?/.exec(source);
   if (!match) return { meta: [], body: source };
   const meta = match[1]
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => /^([\w-]+):\s*(.*)$/.exec(line))
     .filter((entry): entry is RegExpExecArray => entry !== null)
     .map((entry) => [entry[1], entry[2]] as [string, string]);

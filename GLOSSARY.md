@@ -32,7 +32,7 @@ En la **composición nativa**, la revisión que hace el mismo productor antes de
 _Avoid_: plan de gráficos, marco, plantilla de video (para esta vía)
 
 **Marca de video**:
-El `DESIGN.md` de cada perfil (`bases/perfiles/<perfil>/DESIGN.md`): un solo documento para el video vertical, con un frontmatter normativo (colores en hex, familias y pesos de fuentes, formas, movimiento, zonas seguras) y prosa sobre la intención, los recursos aprobados y las categorías del registro de HyperFrames que admite. Se edita en Biblioteca → Documentos y aplica a la siguiente producción; los insumos aprobados conservan la versión que leyeron. Lo lee primero la skill genérica `marca-video`, que el manifiesto carga antes de las skills oficiales. Trae las opciones de marca del video: cierre, efectos de sonido y música, con lo que el perfil quiere en cada formato. Está separado del sistema de diseño de las piezas estáticas. Un perfil nuevo nace con uno sin reglas; las actualizaciones 147 y 151 trasladaron al de cada perfil lo que había personalizado en su sistema de video y en el catálogo de opciones.
+El `DESIGN.md` de cada perfil (`bases/perfiles/<perfil>/DESIGN.md`): un solo documento para el video vertical, con un frontmatter normativo (colores en hex, familias y pesos de fuentes, formas, movimiento, zonas seguras) y prosa sobre la intención, los recursos aprobados y las categorías del registro de HyperFrames que admite. Se cambia desde el chat, como el resto de la **marca del perfil**, y aplica a las piezas nuevas; las que ya empezaron conservan la versión que leyeron. Lo lee primero la skill genérica `marca-video`, que el manifiesto carga antes de las skills oficiales. Trae las opciones de marca del video: cierre, efectos de sonido y música, con lo que el perfil quiere en cada formato. Está separado del sistema de diseño de las piezas estáticas. Un perfil nuevo nace con uno sin reglas; las actualizaciones 147 y 151 trasladaron al de cada perfil lo que había personalizado en su sistema de video y en el catálogo de opciones.
 _Avoid_: sistema de video (para lo creativo), guía de estilo, catálogo de skills
 
 **Skill oficial de HyperFrames**:
@@ -100,7 +100,7 @@ _Avoid_: template (en prosa), diseño, tema
 Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa usa los estilos del perfil y contenido de muestra. Guardar escribe una versión del archivo y el historial permite recuperar el contenido anterior. Abrir la plantilla deja intactos el archivo y las piezas ya generadas.
 
 **Marca del perfil**:
-Los estilos compartidos se editan en `tokens.css`. La del video está en la **marca de video** (`DESIGN.md`) y en los recursos del perfil en Biblioteca.
+Los documentos que dicen cómo se ve y cómo habla un perfil: `ficha.md`, `voz-y-tono.md`, `sistema-de-diseno.md`, `tokens.css`, `DESIGN.md` (la **marca de video**), `sistema-de-video.md` y `personajes.md`, más sus logos. Biblioteca → Marca los reúne en dos skills de solo lectura, «Identidad visual» y «Voz y tono», que muestran los valores vigentes sin guardar otra copia. Solo cambia con una propuesta confirmada en el chat y rige para las piezas nuevas: las que ya empezaron conservan la marca con la que empezaron. Una preferencia de la marca admite excepciones; una excepción se queda en su pieza y no cambia la marca.
 
 **Formato sin plantilla**:
 Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
@@ -230,6 +230,14 @@ _Avoid_: nota, comentario, feedback
 **Regeneración**:
 Una ejecución acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual, las láminas se renderizan de nuevo solo si cambió una y el MP4 de un video se conserva. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
+
+**Versión de un texto**:
+El copy y el primer comentario de una pieza en un canal, tal como quedaron en un momento. Se numeran por canal desde 1 y se guardan todas; una sola está en uso. Cada una recuerda de cuál partió, quién la escribió y qué se pidió. Una corrección, otra dirección creativa o lo que escribe la persona sobre un texto del agente o aprobado abre una versión nueva en ese canal y no toca los demás. Volver a una anterior la pone en uso sin borrar las otras. Cambiar un texto aprobado retira la aprobación de ese canal: no sale hasta aprobarlo otra vez y, si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión. Lo que ya se publicó conserva el texto con que salió.
+_Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
+
+**Visor**:
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y aprobar. Mirar no cambia nada. Hoy se abre desde un texto; la pieza completa se sigue editando en su ventana.
+_Avoid_: modal, vista previa
 
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.

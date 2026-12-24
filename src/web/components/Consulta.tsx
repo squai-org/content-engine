@@ -1,5 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
-import { EDITORIAL_LABEL, type EditorialBalance, LIBRARY_SECTIONS, type LibraryEntry, type LibrarySection } from '../../server/domain.ts';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  BRAND_SOURCES,
+  type BrandSkill,
+  type BrandSource,
+  type BrandValues,
+  EDITORIAL_LABEL,
+  type EditorialBalance,
+  LIBRARY_SECTIONS,
+  type LibraryEntry,
+  type LibrarySection,
+} from '../../server/domain.ts';
 import { ACTION_LABEL, api, appBase, type FileVersion, inProfile, STATUS_LABEL, WEEKDAYS } from '../api.ts';
 import { Frame, Icon, Markdown, splitFrontmatter } from '../ui.tsx';
 import { originLabel, when } from '../views/History.tsx';
@@ -92,6 +102,7 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
           owner={owner(current)}
           scope={scope}
           research={entries?.find((entry) => entry.id === 'recursos:bases/research.md')}
+          entries={entries ?? []}
           onOpen={setOpen}
           onAsk={onAsk}
           onBack={() => {
@@ -127,12 +138,14 @@ export function Consulta({ scope, name, view, onView, onAsk }: Props) {
   );
 }
 
-function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
+function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }: {
   entry: LibraryEntry;
   owner: string;
   scope: string;
   /** El research del perfil: las fuentes en las que se apoya la estrategia. */
   research?: LibraryEntry;
+  /** Lo que hay en la Biblioteca: las skills de marca enlazan los documentos que las componen. */
+  entries: LibraryEntry[];
   onOpen: (id: string) => void;
   onAsk: (text: string) => void;
   onBack: () => void;
@@ -166,6 +179,8 @@ function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
         <audio controls src={open.url} aria-label={entry.title} />
       ) : open.type === 'text' ? (
         <p className="sq-consulta-hoja cuerpo">{open.text}</p>
+      ) : open.type === 'brand' ? (
+        profile && <Marca skill={open.skill} profile={profile} owner={owner} entries={entries} onOpen={onOpen} onAsk={onAsk} />
       ) : (
         <dl className="sq-consulta-hoja cuerpo">
           <dt>Cuándo</dt>
@@ -193,7 +208,123 @@ function Ficha({ entry, owner, scope, research, onOpen, onAsk, onBack }: {
   );
 }
 
-/** Un documento del workspace: la versión vigente y, si se pide, cualquiera de las anteriores. */
+/** Las partes de cada skill de marca que se leen de un documento, como las nombra la persona. */
+const BRAND_PARTS: Record<BrandSkill, [title: string, source: BrandSource][]> = {
+  'voz-y-tono': [['Voz y tono', 'voz-y-tono.md'], ['Identidad', 'ficha.md']],
+  'identidad-visual': [['Composición', 'sistema-de-diseno.md'], ['Composición y movimiento en video', 'DESIGN.md']],
+};
+const USE_LABEL = { imagen: 'Imágenes', video: 'Video' } as const;
+
+/** Una skill de marca: los valores vigentes, leídos de los documentos que usan los agentes, y esos documentos. */
+function Marca({ skill, profile, owner, entries, onOpen, onAsk }: {
+  skill: BrandSkill;
+  profile: string;
+  owner: string;
+  entries: LibraryEntry[];
+  onOpen: (id: string) => void;
+  onAsk: (text: string) => void;
+}) {
+  const [values, setValues] = useState<BrandValues | null>(null);
+  const [error, setError] = useState('');
+  const visual = skill === 'identidad-visual';
+  useEffect(() => {
+    if (visual) api<BrandValues>(`/profiles/${profile}/brand`).then(setValues, (failure: Error) => setError(failure.message));
+  }, [visual, profile]);
+  const sources = entries.filter(({ open }) => open?.type === 'file' && open.name in BRAND_SOURCES && BRAND_SOURCES[open.name as BrandSource].skill === skill);
+  const has = (source: BrandSource) => sources.some(({ open }) => open?.type === 'file' && open.name === source);
+  const subject = visual ? 'la identidad visual' : 'la voz y el tono';
+
+  return (
+    <>
+      {error && <p className="sq-consulta-error" role="alert">{error}</p>}
+      {visual && !values && !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>}
+      {values && (
+        <>
+          <Parte title="Logo" empty={!values.logos.length}>
+            <ul className="sq-consulta-valores">
+              {values.logos.map(({ name, url }) => (
+                <li key={url}>
+                  <img className="sq-consulta-logo" src={`${appBase}api${url}`} alt="" />
+                  <span className="cuerpo">{name}</span>
+                </li>
+              ))}
+            </ul>
+          </Parte>
+          <Parte title="Paleta" empty={!values.colors.length}>
+            <ul className="sq-consulta-valores">
+              {values.colors.map(({ name, value, use }) => (
+                <li key={`${use}:${name}`}>
+                  <span className="sq-consulta-color" style={{ background: value }} />
+                  <span className="sq-consulta-texto">
+                    <span className="cuerpo">{name}</span>
+                    <span className="sq-consulta-nota nota">{value} · {USE_LABEL[use]}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Parte>
+          <Parte title="Tipografía" empty={!values.fonts.length}>
+            <ul className="sq-consulta-valores">
+              {values.fonts.map(({ value, use }) => (
+                <li key={`${use}:${value}`}>
+                  <span className="sq-consulta-texto">
+                    <span className="cuerpo">{value}</span>
+                    <span className="sq-consulta-nota nota">{USE_LABEL[use]}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Parte>
+        </>
+      )}
+      {BRAND_PARTS[skill].map(([title, source]) => (
+        <Parte key={source} title={title} empty={!has(source)}>
+          <Contenido name={source} profile={profile} />
+        </Parte>
+      ))}
+      {sources.length > 0 && (
+        <section className="sq-consulta-fuentes">
+          <h3 className="etiqueta">Documentos e historial</h3>
+          <div className="sq-consulta-filtros">
+            {sources.map(({ id, title }) => (
+              <button key={id} type="button" className="sq-consulta-boton" onClick={() => onOpen(id)}>{title}</button>
+            ))}
+          </div>
+        </section>
+      )}
+      <Boton onClick={() => onAsk(`Quiero cambiar ${subject} de ${owner}: `)}>Pedir un cambio en el chat</Boton>
+    </>
+  );
+}
+
+function Parte({ title, empty, children }: { title: string; empty: boolean; children: ReactNode }) {
+  return (
+    <section className="sq-consulta-historial" aria-label={title}>
+      <h3 className="etiqueta">{title}</h3>
+      {empty ? <p className="sq-consulta-nota cuerpo">Sin definir. Pídelo en el chat.</p> : children}
+    </section>
+  );
+}
+
+/** Lo que dice ahora un documento de la marca. */
+function Contenido({ name, profile }: { name: BrandSource; profile: string }) {
+  const [content, setContent] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<{ content: string }>(inProfile(`/files/${BRAND_SOURCES[name].kind}/${name}`, profile)).then(
+      (file) => setContent(file.content),
+      (failure: Error) => setError(failure.message),
+    );
+  }, [name, profile]);
+  if (error) return <p className="sq-consulta-error" role="alert">{error}</p>;
+  if (content === null) return <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>;
+  return (
+    <div className="sq-consulta-hoja markdown">
+      <Markdown source={splitFrontmatter(content).body} />
+    </div>
+  );
+}
+
 /** Lo que la migración de la configuración anterior dejó sin resolver: no rige hasta que la persona lo decide en el chat. */
 function PorConfirmar({ profile, owner, onAsk }: { profile: string; owner: string; onAsk: (text: string) => void }) {
   const [balance, setBalance] = useState<EditorialBalance | null>(null);
@@ -222,6 +353,7 @@ function PorConfirmar({ profile, owner, onAsk }: { profile: string; owner: strin
   );
 }
 
+/** Un documento del workspace: la versión vigente y, si se pide, cualquiera de las anteriores. */
 function Documento({ kind, name, profile, about }: { kind: string; name: string; profile?: string; about: string }) {
   const [current, setCurrent] = useState<string | null>(null);
   const [versions, setVersions] = useState<FileVersion[]>([]);
@@ -253,6 +385,8 @@ function Documento({ kind, name, profile, about }: { kind: string; name: string;
         <p className="sq-consulta-hoja cuerpo">{about}</p>
       ) : content === null ? (
         !error && <p className="sq-consulta-nota cuerpo" role="status">Cargando…</p>
+      ) : name.endsWith('.css') ? (
+        <pre className="sq-consulta-hoja">{content}</pre>
       ) : (
         <div className="sq-consulta-hoja markdown">
           <Markdown source={splitFrontmatter(content).body} />

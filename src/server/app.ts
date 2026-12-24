@@ -17,6 +17,7 @@ import {
   type Propuesta,
   PROPUESTA_LABEL,
   diffLines,
+  channelId,
   InputError,
   inTaxonomy,
   formatsFor,
@@ -42,6 +43,8 @@ import {
   type Publication,
   SQUAI,
   weekStart,
+  BRAND_IN_CHAT,
+  isBrandFile,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -55,6 +58,7 @@ import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
+import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerUploads } from './routes/uploads.ts';
@@ -459,6 +463,7 @@ export function createApp(ctx: Context): Hono {
       ...lifecycle.view(ctx, item),
       taxonomy: workspace.taxonomy(existing(item.profile_id)),
       publications: store.listPublications(item.id),
+      copy_versions: store.copies.ofItem(item.id),
       channels: lifecycle.channelOptions(ctx, item),
     };
   }
@@ -530,6 +535,13 @@ export function createApp(ctx: Context): Hono {
       const current = store.getItem(item.id)?.scheduled_at;
       if (current !== body.expected_scheduled_at && current !== patch.scheduled_at) {
         return c.json({ error: 'La fecha cambió mientras la movías. Revisa la actual y confirma otra vez.' }, 409);
+      }
+    }
+    // Aprobar desde el visor dice qué versión del texto se veía en uso en cada canal: no se aprueba un texto que no se leyó.
+    if ('expected_copies' in body) {
+      const seen = (body.expected_copies ?? {}) as Record<string, unknown>;
+      if (store.listPublications(item.id).some((entry) => (seen[channelId(entry)] ?? null) !== entry.copy_version)) {
+        return c.json({ error: lifecycle.COPY_CHANGED }, 409);
       }
     }
     if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
@@ -629,6 +641,7 @@ export function createApp(ctx: Context): Hono {
   registerAttachments(app, ctx);
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
+  registerCopies(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
 
@@ -680,14 +693,15 @@ export function createApp(ctx: Context): Hono {
   });
 
   /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */
-  const writable = (kind: Kind) => {
+  const writable = (kind: Kind, name: string) => {
     if (kind === 'informes') throw new InputError('Los informes son de solo lectura.');
+    if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
   };
 
   app.put('/api/files/:kind/:name', async (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     const body = (await c.req.json()) as { content?: string };
     scope.files.write(scope.kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
@@ -719,7 +733,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     return scope.files.restore(scope.kind, c.req.param('name'), Number(c.req.param('id')))
       ? c.json({ ok: true })
       : c.json({ error: 'No existe esa versión.' }, 404);
@@ -728,7 +742,7 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/files/:kind/:name', (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
     if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');

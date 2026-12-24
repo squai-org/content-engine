@@ -79,7 +79,7 @@ test('la migración lleva el sistema de video de cada perfil a su DESIGN.md, con
   const ana = await createProfile('Ana');
   const video = `/api/files/bases/sistema-de-video.md?profile=${ana}`;
   const custom = `${(await call(video)).data.content as string}\n## Nota de Ana\n\nEl logo de Ana siempre abajo a la izquierda.\n`;
-  assert.equal((await call(video, 'PUT', { content: custom })).status, 200);
+  ctx.workspace.profile(ana).write('bases', 'sistema-de-video.md', custom, 'archivos');
   const staticDesign = (await call('/api/files/bases/sistema-de-diseno.md?profile=squai')).data.content;
   const manifest = () => readFileSync(join(ctx.workspace.root, 'contexto', 'manifiesto.md'), 'utf8');
   applyWorkspaceUpdates(ctx, updates(144, 145, 146));
@@ -127,7 +127,7 @@ test('un perfil nuevo nace con un DESIGN.md genérico, sin reglas de Squai', asy
   assert.doesNotMatch(text, /#8A8EF9|#44D4C8|Familjen|Open Peeps|Squai/i);
 });
 
-test('editar DESIGN.md desde Biblioteca cambia el contexto de la pieza nueva, no el de la ya aprobada ni el de otro perfil', async () => {
+test('cambiar DESIGN.md cambia el contexto de la pieza nueva, no el de la ya aprobada ni el de otro perfil', async () => {
   const { ctx, call, productor } = await brandSetup();
   applyWorkspaceUpdates(ctx, updates(144, 147));
   const create = async (profile = 'squai') => {
@@ -142,10 +142,10 @@ test('editar DESIGN.md desde Biblioteca cambia el contexto de la pieza nueva, no
 
   const approved = await create();
   lifecycle.approve(ctx, approved.id);
-  // La persona edita la marca después de aprobar y antes de que se produzca.
+  // La marca cambia después de aprobar y antes de que se produzca.
   const path = '/api/files/bases/DESIGN.md?profile=squai';
   const before = (await call(path)).data.content as string;
-  assert.equal((await call(path, 'PUT', { content: `${before}\n## Ajuste nuevo\n\nTítulos siempre en mayúsculas.\n` })).status, 200);
+  ctx.workspace.profile('squai').write('bases', 'DESIGN.md', `${before}\n## Ajuste nuevo\n\nTítulos siempre en mayúsculas.\n`, 'marca');
   await ctx.queue.work();
   assert.equal((ctx.store.getItem(approved.id) as Item).status, 'revision');
   assert.equal(productor.length, 1);

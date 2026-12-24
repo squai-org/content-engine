@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
 import { api, FORMAT_LABEL, inProfile, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
@@ -196,6 +197,7 @@ export function Templates({ profile, profilePicker, services }: Props) {
   }
 
   const showCode = mode === 'codigo' || !isHtml;
+  const brand = isBrandFile('templates', files.current);
 
   return (
     <section className="view">
@@ -231,19 +233,26 @@ export function Templates({ profile, profilePicker, services }: Props) {
           <Icon name="clock" size={14} />
           Historial
         </button>
-        <button type="button" className="destructive" onClick={files.remove}>
-          <Icon name="trash" size={14} />
-          Eliminar
-        </button>
-        <button type="button" className="primary" disabled={!files.dirty} onClick={files.save}>
-          Guardar
-        </button>
+        {brand ? (
+          <span className="muted">{BRAND_IN_CHAT}</span>
+        ) : (
+          <>
+            <button type="button" className="destructive" onClick={files.remove}>
+              <Icon name="trash" size={14} />
+              Eliminar
+            </button>
+            <button type="button" className="primary" disabled={!files.dirty} onClick={files.save}>
+              Guardar
+            </button>
+          </>
+        )}
       </header>
       <div className={`template-work${showCode && isHtml ? ' with-code' : ''}`}>
         {showCode && (
           <textarea
             className="editor"
             spellCheck={false}
+            readOnly={brand}
             value={files.content}
             onChange={(event) => files.setContent(event.target.value)}
             onKeyDown={(event) => {

@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { api, type ConversationView } from '../api.ts';
+import { useEffect, useRef, useState } from 'react';
+import { api, type ConversationView, type CopyRef } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { Icono } from '../components/Icono.tsx';
-import { working } from '../components/Tarjetas.tsx';
+import { useNarrow } from '../components/PanelLateral.tsx';
+import { type OpenPiece, working } from '../components/Tarjetas.tsx';
+import { Visor } from '../components/Visor.tsx';
 import { useDraft } from '../drafts.ts';
 
 const POLL_MS = 1000;
@@ -47,6 +49,10 @@ type Props = {
   thread?: string;
   /** El mensaje que se busca en el hilo. */
   message?: number;
+  /** La pieza abierta al lado. */
+  piece?: string;
+  onPiece: (item: string) => void;
+  onClosePiece: () => void;
   onThread: (id: string) => void;
   onNew: () => void;
   /** A dónde lleva la flecha, y su nombre. */
@@ -56,11 +62,35 @@ type Props = {
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, thread: id, message: target, onThread, onNew, back, onBack, onOpen }: Props) {
+export function Chat({ profile, thread: id, message: target, piece, onPiece, onClosePiece, onThread, onNew, back, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path);
   const draft = useDraft(profile, id);
   const last = thread?.messages.at(-1);
+  const narrow = useNarrow();
+  const [copy, setCopy] = useState<CopyRef | null>(null);
+  /** Pide el foco para la caja; si el visor tapa el chat, espera a que se cierre. */
+  const [focus, setFocus] = useState(0);
+  const asked = useRef(false);
+  useEffect(() => {
+    if (piece || !asked.current) return;
+    asked.current = false;
+    setFocus((value) => value + 1);
+  }, [piece]);
+
+  // Un texto se revisa junto al chat. Lo demás todavía se abre en su ventana.
+  const open: OpenPiece = (item, version) => {
+    if (!version) return onOpen(item);
+    setCopy(version);
+    onPiece(item);
+  };
+
+  function ask(item: string, title: string, version: CopyRef) {
+    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, copy: version }] }));
+    if (!narrow) return setFocus((value) => value + 1);
+    asked.current = true;
+    onClosePiece();
+  }
 
   async function act(action: 'retry' | 'stop', message: number) {
     try {
@@ -71,6 +101,7 @@ export function Chat({ profile, thread: id, message: target, onThread, onNew, ba
   }
 
   return (
+    <>
     <ChatSurface
       follow={last ? `${last.id}-${last.status}` : ''}
       target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
@@ -93,6 +124,7 @@ export function Chat({ profile, thread: id, message: target, onThread, onNew, ba
             profile={profile}
             thread={id}
             draft={draft}
+            focus={focus}
             onStop={waiting && last ? () => act('stop', last.id) : undefined}
             onSent={(sent) => (id ? setThread(sent) : onThread(sent.id))}
           />
@@ -104,7 +136,7 @@ export function Chat({ profile, thread: id, message: target, onThread, onNew, ba
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} onOpen={onOpen} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
         <p className="sq-chat-espera cuerpo" role="status">
           Cargando la conversación…
@@ -117,5 +149,22 @@ export function Chat({ profile, thread: id, message: target, onThread, onNew, ba
         </div>
       )}
     </ChatSurface>
+    {piece && (
+      <Visor
+        key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}`}
+        item={piece}
+        profile={profile}
+        target={copy}
+        pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
+        onClose={onClosePiece}
+        onAsk={(title, version) => ask(piece, title, version)}
+        onOpen={() => {
+          // En pantallas pequeñas el visor taparía la pieza.
+          if (narrow) onClosePiece();
+          onOpen(piece);
+        }}
+      />
+    )}
+    </>
   );
 }

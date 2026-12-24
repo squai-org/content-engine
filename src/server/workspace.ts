@@ -11,6 +11,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
+import { LINKEDIN_SKILL, linkedinSkillPath } from './workspace-updates/218-texto-de-linkedin.ts';
 
 /** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
@@ -337,7 +338,7 @@ function writeVersioned(
     const changed = content === null || !previous.equals(Buffer.from(content));
     const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
     if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
-    manual = changed && (!!outside || last?.origin === 'archivos' || (last?.origin === 'restauracion' && !last.update));
+    manual = changed && (!!outside || last?.origin === 'archivos' || last?.origin === 'marca' || (last?.origin === 'restauracion' && !last.update));
   }
   if (content === null) {
     if (origin === 'actualizacion' && !existsSync(target)) return false;
@@ -567,7 +568,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       if (official(kind, name)) throw new InputError('Las skills oficiales de HyperFrames son de solo lectura: se actualizan con el workspace.', 403);
     }
 
-    function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+    /** Lanza `InputError` si ese contenido no se puede guardar en el archivo. */
+    function check(kind: Kind, name: string, content: string): void {
       editable(kind, name);
       if (kind === 'agents') {
         const { problems } = agentSettings(content);
@@ -582,6 +584,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const problems = brandDrawingProblems(content);
         if (problems.length) throw new InputError(problems.join(' '));
       }
+    }
+
+    function write(kind: Kind, name: string, content: string, origin: VersionOrigin): void {
+      check(kind, name, content);
       writeVersioned(root, fileFor(kind, name), content, origin, versioning);
     }
 
@@ -625,6 +631,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       profileSkill,
       list,
       read,
+      check,
       write,
       official,
 
@@ -683,6 +690,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const hash = insumos.files[`${kind}/${name}`];
         return hash ? (blob(hash)?.toString('utf8') ?? null) : null;
       },
+      check: frozen,
       write: frozen,
       versions: () => [],
       version: () => null,
@@ -715,7 +723,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         writeVersioned(root, `${dir}${file.slice(from.length)}`, content, 'copia', versioning, { profile: copyFrom, ...(version && { version }) });
       }
     }
-    for (const [file, content] of Object.entries(profileFiles(id))) {
+    const files = { ...profileFiles(id), ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: LINKEDIN_SKILL }) };
+    for (const [file, content] of Object.entries(files)) {
       if (!existsSync(join(root, file))) writeVersioned(root, file, content, 'inicial', versioning);
     }
   }

@@ -7,9 +7,11 @@ import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
 import { consultResults } from './coordinator-results.ts';
-import { type Assignment, InputError, type Message, PROFILE_TYPES } from './domain.ts';
+import { type Assignment, BRAND_FIELDS, BRAND_SOURCES, InputError, type Message, PROFILE_TYPES } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
+import { copyToCorrect } from './lifecycle.ts';
 import { propose } from './proposals.ts';
+import { channelOfPiece } from './texts.ts';
 
 /** Cuántos encargos puede abrir un solo mensaje. */
 const MAX_ASSIGNMENTS = 5;
@@ -40,6 +42,29 @@ function once(turn: Turn, kind: string, brief: unknown): Assignment | null {
 
 const string = { type: 'string' };
 
+function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
+  const { id, status, summary } = propose(turn.run.ctx, originOf(turn), kind, args);
+  return { propuesta: id, estado: status, titulo: summary.title };
+}
+
+/** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
+function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, target?: Assignment['target']) {
+  const { ctx } = turn.run;
+  const before = once(turn, kind, brief);
+  if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
+  if (ctx.store.coordination.assignments(turn.message.conversation_id).filter(({ message_id }) => message_id === turn.message.id).length >= MAX_ASSIGNMENTS) {
+    throw new InputError(`Un mensaje admite hasta ${MAX_ASSIGNMENTS} encargos.`);
+  }
+  // Las piezas que citó la persona van siempre: son su versión de trabajo.
+  const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
+  const refs = [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
+  const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
+  return { encargo: id, estado: status };
+}
+
+const REFERENCES = { type: 'array', items: string, description: 'Los id de `buscar` que la persona señaló o que hacen falta. Vacío si no hay.' };
+const CHANNEL = { ...string, description: 'El canal, como `perfil/red`. Vacío si la pieza sale en uno solo.' };
+
 export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'encargar_idea',
@@ -49,23 +74,54 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         encargo: { ...string, description: 'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. El planner no ve la conversación.' },
-        referencias: { type: 'array', items: string, description: 'Los id de `buscar` que la persona señaló o que hacen falta. Vacío si no hay.' },
+        referencias: REFERENCES,
       },
       required: ['encargo', 'referencias'],
       additionalProperties: false,
     },
-    run(turn, { encargo, referencias }) {
+    run: (turn, { encargo, referencias }) => delegate(turn, 'idea', encargo, referencias),
+  },
+  {
+    name: 'encargar_texto',
+    description:
+      'Encarga una pieza de texto nueva para el LinkedIn de este perfil. Queda por revisar y aparece sola en el hilo cuando termine: no la esperes ni la inventes. No sirve para cambiar una que ya existe.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        encargo: { ...string, description: 'Qué quiere la persona, con sus condiciones y lo ya decidido en el hilo. Quien escribe no ve la conversación.' },
+        referencias: REFERENCES,
+      },
+      required: ['encargo', 'referencias'],
+      additionalProperties: false,
+    },
+    run: (turn, { encargo, referencias }) => delegate(turn, 'texto', encargo, referencias),
+  },
+  {
+    name: 'corregir_texto',
+    description:
+      'Encarga otra versión del texto de una pieza en un solo canal, a partir de una versión guardada. Las demás versiones y los demás canales quedan igual. Sirve para un cambio puntual y para probar otra dirección.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        canal: CHANNEL,
+        version: { type: 'integer', description: 'De qué versión parte; 0 si es la que está en uso.' },
+        pedido: { ...string, description: 'Qué se cambia y qué se conserva, con las palabras de la persona.' },
+      },
+      required: ['pieza', 'canal', 'version', 'pedido'],
+      additionalProperties: false,
+    },
+    run(turn, { pieza, canal, version, pedido }) {
       const { ctx } = turn.run;
-      const before = once(turn, 'idea', encargo);
-      if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
-      if (ctx.store.coordination.assignments(turn.message.conversation_id).filter(({ message_id }) => message_id === turn.message.id).length >= MAX_ASSIGNMENTS) {
-        throw new InputError(`Un mensaje admite hasta ${MAX_ASSIGNMENTS} encargos.`);
-      }
-      // Las piezas que citó la persona van siempre: son su versión de trabajo.
-      const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
-      const refs = [...new Set([...cited, ...(Array.isArray(referencias) ? referencias : [])])];
-      const { id, status } = assign(ctx, originOf(turn), 'idea', { brief: encargo, refs });
-      return { encargo: id, estado: status };
+      const id = String(pieza);
+      if (ctx.store.getItem(id)?.profile_id !== turn.profile) throw new InputError('No existe esa pieza en este perfil.', 404);
+      // Si la persona citó una versión de esta pieza, se corrige esa y no otra.
+      const cited = turn.message.refs.filter((ref) => ref.id === id).flatMap(({ copy }) => copy ?? []);
+      const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
+      const { publication, base } = copyToCorrect(ctx, id, from.profile_id, from.network, from.number);
+      return delegate(turn, 'correccion', pedido, [], {
+        item_id: id, profile_id: from.profile_id, network: from.network, number: base.number, working: publication.copy_version,
+      });
     },
   },
   {
@@ -114,8 +170,69 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
-      const { id, status, summary } = propose(turn.run.ctx, originOf(turn), 'producir', args);
-      return { propuesta: id, estado: status, titulo: summary.title };
+      return proposed(turn, 'producir', args);
+    },
+  },
+  {
+    name: 'proponer_ajuste',
+    description: 'Prepara un cambio solo para una pieza y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`.' },
+      },
+      required: ['pieza', 'indicacion'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'ajustar', args);
+    },
+  },
+  {
+    name: 'proponer_marca',
+    description:
+      'Prepara un cambio permanente en la marca de este perfil y se lo muestra a la persona para que lo confirme. No lo aplica. Abre antes cada documento que cambies: `anterior` debe ser su texto exacto.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        campo: { ...string, enum: Object.keys(BRAND_FIELDS), description: 'Qué parte de la marca cambia.' },
+        alcance: { ...string, description: 'A qué piezas aplica, en pocas palabras: «todas las piezas», «videos educativos».' },
+        conflicto: { ...string, description: 'Qué instrucción vigente contradice el cambio y cómo queda resuelto; vacío si no contradice ninguna.' },
+        cambios: {
+          type: 'array',
+          description: 'Solo los fragmentos que cambian, en un mismo pedido.',
+          items: {
+            type: 'object',
+            properties: {
+              fuente: { ...string, enum: Object.keys(BRAND_SOURCES), description: 'El documento donde vive esa instrucción.' },
+              anterior: { ...string, description: 'El fragmento exacto que se reemplaza; vacío para añadir.' },
+              seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
+              instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
+            },
+            required: ['fuente', 'anterior', 'seccion', 'instruccion'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['campo', 'alcance', 'conflicto', 'cambios'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'marca', args);
+    },
+  },
+  {
+    name: 'proponer_logo',
+    description: 'Prepara el cambio del logo del perfil con una imagen adjunta en este chat, para que la persona lo confirme.',
+    inputSchema: {
+      type: 'object',
+      properties: { adjunto: { ...string, description: 'El id del adjunto.' } },
+      required: ['adjunto'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'logo', args);
     },
   },
   {
@@ -131,8 +248,24 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
-      const { id, status, summary } = propose(turn.run.ctx, originOf(turn), 'crear_perfil', args);
-      return { propuesta: id, estado: status, titulo: summary.title };
+      return proposed(turn, 'crear_perfil', args);
+    },
+  },
+  {
+    name: 'proponer_version',
+    description: 'Prepara volver a una versión guardada del texto de un canal y se la muestra a la persona para que la confirme. No la cambia.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        canal: CHANNEL,
+        version: { type: 'integer', description: 'La versión; 0 para la anterior: aquella de la que partió la que está en uso.' },
+      },
+      required: ['pieza', 'canal', 'version'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'recuperar-texto', args);
     },
   },
 ];
