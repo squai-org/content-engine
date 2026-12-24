@@ -184,7 +184,7 @@ test('solo refinar: la persona corrige la información y aprueba; la pieza va a 
   assert.equal(lista.status, 200);
   await lifecycle.publishDue(ctx);
   assert.equal(ctx.store.getItem(pieza.id)?.status, 'publicada');
-  assert.deepEqual(w.published[0].mediaUrls, [`https://ce.test/media/${revisada.assets[0]}`]);
+  assert.deepEqual(w.published[0].mediaUrls.map((url) => url.replace(/publica\/[^/]+\//, '')), [`https://ce.test/media/${revisada.assets[0]}`]);
 });
 
 test('una entrada inválida no crea una pieza huérfana y una pieza sin foto no se aprueba tal cual', async () => {

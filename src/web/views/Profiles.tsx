@@ -6,7 +6,7 @@ import { History } from './History.tsx';
 import { Learnings } from './Learnings.tsx';
 import { ProfileTaxonomy } from './ProfileTaxonomy.tsx';
 import { Templates } from './Templates.tsx';
-import { Resources } from './Resources.tsx';
+import { Recursos } from '../components/Recursos.tsx';
 
 type Props = {
   /** El perfil abierto; sin él se ven las tarjetas. */
@@ -260,7 +260,7 @@ export function Profiles({ open, onOpen, taxonomy, timezone, onOpenItem, onTaxon
             }}
           />
         )}
-        {tab === 'recursos' && <Resources key={current.id} path={`/profiles/${current.id}/resources`} owner={current.name} />}
+        {tab === 'recursos' && <Recursos key={current.id} path={`/profiles/${current.id}/resources`} owner={current.name} />}
         {tab === 'templates' && (
           <Templates
             key={current.id}

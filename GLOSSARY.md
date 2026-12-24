@@ -131,7 +131,10 @@ El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recu
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
-Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
+Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca. Un recurso retirado se puede recuperar, y restaurar una versión anterior crea otra nueva. El logo de un perfil se cambia en el chat.
+
+**Descripción de un recurso**:
+Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no diga nada. La aporta la persona, si quiere, o la deduce el agente `bibliotecario` al leer el archivo; siempre se distingue cuál es cuál. Es de esa versión: sustituir el recurso pide otra. Si no se pudo leer, el archivo se conserva y se dice qué falló.
 
 **Paquete de recursos**:
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
