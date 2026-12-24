@@ -120,6 +120,13 @@ test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a
     await panel.getByText('Por aprobar', { exact: true }).isVisible(),
   ]);
 
+  await panel.getByRole('button', { name: 'Aprobar pieza' }).click();
+  await step('se aprueba otra vez desde el visor, y el foco sigue en él', ['aprobada', false, true], async () => [
+    ctx.store.getItem(id)!.status,
+    ctx.store.listPublications(id)[0].withdrawn,
+    await panel.evaluate((node) => node.contains(document.activeElement)),
+  ]);
+
   // Un fallo se dice y no se pierde lo que se miraba.
   await page.route('**/restore', (route) => route.fulfill({ status: 409, json: { error: 'El texto cambió mientras lo mirabas.' } }));
   await choose('Versión', /^Versión 1/);

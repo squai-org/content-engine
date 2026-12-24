@@ -231,6 +231,14 @@ _Avoid_: nota, comentario, feedback
 Una ejecución acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual, las láminas se renderizan de nuevo solo si cambió una y el MP4 de un video se conserva. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
+**Versión de un texto**:
+El copy y el primer comentario de una pieza en un canal, tal como quedaron en un momento. Se numeran por canal desde 1 y se guardan todas; una sola está en uso. Cada una recuerda de cuál partió, quién la escribió y qué se pidió. Una corrección, otra dirección creativa o lo que escribe la persona sobre un texto del agente o aprobado abre una versión nueva en ese canal y no toca los demás. Volver a una anterior la pone en uso sin borrar las otras. Cambiar un texto aprobado retira la aprobación de ese canal: no sale hasta aprobarlo otra vez y, si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión. Lo que ya se publicó conserva el texto con que salió.
+_Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
+
+**Visor**:
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y aprobar. Mirar no cambia nada. Hoy se abre desde un texto; la pieza completa se sigue editando en su ventana.
+_Avoid_: modal, vista previa
+
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 

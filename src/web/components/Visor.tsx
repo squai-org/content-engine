@@ -98,10 +98,12 @@ export function Visor({ item: id, profile, target, pulse, onClose, onAsk, onOpen
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   const inUse = shown?.number === publication.copy_version;
   const sent = publication.status === 'publicada' || publication.status === 'publicando';
-  const approvable = inUse && !sent && !publication.withdrawn && item.allowed.moves.includes('aprobada');
+  const approvable = inUse && !sent && item.status !== 'aprobada' && item.allowed.moves.includes('aprobada');
   const [state, tone] = stateOf(item, publication);
 
   async function act(run: () => Promise<unknown>) {
+    // El botón se desactiva o desaparece: el foco se queda en el panel, para seguir con el teclado.
+    document.activeElement?.closest('dialog')?.focus({ preventScroll: true });
     setBusy(true);
     setProblem('');
     try {
