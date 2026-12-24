@@ -3,6 +3,7 @@ import { api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
 import { Markdown } from '../ui.tsx';
 import { Boton } from './Boton.tsx';
+import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
 import './Chat.css';
 
@@ -105,7 +106,8 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
   const live = useRef(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const ready = draft.text.trim() !== '' && !sending && !onStop;
+  const [dictating, setDictating] = useState(false);
+  const ready = draft.text.trim() !== '' && !sending && !dictating && !onStop;
 
   useEffect(() => {
     live.current = true;
@@ -189,6 +191,14 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
         onKeyDown={onKeyDown}
       />
       <div className="sq-chat-acciones">
+        <Dictado
+          disabled={sending}
+          onBusy={setDictating}
+          onText={(text) => {
+            change({ text: [draft.text.trimEnd(), text].filter(Boolean).join(' ').slice(0, 8000) });
+            area.current?.focus();
+          }}
+        />
         {onStop ? (
           <button type="button" className="sq-chat-enviar sq-chat-detener" aria-label="Detener" onClick={onStop}>
             <Icono name="detener" />
