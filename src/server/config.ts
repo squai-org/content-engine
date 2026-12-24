@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import type { VideoLimits } from '../shared/video-upload.ts';
 
 export type Config = {
   port: number;
@@ -9,6 +10,7 @@ export type Config = {
   sessionSecret: string;
   timezone: string;
   dataDir: string;
+  videoUpload: VideoLimits;
   webDir: string;
   claudeBin: string;
   /** Tope de gasto en dólares de cada llamada a Claude Code; al superarlo la ejecución falla. */
@@ -64,6 +66,12 @@ export function agentMaxBudgetUsd(env: NodeJS.ProcessEnv): number {
 /** Cuántas versiones de cada archivo del workspace se conservan si no se configura VERSIONES_POR_ARCHIVO. */
 export const DEFAULT_VERSIONS_KEPT = 20;
 
+function uploadLimit(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+  const value = Number(env[key] || fallback);
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error(`${key} debe ser un entero de bytes mayor que 0.`);
+  return value;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? 8787);
   const adminPassword = env.ADMIN_PASSWORD ?? '';
@@ -94,6 +102,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionSecret,
     timezone,
     dataDir: resolve(env.DATA_DIR ?? 'data'),
+    videoUpload: {
+      requestBytes: Math.min(
+        uploadLimit(env, 'CLOUDFLARE_UPLOAD_MAX_BYTES', 95 * 1024 * 1024),
+        uploadLimit(env, 'SERVER_UPLOAD_MAX_BYTES', 16 * 1024 * 1024),
+      ),
+      videoBytes: uploadLimit(env, 'VIDEO_UPLOAD_MAX_BYTES', 500 * 1024 * 1024),
+    },
     webDir: resolve('dist/web'),
     claudeBin: env.CLAUDE_BIN ?? 'claude',
     agentMaxBudgetUsd: agentMaxBudgetUsd(env),

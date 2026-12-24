@@ -71,6 +71,23 @@ const extensionOf = ({ name }: Pick<Attachment, 'name'>) => extname(name).toLowe
 const fileOf = (attachment: Pick<Attachment, 'id' | 'name'>) => `${attachment.id}${extensionOf(attachment)}`;
 const typeOf = (attachment: Attachment) => (attachment.kind === 'archivo' ? TYPES[extensionOf(attachment)] : undefined);
 
+export function videoName(rawName: string): string {
+  const name = cleanName(rawName);
+  if (!TYPES[extensionOf({ name })]?.mime.startsWith('video/')) throw new InputError('Formato no admitido. Usa mp4, m4v, mov o webm.');
+  return name;
+}
+
+export function checkVideo(name: string, head: Buffer): void {
+  const extension = extensionOf({ name });
+  if (!TYPES[extension].matches(head)) throw new InputError(`El contenido no es un archivo ${extension}.`);
+}
+
+function cleanName(rawName: string): string {
+  const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
+  if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
+  return name;
+}
+
 const usesOf = (attachment: Attachment): AttachmentUse[] =>
   ATTACHMENT_USES.filter((use) => use !== 'publicar' || attachment.kind === 'enlace' || typeOf(attachment)?.publishable);
 
@@ -138,14 +155,14 @@ async function store(ctx: Context, profile: string, id: string, rawName: string,
   };
   const saved = known();
   if (saved) return saved;
-  const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
-  if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
+  const name = cleanName(rawName);
   const extension = extname(name).toLowerCase();
   const type = Object.hasOwn(TYPES, extension) ? TYPES[extension] : undefined;
   if (!type) throw new InputError(`Formato no admitido. Usa ${Object.keys(TYPES).map((each) => each.slice(1)).join(', ')}.`);
   const folder = folderOf(ctx, profile);
   mkdirSync(folder, { recursive: true });
-  const incoming = await receive(join(folder, id), body, type.max, `El archivo pesa más de ${type.max / MB} MB.`, (head) => {
+  const max = type.mime.startsWith('video/') ? Math.min(type.max, ctx.config.videoUpload.videoBytes, ctx.config.videoUpload.requestBytes) : type.max;
+  const incoming = await receive(join(folder, id), body, max, `El archivo pesa más de ${max / MB} MB.`, (head) => {
     if (!head.length) throw new InputError('El archivo está vacío.');
     if (!type.matches(head)) throw new InputError(`El contenido no es un archivo ${extension}.`);
   });
@@ -154,13 +171,32 @@ async function store(ctx: Context, profile: string, id: string, rawName: string,
     // Dos subidas del mismo id pudieron correr a la vez: gana la primera que llega aquí.
     const other = known();
     if (other) return other;
-    const attachment: Attachment = { id, profile_id: profile, message_id: null, kind: 'archivo', name, mime: type.mime, size: statSync(incoming).size, use: 'referencia' };
-    renameSync(incoming, join(folder, fileOf(attachment)));
-    ctx.store.attachments.add(attachment);
-    return { created: true, attachment: attachmentView(attachment) };
+    return { created: true, attachment: keepFile(ctx, profile, id, name, type.mime, incoming) };
   } finally {
     rmSync(incoming, { force: true });
   }
+}
+
+function keepFile(ctx: Context, profile: string, id: string, name: string, mime: string, incoming: string): AttachmentView {
+  const folder = folderOf(ctx, profile);
+  mkdirSync(folder, { recursive: true });
+  const attachment: Attachment = { id, profile_id: profile, message_id: null, kind: 'archivo', name, mime, size: statSync(incoming).size, use: 'referencia' };
+  const path = join(folder, fileOf(attachment));
+  renameSync(incoming, path);
+  try {
+    ctx.store.attachments.add(attachment);
+  } catch (error) {
+    rmSync(path, { force: true });
+    throw error;
+  }
+  return attachmentView(attachment);
+}
+
+/** El ensamblado ya verificado se convierte en el mismo adjunto que recibe el chat de una sola vez. */
+export function keepVideoAttachment(ctx: Context, profile: string, id: string, name: string, incoming: string): AttachmentView {
+  const saved = ctx.store.attachments.get(id);
+  if (saved) return attachmentView(owned(ctx, profile, id));
+  return keepFile(ctx, profile, id, name, TYPES[extensionOf({ name })].mime, incoming);
 }
 
 /** Dónde está el archivo de un adjunto del perfil, para servirlo. */
