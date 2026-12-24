@@ -41,6 +41,7 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { type Lane, laneActions } from './queue.ts';
@@ -536,6 +537,7 @@ const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  db.exec(RESOURCE_DESCRIPTIONS_SCHEMA);
   db.exec(CONVERSATIONS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
@@ -954,6 +956,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
           .get(itemId, action);
         if (pending) return null;
       }
+      // Una lectura en cola ya recogerá todos los recursos pendientes; la que está corriendo quizá no vio el nuevo.
+      if (action === 'describe' && db.prepare(`SELECT id FROM jobs WHERE action = 'describe' AND status = 'queued'`).get()) return null;
       const id = randomUUID();
       const at = now();
       db.prepare(
@@ -1459,6 +1463,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(PLANNER_PROFILES, profiles);
     },
 
+    /** Lo que se infirió del contenido de cada versión de un recurso. */
+    resourceDescriptions: createResourceDescriptions(db, now),
     /** Los hilos del chat de cada perfil. */
     conversations: createConversations(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */

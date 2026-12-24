@@ -332,5 +332,8 @@ test('argumentos de claude: con carpeta de escritura la definición del agente n
     },
   });
   assert.equal(args[args.indexOf('--agent') + 1], 'productor');
-  assert.ok(!claudeArgs(input, 3).includes('--agents'), 'sin carpeta de escritura rige el archivo del agente');
+  const search = { name: 'recursos', command: 'node', args: [] };
+  const reading = claudeArgs({ ...input, tools: ['Read'], servers: [search] }, 3);
+  assert.deepEqual(JSON.parse(reading[reading.indexOf('--agents') + 1]).productor.tools, ['Read', 'mcp__recursos'], 'también sin carpeta de escritura');
+  assert.ok(!claudeArgs(input, 3).includes('--agents'), 'sin carpeta de escritura ni servidores rige el archivo del agente');
 });

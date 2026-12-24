@@ -4,11 +4,10 @@
  * la pieza fija en sus argumentos: el productor solo elige qué operación y en qué instantes, nunca rutas ni opciones
  * de la consola. Qué mirar en las capturas y cómo corregir es de la skill de composición, no de aquí.
  */
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { answerMessage, type McpMessage, type StdioServer, serveMcp } from './mcp.ts';
 import type { FolderReviewer } from './composicion.ts';
 import { type FolderConfig, folderReviewer } from './engines.ts';
-import { answerRpc, type McpMessage, type StdioServer, toolText } from './mcp.ts';
 
 /** El nombre del servidor: sus herramientas llegan al agente como `mcp__hyperframes__<operación>`. */
 export const REVIEW_SERVER = 'hyperframes';
@@ -59,39 +58,27 @@ const times = (value: unknown): number[] =>
  * Atiende un mensaje JSON-RPC del protocolo MCP con las operaciones de `reviewer` sobre `dir`. Devuelve la respuesta,
  * o null para una notificación. Solo existen las cuatro operaciones, siempre sobre `dir`.
  */
-export function answerMcp(reviewer: FolderReviewer, dir: string, message: McpMessage): Promise<object | null> {
-  return answerRpc(REVIEW_SERVER, TOOLS, async (name, args) => {
+export async function answerMcp(reviewer: FolderReviewer, dir: string, message: McpMessage): Promise<object | null> {
+  return answerMessage(REVIEW_SERVER, TOOLS, async (tool, args) => {
     const operations: Record<string, () => Promise<{ ok: boolean; report: unknown }>> = {
       lint: () => reviewer.lint(dir),
       check: () => reviewer.check(dir, { at: times(args.at), transitions: args.transiciones === true }),
       snapshot: () => reviewer.snapshot(dir, { at: times(args.at) }),
       audio: () => reviewer.audio(dir),
     };
-    const operation = operations[name];
-    if (!operation) return toolText(`No existe la operación ${name}.`, true);
+    const operation = operations[tool];
+    if (!operation) return { content: [{ type: 'text', text: `No existe la operación ${tool}.` }], isError: true };
     try {
       const { ok, report } = await operation();
-      return toolText(JSON.stringify(report, null, 1), !ok && !!(report as { error?: unknown })?.error);
+      return { content: [{ type: 'text', text: JSON.stringify(report, null, 1) }], isError: !ok && !!(report as { error?: unknown })?.error };
     } catch (error) {
-      return toolText(error instanceof Error ? error.message : String(error), true);
+      return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
     }
   }, message);
 }
 
-/** Sirve MCP por stdio: un mensaje JSON por línea, como lo habla Claude Code. */
-function serve(config: FolderConfig & { dir: string }) {
+if (import.meta.main) {
+  const config = JSON.parse(process.argv[2] ?? '{}') as FolderConfig & { dir: string };
   const reviewer = folderReviewer(config);
-  createInterface({ input: process.stdin }).on('line', async (line) => {
-    if (!line.trim()) return;
-    let message: McpMessage;
-    try {
-      message = JSON.parse(line) as McpMessage;
-    } catch {
-      return;
-    }
-    const response = await answerMcp(reviewer, config.dir, message);
-    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
-  });
+  serveMcp((message) => answerMcp(reviewer, config.dir, message));
 }
-
-if (import.meta.main) serve(JSON.parse(process.argv[2] ?? '{}') as FolderConfig & { dir: string });

@@ -1,0 +1,20 @@
+[
+  {"login": true},
+  {"goto": "/?vista=chat&perfil=squai"},
+  {"fill": {"role": "textbox", "name": "Mensaje", "value": "Dame una idea (idea) (vago)"}},
+  {"click": {"role": "button", "name": "Enviar"}},
+  {"see": {"text": "¿Para qué servicio es la idea?"}},
+  {"see": {"text": "Falta un dato"}},
+  {"shot": "encargos/01-aclaracion.png"},
+  {"fill": {"role": "textbox", "name": "Mensaje", "value": "Para implementación (aclara)"}},
+  {"click": {"role": "button", "name": "Enviar"}},
+  {"see": {"role": "heading", "name": "Idea pedida en el chat"}},
+  {"see": {"text": "Responde a lo que pediste con un solo mensaje."}},
+  {"shot": "encargos/02-idea.png"},
+  {"fill": {"role": "textbox", "name": "Mensaje", "value": "Prodúcela (producir)"}},
+  {"click": {"role": "button", "name": "Enviar"}},
+  {"see": {"text": "Por confirmar"}},
+  {"shot": "encargos/03-propuesta.png"},
+  {"click": {"role": "button", "name": "Descartar"}},
+  {"see": {"text": "Descartada"}}
+]

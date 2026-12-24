@@ -1,6 +1,6 @@
 # Chat por perfil
 
-A person opens Principal, sees what waits for them in the active profile, and asks about it in a thread. Threads, pending pieces, and drafts belong to one profile. The agent `coordinador` answers and only consults.
+A person opens Principal, sees what waits for them in the active profile, and asks about it in a thread. Threads, pending pieces, and drafts belong to one profile. The agent `coordinador` answers. What it delegates or proposes is in [Encargos al coordinador](./encargos-al-coordinador.md).
 
 ## Sub-features
 

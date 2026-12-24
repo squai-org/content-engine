@@ -131,7 +131,10 @@ El menú abre en una consulta de solo lectura con seis vistas (Todo, Marca, Recu
 _Avoid_: archivos, recursos (para el menú)
 
 **Recurso visual**:
-Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca.
+Fuente, logo, imagen, forma (SVG), icono o ilustración, general o de un perfil. Un perfil usa los suyos y los generales; el logo de marca sale solo de los suyos. Cada sustitución conserva el identificador y crea una versión. Las plantillas y los videos apuntan a esa versión incluso si el recurso se retira de la biblioteca. Un recurso retirado se puede recuperar, y restaurar una versión anterior crea otra nueva. El logo de un perfil se cambia en el chat.
+
+**Descripción de un recurso**:
+Lo que se ve en una versión de un recurso, para encontrarlo aunque su nombre no diga nada. La aporta la persona, si quiere, o la deduce el agente `bibliotecario` al leer el archivo; siempre se distingue cuál es cuál. Es de esa versión: sustituir el recurso pide otra. Si no se pudo leer, el archivo se conserva y se dice qué falló.
 
 **Paquete de recursos**:
 Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas condiciones de uso comunes.
@@ -141,8 +144,16 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cad
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Coordinador**:
-El agente que responde en las conversaciones de un perfil con las piezas y los pendientes de ese perfil. Por ahora solo consulta: no produce, cambia ni publica.
+El agente que responde en las conversaciones de un perfil con sus piezas, sus materiales y sus pendientes. Delega trabajo con encargos y prepara acciones con propuestas; no aprueba, programa ni publica.
 _Avoid_: asistente, bot
+
+**Encargo**:
+Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó.
+_Avoid_: tarea, subagente
+
+**Propuesta de acción**:
+Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
+_Avoid_: sugerencia, permiso
 
 **Pendiente**:
 Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.

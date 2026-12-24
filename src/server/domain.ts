@@ -54,9 +54,16 @@ export type VisualResource = {
   name: string;
   mime: string;
   pack?: ResourcePack;
+  /** Cuándo se guardó esta versión. Falta en las anteriores a #200. */
+  at?: string;
+  /** De dónde salió esta versión. Falta en las anteriores a #200. */
+  origin?: ResourceOrigin;
+  /** Lo que la persona contó del archivo; nunca es obligatorio. Lo inferido va aparte (`resource-descriptions.ts`). */
+  description?: string;
   /** Al listarlo: si es de la biblioteca General o del perfil. No se guarda. */
   scope?: LibraryScope;
 };
+export type ResourceOrigin = { type: 'subida' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
 /** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
@@ -78,15 +85,47 @@ export type LibraryEntry = {
     | { type: 'routine'; hook: Hook }
     | null;
 };
-export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
+export const resourceKey = ({ id, version }: Pick<VisualResource, 'id' | 'version'>) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'chat', 'encargo'] as const;
-export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'chat' | 'encargo'>;
+/** Lo que se sabe del contenido de una versión, diciendo si lo contó la persona o se infirió del archivo. */
+export type ResourceDescription = { text: string; from: 'persona' | 'inferida' };
+/** Un resultado de la búsqueda de recursos: lo justo para elegir y pedir el detalle. */
+export type ResourceHit = {
+  /** Cómo se cita esta versión exacta en una pieza o un template. */
+  ref: string;
+  id: string;
+  version: number;
+  scope: LibraryScope;
+  kind: ResourceKind;
+  name: string;
+  /** El comienzo de la descripción; null si todavía no hay. */
+  summary: ResourceDescription | null;
+  provenance: string;
+  /** La vista previa, bajo `/api` y con sesión. */
+  preview: string;
+};
+/** Una página de resultados. `next` es el `offset` de la siguiente; null en la última. */
+export type ResourcePage = { total: number; next: number | null; results: ResourceHit[] };
+export type ResourceVersion = { version: number; name: string; at: string | null; provenance: string; preview: string; current: boolean };
+/** El detalle de un recurso: la versión pedida, sus descripciones completas, su historial y dónde se usa. */
+export type ResourceDetail = ResourceHit & {
+  mime: string;
+  pack: ResourcePack | null;
+  /** Si es la versión vigente. Una anterior se sigue abriendo, pero la búsqueda ya no la ofrece. */
+  current: boolean;
+  descriptions: ResourceDescription[];
+  /** Por qué no se pudo leer el contenido; el archivo se conserva igual. */
+  unread: string | null;
+  versions: ResourceVersion[];
+};
 
-/** Si la acción trabaja sobre una pieza (producir o ajustar); el planner, el informe semanal y el chat no tienen pieza. */
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo'] as const;
+export type Action = (typeof ACTIONS)[number];
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo'>;
+
+/** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
   return action === 'produce' || action === 'revise';
 }

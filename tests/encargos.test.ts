@@ -237,6 +237,27 @@ test('un encargo sin nombres encuentra un material fuera de la primera página, 
   assert.doesNotMatch(second.asked.at(-1)!.prompt, /servicios\/zz-bodega/);
 });
 
+test('un recurso visual se encuentra por lo que muestra, se ve su imagen y queda la versión usada', async () => {
+  const { ctx, api, cards } = await scene({
+    coordinador: delegate('Algo con la bodega'),
+    planner: async (input) => {
+      const { resultados } = await useTool(input, 'buscar', { texto: 'estantes llenos' });
+      const seen = await useTool(input, 'abrir', { id: resultados[0].id });
+      assert.deepEqual([seen.titulo, seen.version, seen.descripciones[0].text], ['IMG_001', '1', 'Una bodega con estantes llenos']);
+      return planned('Estantes', [{ id: resultados[0].id, motivo: 'Muestra la bodega' }]);
+    },
+  });
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const resource = { name: 'IMG_001', kind: 'imagen' as const, mime: 'image/png', bytes: pixel, description: 'Una bodega con estantes llenos' };
+  ctx.workspace.profile('squai').resources.save([resource]);
+  ctx.workspace.profile('ana').resources.save([{ ...resource, name: 'De Ana' }]);
+  const { body: thread } = await api('POST', 'squai/conversations', message('Una idea'));
+  await ctx.queue.work('chat');
+  await ctx.queue.work('encargo');
+  const [card] = (await cards(thread.id)) as Assignment[];
+  assert.deepEqual([card.error, card.used.map(({ title, version, changed }) => [title, version, changed])], [null, [['IMG_001', '1', false]]]);
+});
+
 test('si falta el alcance, el planner pregunta y el mismo encargo sigue con la respuesta', async () => {
   const { ctx, api, cards, asked, agents } = await scene({
     coordinador: delegate('Una idea'),

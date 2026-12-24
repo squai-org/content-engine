@@ -1,34 +1,26 @@
 /**
- * Herramientas propias para una ejecución del agente, como servidor MCP. Dos transportes: por stdio en un proceso aparte
- * (la revisión de HyperFrames, revision.ts) y por HTTP en este mismo proceso, para las que leen la base de datos.
+ * Lo mínimo de MCP que hablan los servidores propios: iniciar, listar herramientas y llamarlas. Por stdio, en un proceso
+ * aparte; o por HTTP dentro de este, para las herramientas que escriben en la base o recuerdan lo que hizo la ejecución.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { createInterface } from 'node:readline';
 
 /** Un servidor MCP como lo declara `--mcp-config` de Claude Code. */
 export type StdioServer = { name: string; command: string; args: string[] };
 export type HttpServer = { name: string; url: string; headers: Record<string, string> };
 export type McpServer = StdioServer | HttpServer;
+export type McpMessage = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } };
+export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
+export type McpResult = { content: McpContent[]; isError: boolean };
 
-export type McpMessage = {
-  jsonrpc?: string;
-  id?: string | number | null;
-  method?: string;
-  params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string };
-};
-export type ToolDeclaration = { name: string; description: string; inputSchema: object };
-export type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
-export type Tool = ToolDeclaration & { run(args: Record<string, unknown>): unknown };
-
-export const toolText = (text: string, isError = false): ToolResult => ({ content: [{ type: 'text', text }], isError });
-
-/** La respuesta JSON-RPC a un mensaje, o null para una notificación. */
-export async function answerRpc(
+/** Responde un mensaje; null para las notificaciones, que no llevan respuesta. */
+export async function answerMessage(
   name: string,
-  tools: ToolDeclaration[],
-  call: (tool: string, args: Record<string, unknown>) => Promise<ToolResult>,
+  tools: object[],
+  call: (tool: string, args: Record<string, unknown>) => McpResult | Promise<McpResult>,
   { id, method, params }: McpMessage,
 ): Promise<object | null> {
   if (id === undefined || id === null) return null;
@@ -37,10 +29,32 @@ export async function answerRpc(
     return reply({ protocolVersion: params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name, version: '1.0.0' } });
   }
   if (method === 'ping') return reply({});
-  if (method === 'tools/list') return reply({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+  if (method === 'tools/list') return reply({ tools });
   if (method === 'tools/call') return reply(await call(params?.name ?? '', params?.arguments ?? {}));
   return { jsonrpc: '2.0', id, error: { code: -32601, message: `Método desconocido: ${method}` } };
 }
+
+/** Sirve MCP por stdio: un mensaje JSON por línea, como lo habla Claude Code. */
+export function serveMcp(answer: (message: McpMessage) => Promise<object | null>): void {
+  createInterface({ input: process.stdin }).on('line', async (line) => {
+    if (!line.trim()) return;
+    let message: McpMessage;
+    try {
+      message = JSON.parse(line) as McpMessage;
+    } catch {
+      return;
+    }
+    const response = await answer(message);
+    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
+  });
+}
+
+export type ToolDeclaration = { name: string; description: string; inputSchema: object };
+/** Una herramienta de `serveTools`. Lo que devuelve viaja como JSON; un `McpResult`, tal cual. */
+export type Tool = ToolDeclaration & { run(args: Record<string, unknown>): unknown };
+
+const text = (value: string, isError = false): McpResult => ({ content: [{ type: 'text', text: value }], isError });
+const isResult = (value: unknown): value is McpResult => typeof value === 'object' && value !== null && 'content' in value && 'isError' in value;
 
 const MAX_BODY = 1024 * 1024;
 
@@ -66,13 +80,15 @@ function same(received: string | undefined, expected: string): boolean {
  */
 export async function serveTools(name: string, tools: Tool[], explain: (error: unknown) => string): Promise<{ server: HttpServer; close(): void }> {
   const authorization = `Bearer ${randomBytes(32).toString('base64url')}`;
+  const declared = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
   const call = async (tool: string, args: Record<string, unknown>) => {
     const found = tools.find((candidate) => candidate.name === tool);
-    if (!found) return toolText(`No existe la herramienta ${tool}.`, true);
+    if (!found) return text(`No existe la herramienta ${tool}.`, true);
     try {
-      return toolText(JSON.stringify(await found.run(args)));
+      const result = await found.run(args);
+      return isResult(result) ? result : text(JSON.stringify(result));
     } catch (error) {
-      return toolText(explain(error), true);
+      return text(explain(error), true);
     }
   };
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -84,7 +100,7 @@ export async function serveTools(name: string, tools: Tool[], explain: (error: u
     } catch {
       return void response.writeHead(400).end();
     }
-    const answer = await answerRpc(name, tools, call, message);
+    const answer = await answerMessage(name, declared, call, message);
     if (!answer) return void response.writeHead(202).end();
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
   }

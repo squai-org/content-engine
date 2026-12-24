@@ -15,6 +15,7 @@ type Props = {
   onChange: (value: string) => void;
   /** Muestra solo el ícono de la opción elegida. */
   compact?: boolean;
+  disabled?: boolean;
   /** Por qué no se pudieron cargar las opciones. */
   error?: string;
   /** Al abrir la lista, y al reintentar tras un error. */
@@ -52,7 +53,7 @@ export function fit(list: HTMLElement, button: HTMLElement, { width: max = WIDTH
 }
 
 /** Elegir una opción de una lista. La elección se aplica al momento; Escape o tocar fuera la dejan como estaba. */
-export function Selector({ label, value, options, onChange, compact, error, onLoad }: Props) {
+export function Selector({ label, value, options, onChange, compact, disabled, error, onLoad }: Props) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -162,6 +163,7 @@ export function Selector({ label, value, options, onChange, compact, error, onLo
         aria-expanded={open}
         aria-busy={options === null && !error}
         popoverTarget={id}
+        disabled={disabled}
         // `detail` es 0 cuando el clic viene del teclado.
         onClickCapture={(event: MouseEvent) => {
           byKeyboard.current = event.detail === 0;
