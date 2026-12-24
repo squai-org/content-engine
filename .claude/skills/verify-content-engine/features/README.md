@@ -42,6 +42,7 @@ All recipes passed together on one fresh `--agentes-falsos` instance at commit c
 - [Aprobar y publicar](./aprobar-publicar.md) covers `Siguiente libre`, approving, going back to review, `Publicar ahora`, a failed publication, and `Reintentar`. `--agentes-falsos`.
 - [Perfiles](./perfiles.md) covers creating a profile and its Canales and Taxonomía tabs. Either mode.
 - [Encargos al coordinador](./encargos-al-coordinador.md) covers asking for an idea in the chat, its clarification, the resulting piece, and an action that waits for confirmation. `--agentes-falsos`.
+- [Marca por chat](./marca-por-chat.md) covers the read-only brand skills in Marca and changing the brand, or one piece, from the chat. `--agentes-falsos`.
 - [Chat por perfil](./chat-por-perfil.md) covers Principal, pending pieces, threads, drafts per profile, and a provider failure. `--agentes-falsos`.
 - [Agenda y vuelta al hilo](./agenda.md) covers the week agenda, moving a date with confirmation, and the thread a piece came from. `--agentes-falsos`.
 - [Templates](./templates.md) covers the template previews and the `Diseño` and `Código` tabs. `--agentes-falsos`.

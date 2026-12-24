@@ -7,8 +7,7 @@ import { type Item, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { createApp } from '../src/server/app.ts';
-import { login, reelProposal, setup } from './support.ts';
+import { reelProposal, setup } from './support.ts';
 
 const VIDEO = 'sistema-de-video.md';
 
@@ -18,30 +17,20 @@ function editVideo(ctx: Pick<Context, 'workspace'>, edit: (text: string) => stri
   files.write('bases', VIDEO, edit(files.read('bases', VIDEO) ?? ''), 'archivos');
 }
 
-test('Archivos no guarda un bloque de valores mal formado o con un valor del tipo equivocado, y dice por qué', async () => {
+test('no se guarda un bloque de valores mal formado o con un valor del tipo equivocado, y se dice por qué', () => {
   const { ctx } = setup(async () => reelProposal);
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app), 'content-type': 'application/json' };
   const before = ctx.workspace.profile(SQUAI.id).read('bases', VIDEO) ?? '';
-  const save = (content: string) =>
-    app.request(`/api/files/bases/${VIDEO}`, { method: 'PUT', headers, body: JSON.stringify({ content }) });
+  const save = (content: string) => ctx.workspace.profile(SQUAI.id).write('bases', VIDEO, content, 'marca');
 
-  const wrongType = await save(before.replace(/^mezcla\.lufs:.*$/m, 'mezcla.lufs: fuerte'));
-  assert.equal(wrongType.status, 400);
-  assert.match(((await wrongType.json()) as { error: string }).error, /mezcla\.lufs es un número, como 1,5; dice «fuerte»/);
+  assert.throws(() => save(before.replace(/^mezcla\.lufs:.*$/m, 'mezcla.lufs: fuerte')), /mezcla\.lufs es un número, como 1,5; dice «fuerte»/);
 
-  const broken = await save(before.replace(/^duracion\.motion:.*$/m, 'duracion.motion 30 a 45'));
-  assert.equal(broken.status, 400);
-  assert.match(((await broken.json()) as { error: string }).error, /La línea «duracion\.motion 30 a 45» no es «clave: valor»/);
+  assert.throws(() => save(before.replace(/^duracion\.motion:.*$/m, 'duracion.motion 30 a 45')), /La línea «duracion\.motion 30 a 45» no es «clave: valor»/);
 
-  const outside = await save(before.replace(/^zona_segura\.lados:.*$/m, 'zona_segura.lados: 1200'));
-  assert.equal(outside.status, 400);
-  assert.match(((await outside.json()) as { error: string }).error, /zona_segura\.lados va de 0 a 900 px/);
+  assert.throws(() => save(before.replace(/^zona_segura\.lados:.*$/m, 'zona_segura.lados: 1200')), /zona_segura\.lados va de 0 a 900 px/);
 
   assert.equal(ctx.workspace.profile(SQUAI.id).read('bases', VIDEO), before);
   // Las claves que solo leía el motor anterior no impiden guardar el documento, digan lo que digan.
-  const valid = await save(before.replace(/^guion\.palabras_por_segundo:.*$/m, 'guion.palabras_por_segundo: rápido'));
-  assert.equal(valid.status, 200);
+  assert.doesNotThrow(() => save(before.replace(/^guion\.palabras_por_segundo:.*$/m, 'guion.palabras_por_segundo: rápido')));
 });
 
 /** El sistema de video y la skill video-reel como estaban antes del bloque de valores: repetían los números. */

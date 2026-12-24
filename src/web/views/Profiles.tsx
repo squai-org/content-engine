@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
 import { ApiError, api, inProfile, type Profile, type ProfileType, type Taxonomy } from '../api.ts';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { Channels } from './Channels.tsx';
@@ -73,6 +74,7 @@ function ProfileDoc({ profile, name, title, optional }: { profile: string; name:
   }
 
   const dirty = content !== saved;
+  const brand = isBrandFile('bases', name);
   return (
     <section className="view">
       <header className="toolbar">
@@ -85,7 +87,8 @@ function ProfileDoc({ profile, name, title, optional }: { profile: string; name:
             Historial
           </button>
         )}
-        {content !== null && (
+        {brand && <span className="muted">{BRAND_IN_CHAT}</span>}
+        {content !== null && !brand && (
           <button type="button" className="primary" disabled={!dirty} onClick={save}>
             {dirty ? 'Guardar' : 'Guardado'}
           </button>
@@ -94,13 +97,15 @@ function ProfileDoc({ profile, name, title, optional }: { profile: string; name:
       {content === null ? (
         <div className="empty">
           <p>{optional ? `Este perfil no tiene ${title.toLowerCase()}: es opcional.` : `Falta ${name}.`}</p>
-          <button type="button" onClick={() => setContent(`# ${title}\n\n`)}>
-            <Icon name="plus" size={14} />
-            Escribir {title.toLowerCase()}
-          </button>
+          {!brand && (
+            <button type="button" onClick={() => setContent(`# ${title}\n\n`)}>
+              <Icon name="plus" size={14} />
+              Escribir {title.toLowerCase()}
+            </button>
+          )}
         </div>
       ) : (
-        <textarea className="editor" spellCheck value={content} onChange={(event) => setContent(event.target.value)} />
+        <textarea className="editor" aria-label={title} spellCheck readOnly={brand} value={content} onChange={(event) => setContent(event.target.value)} />
       )}
       {history && (
         <History kind="bases" name={name} profile={profile} dirty={dirty} onClose={() => setHistory(false)} onRestored={load} />

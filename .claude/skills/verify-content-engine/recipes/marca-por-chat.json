@@ -1,0 +1,18 @@
+[
+  {"login": true},
+  {"goto": "/?vista=chat&perfil=squai"},
+  {"fill": {"role": "textbox", "name": "Mensaje", "value": "Cambia la marca a un tono directo (marca)"}},
+  {"click": {"role": "button", "name": "Enviar"}},
+  {"see": {"text": "Por confirmar"}},
+  {"shot": "marca/01-propuesta.png"},
+  {"click": {"role": "button", "name": "Cambiar la marca"}},
+  {"see": {"text": "Confirmada"}},
+  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
+  {"click": {"css": "[data-entry='marca:skill/voz-y-tono']"}},
+  {"see": {"text": "Habla con un tono directo."}},
+  {"shot": "marca/02-voz-y-tono.png"},
+  {"click": {"role": "button", "name": "Volver", "exact": true}},
+  {"click": {"css": "[data-entry='marca:skill/identidad-visual']"}},
+  {"see": {"text": "Paleta"}},
+  {"shot": "marca/03-identidad-visual.png"}
+]

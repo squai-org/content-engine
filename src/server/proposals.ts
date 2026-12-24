@@ -5,9 +5,11 @@
  */
 import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
+import { changeBrand, changeLogo } from './brand.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, InputError, type Item } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { resourceRefs, withResourceNames } from './resources.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   payload: P;
@@ -68,7 +70,55 @@ const produce: ActionKind<{ item: string }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce };
+/** Cómo recibe la pieza una indicación: una versión en revisión se ajusta; antes de tenerla, se suma a su mensaje. */
+function adjustable(ctx: Context, item: Item): 'version' | 'mensaje' | null {
+  const { allowed } = lifecycle.view(ctx, item);
+  if (allowed.moves.includes('ajustes')) return 'version';
+  return allowed.content && ['idea', 'preproduccion'].includes(item.status) ? 'mensaje' : null;
+}
+
+/** Lo que se pide solo para una pieza: queda en su versión de trabajo y no toca la marca. */
+const adjust: ActionKind<{ item: string; text: string }> = {
+  prepare(ctx, profile, { pieza, indicacion }) {
+    const item = ownPiece(ctx, profile, pieza);
+    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const text = typeof indicacion === 'string' ? indicacion.trim() : '';
+    if (!text) throw new InputError('Falta la indicación para la pieza.');
+    if (!adjustable(ctx, item)) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
+    const { resources } = ctx.workspace.profile(profile);
+    for (const key of resourceRefs(text)) resources.read(key);
+    return {
+      payload: { item: item.id, text },
+      target: item.id,
+      item_id: item.id,
+      summary: {
+        title: `Ajustar «${item.title}»`,
+        detail: `${withResourceNames(text, resources)}\nSolo cambia esta pieza. La marca y las demás piezas siguen igual.`,
+        confirm: 'Ajustar la pieza',
+      },
+    };
+  },
+  version(ctx, profile, { item: id }) {
+    const item = ownPiece(ctx, profile, id);
+    return item && pieceVersion(ctx, item);
+  },
+  run(ctx, { item: id, text }) {
+    const item = ctx.store.getItem(id);
+    const way = item && adjustable(ctx, item);
+    if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
+    if (way === 'version') {
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, { target: 'general', text }] });
+    } else {
+      lifecycle.edit(ctx, id, { message: [item.message, `Solo en esta pieza: ${text}`].filter(Boolean).join('\n\n') });
+    }
+    lifecycle.keepCited(ctx, id);
+    return way === 'version'
+      ? 'El ajuste está en marcha. La marca sigue igual.'
+      : 'La indicación quedó en la pieza y se usará al producirla. La marca sigue igual.';
+  },
+};
+
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, marca: changeBrand, logo: changeLogo, ajustar: adjust };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

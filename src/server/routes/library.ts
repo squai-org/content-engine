@@ -1,6 +1,10 @@
 import type { Hono } from 'hono';
+import * as brand from '../brand.ts';
 import type { Context } from '../context.ts';
 import {
+  BRAND_SKILLS,
+  BRAND_SOURCES,
+  type BrandSkill,
   type LibraryEntry,
   type LibraryScope,
   type LibrarySection,
@@ -11,16 +15,13 @@ import {
 import { reaches } from '../learnings.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
-import { existingProfile } from './request.ts';
+import { existingProfile, profileOfRoute } from './request.ts';
 
 /** Los documentos de un perfil que la Biblioteca nombra; cualquier otra base es un recurso con su nombre. */
 const BASES: Record<string, [LibrarySection, string]> = {
-  'ficha.md': ['marca', 'Identidad'],
-  'voz-y-tono.md': ['marca', 'Voz y tono'],
-  'sistema-de-diseno.md': ['marca', 'Guía de diseño'],
-  'DESIGN.md': ['marca', 'Marca de video'],
-  'sistema-de-video.md': ['marca', 'Sistema de video'],
-  'personajes.md': ['marca', 'Personajes de marca'],
+  ...Object.fromEntries(
+    Object.entries(BRAND_SOURCES).filter(([, { kind }]) => kind === 'bases').map(([name, { title }]): [string, [LibrarySection, string]] => [name, ['marca', title]]),
+  ),
   'estrategia.md': ['recursos', 'Estrategia'],
   'icp.md': ['recursos', 'Cliente ideal'],
   'research.md': ['recursos', 'Research'],
@@ -56,6 +57,9 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     add(section, `${kind}/${name}`, title, files.scope(kind, name), { type: 'file', kind, name }, detail);
 
   if (profile) {
+    for (const [skill, title] of Object.entries(BRAND_SKILLS)) {
+      add('marca', `skill/${skill}`, title, 'perfil', { type: 'brand', skill: skill as BrandSkill }, 'Skill de marca');
+    }
     // En el orden de BASES (identidad y voz antes que las guías de video); las demás, al final.
     const order = Object.keys(BASES);
     const position = (name: string) => (order.includes(name) ? order.indexOf(name) : order.length);
@@ -64,6 +68,7 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
       const [section, title] = BASES[name] ?? ['recursos', bare(name)];
       file(section, 'bases', name, title);
     }
+    if (files.read('templates', 'tokens.css')?.trim()) file('marca', 'templates', 'tokens.css', BRAND_SOURCES['tokens.css'].title);
     // La estrategia se localiza siempre: sin ella, la entrada dice cómo pedirla.
     if (!bases.includes('estrategia.md')) add('recursos', 'bases/estrategia.md', 'Estrategia', 'perfil', null, 'Todavía no existe');
     for (const name of files.list('templates').filter((name) => name.endsWith('.html'))) {
@@ -110,4 +115,6 @@ export function register(app: Hono, ctx: Context): void {
     const scope = c.req.query('scope') ?? 'general';
     return c.json(entries(ctx, scope === 'general' ? null : existingProfile(ctx, scope)));
   });
+  /** Los valores vigentes de la identidad visual del perfil. */
+  app.get('/api/profiles/:id/brand', (c) => c.json(brand.values(ctx, profileOfRoute(ctx, c).id)));
 }

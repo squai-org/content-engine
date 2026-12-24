@@ -65,10 +65,16 @@ if (audio) {
   }
   if (agent === 'coordinador' && tools) {
     // `(idea)` encarga una idea, `(aclara)` retoma la que espera un dato y `(producir)` propone producir la primera pieza.
+    // `(marca)` propone añadir una regla a la voz del perfil y `(ajuste)`, un cambio solo para la primera pieza.
     const waiting = /^\{"encargo":"([^"]+)".*"estado":"aclaracion"/m.exec(prompt)?.[1];
     if (asking.includes('(idea)')) await tool('encargar_idea', { encargo: asking, referencias: [] });
     if (asking.includes('(aclara)') && waiting) await tool('retomar_encargo', { encargo: waiting, aclaracion: asking });
     if (asking.includes('(producir)') && answer.piezas[0]) await tool('proponer_produccion', { pieza: answer.piezas[0] });
+    if (asking.includes('(ajuste)') && answer.piezas[0]) await tool('proponer_ajuste', { pieza: answer.piezas[0], indicacion: asking });
+    if (asking.includes('(marca)')) {
+      const cambios = [{ fuente: 'voz-y-tono.md', seccion: '', anterior: '', instruccion: 'Habla con un tono directo.' }];
+      await tool('proponer_marca', { campo: 'tono', alcance: 'todas las piezas', conflicto: '', cambios });
+    }
   }
   if (agent === 'planner' && tools) {
     // Un encargo del chat: usa la estrategia del perfil si existe. `(vago)` pide un dato la primera vez.

@@ -42,6 +42,8 @@ import {
   type Publication,
   SQUAI,
   weekStart,
+  BRAND_IN_CHAT,
+  isBrandFile,
 } from './domain.ts';
 import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -678,14 +680,15 @@ export function createApp(ctx: Context): Hono {
   });
 
   /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */
-  const writable = (kind: Kind) => {
+  const writable = (kind: Kind, name: string) => {
     if (kind === 'informes') throw new InputError('Los informes son de solo lectura.');
+    if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
   };
 
   app.put('/api/files/:kind/:name', async (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     const body = (await c.req.json()) as { content?: string };
     scope.files.write(scope.kind, c.req.param('name'), body.content ?? '', 'archivos');
     return c.json({ ok: true });
@@ -717,7 +720,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/files/:kind/:name/versions/:id/restore', (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     return scope.files.restore(scope.kind, c.req.param('name'), Number(c.req.param('id')))
       ? c.json({ ok: true })
       : c.json({ error: 'No existe esa versión.' }, 404);
@@ -726,7 +729,7 @@ export function createApp(ctx: Context): Hono {
   app.delete('/api/files/:kind/:name', (c) => {
     const scope = filesOf(c);
     if (!scope) return c.json(NO_KIND, 404);
-    writable(scope.kind);
+    writable(scope.kind, c.req.param('name'));
     // Sin el manifiesto ningún agente recibe bases ni skills: se edita, no se borra.
     if (scope.kind === 'manifiesto' && c.req.param('name') === MANIFEST) {
       throw new InputError('El manifiesto de contexto no se borra: edítalo.');

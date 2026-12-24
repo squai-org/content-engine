@@ -6,7 +6,7 @@
 import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
-import { type Assignment, InputError, type Message } from './domain.ts';
+import { type Assignment, BRAND_FIELDS, BRAND_SOURCES, InputError, type Message } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { propose } from './proposals.ts';
 
@@ -38,6 +38,11 @@ function once(turn: Turn, kind: string, brief: unknown): Assignment | null {
 }
 
 const string = { type: 'string' };
+
+function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
+  const { id, status, summary } = propose(turn.run.ctx, originOf(turn), kind, args);
+  return { propuesta: id, estado: status, titulo: summary.title };
+}
 
 export const COORDINATOR_TOOLS: TurnTool[] = [
   {
@@ -93,8 +98,69 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
-      const { id, status, summary } = propose(turn.run.ctx, originOf(turn), 'producir', args);
-      return { propuesta: id, estado: status, titulo: summary.title };
+      return proposed(turn, 'producir', args);
+    },
+  },
+  {
+    name: 'proponer_ajuste',
+    description: 'Prepara un cambio solo para una pieza y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`.' },
+      },
+      required: ['pieza', 'indicacion'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'ajustar', args);
+    },
+  },
+  {
+    name: 'proponer_marca',
+    description:
+      'Prepara un cambio permanente en la marca de este perfil y se lo muestra a la persona para que lo confirme. No lo aplica. Abre antes cada documento que cambies: `anterior` debe ser su texto exacto.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        campo: { ...string, enum: Object.keys(BRAND_FIELDS), description: 'Qué parte de la marca cambia.' },
+        alcance: { ...string, description: 'A qué piezas aplica, en pocas palabras: «todas las piezas», «videos educativos».' },
+        conflicto: { ...string, description: 'Qué instrucción vigente contradice el cambio y cómo queda resuelto; vacío si no contradice ninguna.' },
+        cambios: {
+          type: 'array',
+          description: 'Solo los fragmentos que cambian, en un mismo pedido.',
+          items: {
+            type: 'object',
+            properties: {
+              fuente: { ...string, enum: Object.keys(BRAND_SOURCES), description: 'El documento donde vive esa instrucción.' },
+              anterior: { ...string, description: 'El fragmento exacto que se reemplaza; vacío para añadir.' },
+              seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
+              instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
+            },
+            required: ['fuente', 'anterior', 'seccion', 'instruccion'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['campo', 'alcance', 'conflicto', 'cambios'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'marca', args);
+    },
+  },
+  {
+    name: 'proponer_logo',
+    description: 'Prepara el cambio del logo del perfil con una imagen adjunta en este chat, para que la persona lo confirme.',
+    inputSchema: {
+      type: 'object',
+      properties: { adjunto: { ...string, description: 'El id del adjunto.' } },
+      required: ['adjunto'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'logo', args);
     },
   },
 ];

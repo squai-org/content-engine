@@ -171,7 +171,7 @@ export function requireVideoSkills(ctx: Context, item: Item): Item {
   if (!missing.length) return item;
   const gone = missingSkills(item, ctx.workspace.profile(item.profile_id), composing);
   if (gone.length) throw new LifecycleError(missingSkillsMessage(gone), 409);
-  const updated = ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, item) });
+  const updated = ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, { ...item, insumos: null }) });
   ctx.store.addEvent(item.id, 'aviso', 'Se aprobó con el motor de video anterior: se produce con la marca y las skills actuales del perfil.');
   return updated;
 }
@@ -285,6 +285,24 @@ function fixInsumos(ctx: Context, item: Item): string {
     ctx.store.addEvent(item.id, 'aviso', `Faltan en el perfil ${missing.map((key) => `recurso:${key}`).join(', ')}: no se sustituyen por otra versión.`);
   }
   return hash;
+}
+
+/**
+ * Antes de cambiar la marca del perfil, fija la vigente en las piezas que ya empezaron con ella y todavía la leen del
+ * perfil: las que tienen o están escribiendo su preproducción y las aprobadas antes de conservar sus insumos.
+ */
+export function keepBrand(ctx: Context, profile: string): void {
+  for (const item of ctx.store.listItems()) {
+    if (item.profile_id !== profile || item.insumos || item.cleaned_at || item.status === 'publicada') continue;
+    const started = item.approved_at !== null || busy(ctx, item.id) || (item.status === 'preproduccion' && item.spec !== null);
+    if (started) ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, item) });
+  }
+}
+
+/** Suma a los insumos de la pieza los recursos que ahora cita, para que un ajuste pueda usarlos. */
+export function keepCited(ctx: Context, id: string): void {
+  const item = ctx.store.getItem(id);
+  if (item?.insumos) ctx.store.updateItem(id, { insumos: fixInsumos(ctx, item) });
 }
 
 /** La pieza cuya preproducción la persona puede aprobar ahora; si no, por qué no. */
