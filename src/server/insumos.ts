@@ -136,12 +136,31 @@ function readInsumos(folder: Folder, hash: string): Insumos {
 
 type CaptureContext = Pick<Context, 'workspace'> & { config: { dataDir: string } };
 
+/** Suma a unos insumos ya fijados los recursos que la pieza cita y no tienen. Lo demás queda como estaba. */
+function extendInsumos(ctx: CaptureContext, item: Item, hash: string): { hash: string; missing: string[] } {
+  const folder = insumosFolder(ctx.config, item.id);
+  const insumos = readInsumos(folder, hash);
+  const live = ctx.workspace.profile(item.profile_id);
+  const missing: string[] = [];
+  for (const key of resourceRefs(JSON.stringify([item.spec, item.message, item.annotations]))) {
+    if (insumos.resources[key]) continue;
+    try {
+      const { resource: { retired: _, ...resource }, bytes } = live.resources.read(key);
+      insumos.resources[key] = { resource, sha256: folder.put(bytes), listed: false };
+    } catch {
+      missing.push(key);
+    }
+  }
+  return { hash: folder.put(JSON.stringify(insumos)), missing };
+}
+
 /**
  * Fija lo que leería ahora la producción de la pieza en su perfil dueño: archivos de plantilla, recursos de la biblioteca y los que nombran (con sus bytes) y la declaración de cada adaptador de render.
  * Idempotente: el mismo contenido da la misma huella. `missing` son las versiones de recurso nombradas que el perfil
- * no tiene.
+ * no tiene. Una pieza que ya los tiene los conserva: solo suma los recursos que cita.
  */
 export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string; missing: string[] } {
+  if (item.insumos) return extendInsumos(ctx, item, item.insumos);
   const folder = insumosFolder(ctx.config, item.id);
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);

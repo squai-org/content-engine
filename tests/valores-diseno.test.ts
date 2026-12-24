@@ -7,8 +7,7 @@ import { type Format, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { createApp } from '../src/server/app.ts';
-import { copies, login, proposal, setup, slide } from './support.ts';
+import { copies, proposal, setup, slide } from './support.ts';
 
 const PEXELS = 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg';
 
@@ -142,16 +141,10 @@ test('si falta un valor del sistema de diseño, la ejecución falla con su nombr
   assert.equal(failed?.status, 'error');
   assert.match(failed?.error ?? '', /Falta el valor copy\.emojis_maximos en el bloque de valores de bases\/perfiles\/squai\/sistema-de-diseno\.md/);
 
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app), 'content-type': 'application/json' };
   const before = ctx.workspace.profile(SQUAI.id).read('bases', DESIGN) ?? '';
-  const save = (content: string) => app.request(`/api/files/bases/${DESIGN}`, { method: 'PUT', headers, body: JSON.stringify({ content }) });
-  const unknownFormat = await save(before.replace(/^laminas\.post:.*$/m, 'laminas.poster: 1 a 1'));
-  assert.equal(unknownFormat.status, 400);
-  assert.match(((await unknownFormat.json()) as { error: string }).error, /laminas\.poster no es un formato con láminas/);
-  const wrongType = await save(before.replace(/^titulo_con_foto\.palabras_por_resaltado:.*$/m, 'titulo_con_foto.palabras_por_resaltado: tres'));
-  assert.equal(wrongType.status, 400);
-  assert.match(((await wrongType.json()) as { error: string }).error, /es un rango, como 30 a 45; dice «tres»/);
+  const save = (content: string) => ctx.workspace.profile(SQUAI.id).write('bases', DESIGN, content, 'marca');
+  assert.throws(() => save(before.replace(/^laminas\.post:.*$/m, 'laminas.poster: 1 a 1')), /laminas\.poster no es un formato con láminas/);
+  assert.throws(() => save(before.replace(/^titulo_con_foto\.palabras_por_resaltado:.*$/m, 'titulo_con_foto.palabras_por_resaltado: tres')), /es un rango, como 30 a 45; dice «tres»/);
   assert.equal(ctx.workspace.profile(SQUAI.id).read('bases', DESIGN), before);
 });
 

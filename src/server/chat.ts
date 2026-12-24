@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { ask, log, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
+import * as brand from './brand.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
@@ -294,7 +295,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const { run, profile, message } = work;
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
-  const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.

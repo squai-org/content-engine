@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
 import { api, type DiffLine, type FileVersion, inProfile, type VersionOrigin } from '../api.ts';
 import { Icon, Modal } from '../ui.tsx';
 
@@ -19,7 +20,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   copia: 'Copiado de otro perfil',
   plantilla: 'Versión publicada de la plantilla visual',
   skills: 'Activada en la sección Skills',
-  marca: 'Publicada en el editor de marca',
+  marca: 'Cambio de marca',
 };
 
 export function originLabel({ origin, source, update }: FileVersion): string {
@@ -143,10 +144,10 @@ export function History({ kind, name, profile, dirty, onClose, onRestored }: Pro
       <footer className="sheet-foot">
         <span className="muted note">− solo en la versión elegida · + solo en la comparada</span>
         <div className="spacer" />
-        <button type="button" className="primary" disabled={!chosen || selected === current || chosen.deleted || !!chosen.encoding} onClick={restore}>
+        {isBrandFile(kind, name) ? <span className="muted note">{BRAND_IN_CHAT}</span> : <button type="button" className="primary" disabled={!chosen || selected === current || chosen.deleted || !!chosen.encoding} onClick={restore}>
           <Icon name="refresh" size={14} />
           Restaurar esta versión
-        </button>
+        </button>}
       </footer>
     </Modal>
   );

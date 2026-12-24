@@ -210,6 +210,17 @@ export function citesResource(text: string, id: string): boolean {
   return resourceRefs(text).some((ref) => ref.slice(0, ref.lastIndexOf('-v')) === id);
 }
 
+/** Un texto para la persona: cada recurso citado, por su nombre. */
+export function withResourceNames(text: string, { read }: Pick<ResourceLibrary, 'read'>): string {
+  return resourceRefs(text).reduce((all, key) => {
+    try {
+      return all.replaceAll(`recurso:${key}`, `«${read(key).resource.name}»`);
+    } catch {
+      return all;
+    }
+  }, text);
+}
+
 function embedWith(read: Read) {
   return (html: string): string =>
     html.replace(/recurso:([\da-f-]+-v\d+)/g, (_, key: string) => {

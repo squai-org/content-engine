@@ -83,7 +83,37 @@ export type LibraryEntry = {
     | { type: 'audio'; url: string }
     | { type: 'text'; text: string }
     | { type: 'routine'; hook: Hook }
+    /** Una de las dos skills de marca del perfil: se arma con sus documentos, no tiene archivo propio. */
+    | { type: 'brand'; skill: BrandSkill }
     | null;
+};
+
+export const BRAND_SKILLS = { 'identidad-visual': 'Identidad visual', 'voz-y-tono': 'Voz y tono' } as const;
+export type BrandSkill = keyof typeof BRAND_SKILLS;
+/** Los documentos de la marca de un perfil y la skill que los muestra. Solo cambian por una propuesta confirmada en el chat. */
+export const BRAND_SOURCES = {
+  'ficha.md': { kind: 'bases', title: 'Identidad', skill: 'voz-y-tono' },
+  'voz-y-tono.md': { kind: 'bases', title: 'Guía de voz y tono', skill: 'voz-y-tono' },
+  'sistema-de-diseno.md': { kind: 'bases', title: 'Guía de diseño', skill: 'identidad-visual' },
+  'DESIGN.md': { kind: 'bases', title: 'Marca de video', skill: 'identidad-visual' },
+  'sistema-de-video.md': { kind: 'bases', title: 'Sistema de video', skill: 'identidad-visual' },
+  'personajes.md': { kind: 'bases', title: 'Personajes de marca', skill: 'identidad-visual' },
+  'tokens.css': { kind: 'templates', title: 'Colores y tipografía', skill: 'identidad-visual' },
+} as const satisfies Record<string, { kind: 'bases' | 'templates'; title: string; skill: BrandSkill }>;
+export type BrandSource = keyof typeof BRAND_SOURCES;
+export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
+export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
+/** Lo que se puede cambiar de la marca, como se nombra al proponerlo. */
+export const BRAND_FIELDS = {
+  identidad: 'la identidad', voz: 'la voz', tono: 'el tono', logo: 'el logo', paleta: 'la paleta',
+  tipografia: 'la tipografía', composicion: 'la composición', movimiento: 'el movimiento',
+} as const;
+export type BrandField = keyof typeof BRAND_FIELDS;
+/** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
+export type BrandValues = {
+  logos: { name: string; url: string }[];
+  colors: { name: string; value: string; use: 'imagen' | 'video' }[];
+  fonts: { value: string; use: 'imagen' | 'video' }[];
 };
 export const resourceKey = ({ id, version }: Pick<VisualResource, 'id' | 'version'>) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);

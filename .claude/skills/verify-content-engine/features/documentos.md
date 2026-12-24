@@ -17,18 +17,19 @@ A user edits the workspace documents that feed the agents (bases, fichas de serv
 
 Preconditions:
 
-- A fresh instance. The bases list holds `voz-y-tono`.
+- A fresh instance. The bases list holds `icp`.
 
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/documentos.json`. It ends with `OK 14 pasos`.
-- **Open.** Click nav `Documentos`, where heading `Documentos` (level 1) appears, then click the file button `voz-y-tono` (exact).
+- **Open.** Click nav `Documentos`, where heading `Documentos` (level 1) appears, then click the file button `icp` (exact).
 - **Edit.** Click tab `Markdown` and fill `{"css":"textarea.editor"}`. Button `Guardar` appears.
 - **Save.** Click `Guardar`. The button reads `Guardado`.
 - **History.** Click `Historial`, then capture ARIA and a screenshot.
-- **Second view.** Run `node $H api --run <id> GET api/files/bases/voz-y-tono.md` for the new content and `node $H api --run <id> GET api/files/bases/voz-y-tono.md/versions` for the new version, with `"origin":"archivos"`.
+- **Second view.** Run `node $H api --run <id> GET api/files/bases/icp.md` for the new content and `node $H api --run <id> GET api/files/bases/icp.md/versions` for the new version, with `"origin":"archivos"`.
 
 ## Gotchas
 
 - The Markdown editor textarea has no accessible name. Target it with `css: textarea.editor`.
 - File buttons show the name without `.md`, but the API needs the extension.
 - Opening another file with unsaved changes raises a `confirm` dialog, which the recipe runner does not answer. Save first.
+- The brand documents (`ficha`, `voz-y-tono`, `sistema-de-diseno`, `DESIGN`, `sistema-de-video`, `personajes`, `tokens.css`) are read-only here: PUT returns 403. See [Marca por chat](./marca-por-chat.md).
 - `informes` are read-only. PUT returns 400 `Los informes son de solo lectura.`

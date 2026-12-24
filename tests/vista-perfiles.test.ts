@@ -86,7 +86,7 @@ test('copiar la configuración de otro perfil deja copias independientes, cada u
   assert.equal((await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=otra-empresa')).data.length, 2);
 });
 
-test('un perfil sin estrategia se muestra sin error y su ficha y estrategia se editan con versión; uno de persona no ofrece servicios', async () => {
+test('un perfil sin estrategia se muestra sin error, su estrategia se edita con versión y su ficha solo cambia en el chat; uno de persona no ofrece servicios', async () => {
   const { call } = await client();
   await call('/profiles', 'POST', { name: 'Ana', type: 'persona' });
 
@@ -94,14 +94,14 @@ test('un perfil sin estrategia se muestra sin error y su ficha y estrategia se e
   assert.equal((await call('/files/bases/estrategia.md?profile=ana')).status, 404);
   assert.ok(!(await call<string[]>('/files/bases?profile=ana')).data.includes('estrategia.md'));
 
-  for (const name of ['ficha.md', 'estrategia.md']) {
-    assert.equal((await call(`/files/bases/${name}?profile=ana`, 'PUT', { content: `# ${name} de Ana\n` })).status, 200);
-    assert.equal((await call<{ content: string }>(`/files/bases/${name}?profile=ana`)).data.content, `# ${name} de Ana\n`);
-    const [latest] = (await call<FileVersion[]>(`/files/bases/${name}/versions?profile=ana`)).data;
-    assert.equal(latest.origin, 'archivos');
-  }
+  const strategy = '/files/bases/estrategia.md';
+  assert.equal((await call(`${strategy}?profile=ana`, 'PUT', { content: '# Estrategia de Ana\n' })).status, 200);
+  assert.equal((await call<{ content: string }>(`${strategy}?profile=ana`)).data.content, '# Estrategia de Ana\n');
+  const [latest] = (await call<FileVersion[]>(`${strategy}/versions?profile=ana`)).data;
+  assert.equal(latest.origin, 'archivos');
   // Lo de Ana no toca a Squai.
-  assert.notEqual((await call<{ content: string }>('/files/bases/ficha.md')).data.content, '# ficha.md de Ana\n');
+  assert.notEqual((await call<{ content: string }>(strategy)).data.content, '# Estrategia de Ana\n');
+  assert.equal((await call('/files/bases/ficha.md?profile=ana', 'PUT', { content: '# Ana\n' })).status, 403);
 
   const services = await call<{ error: string }>('/files/servicios/one.md?profile=ana', 'PUT', { content: '# One\n' });
   assert.equal(services.status, 400);

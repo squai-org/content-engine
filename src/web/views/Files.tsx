@@ -1,3 +1,4 @@
+import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
 import { appBase } from '../api.ts';
 import { useCallback, useEffect, useState } from 'react';
 import { api, inProfile, type WorkspaceUpdateInfo } from '../api.ts';
@@ -245,7 +246,8 @@ export function Files({ kind, title, extension, initial, profile, picker, owner 
   // Desde un perfil, lo general se lee pero se gestiona desde General.
   const general = !!owner && profile !== 'general' && !!files.current && scopes[files.current] === 'general';
   // Las skills oficiales de HyperFrames se leen en cualquier ámbito: llegan con las actualizaciones del workspace.
-  const locked = general || !!files.official;
+  const brand = !!files.current && isBrandFile(kind, files.current);
+  const locked = general || brand || !!files.official;
   const [mode, setMode] = useState<Mode>('vista');
   const [editing, setEditing] = useState<Editing>(null);
   const [zoom, setZoom] = useState(readZoom);
@@ -398,6 +400,7 @@ export function Files({ kind, title, extension, initial, profile, picker, owner 
               </p>
             )}
             <article style={{ zoom }} className={locked ? 'locked' : undefined} inert={locked || undefined}>
+              {brand && <p className="muted scope-note">{BRAND_IN_CHAT}</p>}
               {general && <p className="muted scope-note">Es general: lo usan todos los perfiles y se edita desde General.</p>}
               {(meta.length > 0 || editing?.at === 'meta') &&
                 (editing?.at === 'meta' ? (

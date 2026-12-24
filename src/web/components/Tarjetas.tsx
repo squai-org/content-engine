@@ -111,7 +111,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         : [];
     return (
       <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} onOpen={onOpen} onDone={onDone}>
-        <p className="cuerpo">{outcome ?? summary.detail}</p>
+        <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>
       </Frame>
     );
   }

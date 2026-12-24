@@ -148,6 +148,10 @@
   align-self: stretch;
 }
 
+.sq-consulta-historial > h3 {
+  margin: 0;
+}
+
 .sq-consulta-pendientes {
   display: flex;
   flex-direction: column;
@@ -198,6 +202,49 @@
 
 .sq-consulta-error {
   color: var(--error);
+}
+
+.sq-consulta-valores {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--espacio-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-consulta-valores > li {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-consulta-valores .sq-consulta-texto span {
+  white-space: normal;
+}
+
+.sq-consulta-color,
+.sq-consulta-logo {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radio-8);
+}
+
+/* El borde deja ver un color igual al fondo. */
+.sq-consulta-color {
+  box-shadow: inset 0 0 0 1px var(--separador);
+}
+
+.sq-consulta-logo {
+  object-fit: contain;
+  background: var(--relleno-2);
+}
+
+pre.sq-consulta-hoja {
+  overflow-x: auto;
 }
 
 /* Foco con teclado del kit: sin anillo; los botones pasan a sólidos y las filas a acento. */
