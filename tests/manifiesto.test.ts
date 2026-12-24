@@ -38,7 +38,8 @@ async function harness() {
     const block = valueBlock(ctx.workspace.profile('squai').read('bases', base) ?? '');
     return block === null ? '' : `---\n${block}\n---\n\n`;
   };
-  for (const base of BASES) await put('bases', base, `${blockOf(base)}# ${base}\n\n${marker(base)}\n`);
+  // Directo al workspace: la API no deja escribir los documentos de la marca, que solo cambian desde el chat.
+  for (const base of BASES) ctx.workspace.write('bases', base, `${blockOf(base)}# ${base}\n\n${marker(base)}\n`, 'archivos');
   // aprendizajes.md no se lee del archivo: en su lugar van los aprendizajes aprobados.
   await put('bases', 'aprendizajes.md', '# Aprendizajes\n\n- Regla vieja sin aprobar.\n');
   ctx.store.addLearning({ text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });

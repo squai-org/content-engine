@@ -49,6 +49,7 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
     'research.md',
     'sistema-de-diseno.md',
     'sistema-de-video.md',
+    'skills/copy-linkedin/SKILL.md',
     'voz-y-tono.md',
   ]);
 });
