@@ -1,4 +1,4 @@
-import { type DragEvent, useMemo, useRef, useState } from 'react';
+import { type DragEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   channelId,
@@ -6,6 +6,7 @@ import {
   DAY_MS,
   DEFAULT_TIME,
   FORMAT_LABEL,
+  freeSlotsByDay,
   type GridFilter,
   guionText,
   inGrid,
@@ -14,10 +15,18 @@ import {
   localClock,
   NETWORK_LABEL,
   type Network,
+  type Pending,
+  type Planning,
+  type Profile,
   STATUS_LABEL,
   zonedToUtc,
 } from '../api.ts';
+import { Boton } from '../components/Boton.tsx';
+import { Reprogramar } from '../components/Reprogramar.tsx';
+import { Selector } from '../components/Selector.tsx';
+import type { Place } from '../place.ts';
 import { Icon, Segmented, Thumb } from '../ui.tsx';
+import './Calendar.css';
 
 type Mode = 'mes' | 'semana';
 type Props = {
@@ -27,8 +36,12 @@ type Props = {
   /** La zona horaria del servidor: los días y las horas de las piezas se leen y se fijan en ella. */
   timezone: string;
   onOpen: (id: string) => void;
-  onCreate: (scheduledAt: string | null) => void;
+  /** `profile` es el dueño que se propone, cuando no es el activo. */
+  onCreate: (scheduledAt: string | null, profile?: string) => void;
   onChanged: () => void;
+  /** El día, el modo y el perfil consultados, que viven en la URL para poder volver a ellos. */
+  place: Place;
+  onPlace: (next: Partial<Place>) => void;
 };
 
 const WEEKDAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -73,17 +86,54 @@ function dayKey(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-/** Hoy en la zona del servidor, como celda del calendario. */
-function today(timezone: string): Date {
-  const [year, month, day] = localClock(new Date(), timezone).date.split('-').map(Number);
-  return new Date(year, month - 1, day);
+/** La celda de un día civil (YYYY-MM-DD). */
+function cell(day: string): Date {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date);
 }
 
-export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }: Props) {
-  const [mode, setMode] = useState<Mode>('mes');
-  const [cursor, setCursor] = useState(() => today(timezone));
+/** Hoy en la zona del servidor, como celda del calendario. */
+function today(timezone: string): Date {
+  return cell(localClock(new Date(), timezone).date);
+}
+
+export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, place, onPlace }: Props) {
+  const mode: Mode = place.week ? 'semana' : 'mes';
+  const cursor = place.day ? cell(place.day) : today(timezone);
+  const profile = place.profile ?? '';
+  const setCursor = (day: Date) => onPlace({ day: dayKey(day) });
   const [target, setTarget] = useState<string | null>(null);
-  const [profile, setProfile] = useState('');
+  const [moving, setMoving] = useState<{ item: ItemView; proposed: string | null } | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [slots, setSlots] = useState<Planning['slots']>([]);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [agendaError, setAgendaError] = useState('');
+  const agenda = mode === 'semana' ? profile : '';
+
+  useEffect(() => {
+    api<Profile[]>('/profiles').then(setProfiles).catch(() => {});
+  }, []);
+  useEffect(() => {
+    setSlots([]);
+    setPending([]);
+    setAgendaError('');
+  }, [agenda]);
+  // Con cada refresco de las piezas se releen los pendientes del perfil.
+  useEffect(() => {
+    if (!agenda) return;
+    let live = true;
+    Promise.all([api<Planning>(`/profiles/${agenda}/planning`), api<Pending[]>(`/profiles/${agenda}/pending`)])
+      .then(([planning, waiting]) => {
+        if (!live) return;
+        setSlots(planning.slots);
+        setPending(waiting);
+        setAgendaError('');
+      })
+      .catch((failure) => live && setAgendaError((failure as Error).message));
+    return () => {
+      live = false;
+    };
+  }, [agenda, items]);
   const [channel, setChannel] = useState('');
   const videoInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
@@ -139,6 +189,10 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
 
   const unscheduled = shown.filter((item) => !item.scheduled_at);
 
+  /** Los huecos de la planificación del perfil que ninguna de sus piezas ocupa, por día. */
+  const taken = items.filter((item) => inGrid(item, { profile: agenda })).flatMap((item) => item.scheduled_at ?? []);
+  const free = freeSlotsByDay(agenda ? slots : [], taken, new Date(), timezone);
+
   function move(step: number) {
     const next = new Date(cursor);
     if (mode === 'mes') next.setMonth(next.getMonth() + step, 1);
@@ -152,12 +206,11 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
     const item = items.find((entry) => entry.id === event.dataTransfer.getData('text/plain'));
     if (!item?.allowed.date) return;
     const time = item.scheduled_at ? localClock(new Date(item.scheduled_at), timezone).time : DEFAULT_TIME;
-    await api(`/items/${item.id}`, 'PATCH', { scheduled_at: zonedToUtc(dayKey(day), time, timezone).toISOString() });
-    onChanged();
+    setMoving({ item, proposed: zonedToUtc(dayKey(day), time, timezone).toISOString() });
   }
 
   function createOn(day: Date) {
-    onCreate(zonedToUtc(dayKey(day), DEFAULT_TIME, timezone).toISOString());
+    onCreate(zonedToUtc(dayKey(day), DEFAULT_TIME, timezone).toISOString(), profile || undefined);
   }
 
   const title =
@@ -166,7 +219,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
       : `${days[0].toLocaleDateString('es', { day: 'numeric', month: 'short' })} – ${days[6].toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   return (
-    <section className="view">
+    <section className={`view${mode === 'semana' ? ' sq-agenda-semana' : ''}`}>
       <header className="toolbar">
         <h1 className="title">{title}</h1>
         <div className="spacer" />
@@ -176,7 +229,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
             { value: 'mes', label: 'Mes' },
             { value: 'semana', label: 'Semana' },
           ]}
-          onChange={setMode}
+          onChange={(next) => onPlace({ week: next === 'semana' })}
         />
         <div className="segmented">
           <button type="button" onClick={() => move(-1)} aria-label="Anterior">
@@ -189,31 +242,30 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
             <Icon name="right" size={14} />
           </button>
         </div>
-        <select
-          aria-label="Filtrar por perfil"
+        <Selector
+          label="Filtrar por perfil"
           value={profile}
-          onChange={(event) => {
-            setProfile(event.target.value);
+          options={[
+            { value: '', label: 'Todos los perfiles' },
+            // Los que aparecen en las piezas y los que aún no tienen ninguna: también tienen huecos.
+            ...[...new Map([...profiles.map(({ id, name }) => [id, name] as const), ...options.profiles])].map(([value, label]) => ({ value, label })),
+          ]}
+          onChange={(next) => {
+            onPlace({ profile: next || undefined });
             setChannel('');
           }}
-        >
-          <option value="">Todos los perfiles</option>
-          {options.profiles.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <select aria-label="Filtrar por canal" value={channel} onChange={(event) => setChannel(event.target.value)}>
-          <option value="">Todos los canales</option>
-          {options.channels
-            .filter((entry) => !profile || entry.profile_id === profile)
-            .map((entry) => (
-              <option key={channelId(entry)} value={channelId(entry)}>
-                {channelLabel(entry)}
-              </option>
-            ))}
-        </select>
+        />
+        <Selector
+          label="Filtrar por canal"
+          value={channel}
+          options={[
+            { value: '', label: 'Todos los canales' },
+            ...options.channels
+              .filter((entry) => !profile || entry.profile_id === profile)
+              .map((entry) => ({ value: channelId(entry), label: channelLabel(entry) })),
+          ]}
+          onChange={setChannel}
+        />
         <input
           ref={videoInput}
           type="file"
@@ -272,6 +324,18 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
           ))}
         </div>
       )}
+      {mode === 'semana' && !profile && <p className="sq-agenda-nota nota">Filtra por un perfil para ver sus huecos libres y sus pendientes.</p>}
+      {agendaError && <p className="banner error flush">{agendaError}</p>}
+      {pending.length > 0 && (
+        <div className="sq-agenda-pendientes">
+          <span className="etiqueta">Pendientes</span>
+          {pending.map(({ item, reason }) => (
+            <Boton key={item.id} tone="texto" onClick={() => onOpen(item.id)}>
+              {item.title} · {reason}
+            </Boton>
+          ))}
+        </div>
+      )}
       <div className="weekdays">
         {WEEKDAYS.map((name) => (
           <div key={name}>{name}</div>
@@ -293,20 +357,31 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged }
               onDrop={(event) => drop(event, day)}
               onDoubleClick={() => createOn(day)}
             >
-              <div className={`day-number${key === todayKey ? ' today' : ''}`}>{day.getDate()}</div>
+              <div className={`day-number${key === todayKey ? ' today' : ''}`}>
+                {mode === 'semana' ? day.toLocaleDateString('es', { weekday: 'short', day: 'numeric' }) : day.getDate()}
+              </div>
               {(byDay.get(key) ?? []).map((item) => (
-                <Chip
-                  key={item.id}
-                  item={item}
-                  onOpen={onOpen}
-                  timezone={timezone}
-                  large={mode === 'semana'}
-                />
+                <Fragment key={item.id}>
+                  <Chip item={item} onOpen={onOpen} timezone={timezone} large={mode === 'semana'} />
+                  {mode === 'semana' && item.allowed.date && (
+                    <span className="sq-agenda-accion">
+                      <Boton tone="texto" aria-label={`Reprogramar ${item.title}`} onClick={() => setMoving({ item, proposed: item.scheduled_at })}>
+                        Reprogramar
+                      </Boton>
+                    </span>
+                  )}
+                </Fragment>
+              ))}
+              {(free.get(key) ?? []).map((iso) => (
+                <Boton key={iso} onClick={() => onCreate(iso, profile)} aria-label={`Crear en el hueco del ${key} a las ${localClock(new Date(iso), timezone).time}`}>
+                  Libre · {localClock(new Date(iso), timezone).time}
+                </Boton>
               ))}
             </div>
           );
         })}
       </div>
+      {moving && <Reprogramar {...moving} timezone={timezone} onClose={() => setMoving(null)} onMoved={onChanged} />}
     </section>
   );
 }

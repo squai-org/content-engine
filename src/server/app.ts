@@ -518,6 +518,13 @@ export function createApp(ctx: Context): Hono {
     }
     const preproduction = preproductionEdit(body);
     if (!preproduction) return c.json({ error: 'Guion inválido.' }, 400);
+    // Mover una fecha dice cuál veía la persona: si otro la cambió entretanto, no se pisa. Repetir el mismo cambio sí vale.
+    if ('expected_scheduled_at' in body) {
+      const current = store.getItem(item.id)?.scheduled_at;
+      if (current !== body.expected_scheduled_at && current !== patch.scheduled_at) {
+        return c.json({ error: 'La fecha cambió mientras la movías. Revisa la actual y confirma otra vez.' }, 409);
+      }
+    }
     if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
     return c.json(
       lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),

@@ -5,6 +5,7 @@ import {
   type Annotation,
   type AnnotationTarget,
   api,
+  ApiError,
   type FileLink,
   channelId,
   type ChannelOption,
@@ -70,6 +71,8 @@ type Props = {
   onShowLogs: (scope: LogsScope) => void;
   /** Abre una base o ficha de servicio en Archivos. */
   onShowFile: (file: FileLink) => void;
+  /** Va al hilo que pidió la pieza. */
+  onOpenThread: (profile: string, thread: string, message?: number) => void;
 };
 
 type Fields = {
@@ -90,6 +93,8 @@ type Fields = {
   /** La fecha y la hora del reloj de la zona configurada, "YYYY-MM-DD" y "HH:MM", o vacías. */
   scheduled_date: string;
   scheduled_time: string;
+  /** La fecha guardada de la que partió lo editado. */
+  scheduled_base: string | null;
   notes: Notes;
   keep_visible: string;
   conversions: string;
@@ -176,6 +181,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
     ...scheduleFields(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
+    scheduled_base: item?.scheduled_at ?? null,
     notes: notesOf(item?.annotations ?? []),
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
@@ -199,6 +205,7 @@ export function ItemModal({
   onCreated,
   onShowLogs,
   onShowFile,
+  onOpenThread,
 }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(null, draft, timezone));
@@ -253,10 +260,25 @@ export function ItemModal({
     }
   }
 
+  /** Guarda la pieza. Si no entra porque la fecha cambió por otro lado, muestra la que quedó. */
+  async function patch(body: Record<string, unknown>) {
+    try {
+      await api(`/items/${itemId}`, 'PATCH', body);
+      // Lo recién guardado es la fecha de la que parte el siguiente cambio, aunque falle lo que venga después.
+      if ('scheduled_at' in body) setFields((shown) => ({ ...shown, scheduled_base: body.scheduled_at as string | null }));
+    } catch (failure) {
+      const current = failure instanceof ApiError && failure.status === 409 ? await api<ItemView>(`/items/${itemId}`).catch(() => null) : null;
+      if (current && current.scheduled_at !== fields.scheduled_base) {
+        setFields((shown) => ({ ...shown, ...scheduleFields(current.scheduled_at, timezone), scheduled_base: current.scheduled_at }));
+      }
+      throw failure;
+    }
+  }
+
   /** Guarda todo lo editado: primero los canales, después la pieza (y su cambio de estado, si lo hay). */
   async function persist(status?: Status) {
     await saveTexts();
-    await api(`/items/${itemId}`, 'PATCH', status ? { ...payload(), status } : payload());
+    await patch(status ? { ...payload(), status } : payload());
   }
 
   async function run(action: () => Promise<unknown>, keepEdits = false) {
@@ -274,7 +296,7 @@ export function ItemModal({
     }
   }
 
-  const schedule = readSchedule(fields.scheduled_date, fields.scheduled_time, timezone, new Date(), itemId ? (item?.scheduled_at ?? null) : undefined);
+  const schedule = readSchedule(fields.scheduled_date, fields.scheduled_time, timezone, new Date(), itemId ? fields.scheduled_base : undefined);
 
   const scheduledAt = () => {
     if (schedule.error) throw new Error(schedule.error);
@@ -283,11 +305,13 @@ export function ItemModal({
 
   /** Lo editado, tal como lo guarda la API. Publicar ahora pone su propio instante en `scheduled_at`. */
   const payload = (scheduled_at = scheduledAt()) => {
-    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, scheduled_date, scheduled_time, ...rest } = fields;
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, scheduled_date, scheduled_time, scheduled_base, ...rest } = fields;
+    // La fecha viaja solo si se cambió, con la que se veía: si otro la movió entretanto, no se pisa.
+    const moved = !itemId || scheduled_at !== scheduled_base;
     return {
       ...rest,
       annotations: annotationsOf(notes),
-      scheduled_at,
+      ...(moved && { scheduled_at, ...(itemId && { expected_scheduled_at: scheduled_base }) }),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
       ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
@@ -335,7 +359,7 @@ export function ItemModal({
     if (!window.confirm('¿Publicar esta pieza ahora en sus canales?')) return;
     run(async () => {
       await saveTexts();
-      await api(`/items/${itemId}`, 'PATCH', {
+      await patch({
         ...payload(new Date().toISOString()),
         status: 'aprobada',
       });
@@ -437,6 +461,15 @@ export function ItemModal({
         {produced && <span className="muted">Versión {item.iteration}</span>}
         {item?.cost && item.cost.cost_usd > 0 && <span className="muted">Costo {usd(item.cost.cost_usd)}</span>}
         <div className="spacer" />
+        {item?.conversation_id && (
+          <button
+            type="button"
+            className="plain"
+            onClick={() => onOpenThread(item.profile_id, item.conversation_id as string, item.message_id ?? undefined)}
+          >
+            Ver conversación
+          </button>
+        )}
         {item && (
           <button type="button" className="plain" onClick={() => onShowLogs({ item: item.id })}>
             <Icon name="doc" size={14} />

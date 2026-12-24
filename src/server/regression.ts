@@ -84,6 +84,8 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     finished_at: null,
     cleaned_at: null,
     music_id: null,
+    conversation_id: null,
+    message_id: null,
     target_seconds: null,
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],

@@ -43,14 +43,18 @@ function useThread(path: string | null) {
 type Props = {
   profile: string;
   thread?: string;
+  /** El mensaje que se busca en el hilo. */
+  message?: number;
   onThread: (id: string) => void;
   onNew: () => void;
-  onHome: () => void;
+  /** A dónde lleva la flecha, y su nombre. */
+  back: string;
+  onBack: () => void;
   onOpen: (item: string) => void;
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: Props) {
+export function Chat({ profile, thread: id, message: target, onThread, onNew, back, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path);
   const draft = useDraft(profile, id);
@@ -67,9 +71,10 @@ export function Chat({ profile, thread: id, onThread, onNew, onHome, onOpen }: P
   return (
     <ChatSurface
       follow={last ? `${last.id}-${last.status}` : ''}
+      target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
       header={
         <header className="sq-chat-cabecera">
-          <button type="button" className="sq-chat-volver" aria-label="Volver a Principal" onClick={onHome}>
+          <button type="button" className="sq-chat-volver" aria-label={`Volver a ${back}`} onClick={onBack}>
             <Icono name="volver" size={20} />
           </button>
           <h1 className="titulo-3">{thread?.title ?? (id ? 'Conversación' : 'Chat nuevo')}</h1>
