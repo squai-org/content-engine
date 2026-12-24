@@ -109,6 +109,8 @@ export async function serveTools(name: string, tools: Tool[], explain: (error: u
   });
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
+  // Una ejecución que quedó colgada no impide que el proceso termine.
+  http.unref();
   return {
     server: { name, url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`, headers: { Authorization: authorization } },
     close() {
