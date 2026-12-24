@@ -118,6 +118,23 @@ test('la hora se elige en las listas con el teclado y con el dedo', options, asy
   await step('se guarda lo elegido', '2027-01-15T16:59:00.000Z', saved);
 });
 
+for (const hasTouch of [true, false]) {
+  test(`abrir el selector no quita el foco a la lista que ya lo tiene, ${hasTouch ? 'con el dedo' : 'con el ratón'}`, options, async (t) => {
+    const { page } = await open(t, '2027-01-15T10:00:00.000Z', { hasTouch });
+    // `toggle` llega en una tarea posterior a la apertura: aquí la lista toma el foco siempre antes.
+    const opened = await field(page).evaluateHandle((button: HTMLButtonElement) => {
+      const popup = button.popoverTargetElement as HTMLElement;
+      const toggled = new Promise<void>((done) => popup.addEventListener('toggle', () => setTimeout(done), { once: true }));
+      button.click();
+      popup.querySelector<HTMLElement>('[role="listbox"][aria-label="Horas"]')!.focus();
+      return { toggled };
+    });
+    await opened.evaluate(({ toggled }) => toggled);
+    await page.keyboard.press('ArrowUp');
+    await step('la flecha cambia la hora', '10:00', async () => written(page).inputValue());
+  });
+}
+
 test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada', options, async (t) => {
   const { page, ctx, saved } = await open(t, '2027-03-28T10:00:00.000Z');
   const error = async () => page.getByRole('dialog').getByRole('alert').first().textContent();

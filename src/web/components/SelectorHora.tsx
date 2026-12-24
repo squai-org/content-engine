@@ -96,6 +96,8 @@ export function SelectorHora({ label, value, onChange, disabled, compact, requir
     const opened = event.newState === 'open';
     setOpen(opened);
     if (!opened) return;
+    // `toggle` llega después de abrir: si la persona ya está en una de las listas, quitarle el foco perdería sus teclas.
+    if (popup.current?.contains(document.activeElement)) return reveal('center');
     // Con el dedo no se abre el teclado del teléfono hasta que se toca el campo.
     if (window.matchMedia('(pointer: coarse)').matches) popup.current?.focus();
     else popup.current?.querySelector('input')?.select();
