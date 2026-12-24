@@ -220,6 +220,8 @@ test('linkedin: una pieza texto se produce sin template y se publica en el linke
   assert.equal(produced?.spec?.template, '');
   assert.deepEqual(produced?.assets, []);
   await call(`/items/${id}/publications/ana/linkedin`, 'PATCH', { first_comment: 'Más en squai.com' });
+  // Cambió después de aprobarse: sale cuando se aprueba otra vez.
+  await call(`/items/${id}`, 'PATCH', { status: 'aprobada' });
 
   clock.advance(DAY + 60000);
   await lifecycle.publishDue(ctx);

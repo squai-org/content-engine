@@ -45,6 +45,7 @@ import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './reso
 import { ATTACHMENTS_SCHEMA, createAttachments } from './attachments-store.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
+import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { type Lane, laneActions } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -379,7 +380,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -542,6 +543,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(CONVERSATIONS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
+  db.exec(COPY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -615,6 +617,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   if (legacy) dropColumns(db, 'items', LEGACY_ITEM_COLUMNS);
   // Las publicaciones de antes no tienen salida propia: la toman de la pieza al enviarse.
   addColumn(db, 'publications', 'assets', 'TEXT');
+  // El texto que ya tenía cada canal es su primera versión, y lo aprobado sigue aprobado.
+  addColumn(db, 'publications', 'withdrawn', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
+  addColumn(db, 'assignments', 'target', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -648,7 +654,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     return db
       .prepare('SELECT * FROM publications WHERE item_id = ? ORDER BY created_at, rowid')
       .all(itemId)
-      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null }) as unknown as Publication);
+      .map((row) => ({ ...row, assets: row.assets ? JSON.parse(String(row.assets)) : null, withdrawn: row.withdrawn === 1 }) as unknown as Publication);
   }
 
   /** Los canales del perfil (o todos), en el orden en que se conectaron por primera vez. */
@@ -848,6 +854,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM item_versions WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
         id,
@@ -907,12 +914,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Desactiva la pieza en el canal: su publicación se borra. */
     removePublication(itemId: string, profile: string, network: Network): void {
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
+      db.prepare('DELETE FROM copy_versions WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
 
     updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch, publishedAccount?: string): Publication {
       const columns: string[] = PUBLICATION_COLUMNS.filter((column) => column in patch);
       const values: (string | number | null)[] = columns.map(column =>
-        column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
+        column === 'withdrawn' ? Number(patch.withdrawn) : column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
       const at = now();
       const sets = columns.map(column => `${column} = ?`);
       if (patch.status === 'publicada' || patch.permalink) {
@@ -1492,6 +1500,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),
+    /** Las versiones del texto de cada canal de una pieza. */
+    copies: createCopies(db, now),
 
     close(): void {
       db.close();

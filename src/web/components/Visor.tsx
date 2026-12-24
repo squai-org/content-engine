@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useState } from 'react';
+import { channelId, type CopyRef, type CopyVersion, NETWORK_LABEL, type Publication } from '../../server/domain.ts';
+import { api, type ItemView, STATUS_LABEL } from '../api.ts';
+import { Boton } from './Boton.tsx';
+import { Insignia, type Tono } from './Insignia.tsx';
+import { Medios } from './Medios.tsx';
+import { PanelLateral } from './PanelLateral.tsx';
+import { Selector } from './Selector.tsx';
+import { Comparacion, Versiones } from './Versiones.tsx';
+import './Visor.css';
+
+const POLL_MS = 4000;
+
+type Props = {
+  item: string;
+  /** El perfil del chat: la pieza de otro no se muestra. */
+  profile: string;
+  /** La versión que se vino a ver; sin ella, la que está en uso. */
+  target?: CopyRef | null;
+  /** Cambia cuando algo del hilo avanza: el visor vuelve a leer la pieza. */
+  pulse: string;
+  onClose: () => void;
+  /** Deja la versión citada en el mensaje que se está escribiendo. */
+  onAsk: (title: string, copy: CopyRef) => void;
+  /** Abre la pieza completa. */
+  onOpen: () => void;
+};
+
+/** Cómo está el texto de un canal, que puede no ser como está la pieza. */
+function stateOf(item: ItemView, publication: Publication): [string, Tono] {
+  if (publication.status === 'publicada') return ['Publicada', 'exito'];
+  if (publication.status === 'publicando') return ['Publicando', 'acento'];
+  if (publication.withdrawn) return ['Por aprobar', 'advertencia'];
+  if (item.status === 'revision') return ['En revisión', 'advertencia'];
+  return [STATUS_LABEL[item.status], item.status === 'aprobada' ? 'exito' : item.status === 'error' ? 'error' : 'neutra'];
+}
+
+const origin = ({ author, base }: CopyVersion) =>
+  `${author === 'persona' ? 'La escribiste tú' : 'La escribió el agente'}${base ? ` a partir de la versión ${base}` : ''}.`;
+
+/** Una pieza junto al chat, para revisar el texto de cada canal: ver sus versiones, compararlas, volver a una y aprobar. */
+export function Visor({ item: id, profile, target, pulse, onClose, onAsk, onOpen }: Props) {
+  const [item, setItem] = useState<ItemView | null>(null);
+  const [failure, setFailure] = useState('');
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [channel, setChannel] = useState(target ? channelId(target) : '');
+  /** La versión elegida para mirar; null sigue a la que está en uso. */
+  const [picked, setPicked] = useState<number | null>(target?.number ?? null);
+  const [against, setAgainst] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    const loaded = await api<ItemView>(`/items/${id}`);
+    if (loaded.profile_id !== profile) throw new Error('Esa pieza no está en este perfil.');
+    // Si se vino a ver la que está en uso, se sigue en ella cuando llegue otra.
+    setPicked((current) => {
+      const inUse = target && loaded.publications?.find((entry) => channelId(entry) === channelId(target))?.copy_version;
+      return target && current === target.number && inUse === current ? null : current;
+    });
+    setItem(loaded);
+    setFailure('');
+  }, [id, profile, target]);
+
+  useEffect(() => {
+    let live = true;
+    const read = () => load().catch((error: Error) => live && setFailure(error.message));
+    read();
+    const timer = setInterval(read, POLL_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [load, pulse]);
+
+  if (!item) {
+    return (
+      <PanelLateral title="Pieza" onClose={onClose} actions={failure && <Boton onClick={() => load().catch((error: Error) => setFailure(error.message))}>Reintentar</Boton>}>
+        <p className={failure ? 'sq-visor-error cuerpo' : 'sq-visor-detalle cuerpo'} role={failure ? 'alert' : 'status'}>
+          {failure || 'Cargando la pieza…'}
+        </p>
+      </PanelLateral>
+    );
+  }
+
+  const publications = item.publications ?? [];
+  const publication = publications.find((entry) => channelId(entry) === channel) ?? publications[0];
+  if (!publication) {
+    return (
+      <PanelLateral title={item.title} onClose={onClose} actions={<Boton onClick={onOpen}>Abrir pieza</Boton>}>
+        <p className="cuerpo">Esta pieza no sale en ningún canal. Ábrela para elegir uno.</p>
+      </PanelLateral>
+    );
+  }
+  const here = channelId(publication);
+  const path = `/items/${id}/publications/${here}`;
+  const versions = (item.copy_versions ?? []).filter((entry) => channelId(entry) === here);
+  const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
+  const compared = versions.find(({ number }) => number === against && number !== shown?.number);
+  const inUse = shown?.number === publication.copy_version;
+  const sent = publication.status === 'publicada' || publication.status === 'publicando';
+  const approvable = inUse && !sent && item.status !== 'aprobada' && item.allowed.moves.includes('aprobada');
+  const [state, tone] = stateOf(item, publication);
+
+  async function act(run: () => Promise<unknown>) {
+    // El botón se desactiva o desaparece: el foco se queda en el panel, para seguir con el teclado.
+    document.activeElement?.closest('dialog')?.focus({ preventScroll: true });
+    setBusy(true);
+    setProblem('');
+    try {
+      await run();
+      setPicked(null);
+    } catch (error) {
+      setProblem((error as Error).message);
+    }
+    // También tras un fallo: pudo cambiar por otro lado.
+    await load().catch(() => {});
+    setBusy(false);
+  }
+
+  return (
+    <PanelLateral
+      title={item.title}
+      badge={<Insignia tone={tone}>{state}</Insignia>}
+      onClose={onClose}
+      actions={
+        <>
+          {shown && !sent && (
+            <Boton disabled={busy} onClick={() => onAsk(item.title, { profile_id: shown.profile_id, network: shown.network, number: shown.number })}>
+              Pedir un cambio
+            </Boton>
+          )}
+          {shown && !inUse && !sent && (
+            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication.copy_version }))}>
+              Usar esta versión
+            </Boton>
+          )}
+          {inUse && publication.withdrawn && item.status === 'aprobada' && (
+            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/approve`, 'POST', { expected: publication.copy_version }))}>
+              Aprobar texto
+            </Boton>
+          )}
+          {approvable && (
+            <Boton tone="principal" disabled={busy || !item.scheduled_at} onClick={() => act(() => api(`/items/${id}`, 'PATCH', { status: 'aprobada', expected_copies: Object.fromEntries(publications.map((entry) => [channelId(entry), entry.copy_version])) }))}>
+              Aprobar pieza
+            </Boton>
+          )}
+        </>
+      }
+    >
+      {(problem || failure) && (
+        <p className="sq-visor-error cuerpo" role="alert">
+          {problem || failure}
+        </p>
+      )}
+      {publication.withdrawn && !sent && (
+        <p className="sq-visor-detalle cuerpo">El texto cambió después de aprobarse. No sale en este canal hasta que lo apruebes.</p>
+      )}
+      {publications.length > 1 && (
+        <Selector
+          label="Canal"
+          value={here}
+          options={item.active_channels.map((entry) => ({ value: channelId(entry), label: `${entry.profile_name} en ${NETWORK_LABEL[entry.network]}` }))}
+          onChange={(value) => {
+            setChannel(value);
+            setPicked(null);
+            setAgainst(null);
+          }}
+        />
+      )}
+      {shown && (
+        <Versiones
+          versions={versions.map(({ number }) => ({ number, label: `Versión ${number}${number === publication.copy_version ? ' · en uso' : ''}` }))}
+          shown={shown.number}
+          onShow={(number) => setPicked(number === publication.copy_version ? null : number)}
+          against={compared?.number ?? null}
+          onAgainst={setAgainst}
+        />
+      )}
+      <Medios assets={item.assets} />
+      {shown ? (
+        <>
+          <section className="sq-visor-texto cuerpo" aria-label="Texto">
+            {compared ? <Comparacion before={compared.copy} after={shown.copy} /> : <p>{shown.copy}</p>}
+          </section>
+          {(shown.first_comment || compared?.first_comment) && (
+            <section className="sq-visor-texto cuerpo" aria-label="Primer comentario">
+              <h3 className="nota">Primer comentario</h3>
+              {compared ? <Comparacion before={compared.first_comment} after={shown.first_comment} /> : <p>{shown.first_comment}</p>}
+            </section>
+          )}
+          <p className="sq-visor-detalle nota">
+            {origin(shown)}
+            {shown.request && ` Pediste: «${shown.request}»`}
+          </p>
+        </>
+      ) : (
+        <p className="cuerpo">Este canal todavía no tiene texto.</p>
+      )}
+      {approvable && !item.scheduled_at && <p className="sq-visor-detalle nota">Para aprobarla, abre la pieza y elige fecha y hora.</p>}
+      <div>
+        <Boton tone="texto" onClick={onOpen}>
+          Abrir pieza
+        </Boton>
+      </div>
+    </PanelLateral>
+  );
+}

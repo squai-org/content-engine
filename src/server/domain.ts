@@ -607,6 +607,8 @@ export type ItemView = Item & {
   cost?: Usage;
   /** Las publicaciones de la pieza, una por canal activo. */
   publications?: Publication[];
+  /** Todas las versiones del texto de sus canales, de la primera a la última. */
+  copy_versions?: CopyVersion[];
   /** Los canales donde la pieza puede salir, activos o no. */
   channels?: ChannelOption[];
 };
@@ -1047,9 +1049,32 @@ export type Publication = {
   attempts: number;
   /** La salida aprobada que envía: se fija al aprobar y se conserva en reintentos y reconexiones. `null` hasta entonces. */
   assets: string[] | null;
+  /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
+  copy_version: number | null;
+  /** Su texto cambió después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
+  withdrawn: boolean;
   created_at: string;
   updated_at: string;
 };
+
+/** Una versión del texto de una pieza en un canal. Se numeran por canal, desde 1. */
+export type CopyVersion = {
+  profile_id: string;
+  network: Network;
+  number: number;
+  copy: string;
+  first_comment: string;
+  /** La versión de la que partió; null en la primera. */
+  base: number | null;
+  author: 'persona' | 'agente';
+  /** Lo que se pidió para escribirla; vacío si no fue un pedido del chat. */
+  request: string;
+  /** El encargo que la escribió, si salió de uno. */
+  assignment_id: string | null;
+  created_at: string;
+};
+/** Una versión concreta del texto de un canal: de dónde parte una corrección o qué abre el visor. */
+export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
 
 /** Dónde quedó publicada una pieza en un canal. */
 export type PublishedLink = { item_id: string; permalink: string };
@@ -1494,10 +1519,14 @@ export function proposalViolations(format: Format, copy: string, slides: Slide[]
 }
 
 /** Las reglas del copy de un canal: los límites de la red y los emojis del sistema de diseño; vacío si sirve. */
+/** Lo que impide usar un texto, diga lo que diga: no hay nada escrito o no cabe en la red. */
+export function textProblems(copy: string): string[] {
+  if (!copy.trim()) return ['El copy está vacío.'];
+  return copy.length > MAX_CAPTION ? [`El copy supera ${MAX_CAPTION} caracteres.`] : [];
+}
+
 export function copyViolations(copy: string, rules: DesignRules): string[] {
-  const problems: string[] = [];
-  if (!copy.trim()) problems.push('El copy está vacío.');
-  if (copy.length > MAX_CAPTION) problems.push(`El copy supera ${MAX_CAPTION} caracteres.`);
+  const problems = textProblems(copy);
   if ((copy.match(EMOJI) ?? []).length > rules.copyEmojis) {
     problems.push(rules.copyEmojis ? `El copy admite máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}.` : 'El copy no admite emojis.');
   }
@@ -2116,8 +2145,8 @@ export type Attachment = {
 /** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
 export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };
 
-/** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
-export type Reference = { kind: 'pieza'; id: string; version: number };
+/** Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal. */
+export type Reference = { kind: 'pieza'; id: string; version: number; copy?: CopyRef };
 export type Message = {
   id: number;
   conversation_id: string;
@@ -2167,6 +2196,8 @@ export type Assignment = {
   brief: string;
   /** Los materiales del catálogo que señaló el coordinador. */
   refs: string[];
+  /** El texto que corrige, si corrige uno: la pieza, la versión de la que parte y cuál estaba en uso al pedirlo. */
+  target: (CopyRef & { item_id: string; working: number | null }) | null;
   status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
   job_id: string;
   /** Lo que el especialista necesita saber para seguir. */
@@ -2211,6 +2242,8 @@ export type Card =
       running: boolean;
       /** null si no hay o si el perfil ya no la tiene. */
       piece: CardPiece | null;
+      /** La versión de texto que escribió, para abrirla en el visor. */
+      copy: CopyRef | null;
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })

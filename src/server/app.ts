@@ -17,6 +17,7 @@ import {
   type Propuesta,
   PROPUESTA_LABEL,
   diffLines,
+  channelId,
   InputError,
   inTaxonomy,
   formatsFor,
@@ -57,6 +58,7 @@ import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
+import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerUploads } from './routes/uploads.ts';
@@ -461,6 +463,7 @@ export function createApp(ctx: Context): Hono {
       ...lifecycle.view(ctx, item),
       taxonomy: workspace.taxonomy(existing(item.profile_id)),
       publications: store.listPublications(item.id),
+      copy_versions: store.copies.ofItem(item.id),
       channels: lifecycle.channelOptions(ctx, item),
     };
   }
@@ -532,6 +535,13 @@ export function createApp(ctx: Context): Hono {
       const current = store.getItem(item.id)?.scheduled_at;
       if (current !== body.expected_scheduled_at && current !== patch.scheduled_at) {
         return c.json({ error: 'La fecha cambió mientras la movías. Revisa la actual y confirma otra vez.' }, 409);
+      }
+    }
+    // Aprobar desde el visor dice qué versión del texto se veía en uso en cada canal: no se aprueba un texto que no se leyó.
+    if ('expected_copies' in body) {
+      const seen = (body.expected_copies ?? {}) as Record<string, unknown>;
+      if (store.listPublications(item.id).some((entry) => (seen[channelId(entry)] ?? null) !== entry.copy_version)) {
+        return c.json({ error: lifecycle.COPY_CHANGED }, 409);
       }
     }
     if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
@@ -631,6 +641,7 @@ export function createApp(ctx: Context): Hono {
   registerAttachments(app, ctx);
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
+  registerCopies(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
 

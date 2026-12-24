@@ -31,6 +31,7 @@ import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import * as proposals from './proposals.ts';
+import { copiesForAgent, readCopyRef } from './texts.ts';
 
 export const COORDINATOR = 'coordinador';
 
@@ -98,10 +99,12 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   return {
     key,
     text: text.trim(),
-    refs: refs.map(({ id }: { id: string }) => {
+    refs: refs.map(({ id, copy: cited }: { id: string; copy?: unknown }) => {
       const item = ownPiece(ctx, profile, id);
       if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
-      return reference(item);
+      const copy = readCopyRef(cited);
+      if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
+      return { ...reference(item), ...(copy && { copy }) };
     }),
     // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
     attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
@@ -213,12 +216,14 @@ function piecesText(ctx: Context, profile: string): string {
 
 function referencesText(ctx: Context, profile: string, refs: Reference[]): string {
   return refs
-    .flatMap(({ id, version }) => {
+    .flatMap(({ id, version, copy }) => {
       const item = ownPiece(ctx, profile, id);
       if (!item) return [];
       const { title, message, status, error, annotations, spec, iteration } = item;
-      const copies = ctx.store.listPublications(id).map(({ network, copy }) => ({ network, copy }));
-      return [JSON.stringify({ id, version, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, copies })];
+      const cited = copy && ctx.store.copies.find({ item_id: id, ...copy }, copy.number);
+      const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
+      const copies = copiesForAgent(ctx, id);
+      return [JSON.stringify({ id, version, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, copies })];
     })
     .join('\n');
 }
