@@ -246,10 +246,10 @@ export async function uploadMaterial(itemId: string, file: File, kind: 'footage'
 }
 
 /**
- * Crea a nombre del perfil una pieza desde el material de la persona (un video grabado o una foto), sin título: el
- * planner por pieza la completa.
+ * Crea a nombre del perfil una pieza desde una foto de la persona, sin título: el planner por pieza la completa. El
+ * video entra por partes (`video-upload.ts`).
  */
-export async function createFromMaterial(kind: 'video' | 'photo', file: File, profile: string): Promise<ItemView> {
+export async function createFromMaterial(kind: 'photo', file: File, profile: string): Promise<ItemView> {
   const response = await fetch(
     `${appBase}api/items/from-${kind}?name=${encodeURIComponent(file.name)}&profile=${encodeURIComponent(profile)}`,
     { method: 'POST', body: file },

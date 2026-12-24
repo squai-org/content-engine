@@ -1,6 +1,9 @@
 import { type ClipboardEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { api, ApiError, ATTACHMENT_MAX_MB, attachmentPath, type AttachmentUse, type AttachmentView, LINK_NOTICE, MAX_ATTACHMENTS, uploadAttachment } from '../api.ts';
 import type { Draft, DraftAttachment, useDraft } from '../drafts.ts';
+import { isVideoFile } from '../../shared/video-upload.ts';
+import { cancelUpload, forgetUpload, newId, uploadId, uploadVideo, useVideoLimit } from '../video-upload.ts';
+import { limitText } from './CargaVideo.tsx';
 import { Icono } from './Icono.tsx';
 import { Selector } from './Selector.tsx';
 import './Adjuntos.css';
@@ -16,12 +19,6 @@ const chosen = new Map<string, File>();
 
 const sizeText = (bytes: number) =>
   bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toLocaleString('es', { maximumFractionDigits: 1 })} MB`;
-
-/** `crypto.randomUUID` no existe en una página sin HTTPS. */
-function newId(): string {
-  const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-  return hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
-}
 
 /** Las direcciones de un texto que solo tiene direcciones; en cualquier otro caso, ninguna. */
 function linksIn(text: string): string[] {
@@ -48,31 +45,39 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [dragging, setDragging] = useState(false);
   const [problem, setProblem] = useState('');
+  const videoLimit = useVideoLimit(profile);
 
   const patch = (id: string, changes: Partial<DraftAttachment>) =>
     change(({ attachments }) => ({ attachments: attachments.map((each) => (each.id === id ? { ...each, ...changes } : each)) }));
 
   async function start(id: string, file: File) {
-    if (file.size > ATTACHMENT_MAX_MB * 1024 * 1024) return patch(id, { state: 'error', error: `El archivo pesa más de ${ATTACHMENT_MAX_MB} MB.` });
+    const video = isVideoFile(file.name);
+    if (!video && file.size > ATTACHMENT_MAX_MB * 1024 * 1024) return patch(id, { state: 'error', error: `El archivo pesa más de ${ATTACHMENT_MAX_MB} MB.` });
     const upload = new AbortController();
     uploads.current.set(id, upload);
     try {
-      const { size, uses, notice } = await uploadAttachment(profile, id, file, (percent) => setProgress((all) => ({ ...all, [id]: percent })), upload.signal);
+      const onProgress = (percent: number) => setProgress((all) => ({ ...all, [id]: percent }));
+      const { size, uses, notice } = video
+        ? await uploadVideo<AttachmentView>(profile, file, { target: 'attachment' }, { id, signal: upload.signal, onProgress })
+        : await uploadAttachment(profile, id, file, onProgress, upload.signal);
       chosen.delete(id);
       patch(id, { state: 'listo', size, uses, notice });
     } catch (failure) {
-      const { message, status } = failure as ApiError;
+      if (upload.signal.aborted) return;
+      const { message, status = 401 } = failure as ApiError;
       // Un 4xx es del propio archivo: repetirlo daría lo mismo. Sin sesión, sí sirve tras volver a entrar.
       patch(id, { state: 'error', error: message, retry: status < 400 || status === 401 || status >= 500 });
     } finally {
-      uploads.current.delete(id);
+      if (uploads.current.get(id) === upload) uploads.current.delete(id);
     }
   }
 
   function add(files: File[], links: string[] = []) {
     const found: DraftAttachment[] = [
       ...files.map((file) => {
-        const id = newId();
+        // Un video que se cortó antes de recargar sigue con su id; repetido en el mismo mensaje sería otro adjunto.
+        const saved = isVideoFile(file.name) ? uploadId(profile, file, { target: 'attachment' }) : '';
+        const id = saved && !chosen.has(saved) && !draft.attachments.some((each) => each.id === saved && each.state !== 'error') ? saved : newId();
         chosen.set(id, file);
         return { id, kind: 'archivo' as const, name: file.name, size: file.size, use: 'referencia' as const, uses: [], notice: null, state: 'subiendo' as const };
       }),
@@ -85,21 +90,24 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
     for (const { id } of found.slice(room)) chosen.delete(id);
     const kept = found.slice(0, room);
     if (!kept.length) return;
-    change(({ attachments }) => ({ attachments: [...attachments, ...kept] }));
+    // El video que se volvió a elegir toma el lugar de su fila cortada.
+    change(({ attachments }) => ({ attachments: [...attachments.filter(({ id }) => !kept.some((each) => each.id === id)), ...kept] }));
     for (const { id } of kept) {
       const file = chosen.get(id);
       if (file) start(id, file);
     }
   }
 
-  function remove({ id, kind }: DraftAttachment) {
+  function remove({ id, kind, name }: DraftAttachment) {
     uploads.current.get(id)?.abort();
     uploads.current.delete(id);
     chosen.delete(id);
     setProblem('');
     change(({ attachments }) => ({ attachments: attachments.filter((each) => each.id !== id) }));
     // Si no llega, el servidor lo borra al caducar.
-    if (kind === 'archivo') api(`/profiles/${profile}/attachments/${id}`, 'DELETE').catch(() => {});
+    if (kind !== 'archivo') return;
+    if (isVideoFile(name)) cancelUpload(profile, id);
+    api(`/profiles/${profile}/attachments/${id}`, 'DELETE').catch(() => {});
   }
 
   function retry(id: string) {
@@ -112,10 +120,10 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
   // Al volver a la vista sigue lo que quedó a medias. Tras recargar, el navegador ya no tiene el archivo.
   useEffect(() => {
     const running = uploads.current;
-    for (const { id, state, retry: again } of draft.attachments) {
+    for (const { id, name, state, retry: again } of draft.attachments) {
       const file = chosen.get(id);
       if (state === 'subiendo' && file) start(id, file);
-      else if (!file && (state === 'subiendo' || (state === 'error' && again))) patch(id, { state: 'error', error: 'La carga se cortó. Quítalo y vuelve a elegirlo.', retry: false });
+      else if (!file && (state === 'subiendo' || (state === 'error' && again))) patch(id, { state: 'error', error: isVideoFile(name) ? 'La carga se cortó. Vuelve a elegir el video para seguir.' : 'La carga se cortó. Quítalo y vuelve a elegirlo.', retry: false });
     }
     return () => {
       for (const upload of running.values()) upload.abort();
@@ -158,6 +166,7 @@ export function useAttachments({ profile, draft, change, box, locked }: Args) {
   }, [box]);
 
   return {
+    videoLimit,
     progress,
     dragging,
     problem,
@@ -201,9 +210,12 @@ export function AttachButton({ files, disabled }: { files: Attachments; disabled
   );
 }
 
-function detail({ state, error, size, notice }: DraftAttachment, percent = 0): string {
+function detail({ state, error, size, notice, name }: DraftAttachment, percent = 0, videoLimit: number | null): string {
   if (state === 'error') return error ?? 'No se pudo subir.';
-  if (state === 'subiendo') return `Subiendo… ${percent}%`;
+  if (state === 'subiendo') {
+    const video = isVideoFile(name) ? [`de ${sizeText(size)}`, limitText(videoLimit) && `video ${limitText(videoLimit)}`].filter(Boolean).join(' · ') : '';
+    return [`Subiendo… ${percent}%`, video].filter(Boolean).join(' ');
+  }
   return [size ? sizeText(size) : '', notice].filter(Boolean).join(' · ');
 }
 
@@ -232,7 +244,7 @@ export function DraftAttachments({ files, attachments, locked, onRemoved }: Draf
                   {name}
                 </span>
                 <span className="sq-adjuntos-detalle nota" role={state === 'error' ? 'alert' : undefined}>
-                  {detail(attachment, files.progress[id])}
+                  {detail(attachment, files.progress[id], files.videoLimit)}
                 </span>
               </span>
               {state === 'listo' && (

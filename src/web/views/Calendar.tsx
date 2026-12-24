@@ -22,6 +22,8 @@ import {
   zonedToUtc,
 } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
+import { limitText, useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
+import { useVideoLimit } from '../video-upload.ts';
 import { Reprogramar } from '../components/Reprogramar.tsx';
 import { Selector } from '../components/Selector.tsx';
 import type { Place } from '../place.ts';
@@ -137,10 +139,18 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
   const [channel, setChannel] = useState('');
   const videoInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
-  const [fromMaterial, setFromMaterial] = useState<{ busy: 'video' | 'photo' | null; error: string }>({ busy: null, error: '' });
+  const [fromMaterial, setFromMaterial] = useState<{ busy: 'photo' | null; error: string }>({ busy: null, error: '' });
+
+  const video = useVideoUpload();
+  const videoLimit = useVideoLimit(profile || owner);
+  const sendFromVideo = (file: File) =>
+    video.send<ItemView>(profile || owner, file, { target: 'new-piece' }, (created) => {
+      onChanged();
+      onOpen(created.id);
+    });
 
   /** La pieza nace del video o de la foto, a nombre del perfil filtrado o, sin filtro, del activo: el planner la completa y se abre para seguirla. */
-  async function sendMaterial(kind: 'video' | 'photo', file: File) {
+  async function sendMaterial(kind: 'photo', file: File) {
     setFromMaterial({ busy: kind, error: '' });
     try {
       const created = await createFromMaterial(kind, file, profile || owner);
@@ -273,17 +283,17 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
           hidden
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) void sendMaterial('video', file);
+            if (file) sendFromVideo(file);
             event.target.value = '';
           }}
         />
         <button
           type="button"
-          disabled={fromMaterial.busy !== null}
-          title="Sube un video grabado: el planner completa la pieza y la ubica en la parrilla"
+          disabled={fromMaterial.busy !== null || video.busy}
+          title={`Sube un video grabado ${limitText(videoLimit)}: el planner completa la pieza y la ubica en la parrilla`}
           onClick={() => videoInput.current?.click()}
         >
-          {fromMaterial.busy === 'video' ? 'Subiendo video…' : 'Desde video'}
+          {video.busy ? 'Subiendo video…' : 'Desde video'}
         </button>
         <input
           ref={photoInput}
@@ -310,6 +320,7 @@ export function Calendar({ items, owner, timezone, onOpen, onCreate, onChanged, 
         </button>
       </header>
       {fromMaterial.error && <p className="banner error flush">{fromMaterial.error}</p>}
+      <VideoProgress upload={video} limit={videoLimit} />
       {[...waiting.values()].map(({ channel: entry, count }) => (
         <p key={channelId(entry)} className="banner warning flush">
           {count === 1 ? '1 publicación espera' : `${count} publicaciones esperan`} a que se reconecte {channelLabel(entry)}.

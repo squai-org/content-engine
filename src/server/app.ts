@@ -57,6 +57,7 @@ import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
+import { register as registerUploads } from './routes/uploads.ts';
 import { register as registerResources } from './routes/resources.ts';
 import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
@@ -626,6 +627,7 @@ export function createApp(ctx: Context): Hono {
   registerConversations(app, ctx);
   registerDictation(app, ctx);
   registerAttachments(app, ctx);
+  registerUploads(app, ctx);
   registerCoordination(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);

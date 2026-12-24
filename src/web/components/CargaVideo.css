@@ -1,0 +1,62 @@
+/* Progreso del kit: barra lineal de 4 px con avance en acento y pista en acento tonal. */
+.sq-carga {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+  min-width: 0;
+  padding: var(--espacio-8) var(--espacio-12);
+}
+
+.sq-carga p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--texto-1);
+}
+
+.sq-carga p[role='alert'] {
+  color: var(--error);
+}
+
+.sq-carga-barra {
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  appearance: none;
+  background: var(--acento-tonal);
+  color: var(--acento);
+}
+
+.sq-carga-barra::-webkit-progress-bar {
+  border-radius: var(--radio-capsula);
+  background: var(--acento-tonal);
+}
+
+.sq-carga-barra::-webkit-progress-value {
+  border-radius: var(--radio-capsula);
+  background: var(--acento);
+}
+
+.sq-carga-barra::-moz-progress-bar {
+  border-radius: var(--radio-capsula);
+  background: var(--acento);
+}
+
+.sq-carga-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+}
+
+.sq-carga-acciones > .nota {
+  margin-right: auto;
+  color: var(--texto-2);
+}
+
+@media (pointer: coarse) {
+  .sq-carga-acciones > button {
+    min-height: 44px;
+  }
+}
