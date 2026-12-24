@@ -138,6 +138,29 @@ test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada'
   await step('no se guarda', '2027-10-31T00:30:00.000Z', saved);
 });
 
+test('lo que se edita mientras se guarda no se pierde al terminar de guardar', options, async (t) => {
+  const { page, saved } = await open(t, '2027-01-15T10:00:00.000Z');
+  let release: (() => void) | undefined;
+  await page.route('**/api/items/*', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const response = await route.fetch();
+    await new Promise<void>((done) => (release = done));
+    await route.fulfill({ response });
+  });
+  await write(page, '12:00');
+  await save(page);
+  await step('el servidor ya guardó', '2027-01-15T11:00:00.000Z', saved);
+  await write(page, '13:00');
+  const reloaded = page.waitForResponse((response) => response.request().method() === 'GET' && /\/api\/items\/[^/]+$/.test(response.url()));
+  release!();
+  await reloaded;
+  await page.waitForTimeout(500);
+  await step('la edición sigue', 'Hora: 13:00', shown(page));
+  await page.unroute('**/api/items/*');
+  await save(page);
+  await step('y se guarda', '2027-01-15T12:00:00.000Z', saved);
+});
+
 test('los horarios de la agenda de un perfil usan el mismo control', options, async (t) => {
   const { page } = await open(t, null);
   await page.goto(new URL('/?vista=perfiles&perfil=squai', page.url()).href);

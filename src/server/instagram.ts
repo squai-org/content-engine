@@ -117,8 +117,10 @@ export function graphInstagram(deps: Deps): NetworkClient {
       try {
         const body = await api(channel, `${id}/insights`, { metric });
         const entries = (body.data as { name: string; values?: { value: number }[] }[]) ?? [];
-        return Object.fromEntries(entries.map((entry) => [entry.name, entry.values?.[0]?.value ?? 0]));
+        return Object.fromEntries(entries.flatMap(({ name, values }) =>
+          typeof values?.[0]?.value === 'number' ? [[name, values[0].value]] : []));
       } catch (error) {
+        if (error instanceof ChannelDisconnected) throw error;
         failure = error as Error;
       }
     }
@@ -133,6 +135,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
     const media: MediaInsight[] = [];
     for (const entry of (list.data as Payload[] | undefined) ?? []) {
       const extra = await metrics(channel, String(entry.id)).catch((error: Error) => {
+        if (error instanceof ChannelDisconnected) throw error;
         const piece = store.listPermalinks().find((link) => link.permalink === entry.permalink);
         log.error('instagram.metricas', `No se leyeron las métricas de ${entry.id}: ${error.message}`, {
           ...(piece ? { item_id: piece.item_id } : {}),
@@ -142,6 +145,9 @@ export function graphInstagram(deps: Deps): NetworkClient {
           'Meta no entregó alcance ni guardados. Agrega el permiso instagram_manage_insights a la configuración de inicio de sesión y reconecta.';
         return {} as Record<string, number>;
       });
+      const unreported: NonNullable<MediaInsight['unreported']> = [];
+      if (entry.like_count == null) unreported.push('likes');
+      if (entry.comments_count == null) unreported.push('comments');
       media.push({
         id: String(entry.id),
         caption: String(entry.caption ?? ''),
@@ -151,6 +157,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
         timestamp: String(entry.timestamp ?? ''),
         likes: Number(entry.like_count ?? 0),
         comments: Number(entry.comments_count ?? 0),
+        unreported,
         reach: extra.reach ?? null,
         saved: extra.saved ?? null,
         shares: extra.shares ?? null,

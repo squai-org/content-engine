@@ -594,6 +594,10 @@ export type MediaInsight = {
   saved: number | null;
   shares: number | null;
   views: number | null;
+  /** Algunas redes omiten estos conteos. Analítica anterior conserva su valor numérico. */
+  unreported?: ('likes' | 'comments')[];
+  /** Instante de lectura de esta publicación si la red actualiza su historial por partes. */
+  measuredAt?: number;
 };
 
 /** Lo que una publicación movió: me gusta, comentarios, guardados y compartidos. */
@@ -656,6 +660,34 @@ function rateOf(savesShares: number, reach: number): number {
   return reach > 0 ? savesShares / reach : 0;
 }
 
+export function rankPerformance(published: { item: Item; metrics: MediaInsight }[]): RankedPiece[] {
+  return published
+    .filter(({ metrics }) => metrics.reach)
+    .map(({ item, metrics }): RankedPiece => {
+      const saved = metrics.saved ?? 0;
+      const shares = metrics.shares ?? 0;
+      const savesShares = saved + shares;
+      const reach = metrics.reach ?? 0;
+      return {
+        id: item.id,
+        title: item.title,
+        permalink: metrics.permalink,
+        saved,
+        shares,
+        format: item.format,
+        pillar: item.pillar,
+        cta: item.cta,
+        hook: item.hook,
+        situation: item.situation,
+        saves_shares: savesShares,
+        reach,
+        rate: rateOf(savesShares, reach),
+        conversions: item.conversions,
+      };
+    })
+    .sort((a, b) => b.rate - a.rate);
+}
+
 /**
  * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
  * publicadas en los últimos `days` días (por defecto, los de `settings`): las mejores y peores por (guardados +
@@ -682,31 +714,7 @@ export function performanceOf(
     const at = item.scheduled_at ? new Date(item.scheduled_at).getTime() : NaN;
     return item.status === 'publicada' && !metricsOf(item) && at >= since && at <= now.getTime();
   }).length;
-  const ranked = published
-    .filter(({ metrics }) => metrics.reach)
-    .map(({ item, metrics }): RankedPiece => {
-      const saved = metrics.saved ?? 0;
-      const shares = metrics.shares ?? 0;
-      const savesShares = saved + shares;
-      const reach = metrics.reach ?? 0;
-      return {
-        id: item.id,
-        title: item.title,
-        permalink: metrics.permalink,
-        saved,
-        shares,
-        format: item.format,
-        pillar: item.pillar,
-        cta: item.cta,
-        hook: item.hook,
-        situation: item.situation,
-        saves_shares: savesShares,
-        reach,
-        rate: rateOf(savesShares, reach),
-        conversions: item.conversions,
-      };
-    })
-    .sort((a, b) => b.rate - a.rate);
+  const ranked = rankPerformance(published);
   const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
     const groups = new Map<string, PerformanceGroup>();
     for (const { item, metrics } of published) {
@@ -785,6 +793,8 @@ export type Insights = {
   followers: number;
   mediaCount: number;
   media: MediaInsight[];
+  /** Permalinks que la red marcó como inaccesibles al consultar la publicación. */
+  inaccessible?: string[];
   warning: string;
 };
 

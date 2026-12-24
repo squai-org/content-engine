@@ -216,6 +216,12 @@ export function ItemModal({
   const [uploading, setUploading] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  /** Cuenta las ediciones: lo que se edita mientras se guarda sigue sin guardar. */
+  const edits = useRef(0);
+  const touch = () => {
+    edits.current++;
+    setDirty(true);
+  };
 
   const load = useCallback(async () => {
     if (!itemId) return;
@@ -235,12 +241,12 @@ export function ItemModal({
 
   function set<K extends keyof Fields>(key: K, value: Fields[K]) {
     setFields((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    touch();
   }
 
   function setText(key: string, field: keyof Texts[string], value: string) {
     setTexts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
-    setDirty(true);
+    touch();
   }
 
   const publicationPath = (profile: string, network: string) => `/items/${itemId}/publications/${profile}/${network}`;
@@ -262,9 +268,10 @@ export function ItemModal({
 
   async function run(action: () => Promise<unknown>, keepEdits = false) {
     setError('');
+    const edited = edits.current;
     try {
       await action();
-      if (!keepEdits) {
+      if (!keepEdits && edits.current === edited) {
         setDirty(false);
         dirtyRef.current = false;
       }
@@ -362,7 +369,7 @@ export function ItemModal({
       const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
       if (at) {
         setFields((current) => ({ ...current, ...scheduleFields(at, timezone) }));
-        setDirty(true);
+        touch();
       } else setError('No hay horarios definidos. Agrégalos en Automatización.');
     } catch (failure) {
       setError((failure as Error).message);
