@@ -52,6 +52,7 @@ import { compositionFolder } from './composicion.ts';
 import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
+import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
@@ -615,6 +616,7 @@ export function createApp(ctx: Context): Hono {
   registerProfiles(app, ctx);
   registerConversations(app, ctx);
   registerDictation(app, ctx);
+  registerAttachments(app, ctx);
   registerLibrary(app, ctx);
 
   registerResources(app, ctx);

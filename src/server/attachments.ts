@@ -1,0 +1,254 @@
+/**
+ * Los adjuntos del chat: qué se admite, dónde se guardan y cómo los recibe el agente. Viven en `<dataDir>/adjuntos/<perfil>`,
+ * aparte de `media/`, así que ninguno sale en una pieza por haberse adjuntado. Qué hacer con cada uso lo dice `coordinador.md`.
+ */
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
+import { ReadableStream } from 'node:stream/web';
+import type { Media } from './agents.ts';
+import type { Context } from './context.ts';
+import { type Attachment, ATTACHMENT_MAX_MB, ATTACHMENT_USES, type AttachmentUse, type AttachmentView, DAY_MS, InputError, LINK_NOTICE, MAX_ATTACHMENTS, PHOTO_MAX_BYTES } from './domain.ts';
+import type { NewAttachment } from './attachments-store.ts';
+import { AUDIO_MAX_BYTES, AUDIO_TYPES, BACKDROP_TYPES, receive } from './media.ts';
+
+const MB = 1024 * 1024;
+const VIDEO_MAX_BYTES = ATTACHMENT_MAX_MB * MB;
+const TEXT_MAX_BYTES = 2 * MB;
+const PACK_MAX_BYTES = 50 * MB;
+const MAX_URL = 2000;
+const MAX_NAME = 200;
+/** Cuánto espera un adjunto que se subió y no se envió. */
+const UNSENT_DAYS = 7;
+/** Lo que cabe en un turno: la API de Claude admite 32 MB por petición, ya en base64. */
+const TURN_BYTES = 20 * MB;
+const TURN_TEXT = 200_000;
+
+type Type = {
+  mime: string;
+  matches: (head: Buffer) => boolean;
+  max: number;
+  /** Cómo llega al agente: como contenido, como texto, o null si no lo puede interpretar. */
+  reads: 'media' | 'text' | null;
+  publishable: boolean;
+};
+
+const starts = (...bytes: number[]) => (head: Buffer) => head.subarray(0, bytes.length).equals(Buffer.from(bytes));
+const says = (...marks: string[]) => (head: Buffer) => marks.includes(head.subarray(0, 4).toString('latin1'));
+/** El primer bloque de un MP4 o MOV; un MOV antiguo empieza sin `ftyp`. */
+const movie = (head: Buffer) => ['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip'].includes(head.subarray(4, 8).toString('latin1'));
+const zip = says('PK\x03\x04');
+
+const text = (mime: string): Type => ({ mime, matches: () => true, max: TEXT_MAX_BYTES, reads: 'text', publishable: false });
+const video = (mime: string, matches: Type['matches']): Type => ({ mime, matches, max: VIDEO_MAX_BYTES, reads: null, publishable: true });
+const pack = (mime: string, matches: Type['matches'], max: number): Type => ({ mime, matches, max, reads: null, publishable: false });
+const every = (types: Record<string, Pick<Type, 'mime' | 'matches'>>, rest: Omit<Type, 'mime' | 'matches'>) =>
+  Object.fromEntries(Object.entries(types).map(([extension, type]) => [extension, { ...type, ...rest }]));
+
+const TYPES: Record<string, Type> = {
+  ...every(BACKDROP_TYPES, { max: PHOTO_MAX_BYTES, reads: 'media', publishable: true }),
+  ...every(AUDIO_TYPES, { max: AUDIO_MAX_BYTES, reads: null, publishable: true }),
+  '.pdf': { mime: 'application/pdf', matches: says('%PDF'), max: 15 * MB, reads: 'media', publishable: true },
+  '.txt': text('text/plain'),
+  '.md': text('text/markdown'),
+  '.csv': text('text/csv'),
+  '.svg': text('image/svg+xml'),
+  '.docx': pack('application/vnd.openxmlformats-officedocument.wordprocessingml.document', zip, 15 * MB),
+  '.pptx': pack('application/vnd.openxmlformats-officedocument.presentationml.presentation', zip, PACK_MAX_BYTES),
+  '.xlsx': pack('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', zip, 15 * MB),
+  '.zip': pack('application/zip', zip, PACK_MAX_BYTES),
+  '.woff2': pack('font/woff2', says('wOF2'), 15 * MB),
+  '.otf': pack('font/otf', says('OTTO'), 15 * MB),
+  '.ttf': pack('font/ttf', (head) => starts(0, 1, 0, 0)(head) || says('true')(head), 15 * MB),
+  '.mp4': video('video/mp4', movie),
+  '.m4v': video('video/x-m4v', movie),
+  '.mov': video('video/quicktime', movie),
+  '.webm': video('video/webm', starts(0x1a, 0x45, 0xdf, 0xa3)),
+};
+
+const folderOf = (ctx: Context, profile: string) => join(ctx.config.dataDir, 'adjuntos', profile);
+const extensionOf = ({ name }: Pick<Attachment, 'name'>) => extname(name).toLowerCase();
+const fileOf = (attachment: Pick<Attachment, 'id' | 'name'>) => `${attachment.id}${extensionOf(attachment)}`;
+const typeOf = (attachment: Attachment) => (attachment.kind === 'archivo' ? TYPES[extensionOf(attachment)] : undefined);
+
+const usesOf = (attachment: Attachment): AttachmentUse[] =>
+  ATTACHMENT_USES.filter((use) => use !== 'publicar' || attachment.kind === 'enlace' || typeOf(attachment)?.publishable);
+
+function noticeOf(attachment: Attachment): string | null {
+  if (attachment.kind === 'enlace') return LINK_NOTICE;
+  return typeOf(attachment)?.reads ? null : 'El agente no puede leer este formato: sabrá que lo adjuntaste, pero no qué contiene.';
+}
+
+export const attachmentView = (attachment: Attachment): AttachmentView => {
+  const { id, kind, name, mime, size, use } = attachment;
+  return { id, kind, name, mime, size, use, uses: usesOf(attachment), notice: noticeOf(attachment) };
+};
+
+/** El adjunto, solo si es de ese perfil. */
+function owned(ctx: Context, profile: string, id: string): Attachment {
+  const found = ctx.store.attachments.get(id);
+  if (found?.profile_id !== profile) throw new InputError('No existe ese adjunto.', 404);
+  return found;
+}
+
+function checkText(path: string, name: string): void {
+  try {
+    if (new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)).includes('\0')) throw new Error('binario');
+  } catch {
+    throw new InputError(`«${name}» no es un texto en UTF-8.`);
+  }
+}
+
+/**
+ * Atiende una subida y, si se rechaza antes de terminar de leerla, lee lo que falta: si el servidor cierra a medias, el
+ * navegador ve un corte y no el motivo.
+ */
+async function drained<T>(body: ReadableStream, work: (body: ReadableStream) => Promise<T>): Promise<T> {
+  const reader = body.getReader();
+  const through = new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+  });
+  try {
+    return await work(through);
+  } finally {
+    for (let left = VIDEO_MAX_BYTES; left > 0; ) {
+      const { done, value } = await reader.read().catch(() => ({ done: true, value: undefined }));
+      if (done) break;
+      left -= value.length;
+    }
+  }
+}
+
+/** Recibe un archivo con el id que eligió el navegador: repetir la subida tras un corte devuelve el mismo adjunto. */
+export function saveAttachment(ctx: Context, profile: string, id: string, name: string, body: ReadableStream | null) {
+  if (!body) throw new InputError('El archivo está vacío.');
+  return drained(body, (stream) => store(ctx, profile, id, name, stream));
+}
+
+async function store(ctx: Context, profile: string, id: string, rawName: string, body: ReadableStream): Promise<{ created: boolean; attachment: AttachmentView }> {
+  if (!/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/.test(id)) throw new InputError('Id de adjunto inválido.');
+  const known = () => {
+    const saved = ctx.store.attachments.get(id);
+    if (saved && saved.profile_id !== profile) throw new InputError('Ese adjunto ya existe.', 409);
+    return saved && { created: false, attachment: attachmentView(saved) };
+  };
+  const saved = known();
+  if (saved) return saved;
+  const name = basename(rawName.replaceAll('\\', '/')).replace(/\p{Cc}/gu, '').trim();
+  if (!name || name.length > MAX_NAME) throw new InputError('Nombre de archivo inválido.');
+  const extension = extname(name).toLowerCase();
+  const type = Object.hasOwn(TYPES, extension) ? TYPES[extension] : undefined;
+  if (!type) throw new InputError(`Formato no admitido. Usa ${Object.keys(TYPES).map((each) => each.slice(1)).join(', ')}.`);
+  const folder = folderOf(ctx, profile);
+  mkdirSync(folder, { recursive: true });
+  const incoming = await receive(join(folder, id), body, type.max, `El archivo pesa más de ${type.max / MB} MB.`, (head) => {
+    if (!head.length) throw new InputError('El archivo está vacío.');
+    if (!type.matches(head)) throw new InputError(`El contenido no es un archivo ${extension}.`);
+  });
+  try {
+    if (type.reads === 'text') checkText(incoming, name);
+    // Dos subidas del mismo id pudieron correr a la vez: gana la primera que llega aquí.
+    const other = known();
+    if (other) return other;
+    const attachment: Attachment = { id, profile_id: profile, message_id: null, kind: 'archivo', name, mime: type.mime, size: statSync(incoming).size, use: 'referencia' };
+    renameSync(incoming, join(folder, fileOf(attachment)));
+    ctx.store.attachments.add(attachment);
+    return { created: true, attachment: attachmentView(attachment) };
+  } finally {
+    rmSync(incoming, { force: true });
+  }
+}
+
+/** Dónde está el archivo de un adjunto del perfil, para servirlo. */
+export function attachmentFile(ctx: Context, profile: string, id: string): { folder: string; file: string; attachment: Attachment } {
+  const attachment = owned(ctx, profile, id);
+  if (attachment.kind !== 'archivo') throw new InputError('No existe ese adjunto.', 404);
+  return { folder: folderOf(ctx, profile), file: fileOf(attachment), attachment };
+}
+
+function discard(ctx: Context, attachment: Attachment): void {
+  ctx.store.attachments.remove(attachment.id);
+  rmSync(join(folderOf(ctx, attachment.profile_id), fileOf(attachment)), { force: true });
+}
+
+/** Quita un adjunto que todavía no se envió. */
+export function removeAttachment(ctx: Context, profile: string, id: string): void {
+  const attachment = owned(ctx, profile, id);
+  if (attachment.message_id !== null) throw new InputError('Ese adjunto ya se envió.', 409);
+  discard(ctx, attachment);
+}
+
+/** Borra los adjuntos que nadie envió y los restos de subidas cortadas. */
+export function purgeAttachments(ctx: Context): void {
+  const limit = ctx.now().getTime() - UNSENT_DAYS * DAY_MS;
+  for (const attachment of ctx.store.attachments.unsentBefore(new Date(limit).toISOString())) discard(ctx, attachment);
+  const root = join(ctx.config.dataDir, 'adjuntos');
+  if (!existsSync(root)) return;
+  for (const entry of readdirSync(root, { recursive: true, encoding: 'utf8' })) {
+    const path = join(root, entry);
+    if (entry.endsWith('.incoming') && statSync(path).mtimeMs < limit) rmSync(path, { force: true });
+  }
+}
+
+function link(profile: string, raw: string): Attachment {
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password || raw.length > MAX_URL) throw new InputError('Enlace inválido.');
+  return { id: randomUUID(), profile_id: profile, message_id: null, kind: 'enlace', name: url.href, mime: '', size: 0, use: 'referencia' };
+}
+
+/** Los adjuntos que pide un mensaje, comprobados: del perfil, sin enviar antes y con un uso que su tipo admite. */
+export function requested(ctx: Context, profile: string, list: unknown): NewAttachment[] {
+  if (!Array.isArray(list)) throw new InputError('Adjuntos inválidos.');
+  if (list.length > MAX_ATTACHMENTS) throw new InputError(`Un mensaje admite hasta ${MAX_ATTACHMENTS} adjuntos.`);
+  const chosen = list.map((entry: unknown, index) => {
+    const { id, url, use } = (entry ?? {}) as Record<string, unknown>;
+    let attachment: Attachment;
+    if (typeof url === 'string') attachment = link(profile, url);
+    else {
+      const saved = typeof id === 'string' ? ctx.store.attachments.get(id) : null;
+      if (saved?.profile_id !== profile) throw new InputError(`El adjunto ${index + 1} ya no está en el servidor. Quítalo y vuelve a adjuntarlo.`, 404);
+      if (saved.message_id !== null) throw new InputError(`«${saved.name}» ya se envió en otro mensaje.`, 409);
+      attachment = saved;
+    }
+    const allowed = usesOf(attachment).find((each) => each === use);
+    if (!allowed) throw new InputError(use === 'publicar' ? `«${attachment.name}» no se puede publicar.` : 'Uso de adjunto inválido.');
+    return { ...attachment, use: allowed };
+  });
+  if (new Set(chosen.map(({ id }) => id)).size !== chosen.length) throw new InputError('Hay un adjunto repetido.');
+  return chosen;
+}
+
+/** Los datos de un adjunto que van con su mensaje en el hilo, sin el contenido. */
+export const attachmentLabel = ({ id, name, use }: Attachment) => ({ id, nombre: name, uso: use });
+
+/**
+ * Lo que el agente recibe de unos adjuntos: una línea por cada uno y, aparte, el contenido que interpreta. El orden es el
+ * de prioridad: lo que no cabe en el turno queda con su aviso. El texto va como JSON, sin forma de salirse de su campo.
+ */
+export function deliver(ctx: Context, attachments: Attachment[]): { lines: string[]; media: Media[] } {
+  const media: Media[] = [];
+  let bytes = 0;
+  let characters = 0;
+  const lines = attachments.map((attachment) => {
+    const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime };
+    const reads = typeOf(attachment)?.reads;
+    if (!reads) return { ...line, aviso: noticeOf(attachment) };
+    const path = join(folderOf(ctx, attachment.profile_id), fileOf(attachment));
+    if (!existsSync(path)) return { ...line, aviso: 'El archivo ya no está en el servidor.' };
+    if (reads === 'text') {
+      const content = readFileSync(path, 'utf8');
+      const kept = content.slice(0, TURN_TEXT - characters);
+      characters += kept.length;
+      return { ...line, texto: kept, ...(kept.length < content.length ? { aviso: 'El texto no cabe entero: falta el final.' } : {}) };
+    }
+    if (bytes + attachment.size > TURN_BYTES) return { ...line, aviso: 'No cabe con los demás adjuntos: el agente no ve su contenido.' };
+    bytes += attachment.size;
+    media.push({ label: `Adjunto ${attachment.id}`, mime: attachment.mime, data: readFileSync(path).toString('base64') });
+    return { ...line, contenido: `Va aparte, después del texto «Adjunto ${attachment.id}».` };
+  });
+  return { lines: lines.map((line) => JSON.stringify(line)), media };
+}

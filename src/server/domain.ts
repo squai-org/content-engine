@@ -2016,6 +2016,28 @@ export function slidePosition(index: number, total: number): SlidePosition {
   return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
 }
 
+/** Para qué se adjunta algo: solo guía, el medio que se quiere publicar, o algo que guardar en la Biblioteca. */
+export const ATTACHMENT_USES = ['referencia', 'publicar', 'recurso'] as const;
+export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
+export const MAX_ATTACHMENTS = 10;
+/** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
+export const ATTACHMENT_MAX_MB = 95;
+export const LINK_NOTICE = 'El agente recibe la dirección, pero no abre la página.';
+/** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
+export type Attachment = {
+  id: string;
+  profile_id: string;
+  /** El mensaje con que se envió; null mientras no se envía. */
+  message_id: number | null;
+  kind: 'archivo' | 'enlace';
+  name: string;
+  mime: string;
+  size: number;
+  use: AttachmentUse;
+};
+/** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
+export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };
+
 /** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
 export type Reference = { kind: 'pieza'; id: string; version: number };
 export type Message = {
@@ -2024,6 +2046,7 @@ export type Message = {
   author: 'persona' | 'coordinador';
   text: string;
   refs: Reference[];
+  attachments: Attachment[];
   /** De un mensaje de la persona: si ya tiene respuesta. Una respuesta nace `respondido`. */
   status: 'pendiente' | 'respondido' | 'fallido';
   error: string | null;
@@ -2046,7 +2069,10 @@ export type Conversation = {
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
-  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
+  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
+    refs: (Reference & { title: string | null })[];
+    attachments: AttachmentView[];
+  })[];
 };
 
 /** Una pieza que espera a la persona, y qué espera. */
