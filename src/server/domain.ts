@@ -54,22 +54,80 @@ export type VisualResource = {
   name: string;
   mime: string;
   pack?: ResourcePack;
+  /** Cuándo se guardó esta versión. Falta en las anteriores a #200. */
+  at?: string;
+  /** De dónde salió esta versión. Falta en las anteriores a #200. */
+  origin?: ResourceOrigin;
+  /** Lo que la persona contó del archivo; nunca es obligatorio. Lo inferido va aparte (`resource-descriptions.ts`). */
+  description?: string;
   /** Al listarlo: si es de la biblioteca General o del perfil. No se guarda. */
   scope?: LibraryScope;
 };
+export type ResourceOrigin = { type: 'subida' } | { type: 'comun'; path: string } | { type: 'restauracion'; version: number };
 /** De quién es un recurso de la Biblioteca: de todos los perfiles (General) o de uno. */
 export type LibraryScope = 'general' | 'perfil';
-export const resourceKey = ({ id, version }: VisualResource) => `${id}-v${version}`;
+/** Las vistas de la Biblioteca además de Todo, en el orden en que se ofrecen. */
+export const LIBRARY_SECTIONS = ['marca', 'recursos', 'skills', 'memoria', 'rutinas'] as const;
+export type LibrarySection = (typeof LIBRARY_SECTIONS)[number];
+/** Una entrada de la Biblioteca. `open` dice cómo consultarla; null: todavía no existe. */
+export type LibraryEntry = {
+  section: LibrarySection;
+  id: string;
+  title: string;
+  detail: string;
+  owner: LibraryScope;
+  open:
+    | { type: 'file'; kind: string; name: string }
+    | { type: 'template'; name: string }
+    | { type: 'resource'; url: string }
+    | { type: 'audio'; url: string }
+    | { type: 'text'; text: string }
+    | { type: 'routine'; hook: Hook }
+    | null;
+};
+export const resourceKey = ({ id, version }: Pick<VisualResource, 'id' | 'version'>) => `${id}-v${version}`;
 export const isResourceKey = (value: string) => /^[\da-f-]{36}-v\d+$/.test(value);
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report'] as const;
-export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana. */
-export type PieceAction = Exclude<Action, 'plan' | 'report'>;
+/** Lo que se sabe del contenido de una versión, diciendo si lo contó la persona o se infirió del archivo. */
+export type ResourceDescription = { text: string; from: 'persona' | 'inferida' };
+/** Un resultado de la búsqueda de recursos: lo justo para elegir y pedir el detalle. */
+export type ResourceHit = {
+  /** Cómo se cita esta versión exacta en una pieza o un template. */
+  ref: string;
+  id: string;
+  version: number;
+  scope: LibraryScope;
+  kind: ResourceKind;
+  name: string;
+  /** El comienzo de la descripción; null si todavía no hay. */
+  summary: ResourceDescription | null;
+  provenance: string;
+  /** La vista previa, bajo `/api` y con sesión. */
+  preview: string;
+};
+/** Una página de resultados. `next` es el `offset` de la siguiente; null en la última. */
+export type ResourcePage = { total: number; next: number | null; results: ResourceHit[] };
+export type ResourceVersion = { version: number; name: string; at: string | null; provenance: string; preview: string; current: boolean };
+/** El detalle de un recurso: la versión pedida, sus descripciones completas, su historial y dónde se usa. */
+export type ResourceDetail = ResourceHit & {
+  mime: string;
+  pack: ResourcePack | null;
+  /** Si es la versión vigente. Una anterior se sigue abriendo, pero la búsqueda ya no la ofrece. */
+  current: boolean;
+  descriptions: ResourceDescription[];
+  /** Por qué no se pudo leer el contenido; el archivo se conserva igual. */
+  unread: string | null;
+  versions: ResourceVersion[];
+};
 
-/** Si la acción trabaja sobre una pieza (producir o ajustar); el planner y el informe semanal no tienen pieza. */
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat'] as const;
+export type Action = (typeof ACTIONS)[number];
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos y `chat` responde en un hilo. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat'>;
+
+/** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
-  return action !== 'plan' && action !== 'report';
+  return action === 'produce' || action === 'revise';
 }
 
 export const SLIDE_ALIGNS = ['left', 'right', 'center'] as const;
@@ -435,6 +493,9 @@ export class FinalError extends Error {}
  */
 export class LimitReachedError extends FinalError {}
 
+/** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
+export class ProviderAuthError extends Error {}
+
 export type Job = Usage & {
   id: string;
   action: Action;
@@ -530,6 +591,10 @@ export type MediaInsight = {
   saved: number | null;
   shares: number | null;
   views: number | null;
+  /** Algunas redes omiten estos conteos. Analítica anterior conserva su valor numérico. */
+  unreported?: ('likes' | 'comments')[];
+  /** Instante de lectura de esta publicación si la red actualiza su historial por partes. */
+  measuredAt?: number;
 };
 
 /** Lo que una publicación movió: me gusta, comentarios, guardados y compartidos. */
@@ -592,6 +657,34 @@ function rateOf(savesShares: number, reach: number): number {
   return reach > 0 ? savesShares / reach : 0;
 }
 
+export function rankPerformance(published: { item: Item; metrics: MediaInsight }[]): RankedPiece[] {
+  return published
+    .filter(({ metrics }) => metrics.reach)
+    .map(({ item, metrics }): RankedPiece => {
+      const saved = metrics.saved ?? 0;
+      const shares = metrics.shares ?? 0;
+      const savesShares = saved + shares;
+      const reach = metrics.reach ?? 0;
+      return {
+        id: item.id,
+        title: item.title,
+        permalink: metrics.permalink,
+        saved,
+        shares,
+        format: item.format,
+        pillar: item.pillar,
+        cta: item.cta,
+        hook: item.hook,
+        situation: item.situation,
+        saves_shares: savesShares,
+        reach,
+        rate: rateOf(savesShares, reach),
+        conversions: item.conversions,
+      };
+    })
+    .sort((a, b) => b.rate - a.rate);
+}
+
 /**
  * Cruza las piezas con las métricas de Instagram por el permalink de sus publicaciones y calcula el rendimiento de las
  * publicadas en los últimos `days` días (por defecto, los de `settings`): las mejores y peores por (guardados +
@@ -618,31 +711,7 @@ export function performanceOf(
     const at = item.scheduled_at ? new Date(item.scheduled_at).getTime() : NaN;
     return item.status === 'publicada' && !metricsOf(item) && at >= since && at <= now.getTime();
   }).length;
-  const ranked = published
-    .filter(({ metrics }) => metrics.reach)
-    .map(({ item, metrics }): RankedPiece => {
-      const saved = metrics.saved ?? 0;
-      const shares = metrics.shares ?? 0;
-      const savesShares = saved + shares;
-      const reach = metrics.reach ?? 0;
-      return {
-        id: item.id,
-        title: item.title,
-        permalink: metrics.permalink,
-        saved,
-        shares,
-        format: item.format,
-        pillar: item.pillar,
-        cta: item.cta,
-        hook: item.hook,
-        situation: item.situation,
-        saves_shares: savesShares,
-        reach,
-        rate: rateOf(savesShares, reach),
-        conversions: item.conversions,
-      };
-    })
-    .sort((a, b) => b.rate - a.rate);
+  const ranked = rankPerformance(published);
   const byDimension = (dimension: PerformanceDimension): PerformanceGroup[] => {
     const groups = new Map<string, PerformanceGroup>();
     for (const { item, metrics } of published) {
@@ -721,6 +790,8 @@ export type Insights = {
   followers: number;
   mediaCount: number;
   media: MediaInsight[];
+  /** Permalinks que la red marcó como inaccesibles al consultar la publicación. */
+  inaccessible?: string[];
   warning: string;
 };
 
@@ -1132,6 +1203,9 @@ export function localClock(now: Date, timezone: string): { date: string; weekday
   };
 }
 
+/** La hora de una pieza a la que solo se le ha elegido el día. */
+export const DEFAULT_TIME = '12:00';
+
 /** El lunes a las 00:00 de la semana en curso, en el reloj de `timezone`. */
 export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
@@ -1139,11 +1213,7 @@ export function weekStart(now: Date, timezone: string): Date {
   return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
 }
 
-/**
- * El instante en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM).
- * En un cambio de horario: si esa hora se repite, el primer instante; si no existe, se corre hacia adelante.
- */
-export function zonedToUtc(date: string, time: string, timezone: string): Date {
+function clockMatches(date: string, time: string, timezone: string): { valid: number[]; before: number } {
   const wall = Date.parse(`${date}T${time}:00Z`);
   const offset = (instant: number) => {
     const clock = localClock(new Date(instant), timezone);
@@ -1156,9 +1226,51 @@ export function zonedToUtc(date: string, time: string, timezone: string): Date {
     const clock = localClock(new Date(instant), timezone);
     return clock.date === date && clock.time === time;
   };
-  const valid = [before, after].filter(matches);
+  // En un día sin cambio de horario los dos desfases dan el mismo instante.
+  return { valid: [...new Set([before, after].filter(matches))].sort((a, b) => a - b), before };
+}
+
+/**
+ * Los instantes en que el reloj de `timezone` marca la fecha `date` (YYYY-MM-DD) a la hora `time` (HH:MM): uno, ninguno
+ * si el cambio de horario se la salta, o dos, en orden, si la repite.
+ */
+export function zonedInstants(date: string, time: string, timezone: string): Date[] {
+  return clockMatches(date, time, timezone).valid.map((instant) => new Date(instant));
+}
+
+/**
+ * El instante en que el reloj de `timezone` marca esa fecha y hora. En un cambio de horario: si la hora se repite, el
+ * primer instante; si no existe, se corre hacia adelante.
+ */
+export function zonedToUtc(date: string, time: string, timezone: string): Date {
+  const { valid, before } = clockMatches(date, time, timezone);
   // Sin coincidencia la hora cae en el salto; con el desfase de antes del salto queda corrida hacia adelante.
-  return new Date(valid.length ? Math.min(...valid) : before);
+  return new Date(valid[0] ?? before);
+}
+
+/** Lo que se guarda de la fecha y la hora elegidas, o por qué no se puede guardar. */
+export type Schedule = { at: string | null; error?: string; warning?: string };
+
+/**
+ * Lee la fecha y la hora del reloj de `timezone` sin ajustarlas. `saved` es la programación que ya tiene la pieza; una
+ * pieza nueva no la pasa. Mientras no se toquen, se conserva ese instante tal cual.
+ */
+export function readSchedule(date: string, time: string, timezone: string, now: Date, saved?: string | null): Schedule {
+  if (!date && !time) return { at: null };
+  if (!date || !time) return { at: null, error: 'Elige la fecha y la hora, o deja las dos vacías.' };
+  const kept = saved && toZonedInput(saved, timezone) === `${date}T${time}`;
+  const instants = zonedInstants(date, time, timezone);
+  const at = kept ? saved : instants[0]?.toISOString();
+  if (!at) return { at: null, error: 'Esa hora no existe ese día: el cambio de horario la salta.' };
+  const past = new Date(at) < now;
+  if (past && !kept && saved !== undefined) return { at: null, error: 'Esa hora ya pasó. Elige una futura.' };
+  const warning = [
+    past && 'Esa hora ya pasó.',
+    instants.length > 1 && `Esa hora ocurre dos veces por el cambio de horario${kept ? '.' : ': se usa la primera.'}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return { at, ...(warning && { warning }) };
 }
 
 /** Cuántos días hacia adelante se buscan horarios libres en la planificación. */
@@ -1903,3 +2015,39 @@ export function slidePosition(index: number, total: number): SlidePosition {
   if (total === 1) return 'single';
   return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
 }
+
+/** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
+export type Reference = { kind: 'pieza'; id: string; version: number };
+export type Message = {
+  id: number;
+  conversation_id: string;
+  author: 'persona' | 'coordinador';
+  text: string;
+  refs: Reference[];
+  /** De un mensaje de la persona: si ya tiene respuesta. Una respuesta nace `respondido`. */
+  status: 'pendiente' | 'respondido' | 'fallido';
+  error: string | null;
+  /** El mensaje de la persona que responde. */
+  reply_to: number | null;
+  created_at: string;
+};
+/** La sesión del proveedor de un hilo y la huella del contexto con que se abrió. */
+export type ProviderSession = { id: string; context: string };
+export type Conversation = {
+  id: string;
+  profile_id: string;
+  title: string;
+  session: ProviderSession | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Un hilo en la lista de su perfil. */
+export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
+/** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
+export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
+  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
+};
+
+/** Una pieza que espera a la persona, y qué espera. */
+export type Pending = { reason: string; item: ItemView };

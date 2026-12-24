@@ -41,6 +41,9 @@ import {
   type WorkspaceUpdateInfo,
   isBackdropFile,
 } from './domain.ts';
+import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
+import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
+import type { Lane } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
 
@@ -531,6 +534,8 @@ const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 export function createStore(path: string, clock: () => Date = () => new Date()) {
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  db.exec(RESOURCE_DESCRIPTIONS_SCHEMA);
+  db.exec(CONVERSATIONS_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -540,6 +545,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         AND channels.network = publications.network
     ) WHERE network = 'linkedin' AND permalink IS NOT NULL`);
   });
+  addColumn(db, 'publications', 'published_at', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
   addColumn(db, 'visual_templates', 'origin', 'TEXT');
@@ -840,13 +846,30 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     listPublications,
 
+    /** Historial de resultados de las cuentas y piezas del perfil, incluidas las cuentas reemplazadas. */
+    resultPublications(profile: string, item?: string) {
+      return (db.prepare(`SELECT i.*, p.network, p.published_account, p.published_at, p.permalink,
+          p.updated_at AS publication_updated_at
+        FROM publications p JOIN items i ON i.id = p.item_id
+        WHERE p.profile_id = :profile AND i.profile_id = :profile AND (:item IS NULL OR p.item_id = :item)
+          AND (p.status = 'publicada' OR p.permalink IS NOT NULL)
+        ORDER BY p.updated_at DESC`).all({ profile, item: item ?? null }) as Row[]).map(row => ({
+        item: toItem(row),
+        network: row.network as Network,
+        account: row.published_account as string | null,
+        publishedAt: row.published_at as string | null,
+        updatedAt: row.publication_updated_at as string,
+        permalink: row.permalink as string | null,
+      }));
+    },
+
     /** Cuántas publicaciones del canal están en el estado. */
     /** El permalink de cada publicación que ya salió: con él la analítica reconoce la pieza en la red. */
     channelPosts(channel: Channel) {
       return db.prepare(`SELECT p.item_id, p.permalink, p.copy, p.updated_at, i.format
         FROM publications p JOIN items i ON i.id = p.item_id
         WHERE p.profile_id = ? AND p.network = ? AND p.permalink IS NOT NULL
-          AND (p.network != 'linkedin' OR p.published_account = ?)
+          AND (p.published_account = ? OR (p.network = 'instagram' AND p.published_account IS NULL))
         ORDER BY p.updated_at DESC`).all(channel.profile_id, channel.network, channel.accountId) as
         (PublishedLink & Pick<Publication, 'copy' | 'updated_at'> & { format: string })[];
     },
@@ -876,18 +899,20 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM publications WHERE item_id = ? AND profile_id = ? AND network = ?').run(itemId, profile, network);
     },
 
-    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch): Publication {
+    updatePublication(itemId: string, profile: string, network: Network, patch: PublicationPatch, publishedAccount?: string): Publication {
       const columns: string[] = PUBLICATION_COLUMNS.filter((column) => column in patch);
       const values: (string | number | null)[] = columns.map(column =>
         column === 'assets' ? (patch.assets ? JSON.stringify(patch.assets) : null) : (patch[column as keyof PublicationPatch] as string | number | null) ?? null);
-      if (network === 'linkedin' && patch.permalink) {
-        columns.push('published_account');
-        values.push(listChannels(profile).find(channel => channel.network === network)?.accountId ?? null);
+      const at = now();
+      const sets = columns.map(column => `${column} = ?`);
+      if (patch.status === 'publicada' || patch.permalink) {
+        sets.push('published_account = COALESCE(published_account, ?)', 'published_at = COALESCE(published_at, ?)');
+        values.push(publishedAccount ?? listChannels(profile).find(channel => channel.network === network)?.accountId ?? null, at);
       }
       db.prepare(
-        `UPDATE publications SET ${[...columns, 'updated_at'].map((column) => `${column} = ?`).join(', ')}
+        `UPDATE publications SET ${[...sets, 'updated_at = ?'].join(', ')}
          WHERE item_id = ? AND profile_id = ? AND network = ?`,
-      ).run(...values, now(), itemId, profile, network);
+      ).run(...values, at, itemId, profile, network);
       return listPublications(itemId).find((entry) => entry.profile_id === profile && entry.network === network) as Publication;
     },
 
@@ -943,6 +968,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
           .get(itemId, action);
         if (pending) return null;
       }
+      // Una lectura en cola ya recogerá todos los recursos pendientes; la que está corriendo quizá no vio el nuevo.
+      if (action === 'describe' && db.prepare(`SELECT id FROM jobs WHERE action = 'describe' AND status = 'queued'`).get()) return null;
       const id = randomUUID();
       const at = now();
       db.prepare(
@@ -955,12 +982,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.exec(`UPDATE jobs SET status = 'queued' WHERE status = 'running'`);
     },
 
-    claimJob(nowIso: string): Job | null {
+    claimJob(nowIso: string, lane: Lane = 'produccion'): Job | null {
       const row = db
         .prepare(
-          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY created_at LIMIT 1`,
+          `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? AND (action = 'chat') = ? ORDER BY created_at LIMIT 1`,
         )
-        .get(nowIso) as Row | undefined;
+        .get(nowIso, lane === 'chat' ? 1 : 0) as Row | undefined;
       if (!row) return null;
       db.prepare(
         `UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1 WHERE id = ?`,
@@ -1080,11 +1107,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .all(jobId, afterId) as unknown as JobEvent[];
     },
 
+    /** El chat se cuenta aparte: sus muchas ejecuciones no desplazan el historial de las piezas. */
     pruneJobs(keep = KEEP_JOBS): void {
-      db.prepare(
-        `DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled')
-         AND id NOT IN (SELECT id FROM jobs ORDER BY created_at DESC LIMIT ?)`,
-      ).run(keep);
+      for (const chat of [0, 1]) {
+        db.prepare(
+          `DELETE FROM jobs WHERE status IN ('done', 'failed', 'cancelled') AND (action = 'chat') = ?1
+           AND id NOT IN (SELECT id FROM jobs WHERE (action = 'chat') = ?1 ORDER BY created_at DESC LIMIT ?2)`,
+        ).run(chat, keep);
+      }
       db.exec('DELETE FROM job_events WHERE job_id NOT IN (SELECT id FROM jobs)');
     },
 
@@ -1444,6 +1474,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     setPlannerProfiles(profiles: string[]): void {
       setSetting(PLANNER_PROFILES, profiles);
     },
+
+    /** Lo que se infirió del contenido de cada versión de un recurso. */
+    resourceDescriptions: createResourceDescriptions(db, now),
+    /** Los hilos del chat de cada perfil. */
+    conversations: createConversations(db, now),
 
     close(): void {
       db.close();

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { SelectorHora } from '../components/SelectorHora.tsx';
 import { api, type Planning, PLANNING_NUMBERS, type ProfileIdentity, type Taxonomy, WEEKDAYS } from '../api.ts';
 import { Icon, TokenInput } from '../ui.tsx';
 
-type Props = { profile: ProfileIdentity; onSaved?: () => void };
+type Props = { profile: ProfileIdentity; timezone: string; onSaved?: () => void };
 
 const TAXONOMY: { key: Exclude<keyof Taxonomy, 'ctasWithWord'>; label: string; hint: string; tone: string }[] = [
   { key: 'pillars', label: 'Pilares', hint: 'Temas de los que habla el perfil', tone: 'purple' },
@@ -25,7 +26,7 @@ const NUMBERS: { key: (typeof PLANNING_NUMBERS)[number]; label: string; hint: st
 ];
 
 /** La pestaña Taxonomía de un perfil: cuántas piezas planifica, en qué horarios y con qué listas. */
-export function ProfileTaxonomy({ profile, onSaved }: Props) {
+export function ProfileTaxonomy({ profile, timezone, onSaved }: Props) {
   const base = `/profiles/${profile.id}`;
   const [taxonomy, setTaxonomy] = useState<Taxonomy | null>(null);
   const [planning, setPlanning] = useState<Planning | null>(null);
@@ -167,11 +168,13 @@ export function ProfileTaxonomy({ profile, onSaved }: Props) {
                 </option>
               ))}
             </select>
-            <input
-              type="time"
+            <SelectorHora
+              compact
+              required
+              label="Hora"
+              zone={timezone}
               value={slot.time}
-              aria-label="Hora"
-              onChange={(event) => setSlot({ ...slot, time: event.target.value })}
+              onChange={(time) => time && setSlot({ ...slot, time })}
             />
             <button
               type="button"

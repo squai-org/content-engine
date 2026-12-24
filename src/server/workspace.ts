@@ -484,6 +484,13 @@ export function ensureInitialFiles(root: string, versioning = DEFAULT_VERSIONING
   return created;
 }
 
+const generalLibrary = (root: string, now: () => Date) => resourceLibrary(join(root, GENERAL_RESOURCES), now);
+
+/** Los recursos que alcanza un perfil: los suyos y los generales. No crea ni migra nada en el workspace. */
+export function profileResources(root: string, id: string, now = DEFAULT_VERSIONING.now) {
+  return layeredLibrary(resourceLibrary(join(root, profileDir(id), 'recursos'), now), generalLibrary(root, now));
+}
+
 export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
   mkdirSync(root, { recursive: true });
   migrateToProfile(root, versioning);
@@ -719,14 +726,14 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
    * las skills genéricas son compartidos. Con `frozen`, lo mismo leído de los insumos aprobados de una pieza.
    */
   /** Los recursos visuales de la Biblioteca General: los ven todos los perfiles y se gestionan solo desde General. */
-  const generalResources = resourceLibrary(join(root, GENERAL_RESOURCES));
+  const generalResources = generalLibrary(root, versioning.now);
 
   function profile(id: string, frozen?: Congelado) {
     const { profileSkill, ...own } = frozen ? frozenFiles(frozen) : files(id);
     const { list, read } = own;
     const resources = frozen
       ? frozenLibrary(frozen.insumos.resources, frozen.blob)
-      : layeredLibrary(resourceLibrary(join(root, profileDir(id), 'recursos')), generalResources);
+      : profileResources(root, id, versioning.now);
 
     /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
     const common = (rel: string): string | null => frozen?.shared(rel) ?? null;

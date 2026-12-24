@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { InputError, type Insumos, PHOTO_MAX_BYTES, RESOURCE_KINDS, resourceKey, type ResourcePack, type VisualResource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { withBrowser } from './render.ts';
 
-type Upload = Omit<VisualResource, 'id' | 'version'> & { bytes: Buffer };
+type Upload = Omit<VisualResource, 'id' | 'version' | 'at' | 'scope'> & { bytes: Buffer };
 type Entry = VisualResource & { retired?: boolean };
 type Read = (key: string) => { resource: Entry; bytes: Buffer<ArrayBuffer> };
 
@@ -14,6 +14,15 @@ export type ResourceLibrary = {
   list(): VisualResource[];
   save(uploads: Upload[], id?: string): VisualResource[];
   retire(id: string): void;
+  /** Las versiones de un recurso vigente, de la más nueva a la más vieja. */
+  versions(id: string): VisualResource[];
+  /** Los recursos retirados que se pueden recuperar, cada uno en su última versión. */
+  retired(): VisualResource[];
+  /**
+   * Recupera un recurso retirado o una versión anterior. La anterior vuelve como versión nueva: las que ya citan
+   * las piezas y los templates no cambian.
+   */
+  restore(id: string, version?: number): VisualResource;
   embed(html: string): string;
 };
 
@@ -38,6 +47,8 @@ function staticSvg(source: string): string | null {
   return new XMLSerializer().serializeToString(root);
 }
 
+const DESCRIPTION_MAX = 500;
+
 /** Valida todo el lote antes de publicar siquiera el primer archivo. */
 export async function validateResources(form: FormData, chromiumPath: string | undefined): Promise<Upload[]> {
   const kind = RESOURCE_KINDS.find(value => value === form.get('kind'));
@@ -53,6 +64,8 @@ export async function validateResources(form: FormData, chromiumPath: string | u
     pack = { name: field('pack'), source: field('source'), terms: field('terms') };
     if (!pack.name || !pack.source || !pack.terms) throw new InputError('Indica el nombre, la procedencia y las condiciones de uso del paquete.');
   }
+  const description = field('description');
+  if (description.length > DESCRIPTION_MAX) throw new InputError(`La descripción admite hasta ${DESCRIPTION_MAX} caracteres.`);
   const uploads: Upload[] = [];
   for (const file of files) {
     if (typeof file === 'string' || !file.name || /[\\/\0]/.test(file.name)) throw new InputError('Archivo inválido.');
@@ -71,7 +84,7 @@ export async function validateResources(form: FormData, chromiumPath: string | u
       mime = image.mime;
     }
     if (file.type && file.type !== 'application/octet-stream' && file.type !== mime) throw new InputError(`El tipo de ${file.name} no corresponde a su extensión.`);
-    uploads.push({ kind, name: file.name, mime, bytes, ...(pack && { pack }) });
+    uploads.push({ kind, name: file.name, mime, bytes, ...(pack && { pack }), ...(description && { description }) });
   }
   return withBrowser(chromiumPath, async browser => {
     const page = await browser.newPage({ offline: true });
@@ -100,7 +113,7 @@ export async function validateResources(form: FormData, chromiumPath: string | u
 }
 
 /** El índice publica un lote de una vez. Los archivos inmutables sobreviven a la rotación del historial de edición. */
-export function resourceLibrary(folder: string): ResourceLibrary {
+export function resourceLibrary(folder: string, now: () => Date): ResourceLibrary {
   const index = join(folder, 'indice.json');
   const entries = (): Entry[] => existsSync(index) ? JSON.parse(readFileSync(index, 'utf8')) : [];
   function publish(rows: Entry[]) {
@@ -112,6 +125,8 @@ export function resourceLibrary(folder: string): ResourceLibrary {
       rmSync(tmp, { force: true });
     }
   }
+  /** La última versión de cada recurso, retirado o no. */
+  const latest = () => [...new Map(entries().map(row => [row.id, row])).values()];
   function active(rows: Entry[], id: string) {
     const entry = rows.findLast(row => row.id === id);
     if (!entry || entry.retired) throw new InputError('Recurso no encontrado.', 404);
@@ -125,9 +140,12 @@ export function resourceLibrary(folder: string): ResourceLibrary {
 
   return {
     read,
-    list(): VisualResource[] {
-      const latest = new Map(entries().map(row => [row.id, row]));
-      return [...latest.values()].filter(row => !row.retired);
+    list: () => latest().filter(row => !row.retired),
+    retired: () => latest().filter(row => row.retired).map(({ retired: _, ...row }) => row),
+    versions(id: string): VisualResource[] {
+      const rows = entries();
+      active(rows, id);
+      return rows.filter(row => row.id === id).reverse();
     },
     save(uploads: Upload[], id?: string): VisualResource[] {
       const rows = entries();
@@ -139,7 +157,7 @@ export function resourceLibrary(folder: string): ResourceLibrary {
       const added: VisualResource[] = [];
       try {
         for (const { bytes, ...file } of uploads) {
-          const resource = { ...file, id: previous?.id ?? randomUUID(), version: (previous?.version ?? 0) + 1 };
+          const resource = { ...file, id: previous?.id ?? randomUUID(), version: (previous?.version ?? 0) + 1, at: now().toISOString() };
           writeFileSync(join(folder, resourceKey(resource)), bytes, { flag: 'wx' });
           added.push(resource);
         }
@@ -154,6 +172,29 @@ export function resourceLibrary(folder: string): ResourceLibrary {
       const rows = entries();
       active(rows, id).retired = true;
       publish(rows);
+    },
+    restore(id: string, version?: number): VisualResource {
+      const rows = entries();
+      const last = rows.findLast(row => row.id === id);
+      const wanted = version === undefined ? last : rows.find(row => row.id === id && row.version === version);
+      if (!last || !wanted) throw new InputError('Versión del recurso no encontrada en este perfil.', 404);
+      if (wanted === last) {
+        if (!last.retired) throw new InputError('Esa versión ya es la vigente.', 409);
+        delete last.retired;
+        publish(rows);
+        return last;
+      }
+      const { retired: _, ...file } = wanted;
+      const restored: Entry = { ...file, version: last.version + 1, at: now().toISOString(), origin: { type: 'restauracion', version: wanted.version } };
+      const path = join(folder, resourceKey(restored));
+      copyFileSync(join(folder, resourceKey(wanted)), path, constants.COPYFILE_EXCL);
+      try {
+        publish([...rows, restored]);
+      } catch (error) {
+        rmSync(path, { force: true });
+        throw error;
+      }
+      return restored;
     },
     embed: embedWith(read),
   };
@@ -198,6 +239,9 @@ export function layeredLibrary(own: ResourceLibrary, general: ResourceLibrary): 
     ],
     save: (uploads, id) => own.save(uploads, id),
     retire: (id) => own.retire(id),
+    versions: (id) => (own.list().some((row) => row.id === id) ? own : general).versions(id),
+    retired: () => own.retired(),
+    restore: (id, version) => own.restore(id, version),
     embed: embedWith(read),
   };
 }
@@ -221,6 +265,9 @@ export function frozenLibrary(entries: Insumos['resources'], blob: (hash: string
     list: () => Object.values(entries).filter((entry) => entry.listed).map((entry) => entry.resource),
     save: frozen,
     retire: frozen,
+    versions: frozen,
+    retired: frozen,
+    restore: frozen,
     embed: embedWith(read),
   };
 }

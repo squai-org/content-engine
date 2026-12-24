@@ -1,10 +1,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { type Context as Request, Hono } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
 import { HTTPException } from 'hono/http-exception';
-import { bodyLimit } from 'hono/body-limit';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
@@ -49,31 +47,22 @@ import * as learnings from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
-import { AUDIO_EXTENSIONS, AUDIO_MIME, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
+import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
+import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
-import { citesResource, type ResourceLibrary, validateResources } from './resources.ts';
+import { register as registerConversations } from './routes/conversations.ts';
+import { register as registerProfiles } from './routes/profiles.ts';
+import { register as registerResources } from './routes/resources.ts';
+import { register as registerLibrary } from './routes/library.ts';
+import { register as registerReports } from './routes/reports.ts';
+import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
 const STATE_SECONDS = 600;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-  '.svg': 'image/svg+xml',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.json': 'application/json',
-  '.ico': 'image/x-icon',
-  ...AUDIO_MIME,
-};
 const TEXT_FIELDS = [
   'title',
   'message',
@@ -115,29 +104,6 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
 
 function digest(value: string): Buffer {
   return createHash('sha256').update(value).digest();
-}
-
-function sendFile(c: Request, root: string, relative: string): Response | null {
-  const base = resolve(root);
-  const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));
-  if (!path.startsWith(base) || !existsSync(path) || !statSync(path).isFile()) return null;
-  const type = TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
-  const content = readFileSync(path);
-  const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '');
-  if (!range || (!range[1] && !range[2])) {
-    return c.body(content, 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
-  }
-  const size = content.length;
-  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
-  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-  if (start > end || start >= size) {
-    return c.body(null, 416, { 'Content-Range': `bytes */${size}` });
-  }
-  return c.body(content.subarray(start, end + 1), 206, {
-    'Content-Type': type,
-    'Accept-Ranges': 'bytes',
-    'Content-Range': `bytes ${start}-${end}/${size}`,
-  });
 }
 
 export function createApp(ctx: Context): Hono {
@@ -191,9 +157,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
+  const hasSession = async (c: Request) => (await getSignedCookie(c, config.sessionSecret, cookie)) === 'admin';
+
   app.use('/api/*', async (c, next) => {
-    const session = await getSignedCookie(c, config.sessionSecret, cookie);
-    if (session !== 'admin') return c.json({ error: 'No autorizado.' }, 401);
+    if (!(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
     await next();
   });
 
@@ -207,15 +174,8 @@ export function createApp(ctx: Context): Hono {
     } satisfies AppStatus),
   );
 
-  /** El perfil con ese id, o 404 si no existe: el único 404 de perfil de la API. */
-  function existing(id: string) {
-    const profile = store.getProfile(id);
-    if (!profile) throw new InputError('No existe ese perfil.', 404);
-    return profile;
-  }
-
-  /** El perfil de la ruta. */
-  const profileOf = (c: Request) => existing(c.req.param('id') ?? '');
+  const existing = (id: string) => existingProfile(ctx, id);
+  const profileOf = (c: Request) => profileOfRoute(ctx, c);
 
   async function savePlanning(c: Request, profile: string) {
     const body = (await c.req.json()) as Record<string, unknown>;
@@ -336,13 +296,6 @@ export function createApp(ctx: Context): Hono {
     const files = workspace.profile(existing(typeof body.profile === 'string' && body.profile !== 'general' ? body.profile : SQUAI.id).id);
     return c.json(previewComponent(body.content, files));
   });
-
-  /** La red de la ruta, o 404 si no existe. */
-  function networkOf(c: Request) {
-    const network = c.req.param('network') ?? '';
-    if (!isNetwork(network)) throw new HTTPException(404, { res: Response.json({ error: 'Red no encontrada.' }, { status: 404 }) });
-    return network;
-  }
 
   // Las apps de las redes: solo el admin las ve y el secret nunca sale.
   app.get('/api/setup/apps', (c) => c.json(credentials.list(store)));
@@ -658,85 +611,12 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
-  app.get('/api/profiles', (c) => c.json(store.listProfiles()));
+  registerProfiles(app, ctx);
+  registerConversations(app, ctx);
+  registerLibrary(app, ctx);
 
-  app.get('/api/planner', (c) => c.json(profiles.planner(ctx)));
-  app.put('/api/planner', async (c) => c.json(profiles.choosePlanner(ctx, await c.req.json())));
-
-  app.post('/api/profiles', async (c) => c.json(profiles.create(ctx, await c.req.json()), 201));
-
-  app.get('/api/profiles/:id', (c) => c.json(profileOf(c)));
-
-  /**
-   * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una
-   * sustituye y retira solo lo suyo; la del perfil también lista y lee lo general, marcado con su ámbito.
-   */
-  type Scoped = { resources: ResourceLibrary; common: () => string[]; asset: (path: string) => Buffer | null; references: (id: string) => string[] };
-  function resourceRoutes(library: string, scoped: (c: Request) => Scoped) {
-    app.get(library, c => {
-      const { resources, common } = scoped(c);
-      return c.json({ resources: resources.list().map(row => ({ scope: 'general', ...row })), common: common() });
-    });
-    app.get(`${library}/:key`, c => {
-      const { resource, bytes } = scoped(c).resources.read(c.req.param('key'));
-      return c.body(bytes, 200, {
-        'Content-Type': resource.mime,
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; sandbox",
-        'Cache-Control': 'private, immutable, max-age=31536000',
-      });
-    });
-    app.post(library, bodyLimit({
-      maxSize: 50 * 1024 * 1024,
-      onError: c => c.json({ error: 'La subida supera los 50 MB.' }, 413),
-    }), async c => {
-      const { resources, common: commons, asset } = scoped(c);
-      const form = await c.req.formData().catch(() => { throw new InputError('Se esperaba una subida de archivos.'); });
-      const common = form.get('common');
-      if (typeof common === 'string' && common) {
-        if (!commons().includes(common)) throw new InputError('Recurso común desconocido.');
-        const bytes = asset(common);
-        if (!bytes) throw new InputError('Recurso común no encontrado.', 404);
-        form.set('files', new Blob([new Uint8Array(bytes)]), common.split('/')[1]);
-        form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
-      }
-      const uploads = await validateResources(form, config.chromiumPath);
-      return c.json(resources.save(uploads, c.req.query('replace')), 201);
-    });
-    app.get(`${library}/:resource/references`, c => c.json(scoped(c).references(c.req.param('resource'))));
-    app.delete(`${library}/:resource`, c => {
-      const { resources, references } = scoped(c);
-      const id = c.req.param('resource');
-      if (references(id).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
-      resources.retire(id);
-      return c.json({ ok: true });
-    });
-  }
-  /** Dónde se usa un recurso: templates de los perfiles indicados y sus piezas. */
-  function resourceUses(id: string, profiles: string[]): string[] {
-    const many = profiles.length > 1;
-    return profiles.flatMap(profile => {
-      const label = many ? `${store.getProfile(profile)?.name ?? profile} · ` : '';
-      const items = store.listItems().filter(item => item.profile_id === profile && citesResource(JSON.stringify(item.spec), id));
-      return [...workspace.profile(profile).resourceReferences(id), ...items.map(item => `Pieza · ${item.title}`)].map(use => label + use);
-    });
-  }
-  resourceRoutes('/api/resources', () => ({
-    resources: workspace.generalResources,
-    common: () => [],
-    asset: () => null,
-    references: id => resourceUses(id, store.listProfiles().map(profile => profile.id)),
-  }));
-  resourceRoutes('/api/profiles/:id/resources', c => {
-    const id = profileOf(c).id;
-    const profile = workspace.profile(id);
-    return {
-      resources: profile.resources,
-      common: () => profile.commonResources(),
-      asset: path => profile.videoAsset(path),
-      references: resource => resourceUses(resource, [id]),
-    };
-  });
+  registerResources(app, ctx);
+  registerReports(app, ctx);
 
   /**
    * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
@@ -931,9 +811,13 @@ export function createApp(ctx: Context): Hono {
     return c.json(lifecycle.requestRun(ctx, job.action, job.item_id));
   });
 
-  app.get('/media/*', (c) => {
-    const response = sendFile(c, media.root, c.req.path.slice('/media/'.length));
-    return response ?? c.notFound();
+  // Los archivos de las piezas se ven con sesión; una red social descarga lo que publica con su dirección firmada.
+  app.get('/media/*', async (c) => {
+    const path = c.req.path.slice('/media/'.length);
+    const shared = sharedAsset(config, path, ctx.now());
+    if (!shared && !(await hasSession(c))) return c.json({ error: 'No autorizado.' }, 401);
+    c.header('Cache-Control', 'private');
+    return sendFile(c, media.root, shared ?? path) ?? c.notFound();
   });
 
   app.get('*', (c) => {

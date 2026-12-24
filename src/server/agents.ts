@@ -100,7 +100,10 @@ import { type PreparedReferences, prepareReferences, referencesBrief } from './r
 import { gsapPath } from './render.ts';
 import { EFFECTS_DIR, VIDEO_ASSETS } from './workspace.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
-import { REVIEW_SERVER, reviewServer, type McpServer } from './revision.ts';
+import type { McpServer } from './mcp.ts';
+import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
+import { resourceServer } from './resource-tools.ts';
+import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
 import { type MarkedFrame, storyPhotoHtml } from './render.ts';
@@ -133,6 +136,11 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /**
+   * Guarda la sesión del proveedor y, con `resume`, retoma exactamente esa. Sin este campo no se guarda ninguna: es una
+   * optimización que puede faltar, nunca la única copia de la conversación.
+   */
+  session?: { resume: string | null };
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -466,7 +474,7 @@ const STORY_PHOTO_BRIEF = [
 
 /** La foto de fondo subida, en disco: el agente la mira con Read. */
 function backdropFile(ctx: PromptContext, item: Item): string {
-  return ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir, publicUrl: '' }).path(item.footage) : item.footage;
+  return ctx.config.dataDir ? mediaFolder({ dataDir: ctx.config.dataDir }).path(item.footage) : item.footage;
 }
 
 /** Con foto de fondo subida el agente puede leer su carpeta, que está fuera del workspace. */
@@ -853,13 +861,13 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 }
 
 
-type Run = { ctx: Context; job: Job; signal?: AbortSignal };
+export type Run = { ctx: Context; job: Job; signal?: AbortSignal };
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
+export function log(run: Run, kind: AgentEvent['kind'], name: string, body = ''): void {
   run.ctx.store.addJobEvent(run.job.id, kind, name, body);
 }
 
@@ -885,14 +893,24 @@ export function withContract(prompt: string, schema: object): string {
   ].join('\n\n');
 }
 
+/**
+ * La búsqueda de recursos del perfil de la pieza. Solo antes de aprobarla: después usa los insumos que se congelaron,
+ * y un recurso que no estaba entre ellos no se podría dibujar.
+ */
+function resourceServers({ ctx, job }: Run): McpServer[] {
+  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
+  return item && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
+}
+
 /** `agent`: quien responde, si no es el agente de la ejecución. */
-function ask<T>(
+export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers }: { agent?: string; dirs?: string[]; tools?: string[]; writable?: string; servers?: McpServer[] } = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session'> = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
+  const available = [...(servers ?? []), ...resourceServers(run)];
   return run.ctx.executor({
     agent,
     prompt: withContract(prompt, schema),
@@ -902,7 +920,9 @@ function ask<T>(
     cwd: run.ctx.workspace.root,
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
-    ...(servers ? { servers } : {}),
+    ...(available.length ? { servers: available } : {}),
+    ...(noTools ? { noTools } : {}),
+    ...(session ? { session } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -2324,11 +2344,45 @@ async function planPiece(run: Run): Promise<void> {
   log(run, 'step', 'Pieza completada', `${fields.format} · ${fields.title} · ${fields.scheduled_at}`);
 }
 
+const READING_SCHEMA = {
+  type: 'object',
+  properties: { descripcion: { type: 'string' }, problema: { type: 'string' } },
+  required: ['descripcion', 'problema'],
+  additionalProperties: false,
+};
+const MAX_READING_CHARS = 1000;
+
+/** Mira los recursos sin leer, uno por encargo: ninguno ve el nombre ni el contenido de otro. Un fallo no toca el archivo. */
+async function describeResources(run: Run): Promise<void> {
+  const { ctx } = run;
+  const pending = unreadResources(ctx);
+  const folder = join(ctx.config.dataDir, 'cache', 'recursos', run.job.id);
+  for (const unread of pending.slice(0, READING_BATCH)) {
+    run.signal?.throwIfAborted();
+    try {
+      const path = await readableImage(unread, folder, ctx.config.chromiumPath);
+      const prompt = `Describe el recurso de tipo ${unread.resource.kind} que está en \`${path}\`. Si no puedes leerlo, deja \`descripcion\` vacía y di en \`problema\` qué lo impide.`;
+      const answer = await ask<{ descripcion?: unknown; problema?: unknown }>(run, prompt, READING_SCHEMA, { dirs: [folder] });
+      const text = String(answer.descripcion ?? '').trim().slice(0, MAX_READING_CHARS);
+      if (!text) throw new Error(String(answer.problema ?? '').trim() || 'El agente no describió el contenido.');
+      ctx.store.resourceDescriptions.described(unread.key, text);
+    } catch (error) {
+      if (run.signal?.aborted) throw error;
+      ctx.store.resourceDescriptions.failed(unread.key, message(error));
+      log(run, 'error', 'Recurso sin leer', `${unread.resource.name}: ${message(error)}`);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  if (pending.length > READING_BATCH) queueReading(ctx);
+}
+
 export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<void> {
   const run: Run = { ctx, job, signal };
   // Con pieza, el planner la completa desde su material; sin pieza, planifica la semana.
   if (job.action === 'plan') return job.item_id ? planPiece(run) : plan(run);
   if (job.action === 'report') return weeklyReport(ctx);
+  if (job.action === 'describe') return describeResources(run);
   if (job.action === 'produce') return produce(run);
   return revise(run);
 }

@@ -4,6 +4,7 @@ import { tickWeekly } from './automations.ts';
 import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { queueReading } from './resource-reading.ts';
 
 
 function message(error: unknown): string {
@@ -45,6 +46,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     details: { commit: ctx.config.commit },
   });
   lifecycle.recover(ctx);
+  queueReading(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {
@@ -53,6 +55,15 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       console.error(message(error));
     }
   }, 3000);
+  // El chat va por su carril: responde aunque la producción esté ocupada.
+  const chat = setInterval(async () => {
+    if (paused()) return;
+    try {
+      await ctx.queue.work('chat');
+    } catch (error) {
+      console.error(message(error));
+    }
+  }, 500);
   const scheduler = setInterval(async () => {
     if (ticking) return;
     ticking = true;
@@ -76,6 +87,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   }, DAY_MS);
   return () => {
     clearInterval(worker);
+    clearInterval(chat);
     clearInterval(scheduler);
     clearInterval(retention);
   };

@@ -514,7 +514,7 @@ test('linkedin: el mismo carrusel sale como documento en linkedin y como carruse
   clock.advance(DAY + 60000);
   await lifecycle.publishDue(ctx);
   assert.deepEqual(
-    instagram.published.map(({ format, caption, mediaUrls }) => ({ format, caption, mediaUrls })),
+    instagram.published.map(({ format, caption, mediaUrls }) => ({ format, caption, mediaUrls: mediaUrls.map((url) => url.replace(/publica\/[^/]+\//, '')) })),
     [{ format: 'carrusel', caption: instagramCopy, mediaUrls: assets.map((asset) => `https://ce.test/media/${asset}`) }],
   );
   assert.deepEqual(

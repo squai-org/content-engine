@@ -1,7 +1,9 @@
 [
   {"login": true},
   {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
-  {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+  {"click": {"role": "button", "name": "Ámbito de la Biblioteca:"}},
+  {"click": {"role": "option", "name": "General"}},
+  {"click": {"role": "button", "name": "Mantenimiento"}},
   {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
   {"upload": {"css": "input[type=file][accept*='audio']", "files": [".claude/skills/verify-content-engine/samples/tema.wav"]}},
   {"see": {"role": "textbox", "name": "Título", "exact": true}, "timeout": 20000},

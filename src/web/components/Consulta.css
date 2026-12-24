@@ -1,0 +1,209 @@
+.sq-consulta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--espacio-16);
+  color: var(--texto-1);
+  font-family: var(--font-texto);
+}
+
+.sq-consulta-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+/* Los botones de la app anterior traen alto, borde y fondo propios: aquí mandan los del kit. */
+.sq-consulta button {
+  height: auto;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  color: var(--texto-1);
+}
+
+.sq-consulta .sq-consulta-filtro,
+.sq-consulta .sq-consulta-boton {
+  min-height: 32px;
+  padding: 0 var(--espacio-12);
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  font-weight: 600;
+}
+
+.sq-consulta .sq-consulta-filtro:hover,
+.sq-consulta .sq-consulta-boton:hover {
+  background: var(--relleno-1);
+}
+
+.sq-consulta .sq-consulta-filtro[aria-pressed='true'],
+.sq-consulta .sq-consulta-filtro[aria-pressed='true']:hover {
+  background: var(--acento-tonal);
+  color: var(--acento-texto);
+}
+
+.sq-consulta-conteo {
+  color: var(--texto-2);
+  font-weight: 400;
+}
+
+.sq-consulta-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-consulta .sq-consulta-fila {
+  width: 100%;
+  min-height: 56px;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  padding: 10px var(--espacio-16);
+  border-radius: var(--radio-4);
+  background: var(--material);
+  text-align: left;
+}
+
+.sq-consulta-lista li:first-child .sq-consulta-fila {
+  border-top-left-radius: var(--radio-16);
+  border-top-right-radius: var(--radio-16);
+}
+
+.sq-consulta-lista li:last-child .sq-consulta-fila {
+  border-bottom-left-radius: var(--radio-16);
+  border-bottom-right-radius: var(--radio-16);
+}
+
+.sq-consulta .sq-consulta-fila:hover:not(:disabled) {
+  background: var(--relleno-2);
+}
+
+.sq-consulta .sq-consulta-fila[aria-current] {
+  border-radius: var(--radio-16);
+  background: var(--acento-tonal);
+}
+
+.sq-consulta .sq-consulta-fila:disabled {
+  opacity: 1;
+}
+
+.sq-consulta-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sq-consulta-texto span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-consulta-texto .cuerpo,
+.sq-consulta-nota {
+  color: var(--texto-2);
+}
+
+.sq-consulta-insignia {
+  flex-shrink: 0;
+  padding: 2px var(--espacio-8);
+  border-radius: var(--radio-capsula);
+  background: var(--relleno-2);
+  color: var(--texto-2);
+}
+
+.sq-consulta-vacio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--espacio-8);
+  max-width: 464px;
+  margin: var(--espacio-32) auto;
+  text-align: center;
+}
+
+.sq-consulta-vacio p {
+  color: var(--texto-2);
+}
+
+.sq-consulta-ficha,
+.sq-consulta-historial,
+.sq-consulta-fuentes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espacio-12);
+}
+
+.sq-consulta-historial,
+.sq-consulta-historial > ul,
+.sq-consulta-ficha > .sq-consulta-hoja {
+  align-self: stretch;
+}
+
+.sq-consulta-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espacio-12);
+}
+
+.sq-consulta-hoja {
+  margin: 0;
+  padding: var(--espacio-16);
+  border-radius: var(--radio-16);
+  background: var(--material);
+  overflow-wrap: anywhere;
+}
+
+.sq-consulta-laminas {
+  display: flex;
+  align-self: stretch;
+  flex-shrink: 0;
+  gap: var(--espacio-8);
+  overflow-x: auto;
+}
+
+.sq-consulta-fuente {
+  font-family: 'sq-consulta-muestra';
+  font-size: 40px;
+}
+
+.sq-consulta-imagen {
+  max-width: 100%;
+  max-height: 420px;
+}
+
+.sq-consulta-error {
+  color: var(--error);
+}
+
+/* Foco con teclado del kit: sin anillo; los botones pasan a sólidos y las filas a acento. */
+.sq-consulta button:focus-visible {
+  outline: none;
+}
+
+.sq-consulta .sq-consulta-filtro:focus-visible,
+.sq-consulta .sq-consulta-boton:focus-visible {
+  background: var(--texto-1);
+  color: var(--fondo-base);
+  box-shadow: var(--foco-sombra);
+  transform: scale(var(--foco-escala));
+}
+
+.sq-consulta .sq-consulta-fila:focus-visible {
+  background: var(--acento);
+  color: var(--sobre-acento);
+}
+
+.sq-consulta .sq-consulta-filtro:focus-visible *,
+.sq-consulta .sq-consulta-fila:focus-visible * {
+  color: inherit;
+}

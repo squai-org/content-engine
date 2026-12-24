@@ -15,10 +15,10 @@ import {
 export type OwnerChoice = { profile_id: string; channels: ChannelKey[]; taxonomy: Taxonomy };
 
 /**
- * Perfil dueño y canales de una pieza nueva. Solo ofrece perfiles activos; los canales son los
- * conectados del dueño y, si es una empresa, los de personas para amplificarla.
+ * Perfil dueño y canales de una pieza nueva. Empieza en `profile`, si está activo.
+ * Solo ofrece perfiles activos; los canales son los conectados del dueño y, si es una empresa, los de personas para amplificarla.
  */
-export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | null) => void }) {
+export function OwnerFields({ profile: initial, onChange }: { profile: string; onChange: (choice: OwnerChoice | null) => void }) {
   const [profiles, setProfiles] = useState<Profile[] | null>(null);
   const [connected, setConnected] = useState<Record<string, ChannelKey[]>>({});
   const [ownerId, setOwnerId] = useState('');
@@ -38,7 +38,7 @@ export function OwnerFields({ onChange }: { onChange: (choice: OwnerChoice | nul
       );
       setConnected(channels);
       setProfiles(active);
-      const owner = active.find((profile) => profile.id === SQUAI.id) ?? active[0];
+      const owner = [initial, SQUAI.id].map((id) => active.find((profile) => profile.id === id)).find(Boolean) ?? active[0];
       if (owner) {
         setOwnerId(owner.id);
         setSelected(channels[owner.id].map(channelId));

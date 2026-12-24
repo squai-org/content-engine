@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --option-bg: #fff;
   --text: #1a1a1f;
   --text-secondary: rgba(40, 40, 60, 0.62);
@@ -39,36 +39,35 @@
   -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --option-bg: #23232f;
-    --text: #f4f4f8;
-    --text-secondary: rgba(225, 225, 245, 0.6);
-    --separator: rgba(255, 255, 255, 0.1);
-    --glass: rgba(34, 34, 48, 0.55);
-    --glass-strong: rgba(40, 40, 56, 0.82);
-    --glass-edge: rgba(255, 255, 255, 0.14);
-    --glass-shadow: 0 1px 1px rgba(0, 0, 0, 0.2), 0 14px 40px rgba(0, 0, 0, 0.4);
-    --control: rgba(255, 255, 255, 0.09);
-    --control-hover: rgba(255, 255, 255, 0.16);
-    --fill: rgba(255, 255, 255, 0.07);
-    --fill-strong: rgba(255, 255, 255, 0.15);
-    --scrim: rgba(0, 0, 0, 0.5);
-    --wallpaper:
-      radial-gradient(60% 55% at 8% 4%, rgba(40, 90, 220, 0.5), transparent 70%),
-      radial-gradient(50% 50% at 96% 0%, rgba(200, 50, 140, 0.42), transparent 70%),
-      radial-gradient(55% 60% at 88% 100%, rgba(100, 70, 230, 0.45), transparent 70%),
-      radial-gradient(50% 55% at 0% 100%, rgba(20, 150, 140, 0.4), transparent 70%), #0c0c16;
-    --red: #ff453a;
-    --orange: #ff9f0a;
-    --yellow: #ffd60a;
-    --green: #30d158;
-    --teal: #40c8e0;
-    --blue: #3b9bff;
-    --indigo: #7d7aff;
-    --purple: #bf5af2;
-    --pink: #ff5c93;
-  }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --option-bg: #23232f;
+  --text: #f4f4f8;
+  --text-secondary: rgba(225, 225, 245, 0.6);
+  --separator: rgba(255, 255, 255, 0.1);
+  --glass: rgba(34, 34, 48, 0.55);
+  --glass-strong: rgba(40, 40, 56, 0.82);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-shadow: 0 1px 1px rgba(0, 0, 0, 0.2), 0 14px 40px rgba(0, 0, 0, 0.4);
+  --control: rgba(255, 255, 255, 0.09);
+  --control-hover: rgba(255, 255, 255, 0.16);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-strong: rgba(255, 255, 255, 0.15);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --wallpaper:
+    radial-gradient(60% 55% at 8% 4%, rgba(40, 90, 220, 0.5), transparent 70%),
+    radial-gradient(50% 50% at 96% 0%, rgba(200, 50, 140, 0.42), transparent 70%),
+    radial-gradient(55% 60% at 88% 100%, rgba(100, 70, 230, 0.45), transparent 70%),
+    radial-gradient(50% 55% at 0% 100%, rgba(20, 150, 140, 0.4), transparent 70%), #0c0c16;
+  --red: #ff453a;
+  --orange: #ff9f0a;
+  --yellow: #ffd60a;
+  --green: #30d158;
+  --teal: #40c8e0;
+  --blue: #3b9bff;
+  --indigo: #7d7aff;
+  --purple: #bf5af2;
+  --pink: #ff5c93;
 }
 
 * {
@@ -239,16 +238,12 @@ a:focus-visible {
 
 /* Los controles nativos (desplegables, calendario, reloj) siguen el tema para que sus opciones se lean. */
 select,
-input[type='date'],
-input[type='time'],
-input[type='datetime-local'] {
+input[type='date'] {
   cursor: pointer;
 }
 
 select:disabled,
-input[type='date']:disabled,
-input[type='time']:disabled,
-input[type='datetime-local']:disabled {
+input[type='date']:disabled {
   cursor: not-allowed;
 }
 
@@ -1514,36 +1509,6 @@ button.destructive:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.reader .resource-detail {
-  gap: 16px;
-  overflow-wrap: anywhere;
-}
-
-.resource-preview {
-  display: grid;
-  place-items: center;
-  min-height: 210px;
-  font-size: 44px;
-  background: var(--fill);
-  border-radius: var(--radius);
-}
-
-.resource-preview img {
-  max-width: 100%;
-  max-height: 280px;
-}
-
-.resource-detail form {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.resource-detail :is(input, select) {
-  min-width: 0;
-  width: 100%;
 }
 
 .editable {

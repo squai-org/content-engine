@@ -49,6 +49,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
+export type { ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
 export {
   RESOURCE_KINDS,
   resourceKey,
@@ -57,6 +58,7 @@ export {
   conversionsSummary,
   currentFigures,
   DAY_MS,
+  DEFAULT_TIME,
   FORMATS,
   fromZonedInput,
   guionText,
@@ -64,6 +66,7 @@ export {
   hasRecordedVideo,
   hasVoice,
   PROPUESTA_LABEL,
+  readSchedule,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
@@ -71,6 +74,7 @@ export {
   inGrid,
   instant,
   interactionsOf,
+  isTime,
   isVideo,
   isVideoFormat,
   missingMaterial,
@@ -141,6 +145,8 @@ export const ACTION_LABEL: Record<string, string> = {
   produce: 'Producir propuesta',
   revise: 'Aplicar ajustes',
   report: 'Informe semanal',
+  describe: 'Leer recursos de la Biblioteca',
+  chat: 'Responder en el chat',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {

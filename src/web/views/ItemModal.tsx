@@ -1,5 +1,6 @@
 import { appBase } from '../api.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { SelectorHora } from '../components/SelectorHora.tsx';
 import {
   type Annotation,
   type AnnotationTarget,
@@ -14,7 +15,8 @@ import {
   type Format,
   type Propuesta,
   PROPUESTA_LABEL,
-  fromZonedInput,
+  DEFAULT_TIME,
+  readSchedule,
   guionText,
   hasBackdrop,
   hasRecordedVideo,
@@ -39,6 +41,7 @@ import {
   STATUS_LABEL,
   type Status,
   type Taxonomy,
+  localClock,
   toZonedInput,
   upload,
   uploadMaterial,
@@ -48,6 +51,7 @@ import type { Draft } from '../App.tsx';
 import { Icon, Modal, Segmented } from '../ui.tsx';
 import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
+import { CampoFecha } from '../components/CampoFecha.tsx';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
 type Props = {
@@ -55,6 +59,8 @@ type Props = {
   /** La ejecución que se abre al entrar, si viene de la Cola. */
   runId: string | null;
   draft: Draft | null;
+  /** El perfil activo: el dueño que se propone para una pieza nueva. */
+  profile: string;
   taxonomy: Taxonomy;
   /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
   timezone: string;
@@ -81,7 +87,9 @@ type Fields = {
   cta_word: string;
   hook: string;
   situation: string;
-  scheduled_at: string;
+  /** La fecha y la hora del reloj de la zona configurada, "YYYY-MM-DD" y "HH:MM", o vacías. */
+  scheduled_date: string;
+  scheduled_time: string;
   notes: Notes;
   keep_visible: string;
   conversions: string;
@@ -148,6 +156,11 @@ const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
 const PROPUESTA_PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
 
+function scheduleFields(at: string | null, timezone: string) {
+  const [scheduled_date = '', scheduled_time = ''] = toZonedInput(at, timezone).split('T');
+  return { scheduled_date, scheduled_time };
+}
+
 function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string): Fields {
   return {
     title: item?.title ?? '',
@@ -162,7 +175,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     cta_word: item?.cta_word ?? '',
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
-    scheduled_at: toZonedInput(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
+    ...scheduleFields(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
     notes: notesOf(item?.annotations ?? []),
     keep_visible: item?.keep_visible ?? '',
     conversions: item?.conversions == null ? '' : String(item.conversions),
@@ -178,6 +191,7 @@ export function ItemModal({
   itemId,
   runId,
   draft,
+  profile,
   taxonomy,
   timezone,
   onClose,
@@ -201,6 +215,12 @@ export function ItemModal({
   const [uploading, setUploading] = useState(false);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
+  /** Cuenta las ediciones: lo que se edita mientras se guarda sigue sin guardar. */
+  const edits = useRef(0);
+  const touch = () => {
+    edits.current++;
+    setDirty(true);
+  };
 
   const load = useCallback(async () => {
     if (!itemId) return;
@@ -220,12 +240,12 @@ export function ItemModal({
 
   function set<K extends keyof Fields>(key: K, value: Fields[K]) {
     setFields((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    touch();
   }
 
   function setText(key: string, field: keyof Texts[string], value: string) {
     setTexts((current) => ({ ...current, [key]: { ...current[key], [field]: value } }));
-    setDirty(true);
+    touch();
   }
 
   const publicationPath = (profile: string, network: string) => `/items/${itemId}/publications/${profile}/${network}`;
@@ -247,9 +267,10 @@ export function ItemModal({
 
   async function run(action: () => Promise<unknown>, keepEdits = false) {
     setError('');
+    const edited = edits.current;
     try {
       await action();
-      if (!keepEdits) {
+      if (!keepEdits && edits.current === edited) {
         setDirty(false);
         dirtyRef.current = false;
       }
@@ -260,12 +281,20 @@ export function ItemModal({
     }
   }
 
-  const payload = () => {
-    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, ...rest } = fields;
+  const schedule = readSchedule(fields.scheduled_date, fields.scheduled_time, timezone, new Date(), itemId ? (item?.scheduled_at ?? null) : undefined);
+
+  const scheduledAt = () => {
+    if (schedule.error) throw new Error(schedule.error);
+    return schedule.at;
+  };
+
+  /** Lo editado, tal como lo guarda la API. Publicar ahora pone su propio instante en `scheduled_at`. */
+  const payload = (scheduled_at = scheduledAt()) => {
+    const { notes, conversions, target_seconds, script, tomas, propuesta, slides, scheduled_date, scheduled_time, ...rest } = fields;
     return {
       ...rest,
       annotations: annotationsOf(notes),
-      scheduled_at: fromZonedInput(fields.scheduled_at, timezone),
+      scheduled_at,
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
       ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
@@ -314,8 +343,7 @@ export function ItemModal({
     run(async () => {
       await saveTexts();
       await api(`/items/${itemId}`, 'PATCH', {
-        ...payload(),
-        scheduled_at: new Date().toISOString(),
+        ...payload(new Date().toISOString()),
         status: 'aprobada',
       });
     });
@@ -338,8 +366,10 @@ export function ItemModal({
     try {
       const query = itemId ? `?except=${itemId}` : '';
       const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
-      if (at) set('scheduled_at', toZonedInput(at, timezone));
-      else setError('No hay horarios definidos. Agrégalos en Automatización.');
+      if (at) {
+        setFields((current) => ({ ...current, ...scheduleFields(at, timezone) }));
+        touch();
+      } else setError('No hay horarios definidos. Agrégalos en Automatización.');
     } catch (failure) {
       setError((failure as Error).message);
     }
@@ -582,7 +612,7 @@ export function ItemModal({
             </p>
           )}
 
-          {!itemId && <OwnerFields onChange={setOwner} />}
+          {!itemId && <OwnerFields profile={profile} onChange={setOwner} />}
 
           {item?.duration_range && (
             <label className="field">
@@ -714,13 +744,25 @@ export function ItemModal({
                 </select>
               </label>
             )}
-            <div className="row">
-              <span title={`Hora de ${timezone}`}>Fecha</span>
-              <input
-                type="datetime-local"
-                value={fields.scheduled_at}
+            <CampoFecha
+              label="Fecha"
+              value={fields.scheduled_date || null}
+              today={localClock(new Date(), timezone).date}
+              disabled={locked}
+              onChange={(day) => {
+                set('scheduled_date', day ?? '');
+                set('scheduled_time', day ? fields.scheduled_time || DEFAULT_TIME : '');
+              }}
+            />
+            <div className="row" style={{ paddingBlock: 8 }}>
+              <SelectorHora
+                label="Hora"
+                zone={timezone}
+                value={fields.scheduled_time || null}
                 disabled={locked}
-                onChange={(event) => set('scheduled_at', event.target.value)}
+                onChange={(time) => set('scheduled_time', time ?? '')}
+                warning={locked ? undefined : schedule.warning}
+                error={locked ? undefined : schedule.error}
               />
               {!locked && (
                 <button type="button" className="plain" onClick={nextSlot} title="Usar el siguiente horario libre">

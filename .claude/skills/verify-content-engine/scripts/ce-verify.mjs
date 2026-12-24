@@ -284,6 +284,8 @@ async function browse(flags, rest) {
       else if (kind === 'fill') await locate(page, arg).fill(arg.value, { timeout });
       else if (kind === 'select') await locate(page, arg).selectOption(arg.value, { timeout });
       else if (kind === 'upload') await locate(page, arg).setInputFiles(arg.files.map((file) => resolve(ROOT, file)), { timeout });
+      else if (kind === 'back') await page.goBack({ timeout });
+      else if (kind === 'url') await page.waitForURL(`${state.url}${arg}`, { timeout });
       else if (kind === 'press') await page.keyboard.press(arg);
       else if (kind === 'drag') {
         // Arrastra desde `from` (fracción de la caja de L; el centro si falta) en `steps` movimientos y anota las
@@ -305,6 +307,7 @@ async function browse(flags, rest) {
         await page.waitForTimeout(1500);
         note(`  peticiones /api al soltar: ${JSON.stringify(requests.slice(released))}`);
       }
+      else if (kind === 'scheme') await page.emulateMedia({ colorScheme: arg });
       else if (kind === 'size') await page.setViewportSize({ width: arg[0], height: arg[1] });
       else if (kind === 'reach') {
         // Cada control visible y habilitado dentro de L se puede llevar a la vista y nada lo tapa; la página no se

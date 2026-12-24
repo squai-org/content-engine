@@ -78,6 +78,7 @@ A recipe is a JSON array of one-key steps, run in order by Playwright at 1440×9
 |---|---|
 | `{"login": true}` | Open the app, type the run's password into `Contraseña`, choose `Entrar`, and wait for the `Calendario` button |
 | `{"goto": "/ruta"}` | Navigate inside the instance |
+| `{"back": true}`, `{"url": "/?vista=cola"}` | Browser Back, or wait until the page is at that exact URL |
 | `{"click": L}`, `{"fill": L+value}`, `{"select": L+value}` | Act on locator `L`. A click can carry `modifiers`, such as `["Shift"]` |
 | `{"see": L}`, `{"gone": L}` | Wait until `L` is visible, or hidden (10 s, or `timeout` on the step) |
 | `{"upload": L+files}` | Set files on a file input. Paths are relative to the repo root. Sample files are in `samples/` |

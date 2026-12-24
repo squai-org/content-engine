@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Contenido</title>
+    <script>
+      // Los tokens del kit eligen el tema por `data-theme`. Se fija aquí, antes del primer pintado: el elegido en
+      // este navegador (`preferences.ts`) o, si no hay, el del sistema.
+      const dark = matchMedia('(prefers-color-scheme: dark)');
+      let choice = null;
+      try {
+        choice = localStorage.getItem('contenido.tema');
+      } catch {}
+      window.applyTheme = (next) => {
+        choice = next;
+        const theme = choice === 'light' || choice === 'dark' ? choice : dark.matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = theme;
+      };
+      applyTheme(choice);
+      dark.addEventListener('change', () => applyTheme(choice));
+    </script>
   </head>
   <body>
     <div id="root"></div>

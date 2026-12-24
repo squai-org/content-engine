@@ -1,0 +1,63 @@
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { extname, normalize, resolve } from 'node:path';
+import type { Context as Request } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { Context } from '../context.ts';
+import { InputError, isNetwork } from '../domain.ts';
+import { AUDIO_MIME } from '../media.ts';
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.json': 'application/json',
+  '.ico': 'image/x-icon',
+  ...AUDIO_MIME,
+};
+
+/** El perfil con ese id, o 404 si no existe: el único 404 de perfil de la API. */
+export function existingProfile({ store }: Context, id: string) {
+  const profile = store.getProfile(id);
+  if (!profile) throw new InputError('No existe ese perfil.', 404);
+  return profile;
+}
+
+/** El perfil de la ruta (`:id`). */
+export const profileOfRoute = (ctx: Context, c: Request) => existingProfile(ctx, c.req.param('id') ?? '');
+
+/** La red de la ruta, o 404 si no existe. */
+export function networkOf(c: Request) {
+  const network = c.req.param('network') ?? '';
+  if (!isNetwork(network)) throw new HTTPException(404, { res: Response.json({ error: 'Red no encontrada.' }, { status: 404 }) });
+  return network;
+}
+
+export function sendFile(c: Request, root: string, relative: string): Response | null {
+  const base = resolve(root);
+  const path = resolve(base, normalize(relative).replace(/^([/\\])+/, ''));
+  if (!path.startsWith(base) || !existsSync(path) || !statSync(path).isFile()) return null;
+  const type = TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream';
+  const content = readFileSync(path);
+  const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '');
+  if (!range || (!range[1] && !range[2])) {
+    return c.body(content, 200, { 'Content-Type': type, 'Accept-Ranges': 'bytes' });
+  }
+  const size = content.length;
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end || start >= size) {
+    return c.body(null, 416, { 'Content-Range': `bytes */${size}` });
+  }
+  return c.body(content.subarray(start, end + 1), 206, {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Content-Range': `bytes ${start}-${end}/${size}`,
+  });
+}

@@ -156,7 +156,7 @@ test('idea → propuesta → ajustes → aprobada → publicada', async () => {
   item = ctx.store.getItem(id);
   assert.equal(item?.status, 'publicada');
   assert.equal(ctx.store.listPublications(id)[0].permalink, 'https://instagram.com/p/x');
-  assert.equal(published[0].mediaUrls[0], `https://ce.test/media/${id}/v2-1.jpg`);
+  assert.match(published[0].mediaUrls[0], new RegExp(`^https://ce.test/media/publica/.+/${id}/v2-1.jpg$`));
 });
 
 test('reintenta con las reglas incumplidas y falla a error', async () => {
@@ -350,16 +350,16 @@ test('api exige sesión y protege rutas de archivos', async () => {
   writeFileSync(join(ctx.config.dataDir, 'secreto.txt'), 'RESERVADO');
   mkdirSync(join(ctx.config.dataDir, 'media'), { recursive: true });
   writeFileSync(join(ctx.config.dataDir, 'media/video.mp4'), '0123456789');
-  const partial = await app.request('/media/video.mp4', { headers: { range: 'bytes=2-5' } });
+  const partial = await app.request('/media/video.mp4', { headers: { ...headers, range: 'bytes=2-5' } });
   assert.equal(partial.status, 206);
   assert.equal(partial.headers.get('content-range'), 'bytes 2-5/10');
   assert.equal(await partial.text(), '2345');
-  const tail = await app.request('/media/video.mp4', { headers: { range: 'bytes=-3' } });
+  const tail = await app.request('/media/video.mp4', { headers: { ...headers, range: 'bytes=-3' } });
   assert.equal(await tail.text(), '789');
-  assert.equal((await app.request('/media/video.mp4', { headers: { range: 'bytes=20-' } })).status, 416);
-  assert.equal((await app.request('/media/video.mp4')).headers.get('accept-ranges'), 'bytes');
+  assert.equal((await app.request('/media/video.mp4', { headers: { ...headers, range: 'bytes=20-' } })).status, 416);
+  assert.equal((await app.request('/media/video.mp4', { headers })).headers.get('accept-ranges'), 'bytes');
   for (const path of ['/media/%2e%2e/secreto.txt', '/media/..%2fsecreto.txt', '/..%2f..%2fsecreto.txt']) {
-    assert.doesNotMatch(await (await app.request(path)).text(), /RESERVADO/);
+    assert.doesNotMatch(await (await app.request(path, { headers })).text(), /RESERVADO/);
   }
 });
 

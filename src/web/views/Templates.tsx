@@ -40,7 +40,7 @@ const formats = (preview: TemplatePreview) =>
   preview.formats.map((format) => FORMAT_LABEL[format as Format] ?? format).join(', ');
 
 /** La vista previa del template con los tokens de `profile` (sin él, de squai). */
-function usePreview(content: string, service: string, delay: number, profile?: string) {
+export function usePreview(content: string, service: string, delay: number, profile?: string) {
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {

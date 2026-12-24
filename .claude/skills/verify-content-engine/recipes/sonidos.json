@@ -3,7 +3,9 @@
   "login": true
  },
  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
- {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+ {"click": {"role": "button", "name": "Ámbito de la Biblioteca:"}},
+ {"click": {"role": "option", "name": "General"}},
+ {"click": {"role": "button", "name": "Mantenimiento"}},
  {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
  {
   "see": {
@@ -35,7 +37,9 @@
   "goto": "/"
  },
  {"click": {"role": "button", "name": "Biblioteca", "within": {"role": "navigation"}}},
- {"select": {"role": "combobox", "name": "Ámbito de la Biblioteca", "value": "general"}},
+ {"click": {"role": "button", "name": "Ámbito de la Biblioteca:"}},
+ {"click": {"role": "option", "name": "General"}},
+ {"click": {"role": "button", "name": "Mantenimiento"}},
  {"click": {"role": "tab", "name": "Sonidos", "exact": true, "within": {"role": "tablist", "name": "Secciones de la Biblioteca"}}},
  {
   "see": {

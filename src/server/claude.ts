@@ -6,9 +6,9 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput } from './agents.ts';
-import { type AgentSettings, LimitReachedError, PROFILES_DIR, SAFE_TOOLS, type Usage } from './domain.ts';
+import { type AgentSettings, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import type { McpServer } from './revision.ts';
+import type { McpServer } from './mcp.ts';
 
 const TIMEOUT_MS = 20 * 60 * 1000;
 const MAX_RESULT_CHARS = 6000;
@@ -26,6 +26,8 @@ type StreamLine = {
   type?: string;
   subtype?: string;
   message?: { content?: Block[] | string };
+  /** En una línea `assistant`: por qué falló la llamada al modelo (`authentication_failed`, `rate_limit`...). */
+  error?: string;
   is_error?: boolean;
   result?: string;
   structured_output?: unknown;
@@ -43,9 +45,10 @@ type StreamLine = {
 
 /**
  * Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. `limit` marca que
- * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar.
+ * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar;
+ * `auth`, que Claude no tiene la sesión iniciada en este servidor.
  */
-export type Answer = { output: unknown } | { error: string; limit?: true } | null;
+export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true } | null;
 
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
@@ -92,7 +95,7 @@ function extractJson(text: string): unknown {
 }
 
 /** La respuesta sale de structured_output, del JSON en result o del JSON del último texto. */
-function answerOf(result: StreamLine | null, lastText: string): Answer {
+function answerOf(result: StreamLine | null, lastText: string, unauthenticated: boolean): Answer {
   if (!result) return null;
   if (result.subtype === 'error_max_turns') {
     return { error: `El agente alcanzó su tope de turnos sin terminar (${result.num_turns ?? 0} turnos).`, limit: true };
@@ -101,7 +104,7 @@ function answerOf(result: StreamLine | null, lastText: string): Answer {
     const spent = (result.total_cost_usd ?? 0).toFixed(4);
     return { error: `El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $${spent}).`, limit: true };
   }
-  if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.' };
+  if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.', ...(unauthenticated ? { auth: true } : {}) };
   if (result.structured_output !== undefined) return { output: result.structured_output };
   try {
     try {
@@ -132,6 +135,7 @@ export function claudeStream(): ClaudeStream {
   let pending = '';
   let lastText = '';
   let result: StreamLine | null = null;
+  let unauthenticated = false;
 
   function read(raw: string): AgentEvent[] {
     if (!raw.trim()) return [];
@@ -142,6 +146,7 @@ export function claudeStream(): ClaudeStream {
       return [];
     }
     if (line.type === 'result') result = line;
+    if (line.type === 'assistant') unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
     for (const event of events) if (event.kind === 'text') lastText = event.body;
     return events;
@@ -157,7 +162,7 @@ export function claudeStream(): ClaudeStream {
     end() {
       const events = read(pending);
       pending = '';
-      return { events, answer: answerOf(result, lastText), usage: usageOf(result) };
+      return { events, answer: answerOf(result, lastText, unauthenticated), usage: usageOf(result) };
     },
   };
 }
@@ -208,7 +213,7 @@ function writableArgs(tools: string[], writable: string, readable: string[] = []
 
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
- * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura se redefine el agente con las de esta ejecución.
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura o servidores propios se redefine con las de esta ejecución.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
@@ -221,7 +226,7 @@ function mcpConfig(servers: McpServer[]) {
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], definition }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers'> &
+  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], session, definition }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session'> &
     AgentSettings & { definition?: string },
   maxBudgetUsd: number,
 ): string[] {
@@ -236,14 +241,15 @@ export function claudeArgs(
     prompt,
     '--agent',
     agent,
-    ...(scoped && definition ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
+    ...(definition && (scoped || mcp.length) ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
     '--output-format',
     'stream-json',
     '--verbose',
     '--json-schema',
     JSON.stringify(schema),
-    // Cada ejecución arma su prompt completo y nunca reanuda una sesión: sin guardarla, no se juntan transcripts en disco.
-    '--no-session-persistence',
+    // Una ejecución arma su prompt completo y no guarda sesión: no se juntan transcripts en disco. Solo un hilo del chat
+    // la guarda, y retoma únicamente su identificador: nunca la última de la carpeta, que comparten todos los perfiles.
+    ...(session ? (session.resume ? ['--resume', session.resume] : []) : ['--no-session-persistence']),
     '--max-budget-usd',
     String(maxBudgetUsd),
     ...(model ? ['--model', model] : []),
@@ -253,7 +259,8 @@ export function claudeArgs(
     ...(scoped?.flags ?? []),
     ...(dirs.length ? ['--add-dir', ...dirs] : []),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
-    ...(mcp.length ? ['--strict-mcp-config', '--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
+    ...(mcp.length || noTools ? ['--strict-mcp-config'] : []),
+    ...(mcp.length ? ['--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
     '--tools',
     available.join(','),
     '--disallowedTools',
@@ -276,7 +283,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
-      const definition = input.writable && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const definition = (input.writable || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
       const args = claudeArgs({ ...input, definition }, maxBudgetUsd);
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
@@ -317,7 +324,10 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
-        if ('error' in answer) return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
+        if ('error' in answer) {
+          if (answer.auth) return reject(new ProviderAuthError(answer.error));
+          return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
+        }
         resolve(answer.output);
       });
     });

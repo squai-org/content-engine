@@ -1,0 +1,249 @@
+import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api, type ConversationView } from '../api.ts';
+import type { useDraft } from '../drafts.ts';
+import { Markdown } from '../ui.tsx';
+import { Boton } from './Boton.tsx';
+import { Icono } from './Icono.tsx';
+import './Chat.css';
+
+/** Un problema que se queda a la vista hasta resolverse, con su salida. */
+export function Fallo({ children, action, onAction }: { children: ReactNode; action?: string; onAction?: () => void }) {
+  return (
+    <div className="sq-chat-fallo" role="alert">
+      <Icono name="alerta" size={20} />
+      <p className="cuerpo">{children}</p>
+      {action && (
+        <Boton tone="texto" onClick={onAction}>
+          {action}
+        </Boton>
+      )}
+    </div>
+  );
+}
+
+type SurfaceProps = {
+  header?: ReactNode;
+  children: ReactNode;
+  composer: ReactNode;
+  /** Cambia con cada mensaje: la vista sigue el final mientras la persona no haya subido. Sin él, abre arriba. */
+  follow?: string;
+};
+
+/** El contenido se desplaza por detrás de la caja flotante, y al final deja libre justo el alto que ella ocupa. */
+export function ChatSurface({ header, children, composer, follow }: SurfaceProps) {
+  const feed = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const following = follow !== undefined;
+  const stick = useRef(following);
+  const [away, setAway] = useState(false);
+
+  const settle = () => {
+    const node = feed.current;
+    if (node && stick.current) node.scrollTop = node.scrollHeight;
+  };
+  const onScroll = () => {
+    const node = feed.current;
+    if (!node || !following) return;
+    stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40;
+    setAway(!stick.current);
+  };
+
+  useLayoutEffect(settle, [follow]);
+  useLayoutEffect(() => {
+    const [node, floating] = [feed.current, box.current];
+    if (!node || !floating) return;
+    const observer = new ResizeObserver(() => {
+      node.style.setProperty('--sq-chat-caja', `${floating.offsetHeight}px`);
+      settle();
+    });
+    observer.observe(floating);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div className="sq-chat">
+      {header}
+      <div className="sq-chat-marco">
+        <div className="sq-chat-hilo" ref={feed} onScroll={onScroll}>
+          <div className="sq-chat-ancho">{children}</div>
+        </div>
+        <div className="sq-chat-flota" ref={box}>
+          {away && (
+            <button
+              type="button"
+              className="sq-chat-final"
+              onClick={() => {
+                const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+                feed.current?.scrollTo({ top: feed.current.scrollHeight, behavior });
+              }}
+            >
+              <Icono name="abajo" />
+              Ir al final
+            </button>
+          )}
+          {composer}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type ComposerProps = {
+  profile: string;
+  /** El hilo donde escribe; sin él, el mensaje abre uno. */
+  thread?: string;
+  draft: ReturnType<typeof useDraft>;
+  /** Con una respuesta en curso: la corta. Mientras tanto se puede escribir, pero no enviar. */
+  onStop?: () => void;
+  onSent: (thread: ConversationView) => void;
+};
+
+/** Una sola superficie para lo citado, el texto y los botones. */
+export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent }: ComposerProps) {
+  const area = useRef<HTMLTextAreaElement>(null);
+  const live = useRef(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const ready = draft.text.trim() !== '' && !sending && !onStop;
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const node = area.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }, [draft.text]);
+
+  async function send() {
+    if (!ready) return;
+    setSending(true);
+    setError('');
+    try {
+      const base = `/profiles/${profile}/conversations`;
+      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id }) => ({ kind: 'pieza', id })) };
+      const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
+      clear();
+      // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
+      if (live.current) onSent(sent);
+    } catch (failure) {
+      setError(`No se envió. ${(failure as Error).message}`);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    // En un teclado táctil, Intro es la única forma de cambiar de línea.
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return;
+    event.preventDefault();
+    send();
+  };
+
+  return (
+    <form
+      className="sq-chat-caja"
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
+      }}
+    >
+      {error && <Fallo>{error}</Fallo>}
+      {draft.refs.length > 0 && (
+        <ul className="sq-chat-citas" aria-label="Piezas citadas">
+          {draft.refs.map((ref) => (
+            <li key={ref.id} className="sq-chat-cita nota">
+              <span>{ref.title}</span>
+              <button
+                type="button"
+                className="sq-chat-quitar"
+                aria-label={`Quitar ${ref.title}`}
+                disabled={sending}
+                onClick={() => {
+                  change({ refs: draft.refs.filter(({ id }) => id !== ref.id) });
+                  area.current?.focus();
+                }}
+              >
+                <Icono name="cerrar" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <textarea
+        ref={area}
+        className="sq-chat-texto"
+        rows={1}
+        maxLength={8000}
+        aria-label="Mensaje"
+        placeholder="Escribe un mensaje"
+        value={draft.text}
+        readOnly={sending}
+        onChange={(event) => change({ text: event.target.value })}
+        onKeyDown={onKeyDown}
+      />
+      <div className="sq-chat-acciones">
+        {onStop ? (
+          <button type="button" className="sq-chat-enviar sq-chat-detener" aria-label="Detener" onClick={onStop}>
+            <Icono name="detener" />
+          </button>
+        ) : (
+          <button type="submit" className="sq-chat-enviar" aria-label="Enviar" disabled={!ready}>
+            <Icono name="enviar" size={20} />
+          </button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+type MessagesProps = {
+  thread: ConversationView;
+  onOpen: (item: string) => void;
+  onRetry: (message: number) => void;
+};
+
+/** Los mensajes de un hilo. Solo el último se puede reintentar. */
+export function Messages({ thread: { messages }, onOpen, onRetry }: MessagesProps) {
+  const last = messages.at(-1);
+  return (
+    <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
+      {messages.map((message) => (
+        <div key={message.id} className="sq-chat-turno">
+          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`}>
+            <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
+            {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
+            {message.refs.length > 0 && (
+              <ul className="sq-chat-citas" aria-label="Piezas citadas">
+                {message.refs.map((ref) => (
+                  <li key={ref.id}>
+                    {ref.title === null ? (
+                      <span className="sq-chat-cita nota">Pieza no disponible</span>
+                    ) : (
+                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id)}>
+                        <span>{ref.title}</span>
+                        {ref.version > 0 && <span className="sq-chat-version">Versión {ref.version}</span>}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Revisando las piezas del perfil</p>}
+          {message.status === 'fallido' && (
+            <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
+              {message.error}
+            </Fallo>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,164 @@
+/* Squai UI Kit — generated from tokens.json */
+:root, [data-theme="light"] {
+  --fondo-base: var(--neutro-1);
+  --fondo-mancha-1: var(--periwinkle-4);
+  --fondo-mancha-2: var(--teal-4);
+  --fondo-mancha-3: var(--periwinkle-3);
+  --fondo-mancha-4: var(--gold-4);
+  --fondo-liso-1: var(--teal-3);
+  --fondo-liso-2: var(--periwinkle-3);
+  --material: #ffffff73;
+  --vidrio: #ffffff40;
+  --velo: #1c1e2e52;
+  --segmento-activo: #ffffff;
+  --control-contorno: var(--neutro-9);
+  --control-apagado: var(--neutro-9);
+  --control-perilla: #ffffff;
+  --texto-1: var(--neutro-12);
+  --texto-2: var(--neutro-11);
+  --texto-3: var(--neutro-9);
+  --relleno-1: #1c1e2e29;
+  --relleno-2: #1c1e2e1a;
+  --relleno-3: #1c1e2e0f;
+  --separador: #1c1e2e1a;
+  --acento: var(--periwinkle-9);
+  --sobre-acento: var(--neutro-12);
+  --acento-tonal: #8a8ef92e;
+  --acento-texto: var(--periwinkle-11);
+  --exito: #187030;
+  --exito-tinte: #34c7592b;
+  --advertencia: #8a5600;
+  --advertencia-tinte: #f9c24d40;
+  --error: #b4161b;
+  --error-tinte: #d7262b1f;
+  --neutro-1: #f2f3f6;
+  --neutro-2: #edeff5;
+  --neutro-3: #e3e5ef;
+  --neutro-4: #d9dcea;
+  --neutro-5: #d1d5e5;
+  --neutro-6: #c8cce0;
+  --neutro-7: #bbc1d9;
+  --neutro-8: #a7adcc;
+  --neutro-9: #7a7f9c;
+  --neutro-10: #6f7591;
+  --neutro-11: #525770;
+  --neutro-12: #1c1e2e;
+  --periwinkle-1: #f9faff;
+  --periwinkle-2: #eef0fd;
+  --periwinkle-3: #e1e4fd;
+  --periwinkle-4: #d2d7fc;
+  --periwinkle-5: #c3c9fc;
+  --periwinkle-6: #b4bafc;
+  --periwinkle-7: #a5abfc;
+  --periwinkle-8: #969bfc;
+  --periwinkle-9: #8a8ef9;
+  --periwinkle-10: #777ae3;
+  --periwinkle-11: #5a5bb6;
+  --periwinkle-12: #303163;
+  --teal-1: #f6fbfb;
+  --teal-2: #eaf8f6;
+  --teal-3: #dbf4f0;
+  --teal-4: #c9f0eb;
+  --teal-5: #b5ebe5;
+  --teal-6: #9fe7df;
+  --teal-7: #85e2d8;
+  --teal-8: #66ddd2;
+  --teal-9: #44d4c8;
+  --teal-10: #21bfb4;
+  --teal-11: #007872;
+  --teal-12: #004441;
+  --gold-1: #fcfaf5;
+  --gold-2: #fcf6ea;
+  --gold-3: #fcf0db;
+  --gold-4: #fdebc9;
+  --gold-5: #fde4b5;
+  --gold-6: #fedea0;
+  --gold-7: #ffd688;
+  --gold-8: #ffcf70;
+  --gold-9: #f9c24d;
+  --gold-10: #e8aa36;
+  --gold-11: #9a6000;
+  --gold-12: #593600;
+}
+[data-theme="dark"] {
+  --fondo-base: var(--neutro-12);
+  --fondo-mancha-1: var(--periwinkle-12);
+  --fondo-mancha-2: var(--teal-12);
+  --fondo-mancha-3: #2a2c55;
+  --fondo-mancha-4: #3a2e1c;
+  --fondo-liso-1: var(--teal-12);
+  --fondo-liso-2: var(--periwinkle-12);
+  --material: #00000073;
+  --vidrio: #1c1e2e66;
+  --velo: #00000066;
+  --segmento-activo: #ffffff2e;
+  --control-contorno: #8f94b0;
+  --control-apagado: var(--neutro-10);
+  --control-perilla: #ffffff;
+  --texto-1: var(--neutro-1);
+  --texto-2: var(--neutro-7);
+  --texto-3: #8f94b0;
+  --relleno-1: #ffffff2e;
+  --relleno-2: #ffffff1f;
+  --relleno-3: #ffffff14;
+  --separador: #ffffff1a;
+  --acento: var(--periwinkle-9);
+  --sobre-acento: var(--neutro-12);
+  --acento-tonal: #8a8ef938;
+  --acento-texto: var(--periwinkle-6);
+  --exito: #4fe07a;
+  --exito-tinte: #30d15829;
+  --advertencia: var(--gold-7);
+  --advertencia-tinte: #f9c24d29;
+  --error: #ff9597;
+  --error-tinte: #ff6b6e29;
+}
+:root {
+  --espacio-2: 2px;
+  --espacio-4: 4px;
+  --espacio-8: 8px;
+  --espacio-12: 12px;
+  --espacio-16: 16px;
+  --espacio-24: 24px;
+  --espacio-32: 32px;
+  --espacio-48: 48px;
+  --espacio-64: 64px;
+  --radio-4: 4px;
+  --radio-8: 8px;
+  --radio-12: 12px;
+  --radio-16: 16px;
+  --radio-28: 28px;
+  --radio-capsula: 9999px;
+  --capa-hover: 0.08;
+  --capa-presionado: 0.10;
+  --deshabilitado: 0.38;
+  --desenfoque-vidrio: 16px;
+  --desenfoque-material: 30px;
+  --desenfoque-fondo: 120px;
+  --duracion-1: 70ms;
+  --duracion-2: 110ms;
+  --duracion-3: 150ms;
+  --duracion-4: 240ms;
+  --duracion-5: 400ms;
+  --duracion-6: 700ms;
+  --curva-estandar: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --curva-entrada: cubic-bezier(0, 0, 0.38, 0.9);
+  --curva-salida: cubic-bezier(0.2, 0, 1, 0.9);
+  --foco-escala: 1.04;
+  --foco-escala-control: 1.1;
+  --foco-sombra: 0 6px 16px rgb(0 0 0 / 0.22);
+  --font-titulos: "Familjen Grotesk", system-ui, sans-serif;
+  --font-texto: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+}
+.display { font-family: var(--font-titulos); font-size: 32px; line-height: 40px; font-weight: 600; }
+.titulo-1 { font-family: var(--font-titulos); font-size: 28px; line-height: 36px; font-weight: 600; }
+.titulo-2 { font-family: var(--font-titulos); font-size: 24px; line-height: 32px; font-weight: 600; }
+.titulo-3 { font-family: var(--font-titulos); font-size: 20px; line-height: 28px; font-weight: 600; }
+.subtitulo { font-family: var(--font-texto); font-size: 16px; line-height: 24px; font-weight: 600; }
+.cuerpo-grande { font-family: var(--font-texto); font-size: 16px; line-height: 24px; font-weight: 400; }
+.cuerpo { font-family: var(--font-texto); font-size: 14px; line-height: 20px; font-weight: 400; }
+.etiqueta { font-family: var(--font-texto); font-size: 14px; line-height: 20px; font-weight: 600; }
+.nota { font-family: var(--font-texto); font-size: 12px; line-height: 16px; font-weight: 400; }
+@font-face { font-family: "Familjen Grotesk"; src: url("fonts/FamiljenGrotesk-SemiBold.ttf"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("fonts/AtkinsonHyperlegibleNext-Regular.ttf"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("fonts/AtkinsonHyperlegibleNext-SemiBold.ttf"); font-weight: 600; font-display: swap; }
