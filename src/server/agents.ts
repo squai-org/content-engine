@@ -18,6 +18,7 @@ import {
   type ChannelCopy,
   channelId,
   copyViolations,
+  textProblems,
   CANVAS,
   conversionsSummary,
   designBrief,
@@ -233,6 +234,7 @@ function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
 
 /** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
 function designBriefOf(ctx: PiezaContext, item: Item): string {
+  if (item.format === 'texto') return '';
   const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
   return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
 }
@@ -333,13 +335,13 @@ export type PromptContext = Pick<Context, 'workspace'> & {
 /**
  * Las bases y skills que el manifiesto de contexto le da al agente para la pieza (por su formato o
  * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza (el planner, que planea
- * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. Van al
- * principio del prompt y en el orden del manifiesto, para aprovechar la caché.
+ * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. `key` pide otra clave
+ * del manifiesto. Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id): string {
+export function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id, key = item ? contextKey(item) : ''): string {
   const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
   const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
-  const { bases, skills } = files.agentContext(agent, item ? contextKey(item) : '', approved);
+  const { bases, skills } = files.agentContext(agent, key, approved);
   if (!bases.length && !skills.length) return '';
   return [
     'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
@@ -987,6 +989,8 @@ function proposalProblems(
   requiresWord: boolean,
   photo?: { backdrop: boolean },
 ): string[] {
+  // Cómo se escribe un texto lo deciden las skills del perfil; aquí solo se comprueba que se pueda publicar.
+  if (format === 'texto') return output.copies.flatMap(({ copy }) => textProblems(copy));
   const slides = slidesOf(output);
   const problems = [...copiesProblems(output.copies, design), ...slideViolations(format, slides, design)];
   if (photo) problems.push(...photoViolations(slides, photo.backdrop, design));

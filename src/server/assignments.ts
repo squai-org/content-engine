@@ -9,6 +9,7 @@ import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { idea } from './ideas.ts';
+import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 
@@ -24,7 +25,7 @@ export type AssignmentKind = {
   /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
   run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -44,14 +45,14 @@ function text(value: unknown, name: string): string {
 
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 
-export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown }): Assignment {
+export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');
   const asked = Array.isArray(input.refs) ? input.refs.map(String) : [];
   const refs = identify(ctx, origin.profile_id, asked).map(({ id }) => id);
   const missing = asked.filter((id) => !refs.includes(id));
   if (missing.length) throw new InputError(`No existen en este perfil: ${missing.join(', ')}. Usa los id que devuelve buscar.`);
   if (refs.length > MAX_REFS) throw new InputError(`Señala hasta ${MAX_REFS} referencias.`);
-  return ctx.store.coordination.assign({ ...origin, kind, brief, refs }, enqueue(ctx, kind));
+  return ctx.store.coordination.assign({ ...origin, kind, brief, refs, target: input.target ?? null }, enqueue(ctx, kind));
 }
 
 /** Retoma el mismo encargo, con la aclaración de la persona si la hay. Si ya está en marcha, no cambia nada. */
@@ -118,7 +119,7 @@ export async function runAssignment({ ctx, job, signal }: Run): Promise<void> {
 
 export function assignmentCancelled(ctx: Context, job: Job): void {
   const assignment = ctx.store.coordination.assignmentOfJob(job.id);
-  if (assignment) ctx.store.coordination.end(assignment.id, 'cancelado', 'El encargo se detuvo. No se creó ninguna pieza.');
+  if (assignment) ctx.store.coordination.end(assignment.id, 'cancelado', assignment.target ? 'El encargo se detuvo. El texto quedó como estaba.' : 'El encargo se detuvo. No se creó ninguna pieza.');
 }
 
 /** El estado de los materiales usados: si cambiaron o ya no están. */
@@ -134,11 +135,14 @@ export function pieceOf(ctx: Context, profile: string, id: string | null) {
 
 export function card(ctx: Context, assignment: Assignment): Card {
   const { id, kind, brief, status, question, note, error, job_id, item_id, profile_id } = assignment;
+  const piece = pieceOf(ctx, profile_id, item_id);
+  const written = piece && ctx.store.copies.ofAssignment(id);
   return {
     type: 'encargo',
     id, kind, brief, status, question, note, error,
     running: status === 'pendiente' && ctx.store.getJob(job_id)?.status === 'running',
-    piece: pieceOf(ctx, profile_id, item_id),
+    piece,
+    copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
     used: usedNow(ctx, assignment),
   };
 }

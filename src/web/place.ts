@@ -25,6 +25,8 @@ export type Place = {
   thread?: string;
   /** El mensaje del hilo que se busca. */
   message?: number;
+  /** La pieza abierta junto al chat. */
+  piece?: string;
   /** El día consultado en el Calendario (YYYY-MM-DD), y si se mira por semana en vez de por mes. */
   day?: string;
   week?: boolean;
@@ -43,23 +45,26 @@ export function parsePlace(search: string): Place {
   // De vuelta de conectar una cuenta, el servidor manda `?conexion=...&profile=...`.
   if (params.has('conexion')) return { view: 'perfiles', profile: id(params.get('profile')) ?? SQUAI.id, thread: undefined };
   const message = Number(params.get('mensaje'));
+  const piece = id(params.get('pieza'));
   const day = params.get('dia') ?? '';
   return {
     view: VIEW_IDS.find((view) => view === params.get('vista')) ?? 'calendario',
     profile: id(params.get('perfil')),
     thread: id(params.get('hilo')),
     ...(Number.isSafeInteger(message) && message > 0 && { message }),
+    ...(piece && { piece }),
     ...(isDay(day) && { day }),
     ...(params.get('modo') === 'semana' && { week: true }),
   };
 }
 
 /** La URL de un lugar. `base` es la ruta pública de la app (`appBase`). */
-export function placeHref({ view, profile, thread, message, day, week }: Place, base: string): string {
+export function placeHref({ view, profile, thread, message, piece, day, week }: Place, base: string): string {
   const params = new URLSearchParams({ vista: view });
   if (profile) params.set('perfil', profile);
   if (thread) params.set('hilo', thread);
   if (message) params.set('mensaje', String(message));
+  if (piece) params.set('pieza', piece);
   if (day) params.set('dia', day);
   if (week) params.set('modo', 'semana');
   return `${base}?${params}`;

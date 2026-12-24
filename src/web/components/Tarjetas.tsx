@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { api, type Card, STATUS_LABEL } from '../api.ts';
+import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import './Tarjetas.css';
@@ -15,7 +15,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   cancelado: ['Detenida', 'neutra'],
 };
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
-const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva' };
+const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto' };
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   propuesta: ['Por confirmar', 'advertencia'],
   confirmando: ['En curso', 'acento'],
@@ -29,10 +29,12 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 /** Si algo del hilo sigue avanzando sin la persona. */
 export const working = (card: Card) => (card.type === 'encargo' ? card.status === 'pendiente' : card.status === 'confirmando');
 
+/** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
+export type OpenPiece = (item: string, copy?: CopyRef | null) => void;
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto' };
-type FrameProps = { title: string; badge: [string, Tono]; error: string | null; acts: Act[]; piece: Card['piece']; onOpen: (item: string) => void; onDone: () => void; children: ReactNode };
+type FrameProps = { title: string; badge: [string, Tono]; error: string | null; acts: Act[]; piece: Card['piece']; copy?: CopyRef | null; onOpen: OpenPiece; onDone: () => void; children: ReactNode };
 
-function Frame({ title, badge: [word, tone], error, acts, piece, onOpen, onDone, children }: FrameProps) {
+function Frame({ title, badge: [word, tone], error, acts, piece, copy, onOpen, onDone, children }: FrameProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   async function act(path: string) {
@@ -68,8 +70,8 @@ function Frame({ title, badge: [word, tone], error, acts, piece, onOpen, onDone,
             </Boton>
           ))}
           {piece && (
-            <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id)}>
-              Abrir pieza
+            <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
+              {copy ? `Ver versión ${copy.number}` : 'Abrir pieza'}
             </Boton>
           )}
         </div>
@@ -93,7 +95,7 @@ export function Usados({ used }: Pick<Assignment, 'used'>) {
   );
 }
 
-type Props = { card: Card; profile: string; onOpen: (item: string) => void; onDone: () => void };
+type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => void };
 
 /** Una tarjeta del hilo. Solo existen estas: lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
@@ -113,7 +115,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
       </Frame>
     );
   }
-  const { id, kind, brief, status, running, question, note, error, piece, used } = card;
+  const { id, kind, brief, status, running, question, note, error, piece, copy, used } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   const acts: Act[] =
     status === 'pendiente'
@@ -123,11 +125,11 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         : [];
   const [word, tone] = ASSIGNMENT_STATUS[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} onOpen={onOpen} onDone={onDone}>
+    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           <p className="cuerpo">{note}</p>
-          <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase()}` : 'La pieza ya no está en este perfil.'}</p>
+          <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase().replace(/^en /, '')}` : 'La pieza ya no está en este perfil.'}</p>
           {used.length > 0 && <Usados used={used} />}
         </>
       ) : status === 'aclaracion' ? (

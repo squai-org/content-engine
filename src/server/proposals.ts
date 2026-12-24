@@ -6,8 +6,9 @@
 import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, InputError, type Item } from './domain.ts';
+import { type ActionProposal, type Card, type CopyRef, InputError, type Item, NETWORK_LABEL } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { channelOfPiece } from './texts.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   payload: P;
@@ -68,7 +69,39 @@ const produce: ActionKind<{ item: string }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce };
+const restore: ActionKind<CopyRef & { item: string; working: number | null }> = {
+  prepare(ctx, profile, { pieza, canal, version }) {
+    const item = ownPiece(ctx, profile, pieza);
+    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const channel = channelOfPiece(ctx, item.id, canal);
+    const { base: current } = lifecycle.copyToCorrect(ctx, item.id, channel.profile_id, channel.network, null);
+    const number = Number(version) || current.base;
+    if (!number) throw new InputError('El texto en uso es el primero: no hay uno anterior.', 409);
+    if (number === current.number) throw new InputError('Esa versión ya está en uso.', 409);
+    const { publication, base } = lifecycle.copyToCorrect(ctx, item.id, channel.profile_id, channel.network, number);
+    const where = `${ctx.store.getProfile(channel.profile_id)?.name ?? channel.profile_id} en ${NETWORK_LABEL[channel.network]}`;
+    return {
+      payload: { item: item.id, ...channel, number, working: publication.copy_version },
+      target: `${item.id}:${channel.profile_id}/${channel.network}`,
+      item_id: item.id,
+      summary: {
+        title: `Volver a la versión ${number} del texto de «${item.title}»`,
+        detail: `${where}: «${base.copy.split('\n')[0].slice(0, 160)}». La versión ${current.number} se conserva y los demás canales no cambian.${lifecycle.isApproved(item, publication) ? ' El texto queda por aprobar.' : ''}`,
+        confirm: 'Usar esta versión',
+      },
+    };
+  },
+  version(ctx, profile, { item: id }) {
+    const item = ownPiece(ctx, profile, id);
+    return item && pieceVersion(ctx, item);
+  },
+  run(ctx, { item, profile_id, network, number, working }) {
+    lifecycle.restoreCopy(ctx, item, profile_id, network, number, working);
+    return `La versión ${number} está en uso.`;
+  },
+};
+
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, 'recuperar-texto': restore };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';

@@ -11,6 +11,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
+import { LINKEDIN_SKILL, linkedinSkillPath } from './workspace-updates/218-texto-de-linkedin.ts';
 
 /** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
@@ -715,7 +716,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         writeVersioned(root, `${dir}${file.slice(from.length)}`, content, 'copia', versioning, { profile: copyFrom, ...(version && { version }) });
       }
     }
-    for (const [file, content] of Object.entries(profileFiles(id))) {
+    const files = { ...profileFiles(id), ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: LINKEDIN_SKILL }) };
+    for (const [file, content] of Object.entries(files)) {
       if (!existsSync(join(root, file))) writeVersioned(root, file, content, 'inicial', versioning);
     }
   }

@@ -6,7 +6,7 @@ import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from 
 import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
-import { Tarjeta } from './Tarjetas.tsx';
+import { type OpenPiece, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -47,9 +47,15 @@ export function ChatSurface({ header, children, composer, follow, target }: Surf
     const node = feed.current;
     if (node && stick.current) node.scrollTop = node.scrollHeight;
   };
+  /** El primer mensaje a la vista y a qué altura estaba: es lo que se lee, aunque el hilo cambie de ancho. */
+  const anchor = useRef<{ node: Element; top: number }>(undefined);
+  const width = useRef(0);
   const onScroll = () => {
     const node = feed.current;
     if (!node || !following) return;
+    const { top } = node.getBoundingClientRect();
+    const first = [...node.querySelectorAll('[data-message]')].find((entry) => entry.getBoundingClientRect().bottom > top);
+    anchor.current = first && { node: first, top: first.getBoundingClientRect().top - top };
     stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40;
     setAway(!stick.current);
   };
@@ -69,6 +75,11 @@ export function ChatSurface({ header, children, composer, follow, target }: Surf
     if (!node || !floating) return;
     const observer = new ResizeObserver(() => {
       node.style.setProperty('--sq-chat-caja', `${floating.offsetHeight}px`);
+      // Al abrir o cerrar un panel al lado, el texto se reparte en otras líneas y lo leído se correría.
+      if (width.current && node.clientWidth !== width.current && !stick.current && anchor.current?.node.isConnected) {
+        node.scrollTop += anchor.current.node.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.current.top;
+      }
+      width.current = node.clientWidth;
       settle();
     });
     observer.observe(floating);
@@ -112,10 +123,12 @@ type ComposerProps = {
   /** Con una respuesta en curso: la corta. Mientras tanto se puede escribir, pero no enviar. */
   onStop?: () => void;
   onSent: (thread: ConversationView) => void;
+  /** Cada vez que cambia, se pone a escribir aquí. */
+  focus?: number;
 };
 
 /** Una sola superficie para lo citado, el texto y los botones. */
-export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent }: ComposerProps) {
+export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent, focus }: ComposerProps) {
   const box = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
@@ -145,7 +158,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     setError('');
     try {
       const base = `/profiles/${profile}/conversations`;
-      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id }) => ({ kind: 'pieza', id })), attachments: files.toSend() };
+      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id, copy }) => ({ kind: 'pieza', id, copy })), attachments: files.toSend() };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -156,6 +169,10 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
       setSending(false);
     }
   }
+
+  useEffect(() => {
+    if (focus) area.current?.focus();
+  }, [focus]);
 
   const onKeyDown = (event: KeyboardEvent) => {
     // En un teclado táctil, Intro es la única forma de cambiar de línea.
@@ -181,6 +198,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
           {draft.refs.map((ref) => (
             <li key={ref.id} className="sq-chat-cita nota">
               <span>{ref.title}</span>
+              {ref.copy && <span className="sq-chat-version">Versión {ref.copy.number}</span>}
               <button
                 type="button"
                 className="sq-chat-quitar"
@@ -235,7 +253,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
 
 type MessagesProps = {
   thread: ConversationView;
-  onOpen: (item: string) => void;
+  onOpen: OpenPiece;
   onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
   onChanged: () => void;
@@ -259,9 +277,9 @@ export function Messages({ thread: { profile_id: profile, messages }, onOpen, on
                     {ref.title === null ? (
                       <span className="sq-chat-cita nota">Pieza no disponible</span>
                     ) : (
-                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id)}>
+                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy)}>
                         <span>{ref.title}</span>
-                        {ref.version > 0 && <span className="sq-chat-version">Versión {ref.version}</span>}
+                        {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
                       </button>
                     )}
                   </li>

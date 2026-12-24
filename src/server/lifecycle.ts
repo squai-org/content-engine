@@ -2,9 +2,12 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
+import type { CopyText } from './copy-store.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
+  type Assignment,
+  type CopyVersion,
   isVisual,
   type ChannelCopy,
   DAY_MS,
@@ -34,7 +37,6 @@ import {
   type ItemView,
   type Job,
   hasRecordedVideo,
-  isNetwork,
   NETWORK_LABEL,
   type Network,
   type Publication,
@@ -484,6 +486,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
       if (publication.status === 'publicada') continue;
       ctx.store.updatePublication(id, publication.profile_id, publication.network, {
         assets: updated.assets,
+        withdrawn: false,
         ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
       });
     }
@@ -548,6 +551,7 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item:
         username: channel?.username ?? '',
         avatar: channel?.avatar ?? '',
         status: publication.status,
+        withdrawn: publication.withdrawn,
       };
     }),
   };
@@ -765,7 +769,7 @@ export async function publishDue(ctx: Context): Promise<void> {
     if (!item || item.status !== 'aprobada' || !item.scheduled_at || item.scheduled_at > until) continue;
     const due: { publication: Publication; channel: Channel }[] = [];
     for (const publication of ctx.store.listPublications(item.id)) {
-      if (publication.status !== 'programada' && publication.status !== 'esperando-reconexion') continue;
+      if (publication.withdrawn || (publication.status !== 'programada' && publication.status !== 'esperando-reconexion')) continue;
       const channel = channels.connected(ctx, publication.profile_id, publication.network);
       if (channel) due.push({ publication, channel });
       else publicationWaiting(ctx, item, publication);
@@ -824,7 +828,8 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     .find((entry) => entry.profile_id === profile && entry.network === network);
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
-  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null });
+  // Reintentar es decidir que salga con el texto de ahora.
+  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
   ctx.store.addEvent(id, 'reintento', where(ctx, publication));
   if (item.status === 'error') {
     ctx.store.addEvent(id, 'estado', 'error → aprobada');
@@ -904,18 +909,107 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   return item;
 }
 
-/** Guarda el copy y el primer comentario de la pieza en un canal. */
-export function editPublication(
-  ctx: Context,
-  id: string,
-  profile: string,
-  network: Network,
-  text: Partial<Pick<Publication, 'copy' | 'first_comment'>>,
-): Item {
+const isSent = ({ status }: Publication) => status === 'publicada' || status === 'publicando';
+
+/** Si lo que saldría por ese canal está aprobado. Una pieza en error lo está si falló al publicarse, no al producirse. */
+export const isApproved = (item: Item, { withdrawn, assets }: Publication) =>
+  !withdrawn && (item.status === 'aprobada' || (item.status === 'error' && assets !== null));
+
+/** El canal de la pieza cuyo texto se cambia: lo que ya salió conserva el texto con que salió. */
+function copyEditable(ctx: Context, id: string, profile: string, network: Network): { item: Item; publication: Publication } {
   const item = channelsEditable(ctx, id);
-  publicationOf(ctx, id, profile, network);
-  ctx.store.updatePublication(id, profile, network, text);
+  const publication = publicationOf(ctx, id, profile, network);
+  if (isSent(publication)) throw new LifecycleError('La pieza ya salió en ese canal: su texto no cambia.', 409);
+  return { item, publication };
+}
+
+/**
+ * Pone una versión como texto de trabajo de un canal; los demás no cambian. Con `withdraw`, ese canal pierde su
+ * aprobación y no sale. Si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión.
+ */
+function useCopy(ctx: Context, item: Item, publication: Publication, number: number, withdraw = isApproved(item, publication)): Item {
+  ctx.store.copies.use(publication, number, withdraw);
+  if (!withdraw) return item;
+  ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, 'El texto cambió y perdió su aprobación.'));
+  const others = ctx.store.listPublications(item.id).some((entry) => isSent(entry) || !entry.withdrawn);
+  if (item.status !== 'aprobada' || others) return item;
+  ctx.store.addEvent(item.id, 'estado', 'aprobada → revision');
+  return enter(ctx, item, 'revision');
+}
+
+/**
+ * Guarda el copy y el primer comentario que escribió la persona en un canal. Lo que sigue escribiendo va a la misma
+ * versión; un texto aprobado, o del agente, queda como estaba y el cambio abre otra.
+ */
+export function editPublication(ctx: Context, id: string, profile: string, network: Network, text: Partial<CopyText>): Item {
+  const { item, publication } = copyEditable(ctx, id, profile, network);
+  const { copy, first_comment, copy_version } = { ...publication, ...text };
+  if (copy === publication.copy && first_comment === publication.first_comment) return item;
+  const current = copy_version === null ? null : ctx.store.copies.find(publication, copy_version);
+  const approved = isApproved(item, publication);
+  if (current?.author === 'persona' && !approved && !ctx.store.copies.continued(publication, current.number)) {
+    ctx.store.copies.rewrite(publication, current.number, { copy, first_comment });
+    return item;
+  }
+  const number = ctx.store.copies.add(publication, { copy, first_comment, base: copy_version, author: 'persona', request: '', assignment_id: null });
+  // El primer texto de un canal que la persona sumó a una pieza ya aprobada no tenía aprobación que perder.
+  return useCopy(ctx, item, publication, number, approved && copy_version !== null);
+}
+
+/** La versión de la que parte una corrección, comprobada. Sin `number`, la que está en uso. */
+export function copyToCorrect(ctx: Context, id: string, profile: string, network: Network, number: number | null) {
+  const { item, publication } = copyEditable(ctx, id, profile, network);
+  const base = ctx.store.copies.find(publication, number ?? publication.copy_version ?? 0);
+  if (!base) throw new LifecycleError(number ? 'Esa versión del texto ya no está.' : 'Ese canal todavía no tiene texto.', 404);
+  return { item, publication, base };
+}
+
+/**
+ * Guarda la versión que escribió el agente a partir de otra. Queda en uso si lo que estaba en uso al pedirla sigue ahí;
+ * si el texto cambió entretanto, se guarda aparte y no pisa nada.
+ */
+export function correctCopy(
+  ctx: Context,
+  target: NonNullable<Assignment['target']>,
+  text: CopyText,
+  origin: Pick<CopyVersion, 'request' | 'assignment_id'>,
+): Item {
+  const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
+  const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
+  return publication.copy_version === target.working ? useCopy(ctx, item, publication, number) : item;
+}
+
+export const COPY_CHANGED = 'El texto cambió mientras lo mirabas. Revisa el actual.';
+
+/** Vuelve a una versión guardada del texto de un canal. `expected` es la que estaba en uso para quien lo pidió. */
+export function restoreCopy(ctx: Context, id: string, profile: string, network: Network, number: number, expected: number | null): Item {
+  const { item, publication } = copyToCorrect(ctx, id, profile, network, number);
+  if (publication.copy_version === number) return item;
+  if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
+  ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Vuelve a la versión ${number} del texto`));
+  return useCopy(ctx, item, publication, number);
+}
+
+/** Aprueba otra vez el texto de un canal que cambió después de aprobar la pieza. `expected` es la versión que leyó la persona. */
+export function approveCopy(ctx: Context, id: string, profile: string, network: Network, expected: number | null): Item {
+  const { item, publication } = copyEditable(ctx, id, profile, network);
+  if (item.status !== 'aprobada') throw new LifecycleError('Aprueba la pieza completa.', 409);
+  if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
+  ctx.store.updatePublication(id, profile, network, { withdrawn: false });
+  ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Versión ${expected} del texto aprobada`));
   return item;
+}
+
+/** Guarda un texto ya escrito como pieza: nace en revisión, con la primera versión de cada canal. */
+export function createText(ctx: Context, input: ItemSeed, channels: ChannelKey[], text: CopyText, assignment_id: string): Item {
+  const { id } = ctx.store.createItem({ ...input, format: 'texto' }, channels);
+  const spec: Spec = { template: '', slides: [], script: '' };
+  const item = ctx.store.updateItem(id, { spec, iteration: 1 });
+  ctx.store.addItemVersion(id, { iteration: 1, spec, insumos: null, music_id: null, replay: null });
+  for (const publication of ctx.store.listPublications(id)) {
+    ctx.store.copies.use(publication, ctx.store.copies.add(publication, { ...text, base: null, author: 'agente', request: '', assignment_id }), false);
+  }
+  return enter(ctx, item, 'revision');
 }
 
 /** Borra las hojas de escenas que el motor de video anterior dejó de la pieza. */
@@ -1086,12 +1180,13 @@ export type Version = {
  * conserva el texto con que salió: una versión nueva no cambia lo que ya está en la red.
  */
 function saveCopies(ctx: Context, id: string, copies: ChannelCopy[]): void {
-  const sent = new Set(
-    ctx.store.listPublications(id).filter(({ status }) => status === 'publicada' || status === 'publicando').map((publication) => `${publication.profile_id}/${publication.network}`),
-  );
-  for (const { channel, copy, first_comment } of copies) {
-    const [profile, network] = channel.split('/');
-    if (isNetwork(network) && !sent.has(channel)) ctx.store.updatePublication(id, profile, network, { copy, first_comment });
+  const { copies: versions } = ctx.store;
+  for (const publication of ctx.store.listPublications(id)) {
+    const written = copies.find(({ channel }) => channel === `${publication.profile_id}/${publication.network}`);
+    if (!written || isSent(publication)) continue;
+    const { copy, first_comment } = written;
+    if (copy === publication.copy && first_comment === publication.first_comment) continue;
+    versions.use(publication, versions.add(publication, { copy, first_comment, base: publication.copy_version, author: 'agente', request: '', assignment_id: null }), false);
   }
 }
 

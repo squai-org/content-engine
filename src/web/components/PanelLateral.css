@@ -1,0 +1,133 @@
+/* Panel lateral del kit (`PanelLateral`). */
+.sq-panel {
+  position: static;
+  display: flex;
+  box-sizing: border-box;
+  flex: none;
+  flex-direction: column;
+  width: 340px;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radio-28);
+  background: var(--vidrio);
+  -webkit-backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  backdrop-filter: blur(var(--desenfoque-vidrio)) saturate(180%);
+  color: var(--texto-1);
+}
+
+.sq-panel:focus {
+  outline: none;
+}
+
+/* El contenido se encoge y cada uno queda en su superficie, separados. */
+.content:has(> .sq-panel) {
+  flex-direction: row;
+  gap: var(--espacio-16);
+  border-color: transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.content:has(> .sq-panel) > .sq-chat {
+  overflow: hidden;
+  border-radius: var(--radio-28);
+  background: var(--material);
+}
+
+.sq-panel-cabecera {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--espacio-8);
+  padding: var(--espacio-16) var(--espacio-12) var(--espacio-8) var(--espacio-24);
+}
+
+.sq-panel-cabecera > h2 {
+  flex: 1;
+  min-width: 0;
+  margin: var(--espacio-4) 0 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-panel-cabecera > .sq-insignia {
+  margin-top: var(--espacio-8);
+}
+
+.sq-panel-cerrar,
+.sq-panel-cerrar:hover {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radio-capsula);
+  background: transparent;
+  box-shadow: none;
+  color: var(--texto-2);
+}
+
+.sq-panel-cerrar:hover {
+  background: var(--relleno-2);
+}
+
+.sq-panel-contenido {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--espacio-16);
+  min-height: 0;
+  padding: var(--espacio-8) var(--espacio-24) var(--espacio-24);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.sq-panel-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--espacio-8);
+  padding: var(--espacio-12) var(--espacio-16) max(var(--espacio-16), env(safe-area-inset-bottom));
+}
+
+@media (max-width: 900px) {
+  .sq-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(440px, 100%);
+    height: 100dvh;
+    background: var(--material-ventana);
+    -webkit-backdrop-filter: blur(var(--desenfoque-material));
+    backdrop-filter: blur(var(--desenfoque-material));
+  }
+
+  .sq-panel::backdrop {
+    background: var(--velo);
+    -webkit-backdrop-filter: blur(var(--desenfoque-velo));
+    backdrop-filter: blur(var(--desenfoque-velo));
+  }
+
+  /* Detrás del panel el chat no se mueve: al cerrarlo está donde estaba. */
+  .content:has(> .sq-panel) {
+    gap: 0;
+  }
+}
+
+@media (max-width: 679px) {
+  .sq-panel {
+    width: 100%;
+    border-radius: 0;
+    background: var(--fondo-base);
+  }
+
+  .sq-panel-cerrar {
+    width: 44px;
+    height: 44px;
+  }
+}

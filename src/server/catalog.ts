@@ -28,7 +28,7 @@ export type Reader = { ctx: Context; profile: string; opened: Map<string, Opened
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
 function pieceEntry(ctx: Context, item: Item): Entry {
-  const copies = ctx.store.listPublications(item.id).map(({ network, copy }) => ({ network, copy }));
+  const copies = ctx.store.listPublications(item.id).map(({ profile_id, network, copy, copy_version }) => ({ canal: `${profile_id}/${network}`, version: copy_version, copy }));
   const { title, message, format, pillar, service, status, scheduled_at, spec } = item;
   return {
     id: `piezas:${item.id}`,

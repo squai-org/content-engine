@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import type { AttachmentUse, AttachmentView } from './api.ts';
+import type { AttachmentUse, AttachmentView, CopyRef } from './api.ts';
 
 /** Una pieza citada en un borrador, con el título que se muestra mientras se escribe. */
-export type DraftReference = { id: string; title: string };
+export type DraftReference = { id: string; title: string; copy?: CopyRef };
 /** Un adjunto de un borrador. Un archivo se sube al elegirlo; en un enlace, `name` es la dirección. */
 export type DraftAttachment = Pick<AttachmentView, 'id' | 'kind' | 'name' | 'size' | 'use' | 'uses' | 'notice'> & {
   state: 'subiendo' | 'listo' | 'error';
