@@ -3,6 +3,7 @@ import { seedDefaults } from './automations.ts';
 import * as chat from './chat.ts';
 import type { Context } from './context.ts';
 import { SQUAI, type Taxonomy } from './domain.ts';
+import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
 import { createQueue } from './queue.ts';
@@ -51,6 +52,8 @@ type LegacyConnection = { userId: string; username: string; token: string; expir
  * con lo que daba el código. Solo agrega: lo guardado no se toca.
  */
 function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspace'>): void {
+  // Migrada a la estrategia (#234), la taxonomía de fábrica no vuelve a crearse.
+  if (isMigrated({ store }, SQUAI.id)) return;
   const legacy = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
   const stored = workspace.storedTaxonomy();
   if (!stored || Object.keys(SQUAI_TAXONOMY).some((key) => !(key in stored))) {

@@ -21,6 +21,7 @@ import {
   ProviderAuthError,
   type Reference,
 } from './domain.ts';
+import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
 
 export const COORDINATOR = 'coordinador';
@@ -34,6 +35,8 @@ const MAX_TITLE = 60;
 const HISTORY_CHARS = 40_000;
 const MAX_PUBLISHED = 20;
 const MAX_PIECES = 100;
+/** Tope de la estrategia, y de las fichas juntas, en cada pedido. */
+const DOCUMENT_CHARS = 20_000;
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -218,11 +221,25 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
 
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
 
+/** Un documento del perfil hasta el tope, con aviso si no entra completo. */
+const excerpt = (text: string) => (text.length > DOCUMENT_CHARS ? `${text.slice(0, DOCUMENT_CHARS)}\n\nFalta el resto del documento.` : text);
+
+/** La estrategia, las fichas de servicio y lo que quedó por confirmar al recuperar la configuración anterior del perfil. */
+function editorialSections(ctx: Context, profile: string): string[] {
+  const files = ctx.workspace.files(profile);
+  const sheets = files.list('servicios').map((name) => `### servicios/${name}\n\n${(files.read('servicios', name) ?? '').trim()}`);
+  return [
+    ...section('Estrategia del perfil', excerpt((files.read('bases', 'estrategia.md') ?? '').trim())),
+    ...section('Fichas de servicio', excerpt(sheets.join('\n\n'))),
+    ...section('Referencias por confirmar', editorial.pendingText(editorial.balance(ctx, profile))),
+  ];
+}
+
 /** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
 async function consult(run: Run, { session, profile_id: profile, id }: Conversation, message: Message): Promise<{ reply: Reply; context: string }> {
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
-  const base = [...section('Perfil', name), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
   const turn = [

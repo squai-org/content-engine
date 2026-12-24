@@ -7,6 +7,7 @@ import { graphInstagram } from './instagram.ts';
 import { shareOnLinkedIn } from './linkedin.ts';
 import { loadConfig } from './config.ts';
 import { createStore } from './db.ts';
+import { migrateAll } from './editorial.ts';
 import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
 import { downloadPhoto, downloadSound, mediaTools, folderRenderer } from './engines.ts';
@@ -48,6 +49,7 @@ const ctx = createContext({
 });
 
 applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+migrateAll(ctx);
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));
 serve({ fetch: createApp(ctx).fetch, port: config.port, hostname: config.host });
 console.log(`content-engine en ${config.publicUrl}`);
