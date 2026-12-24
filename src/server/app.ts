@@ -56,6 +56,7 @@ import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerResources } from './routes/resources.ts';
 import { register as registerLibrary } from './routes/library.ts';
+import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
@@ -615,6 +616,7 @@ export function createApp(ctx: Context): Hono {
   registerLibrary(app, ctx);
 
   registerResources(app, ctx);
+  registerReports(app, ctx);
 
   /**
    * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
