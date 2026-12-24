@@ -200,6 +200,27 @@ test('una interrupción en cualquier punto se reanuda sin duplicar ni perder el 
   }
 });
 
+test('si la estrategia se edita antes de reanudar, se conserva la edición y lo migrado se puede revertir', () => {
+  const { ctx } = setup(async () => proposal);
+  brand(ctx, ACME, OWN);
+  bases(ctx).write('bases', STRATEGY, '# Estrategia\n\nTexto propio.\n', 'archivos');
+  const { setSetting } = ctx.store;
+  ctx.store.setSetting = (key: string, value: unknown) => {
+    if ((value as { state?: string }).state === 'hecho') throw new Error('corte');
+    setSetting(key, value);
+  };
+  editorial.migrateAll(ctx);
+  ctx.store.setSetting = setSetting;
+  const edited = (strategy(ctx) ?? '').replace('Texto propio.', 'Texto nuevo.');
+  bases(ctx).write('bases', STRATEGY, edited, 'archivos');
+
+  restart(ctx);
+  assert.equal(strategy(ctx), edited);
+  assert.equal(stateOf(editorial.balance(ctx, ACME.id), 'Obra limpia'), 'migrado');
+  assert.equal(editorial.revert(ctx, ACME).kept, false);
+  assert.equal(strategy(ctx), '# Estrategia\n\nTexto nuevo.\n');
+});
+
 test('un perfil que falla no frena a los demás y se reanuda al corregirlo', () => {
   const { ctx } = setup(async () => proposal);
   brand(ctx, ACME, OWN);

@@ -131,9 +131,13 @@ ${lines.join('\n')}
   return { before, after: `${before ?? ''}${lead}${text}`, block: `${lead}${text}` };
 }
 
-/** Escribe la estrategia si está como antes del cambio o a medio escribir; si alguien la tocó, no la escribe y devuelve false. */
-function write(files: Files, { before, after }: Change): boolean {
+/**
+ * Deja el cambio en la estrategia si está como antes o a medio escribir. Si alguien la editó no la escribe, y devuelve si
+ * el texto añadido sigue en ella.
+ */
+function write(files: Files, { before, after, block }: Change): boolean {
   const current = files.read('bases', STRATEGY);
+  if (current !== after && current?.includes(block)) return true;
   if (current === null ? before !== null : !after.startsWith(current)) return false;
   files.write('bases', STRATEGY, after, 'migracion');
   return true;
