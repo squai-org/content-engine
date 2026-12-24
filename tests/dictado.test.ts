@@ -57,6 +57,7 @@ test('Dictar, corregir o cancelar antes de enviar', {
   let heard = 'publica el viernes';
   let hold = false;
   let interrupted = false;
+  let answer: Promise<void> | null = null;
   const { ctx } = setup(async () => ({ respuesta: 'Anotado.', piezas: [] }), { PUBLIC_URL: 'http://127.0.0.1' }, {
     transcribe: (_path, signal) =>
       hold
@@ -64,7 +65,7 @@ test('Dictar, corregir o cancelar antes de enviar', {
             interrupted = true;
             fail(new Error('cortada'));
           }))
-        : Promise.resolve(words(heard)),
+        : (answer ?? Promise.resolve()).then(() => words(heard)),
   });
   const root = mkdtempSync(join(tmpdir(), 'dictado-'));
   const webDir = join(root, 'web');
@@ -170,14 +171,40 @@ test('Dictar, corregir o cancelar antes de enviar', {
     await page.evaluate(() => Reflect.deleteProperty(document, 'hidden'));
   });
 
-  await step('enviar lo revisado', 'el hilo guarda solo el texto confirmado y corregido', async () => {
+  await step('fallo del servidor', 'lo explica, el borrador sigue y se puede volver a dictar', async () => {
+    answer = Promise.reject(new Error('whisper: ruta interna'));
+    answer.catch(() => {});
+    await record();
+    await button('Terminar dictado').click();
+    await keeps('Para Lago: publica el viernes', 'El servidor no pudo transcribir la grabación.');
+    answer = null;
+  });
+
+  await step('adjuntar mientras se transcribe', 'lo dictado se suma al borrador sin perder el adjunto ni lo escrito entre tanto', async () => {
+    let finish = () => {};
+    answer = new Promise((done) => { finish = done; });
+    await record();
+    await button('Terminar dictado').click();
+    await status().getByText('Transcribiendo').waitFor();
+    await box().fill('Para Lago, con la guía:');
+    await page.locator('form input[type=file]').setInputFiles({ name: 'guia.md', mimeType: 'text/markdown', buffer: Buffer.from('Tono: cercano') });
+    await page.getByRole('button', { name: 'Uso de guia.md: Referencia' }).waitFor();
+    assert.ok(await button('Enviar').isDisabled(), 'no se envía mientras se transcribe');
+    finish();
+    await page.waitForFunction(() => document.querySelector('textarea')!.value === 'Para Lago, con la guía: publica el viernes');
+    await page.getByRole('button', { name: 'Uso de guia.md: Referencia' }).waitFor();
+    assert.ok(await button('Enviar').isEnabled());
+    answer = null;
+  });
+
+  await step('enviar lo revisado', 'el hilo guarda solo el texto confirmado y corregido, con su adjunto', async () => {
     await box().fill('Para Lago: publica el sábado');
     await button('Enviar').click();
     await page.getByRole('log').getByText('Para Lago: publica el sábado').waitFor();
     const [thread, ...others] = ctx.store.conversations.list('squai');
     assert.equal(others.length, 0);
-    const sent = ctx.store.conversations.messages(thread!.id).map((message) => message.text);
-    assert.deepEqual(sent, ['Para Lago: publica el sábado']);
+    const sent = ctx.store.conversations.messages(thread!.id).map(({ text, attachments }) => [text, attachments.map(({ name }) => name)]);
+    assert.deepEqual(sent, [['Para Lago: publica el sábado', ['guia.md']]]);
   });
 
   await open({ viewport: { width: 375, height: 760 }, hasTouch: true, isMobile: true, colorScheme: 'dark' }, () => {
