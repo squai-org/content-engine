@@ -551,7 +551,6 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item:
         username: channel?.username ?? '',
         avatar: channel?.avatar ?? '',
         status: publication.status,
-        withdrawn: publication.withdrawn,
       };
     }),
   };

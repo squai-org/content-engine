@@ -1057,7 +1057,6 @@ export type ItemChannel = {
   username: string;
   avatar: string;
   status: PublicationStatus;
-  withdrawn: boolean;
 };
 
 /** Filtro de la parrilla: un perfil (sus piezas y las que salen en sus canales), una red, o un canal (ambos). */
