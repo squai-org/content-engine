@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { createAttachments, type NewAttachment } from './attachments-store.ts';
 import type { Conversation, ConversationSummary, Job, Message, Profile, ProviderSession, Reference } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
@@ -32,13 +33,9 @@ CREATE INDEX IF NOT EXISTS conversation_messages_job ON conversation_messages (j
 `;
 
 /** Un mensaje de la persona por guardar. `key` lo identifica: repetir el envío no lo duplica. */
-export type Question = { key: string; text: string; refs: Reference[] };
+export type Question = { key: string; text: string; refs: Reference[]; attachments: NewAttachment[] };
 
 type Row = Record<string, unknown>;
-
-function toMessage({ key: _key, job_id: _job, ...row }: Row): Message {
-  return { ...(row as unknown as Message), refs: JSON.parse(String(row.refs)) as Reference[] };
-}
 
 function toConversation({ session_id, session_context, ...row }: Row): Conversation {
   const session = session_id ? { id: String(session_id), context: String(session_context) } : null;
@@ -46,6 +43,12 @@ function toConversation({ session_id, session_context, ...row }: Row): Conversat
 }
 
 export function createConversations(db: DatabaseSync, now: () => string) {
+  const attachments = createAttachments(db, now);
+
+  function toMessage({ key: _key, job_id: _job, ...row }: Row): Message {
+    return { ...(row as unknown as Message), refs: JSON.parse(String(row.refs)) as Reference[], attachments: attachments.of(Number(row.id)) };
+  }
+
   function transaction<T>(run: () => T): T {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -58,12 +61,13 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     }
   }
 
-  function insertQuestion(conversationId: string, { key, text, refs }: Question, job: Job): void {
+  function insertQuestion(conversationId: string, { key, text, refs, attachments: sent }: Question, job: Job): void {
     const at = now();
-    db.prepare(
+    const { lastInsertRowid } = db.prepare(
       `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, key, job_id, created_at)
        VALUES (?, 'persona', ?, ?, 'pendiente', ?, ?, ?)`,
     ).run(conversationId, text, JSON.stringify(refs), key, job.id, at);
+    attachments.attach(Number(lastInsertRowid), sent);
     db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(at, conversationId);
   }
 

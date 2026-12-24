@@ -120,10 +120,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos y `chat` responde en un hilo. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -217,6 +217,9 @@ export type Item = {
   conversions: number | null;
   /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
   profile_id: string;
+  /** El hilo y el mensaje que pidieron la pieza; null en las que no nacieron en una conversación. */
+  conversation_id: string | null;
+  message_id: number | null;
   scheduled_at: string | null;
   status: Status;
   /**
@@ -814,6 +817,41 @@ export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
   return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? false);
 }
 
+/** Un dato de la configuración editorial anterior: el campo de la taxonomía o la frecuencia de la planificación. */
+export type EditorialField = keyof Taxonomy | 'frequency';
+export const EDITORIAL_LABEL: Record<EditorialField, string> = {
+  pillars: 'Pilares',
+  services: 'Servicios',
+  funnel: 'Etapas del embudo',
+  ctas: 'Llamadas a la acción',
+  ctasWithWord: 'Palabra por mensaje directo',
+  hooks: 'Ganchos',
+  situations: 'Situaciones',
+  frequency: 'Frecuencia',
+};
+/**
+ * Qué pasó con un dato al recuperarlo como contexto del perfil: `migrado` está en su estrategia o en su ficha,
+ * `omitido` no hacía falta y `pendiente` espera que la persona lo resuelva; hasta entonces no rige nada.
+ */
+export type EditorialEntry = {
+  field: EditorialField;
+  value: string;
+  state: 'migrado' | 'omitido' | 'pendiente';
+  reason: string;
+  /** La ficha vigente de un servicio: su referencia, quién escribió esa versión y hasta cuándo valen sus datos. */
+  sheet?: { ref: string; version: number; origin: VersionOrigin; at: string; valid_until: string[] };
+};
+/** Lo que devuelve GET /api/profiles/:id/editorial: el balance de la migración de un perfil y su original. */
+export type EditorialBalance = {
+  state: 'sin migrar' | 'en curso' | 'hecho' | 'revertido';
+  at: string | null;
+  /** La taxonomía tal como estaba al migrar; null si no había. */
+  original: Partial<Taxonomy> | null;
+  entries: EditorialEntry[];
+  /** Tras revertir: la persona había cambiado lo migrado y su estrategia se dejó como estaba. */
+  kept: boolean;
+};
+
 export type Slot = { weekday: number; time: string };
 /**
  * La planificación de un perfil: cuántas piezas y en qué horarios, y los números del planner y del análisis.
@@ -1211,6 +1249,16 @@ export function weekStart(now: Date, timezone: string): Date {
   const { date, weekday } = localClock(now, timezone);
   const monday = new Date(Date.parse(`${date}T00:00:00Z`) - ((weekday + 6) % 7) * DAY_MS);
   return zonedToUtc(monday.toISOString().slice(0, 10), '00:00', timezone);
+}
+
+/** Los huecos libres y por venir de la planificación, agrupados por su día en `timezone`. */
+export function freeSlotsByDay(slots: Slot[], taken: string[], now: Date, timezone: string): Map<string, string[]> {
+  const byDay = new Map<string, string[]>();
+  for (const iso of freeSlots(slots, taken, now, timezone)) {
+    const { date } = localClock(new Date(iso), timezone);
+    byDay.set(date, [...(byDay.get(date) ?? []), iso]);
+  }
+  return byDay;
 }
 
 function clockMatches(date: string, time: string, timezone: string): { valid: number[]; before: number } {
@@ -2016,6 +2064,28 @@ export function slidePosition(index: number, total: number): SlidePosition {
   return index === 0 ? 'first' : index === total - 1 ? 'last' : 'middle';
 }
 
+/** Para qué se adjunta algo: solo guía, el medio que se quiere publicar, o algo que guardar en la Biblioteca. */
+export const ATTACHMENT_USES = ['referencia', 'publicar', 'recurso'] as const;
+export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
+export const MAX_ATTACHMENTS = 10;
+/** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
+export const ATTACHMENT_MAX_MB = 95;
+export const LINK_NOTICE = 'El agente recibe la dirección, pero no abre la página.';
+/** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
+export type Attachment = {
+  id: string;
+  profile_id: string;
+  /** El mensaje con que se envió; null mientras no se envía. */
+  message_id: number | null;
+  kind: 'archivo' | 'enlace';
+  name: string;
+  mime: string;
+  size: number;
+  use: AttachmentUse;
+};
+/** Un adjunto como lo entrega la API: los usos que admite y qué no podrá leer el agente. */
+export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };
+
 /** Lo que un mensaje cita, con la versión que tenía al enviarlo. */
 export type Reference = { kind: 'pieza'; id: string; version: number };
 export type Message = {
@@ -2024,6 +2094,7 @@ export type Message = {
   author: 'persona' | 'coordinador';
   text: string;
   refs: Reference[];
+  attachments: Attachment[];
   /** De un mensaje de la persona: si ya tiene respuesta. Una respuesta nace `respondido`. */
   status: 'pendiente' | 'respondido' | 'fallido';
   error: string | null;
@@ -2046,8 +2117,74 @@ export type Conversation = {
 export type ConversationSummary = Pick<Conversation, 'id' | 'title' | 'updated_at'> & { status: Message['status'] };
 /** Un hilo como lo entrega la API: cada referencia con su título de ahora, o null si el perfil ya no tiene esa pieza. */
 export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'> & {
-  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs'> & { refs: (Reference & { title: string | null })[] })[];
+  messages: (Omit<Message, 'conversation_id' | 'reply_to' | 'refs' | 'attachments'> & {
+    refs: (Reference & { title: string | null })[];
+    attachments: AttachmentView[];
+    cards: Card[];
+  })[];
 };
+
+/** Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. */
+export type UsedReference = { id: string; title: string; version: string; reason: string };
+/** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
+export type Assignment = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  /** Qué se encargó: la clave en `ASSIGNMENT_KINDS` (assignments.ts). */
+  kind: string;
+  brief: string;
+  /** Los materiales del catálogo que señaló el coordinador. */
+  refs: string[];
+  status: 'pendiente' | 'aclaracion' | 'hecho' | 'fallido' | 'cancelado';
+  job_id: string;
+  /** Lo que el especialista necesita saber para seguir. */
+  question: string | null;
+  item_id: string | null;
+  /** La relación del resultado con el pedido, en palabras del especialista. */
+  note: string;
+  used: UsedReference[];
+  error: string | null;
+  created_at: string;
+};
+/** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
+export type ActionProposal = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  /** Qué hace: la clave en `ACTION_KINDS` (proposals.ts). */
+  kind: string;
+  payload: unknown;
+  /** Sobre qué actúa; otra propuesta igual sobre lo mismo en el hilo reemplaza a la anterior. */
+  target: string | null;
+  /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
+  expected_version: string | null;
+  /** Lo que leyó la persona al confirmar. */
+  summary: { title: string; detail: string; confirm: string };
+  status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
+  /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
+  error: string | null;
+  outcome: string | null;
+  item_id: string | null;
+  confirmed_by: string | null;
+  confirmed_at: string | null;
+  created_at: string;
+};
+type CardPiece = { id: string; title: string; status: Status };
+/** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
+export type Card =
+  | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
+      type: 'encargo';
+      /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
+      running: boolean;
+      /** null si no hay o si el perfil ya no la tiene. */
+      piece: CardPiece | null;
+      /** `changed`: el material cambió o ya no está desde que se usó. */
+      used: (UsedReference & { changed: boolean })[];
+    })
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null });
 
 /** Una pieza que espera a la persona, y qué espera. */
 export type Pending = { reason: string; item: ItemView };

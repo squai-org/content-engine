@@ -40,7 +40,7 @@ const description = (content: string) => /^description:\s*(.+)$/m.exec(content)?
 const bare = (name: string) => name.replace(/\.(md|html)$/, '');
 
 /** Lo que ve `profile` en la Biblioteca (sin él, General), con la vista en la que está cada cosa. */
-function entries(ctx: Context, profile: ProfileIdentity | null): LibraryEntry[] {
+export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryEntry[] {
   const { workspace, store } = ctx;
   const files = workspace.files(profile?.id ?? null);
   const list: LibraryEntry[] = [];

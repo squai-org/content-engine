@@ -5,7 +5,7 @@
  * de la consola. Qué mirar en las capturas y cómo corregir es de la skill de composición, no de aquí.
  */
 import { fileURLToPath } from 'node:url';
-import { answerMessage, type McpMessage, type McpServer, serveMcp } from './mcp.ts';
+import { answerMessage, type McpMessage, type StdioServer, serveMcp } from './mcp.ts';
 import type { FolderReviewer } from './composicion.ts';
 import { type FolderConfig, folderReviewer } from './engines.ts';
 
@@ -13,7 +13,7 @@ import { type FolderConfig, folderReviewer } from './engines.ts';
 export const REVIEW_SERVER = 'hyperframes';
 
 /** El servidor de revisión para la carpeta `dir`, con la misma config de render que el servidor. */
-export function reviewServer(config: FolderConfig, dir: string): McpServer {
+export function reviewServer(config: FolderConfig, dir: string): StdioServer {
   const fixed = { dir, dataDir: config.dataDir, ffmpegPath: config.ffmpegPath, headlessShellPath: config.headlessShellPath };
   return { name: REVIEW_SERVER, command: process.execPath, args: [fileURLToPath(import.meta.url), JSON.stringify(fixed)] };
 }

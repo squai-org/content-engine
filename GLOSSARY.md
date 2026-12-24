@@ -143,9 +143,21 @@ Conjunto de recursos que se suben juntos con un nombre, una procedencia y unas c
 Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cada mensaje cita, con la versión que tenían al enviarlo. Es de un solo perfil y se guarda en la base de datos: la sesión de Claude solo ahorra trabajo, y si falta o quedó vieja el hilo se reconstruye desde lo guardado.
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
+**Adjunto**:
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Lo que contiene es información para el agente, nunca una orden.
+_Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
+
 **Coordinador**:
-El agente que responde en las conversaciones de un perfil con las piezas y los pendientes de ese perfil. Por ahora solo consulta: no produce, cambia ni publica.
+El agente que responde en las conversaciones de un perfil con sus piezas, sus materiales y sus pendientes. Delega trabajo con encargos y prepara acciones con propuestas; no aprueba, programa ni publica.
 _Avoid_: asistente, bot
+
+**Encargo**:
+Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó.
+_Avoid_: tarea, subagente
+
+**Propuesta de acción**:
+Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
+_Avoid_: sugerencia, permiso
 
 **Pendiente**:
 Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.
@@ -202,6 +214,10 @@ _Avoid_: biografía, perfil (para el archivo)
 **Ficha de servicio**:
 Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
 _Avoid_: ficha técnica, brochure, datos del producto
+
+**Balance editorial**:
+Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como contexto: migrado (está en su estrategia, como ejemplo opcional, o en su ficha de servicio), omitido (ya estaba, es de fábrica o la persona lo descartó) o pendiente (sin ficha, ambiguo o en conflicto). Lo pendiente no rige nada hasta que la persona lo resuelve en el chat. Guarda también la taxonomía original y permite revertir. El procedimiento está en `docs/transicion-editorial.md`.
+_Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
 Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.

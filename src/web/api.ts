@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { annotationLabel, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
+import { annotationLabel, type AttachmentView, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
 
 export type {
   Propuesta,
@@ -49,7 +49,8 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
+export type { AttachmentUse, AttachmentView, Card, ConversationSummary, ConversationView, Pending } from '../server/domain.ts';
+export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   RESOURCE_KINDS,
   resourceKey,
@@ -60,6 +61,7 @@ export {
   DAY_MS,
   DEFAULT_TIME,
   FORMATS,
+  freeSlotsByDay,
   fromZonedInput,
   guionText,
   hasBackdrop,
@@ -147,6 +149,7 @@ export const ACTION_LABEL: Record<string, string> = {
   report: 'Informe semanal',
   describe: 'Leer recursos de la Biblioteca',
   chat: 'Responder en el chat',
+  encargo: 'Encargo del chat',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {
@@ -175,12 +178,13 @@ export function inProfile(path: string, profile?: string): string {
   return profile ? `${path}${path.includes('?') ? '&' : '?'}profile=${encodeURIComponent(profile)}` : path;
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function api<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   const form = body instanceof FormData;
   const response = await fetch(`${appBase}api${path}`, {
     method,
     headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' },
     body: form ? body : JSON.stringify(body),
+    signal,
   });
   const data = (await response.json().catch(() => ({}))) as T & { error?: string };
   if (response.status === 401) throw new Unauthorized(data.error ?? 'No autorizado.');
@@ -193,6 +197,29 @@ async function uploaded(response: Response): Promise<ItemView> {
   const data = (await response.json().catch(() => ({}))) as ItemView & { error?: string };
   if (response.ok) return data;
   throw new Error(data.error ?? (response.status === 413 ? 'El archivo pesa más de lo que admite el servidor.' : `Error ${response.status}`));
+}
+
+export const attachmentPath = (profile: string, id: string) => `${appBase}api/profiles/${profile}/attachments/${id}`;
+
+/**
+ * Sube un adjunto del chat con el id que le dio el navegador: repetirla tras un corte no lo duplica. Usa XMLHttpRequest
+ * porque `fetch` no informa del avance.
+ */
+export function uploadAttachment(profile: string, id: string, file: File, onProgress: (percent: number) => void, signal: AbortSignal): Promise<AttachmentView> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', `${attachmentPath(profile, id)}?name=${encodeURIComponent(file.name)}`);
+    request.responseType = 'json';
+    request.upload.onprogress = ({ loaded, total }) => onProgress(total ? Math.round((loaded / total) * 100) : 0);
+    request.onload = () => {
+      const data = (request.response ?? {}) as AttachmentView & { error?: string };
+      if (request.status >= 200 && request.status < 300) resolve(data);
+      else reject(new ApiError(data.error ?? (request.status === 413 ? 'El archivo pesa más de lo que admite el servidor.' : `Error ${request.status}`), request.status, data));
+    };
+    request.onerror = () => reject(new ApiError('Se cortó la conexión.', 0, {}));
+    signal.addEventListener('abort', () => request.abort(), { once: true });
+    request.send(file);
+  });
 }
 
 export async function upload(itemId: string, file: File): Promise<ItemView> {

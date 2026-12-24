@@ -15,7 +15,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   informe: 'Informe semanal',
   restauracion: 'Restauración',
   previa: 'Contenido previo al historial',
-  migracion: 'Movido a su perfil',
+  migracion: 'Migrado a su perfil',
   copia: 'Copiado de otro perfil',
   plantilla: 'Versión publicada de la plantilla visual',
   skills: 'Activada en la sección Skills',

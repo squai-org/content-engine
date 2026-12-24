@@ -2,8 +2,11 @@ import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef,
 import { api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
 import { Markdown } from '../ui.tsx';
+import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
 import { Boton } from './Boton.tsx';
+import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
+import { Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
 /** Un problema que se queda a la vista hasta resolverse, con su salida. */
@@ -27,15 +30,18 @@ type SurfaceProps = {
   composer: ReactNode;
   /** Cambia con cada mensaje: la vista sigue el final mientras la persona no haya subido. Sin él, abre arriba. */
   follow?: string;
+  /** El mensaje donde abre, en vez del final. */
+  target?: number;
 };
 
 /** El contenido se desplaza por detrás de la caja flotante, y al final deja libre justo el alto que ella ocupa. */
-export function ChatSurface({ header, children, composer, follow }: SurfaceProps) {
+export function ChatSurface({ header, children, composer, follow, target }: SurfaceProps) {
   const feed = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const following = follow !== undefined;
   const stick = useRef(following);
   const [away, setAway] = useState(false);
+  const sought = useRef<number>(undefined);
 
   const settle = () => {
     const node = feed.current;
@@ -48,7 +54,16 @@ export function ChatSurface({ header, children, composer, follow }: SurfaceProps
     setAway(!stick.current);
   };
 
-  useLayoutEffect(settle, [follow]);
+  useLayoutEffect(() => {
+    const found = target === sought.current ? null : feed.current?.querySelector<HTMLElement>(`[data-message="${target}"]`);
+    if (!found) return settle();
+    sought.current = target;
+    stick.current = false;
+    found.scrollIntoView({ block: 'center' });
+    found.focus({ preventScroll: true });
+    // Según dónde quedó: si el hilo cabe entero sigue al final y no ofrece bajar.
+    onScroll();
+  }, [follow, target]);
   useLayoutEffect(() => {
     const [node, floating] = [feed.current, box.current];
     if (!node || !floating) return;
@@ -101,11 +116,14 @@ type ComposerProps = {
 
 /** Una sola superficie para lo citado, el texto y los botones. */
 export function Composer({ profile, thread, draft: { draft, change, clear }, onStop, onSent }: ComposerProps) {
+  const box = useRef<HTMLFormElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const live = useRef(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const ready = draft.text.trim() !== '' && !sending && !onStop;
+  const [dictating, setDictating] = useState(false);
+  const files = useAttachments({ profile, draft, change, box, locked: sending });
+  const ready = draft.text.trim() !== '' && draft.attachments.every(({ state }) => state === 'listo') && !sending && !dictating && !onStop;
 
   useEffect(() => {
     live.current = true;
@@ -127,7 +145,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     setError('');
     try {
       const base = `/profiles/${profile}/conversations`;
-      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id }) => ({ kind: 'pieza', id })) };
+      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id }) => ({ kind: 'pieza', id })), attachments: files.toSend() };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -148,13 +166,16 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
 
   return (
     <form
-      className="sq-chat-caja"
+      ref={box}
+      className={`sq-chat-caja${files.dragging ? ' sq-chat-soltar' : ''}`}
+      onPaste={files.onPaste}
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
     >
       {error && <Fallo>{error}</Fallo>}
+      <DraftAttachments files={files} attachments={draft.attachments} locked={sending} onRemoved={() => area.current?.focus()} />
       {draft.refs.length > 0 && (
         <ul className="sq-chat-citas" aria-label="Piezas citadas">
           {draft.refs.map((ref) => (
@@ -182,13 +203,22 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
         rows={1}
         maxLength={8000}
         aria-label="Mensaje"
-        placeholder="Escribe un mensaje"
+        placeholder={files.dragging ? 'Suelta para adjuntar' : 'Escribe un mensaje'}
         value={draft.text}
         readOnly={sending}
         onChange={(event) => change({ text: event.target.value })}
         onKeyDown={onKeyDown}
       />
       <div className="sq-chat-acciones">
+        <AttachButton files={files} disabled={sending} />
+        <Dictado
+          disabled={sending}
+          onBusy={setDictating}
+          onText={(text) => {
+            change((now) => ({ text: [now.text.trimEnd(), text].filter(Boolean).join(' ').slice(0, 8000) }));
+            area.current?.focus();
+          }}
+        />
         {onStop ? (
           <button type="button" className="sq-chat-enviar sq-chat-detener" aria-label="Detener" onClick={onStop}>
             <Icono name="detener" />
@@ -207,18 +237,21 @@ type MessagesProps = {
   thread: ConversationView;
   onOpen: (item: string) => void;
   onRetry: (message: number) => void;
+  /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
+  onChanged: () => void;
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { messages }, onOpen, onRetry }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
       {messages.map((message) => (
         <div key={message.id} className="sq-chat-turno">
-          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`}>
+          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
             <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
             {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
+            <SentAttachments profile={profile} attachments={message.attachments} />
             {message.refs.length > 0 && (
               <ul className="sq-chat-citas" aria-label="Piezas citadas">
                 {message.refs.map((ref) => (
@@ -236,6 +269,9 @@ export function Messages({ thread: { messages }, onOpen, onRetry }: MessagesProp
               </ul>
             )}
           </div>
+          {message.cards.map((card) => (
+            <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+          ))}
           {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Revisando las piezas del perfil</p>}
           {message.status === 'fallido' && (
             <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>

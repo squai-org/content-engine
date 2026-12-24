@@ -72,7 +72,7 @@ function startOf(file: string): Buffer {
   }
 }
 /** Audio admitido en la biblioteca de sonidos: por extensión, su tipo y la firma de los primeros bytes. */
-const AUDIO_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
+export const AUDIO_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boolean }> = {
   '.mp3': {
     mime: 'audio/mpeg',
     matches: (head) => head.subarray(0, 3).toString() === 'ID3' || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0),
@@ -88,7 +88,7 @@ const AUDIO_TYPES: Record<string, { mime: string; matches: (head: Buffer) => boo
 };
 export const AUDIO_EXTENSIONS = Object.keys(AUDIO_TYPES);
 export const AUDIO_MIME = Object.fromEntries(Object.entries(AUDIO_TYPES).map(([extension, { mime }]) => [extension, mime]));
-const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
+export const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
 const MUSIC = '_musica';
 
 const SAMPLES = '_muestras';
@@ -98,7 +98,7 @@ const KEEP_SAMPLES = 6;
  * Recibe una subida en un temporal `<base>-<uuid>.incoming` (dos subidas a la vez no se pisan), con
  * tope de tamaño y la revisión de sus primeros bytes. Si algo falla, no queda nada en disco.
  */
-async function receive(base: string, body: ReadableStream, max: number, tooBig: string, check: (head: Buffer) => void): Promise<string> {
+export async function receive(base: string, body: ReadableStream, max: number, tooBig: string, check: (head: Buffer) => void): Promise<string> {
   const incoming = `${base}-${randomUUID()}.incoming`;
   let size = 0;
   const limit = new Transform({

@@ -25,13 +25,15 @@ export type Shell = {
   place: Place;
   /** Va a otro lugar y lo deja en la URL. Lo que no se indica (perfil, hilo) queda sin elegir. */
   go: (place: Place) => void;
+  /** Cambia el día, el modo o el filtro de la vista abierta. */
+  adjust: (change: Partial<Place>) => void;
   /** Vuelve a pedir las piezas. */
   refresh: () => Promise<void>;
   /** Vuelve a pedir el estado de la app y las piezas. */
   boot: () => Promise<void>;
   openItem: (id: string) => void;
   openRun: (id: string, runId: string) => void;
-  createItem: (scheduledAt: string | null) => void;
+  createItem: (scheduledAt: string | null, profile?: string) => void;
   showLogs: (scope: LogsScope) => void;
   /** De vuelta de conectar una cuenta: el perfil que la conectó y el error, si lo hubo. */
   connection?: { profile: string; notice: string };
@@ -77,14 +79,16 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Chat',
     icon: 'home',
     tone: 'indigo',
-    render: ({ profile: active, place: { profile = active, thread }, go, openItem }) => (
+    render: ({ profile: active, place: { profile = active, thread, message }, go, openItem }) => (
       <Chat
         key={`${profile}/${thread ?? ''}`}
         profile={profile}
         thread={thread}
+        message={message}
         onThread={(id) => go({ view: 'chat', profile, thread: id })}
         onNew={() => go({ view: 'chat', profile })}
-        onHome={() => go({ view: 'principal', profile })}
+        back={window.history.state?.from === 'calendario' ? 'Calendario' : 'Principal'}
+        onBack={() => (window.history.state?.from === 'calendario' ? window.history.back() : go({ view: 'principal', profile }))}
         onOpen={openItem}
       />
     ),
@@ -93,8 +97,17 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Calendario',
     icon: 'calendar',
     tone: 'red',
-    render: ({ items, status, profile, openItem, createItem, refresh }) => (
-      <Calendar items={items} owner={profile} timezone={status.timezone} onOpen={openItem} onCreate={createItem} onChanged={refresh} />
+    render: ({ items, status, profile, place, adjust, openItem, createItem, refresh }) => (
+      <Calendar
+        items={items}
+        owner={profile}
+        timezone={status.timezone}
+        onOpen={openItem}
+        onCreate={createItem}
+        onChanged={refresh}
+        place={place}
+        onPlace={adjust}
+      />
     ),
   },
   revision: {

@@ -978,6 +978,21 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
     },
 
+    /**
+     * La taxonomía guardada y los valores que confirmó una persona al editarla, según su historial. Un archivo que no se
+     * puede leer falla en vez de contar como vacío.
+     */
+    taxonomySource(profile: string): { stored: Partial<Taxonomy> | null; confirmed: Partial<Taxonomy>[] } {
+      const file = taxonomyFile(profile);
+      const path = join(root, file);
+      return {
+        stored: existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Partial<Taxonomy>) : null,
+        confirmed: readHistory(root, file)
+          .filter(({ origin, deleted }) => !deleted && (origin === 'archivos' || origin === 'restauracion'))
+          .map(({ content }) => JSON.parse(content) as Partial<Taxonomy>),
+      };
+    },
+
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */
     setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: ProfileIdentity = SQUAI): Taxonomy {
       const saved = forProfile(profile, taxonomy);

@@ -1,0 +1,143 @@
+import { type ReactNode, useState } from 'react';
+import { api, type Card, STATUS_LABEL } from '../api.ts';
+import { Boton } from './Boton.tsx';
+import { Insignia, type Tono } from './Insignia.tsx';
+import './Tarjetas.css';
+
+type Assignment = Extract<Card, { type: 'encargo' }>;
+type Proposal = Extract<Card, { type: 'propuesta' }>;
+
+const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
+  pendiente: ['En cola', 'acento'],
+  aclaracion: ['Falta un dato', 'advertencia'],
+  hecho: ['Lista', 'exito'],
+  fallido: ['Falló', 'error'],
+  cancelado: ['Detenida', 'neutra'],
+};
+/** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
+const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva' };
+const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
+  propuesta: ['Por confirmar', 'advertencia'],
+  confirmando: ['En curso', 'acento'],
+  confirmada: ['Confirmada', 'exito'],
+  fallida: ['Falló', 'error'],
+  descartada: ['Descartada', 'neutra'],
+  vencida: ['Desactualizada', 'neutra'],
+  reemplazada: ['Reemplazada', 'neutra'],
+};
+
+/** Si algo del hilo sigue avanzando sin la persona. */
+export const working = (card: Card) => (card.type === 'encargo' ? card.status === 'pendiente' : card.status === 'confirmando');
+
+type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto' };
+type FrameProps = { title: string; badge: [string, Tono]; error: string | null; acts: Act[]; piece: Card['piece']; onOpen: (item: string) => void; onDone: () => void; children: ReactNode };
+
+function Frame({ title, badge: [word, tone], error, acts, piece, onOpen, onDone, children }: FrameProps) {
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  async function act(path: string) {
+    setBusy(true);
+    setFailure('');
+    try {
+      await api(path, 'POST');
+    } catch (problem) {
+      setFailure((problem as Error).message);
+    }
+    setBusy(false);
+    // También tras un fallo: el servidor pudo cambiar el estado, como en una propuesta que ya no está al día.
+    onDone();
+  }
+  const problem = error ?? failure;
+  return (
+    <section className="sq-tarjeta" aria-label={title}>
+      <div className="sq-tarjeta-titulo">
+        <h3 className="titulo-3">{title}</h3>
+        <Insignia tone={tone}>{word}</Insignia>
+      </div>
+      {children}
+      {problem && (
+        <p className="sq-tarjeta-error cuerpo" role="alert">
+          {problem}
+        </p>
+      )}
+      {(acts.length > 0 || piece) && (
+        <div className="sq-tarjeta-acciones">
+          {acts.map(({ path, label, tone }) => (
+            <Boton key={path} tone={tone} disabled={busy} onClick={() => act(path)}>
+              {label}
+            </Boton>
+          ))}
+          {piece && (
+            <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id)}>
+              Abrir pieza
+            </Boton>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Los materiales que se usaron y su relación con el pedido. */
+export function Usados({ used }: Pick<Assignment, 'used'>) {
+  return (
+    <ul className="sq-tarjeta-usados" aria-label="Materiales usados">
+      {used.map(({ id, title, reason, changed }) => (
+        <li key={id}>
+          <strong>{title}</strong>
+          {reason && `: ${reason}`}
+          {changed && ' (cambió después de usarse)'}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+type Props = { card: Card; profile: string; onOpen: (item: string) => void; onDone: () => void };
+
+/** Una tarjeta del hilo. Solo existen estas: lo que escribe el agente llega como texto, nunca como interfaz. */
+export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
+  if (card.type === 'propuesta') {
+    const { id, summary, status, error, outcome, piece } = card;
+    const path = `/profiles/${profile}/proposals/${id}`;
+    const acts: Act[] =
+      status === 'propuesta'
+        ? [
+            { path: `${path}/confirm`, label: summary.confirm, tone: 'principal' },
+            { path: `${path}/discard`, label: 'Descartar', tone: 'neutro' },
+          ]
+        : [];
+    return (
+      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} onOpen={onOpen} onDone={onDone}>
+        <p className="cuerpo">{outcome ?? summary.detail}</p>
+      </Frame>
+    );
+  }
+  const { id, kind, brief, status, running, question, note, error, piece, used } = card;
+  const path = `/profiles/${profile}/assignments/${id}`;
+  const acts: Act[] =
+    status === 'pendiente'
+      ? [{ path: `${path}/cancel`, label: 'Detener' }]
+      : status === 'fallido' || status === 'cancelado'
+        ? [{ path: `${path}/retry`, label: 'Reintentar' }]
+        : [];
+  const [word, tone] = ASSIGNMENT_STATUS[status];
+  return (
+    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} onOpen={onOpen} onDone={onDone}>
+      {status === 'hecho' ? (
+        <>
+          <p className="cuerpo">{note}</p>
+          <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase()}` : 'La pieza ya no está en este perfil.'}</p>
+          {used.length > 0 && <Usados used={used} />}
+        </>
+      ) : status === 'aclaracion' ? (
+        <>
+          <p className="cuerpo">{question}</p>
+          <p className="nota">Responde en el chat para seguir.</p>
+        </>
+      ) : (
+        <p className="sq-tarjeta-pedido cuerpo">{brief}</p>
+      )}
+    </Frame>
+  );
+}

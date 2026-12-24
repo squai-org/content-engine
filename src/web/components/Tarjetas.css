@@ -1,0 +1,67 @@
+.sq-tarjeta {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  gap: var(--espacio-8);
+  width: min(100%, 520px);
+  padding: var(--espacio-24);
+  border-radius: var(--radio-28);
+  background: var(--material);
+  overflow-wrap: anywhere;
+}
+
+.sq-tarjeta p,
+.sq-tarjeta h3 {
+  margin: 0;
+}
+
+.sq-tarjeta p {
+  color: var(--texto-2);
+}
+
+.sq-tarjeta-titulo {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--espacio-12);
+}
+
+.sq-tarjeta-titulo > h3 {
+  flex: 1;
+  min-width: 0;
+  color: var(--texto-1);
+}
+
+/* La insignia queda centrada con la primera línea del título. */
+.sq-tarjeta-titulo > .sq-insignia {
+  margin-top: var(--espacio-4);
+}
+
+.sq-tarjeta p.sq-tarjeta-error {
+  color: var(--error);
+}
+
+.sq-tarjeta-pedido {
+  white-space: pre-wrap;
+}
+
+.sq-tarjeta-usados {
+  display: grid;
+  gap: var(--espacio-4);
+  margin: 0;
+  padding: 0;
+  color: var(--texto-2);
+  font: 400 14px/20px var(--font-texto);
+  list-style: none;
+}
+
+.sq-tarjeta-usados strong {
+  color: var(--texto-1);
+  font-weight: 600;
+}
+
+.sq-tarjeta-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+  margin-top: var(--espacio-12);
+}

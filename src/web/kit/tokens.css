@@ -8,6 +8,7 @@
   --fondo-liso-1: var(--teal-3);
   --fondo-liso-2: var(--periwinkle-3);
   --material: #ffffff73;
+  --material-ventana: #ffffffcc;
   --vidrio: #ffffff40;
   --velo: #1c1e2e52;
   --segmento-activo: #ffffff;
@@ -89,6 +90,7 @@
   --fondo-liso-1: var(--teal-12);
   --fondo-liso-2: var(--periwinkle-12);
   --material: #00000073;
+  --material-ventana: #000000cc;
   --vidrio: #1c1e2e66;
   --velo: #00000066;
   --segmento-activo: #ffffff2e;
@@ -135,6 +137,7 @@
   --desenfoque-vidrio: 16px;
   --desenfoque-material: 30px;
   --desenfoque-fondo: 120px;
+  --desenfoque-velo: 4px;
   --duracion-1: 70ms;
   --duracion-2: 110ms;
   --duracion-3: 150ms;

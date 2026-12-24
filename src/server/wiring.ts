@@ -1,10 +1,13 @@
 import { runJob } from './agents.ts';
+import * as assignments from './assignments.ts';
 import { seedDefaults } from './automations.ts';
 import * as chat from './chat.ts';
 import type { Context } from './context.ts';
 import { SQUAI, type Taxonomy } from './domain.ts';
+import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
+import { RESTARTED } from './proposals.ts';
 import { createQueue } from './queue.ts';
 import { SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -19,16 +22,25 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
   importLegacy(parts);
   migrateTaxonomy(parts);
   migrateInstagram(parts);
+  parts.store.coordination.interruptConfirming(RESTARTED);
   const ctx: Context = {
     ...parts,
     queue: createQueue({
       store: parts.store,
       now: parts.now,
-      run: (job, signal) => (job.action === 'chat' ? chat.answerTurn({ ctx, job, signal }) : runJob(ctx, job, signal)),
+      run: (job, signal) => {
+        if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
+        if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal });
+        return runJob(ctx, job, signal);
+      },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),
       failed: (job, error) => lifecycle.runFailed(ctx, job, error),
-      cancelled: (job) => (job.action === 'chat' ? chat.turnCancelled(ctx, job) : lifecycle.runCancelled(ctx, job)),
+      cancelled: (job) => {
+        if (job.action === 'chat') return chat.turnCancelled(ctx, job);
+        if (job.action === 'encargo') return assignments.assignmentCancelled(ctx, job);
+        return lifecycle.runCancelled(ctx, job);
+      },
     }),
   };
   return ctx;
@@ -51,6 +63,8 @@ type LegacyConnection = { userId: string; username: string; token: string; expir
  * con lo que daba el código. Solo agrega: lo guardado no se toca.
  */
 function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspace'>): void {
+  // Migrada a la estrategia (#234), la taxonomía de fábrica no vuelve a crearse.
+  if (isMigrated({ store }, SQUAI.id)) return;
   const legacy = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
   const stored = workspace.storedTaxonomy();
   if (!stored || Object.keys(SQUAI_TAXONOMY).some((key) => !(key in stored))) {

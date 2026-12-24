@@ -1,6 +1,6 @@
 # Chat por perfil
 
-A person opens Principal, sees what waits for them in the active profile, and asks about it in a thread. Threads, pending pieces, and drafts belong to one profile. The agent `coordinador` answers and only consults.
+A person opens Principal, sees what waits for them in the active profile, and asks about it in a thread. Threads, pending pieces, and drafts belong to one profile. The agent `coordinador` answers. What it delegates or proposes is in [Encargos al coordinador](./encargos-al-coordinador.md).
 
 ## Sub-features
 
@@ -8,6 +8,7 @@ A person opens Principal, sees what waits for them in the active profile, and as
 - `chat-cite` covers `Citar` on a pending piece and `Quitar <title>` in the composer. A sent reference keeps the version it had.
 - `chat-thread` covers sending with Enter, the wait, reloading, and opening a cited piece.
 - `chat-failure` covers a provider failure, `Reintentar`, and a thread that does not exist in the profile.
+- `chat-dictado` covers `Dictar`, `Terminar dictado` and `Cancelar dictado` in the composer. It needs a microphone and local Whisper, so `tests/dictado.test.ts` drives it with a fake device and fixed words.
 
 ## How to get to it (user POV)
 

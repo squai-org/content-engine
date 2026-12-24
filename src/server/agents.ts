@@ -111,6 +111,8 @@ import { type Content, render, type Rendered, type RenderOptions, type Template 
 import type { TemplateInfo } from './workspace.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
+/** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
+export type Media = { label: string; mime: string; data: string };
 export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
   name: string;
@@ -133,9 +135,11 @@ export type ExecutorInput = AgentSettings & {
    * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
    */
   writable?: string;
-  /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames de la carpeta): solo esos. */
+  /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /** Lo que va junto al prompt sin pasar por una herramienta de lectura: el agente no necesita acceso a la carpeta. */
+  media?: Media[];
   /**
    * Guarda la sesión del proveedor y, con `resume`, retoma exactamente esa. Sin este campo no se guarda ninguna: es una
    * optimización que puede faltar, nunca la única copia de la conversación.
@@ -248,7 +252,7 @@ const LOOK_SCHEMA = {
   additionalProperties: false,
 };
 
-const PLAN_SCHEMA = {
+export const PLAN_SCHEMA = {
   type: 'object',
   properties: {
     items: {
@@ -723,7 +727,7 @@ ${latest.content.slice(0, MAX_RESULT_CHARS)}
  * Los formatos que el planner puede proponer al perfil: los visuales que tienen template suyo. El texto, solo de
  * LinkedIn, se crea a mano.
  */
-function plannableFormats(files: ProfileFiles): Format[] {
+export function plannableFormats(files: ProfileFiles): Format[] {
   const missing = files.missingTemplates();
   return FORMATS.filter((format) => isVisual(format) && !missing.some((need) => need.format === format));
 }
@@ -736,7 +740,7 @@ const FORMAT_NOTES: Partial<Record<Format, string>> = {
 };
 
 /** Lo que el planner tiene en cuenta de un perfil: el perfil, sus archivos y los canales que sus ideas pueden activar. */
-type PlanTarget = { profile: Profile; files: ProfileFiles; channels: Channel[] };
+export type PlanTarget = { profile: Profile; files: ProfileFiles; channels: Channel[] };
 
 /** Los canales conectados que una idea del perfil puede activar: los suyos y, si es empresa, los de las personas. */
 function plannableChannels(ctx: Context, profile: Profile): Channel[] {
@@ -744,7 +748,7 @@ function plannableChannels(ctx: Context, profile: Profile): Channel[] {
 }
 
 /** Los canales que el planner puede activar en las ideas del perfil y cómo elegirlos. */
-function plannableChannelsBrief({ profile, channels: offered }: PlanTarget): string {
+export function plannableChannelsBrief({ profile, channels: offered }: PlanTarget): string {
   const label = (channel: Channel) => `${channelId(channel)} (${NETWORK_LABEL[channel.network]}${channel.username ? ` @${channel.username}` : ''})`;
   const own = offered.filter((channel) => channel.profile_id === profile.id);
   const others = offered.filter((channel) => channel.profile_id !== profile.id);
@@ -777,7 +781,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Planifica la parrilla de ${profile.id} (${profile.name}, perfil de ${profile.type}) del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
     'Aplica tus skills y las de este mensaje.',
     previousResearch(files),
-    ...taxonomyBrief(ctx, taxonomy, files),
+    ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
     `Formatos: ${formatsBrief(plannableFormats(files))}.`,
     durationBrief(files),
     plannableFormats(files).includes('motion') ? VOICEOVER_BRIEF : '',
@@ -793,10 +797,10 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
   ].filter(Boolean).join('\n\n');
 }
 
-const listed = (values: string[]) => values.join(', ') || 'ninguno';
+export const listed = (values: string[]) => values.join(', ') || 'ninguno';
 
 /** Los formatos como los lee el planner: con quién pone el material en los de video. */
-const formatsBrief = (formats: Format[], notes = FORMAT_NOTES) => formats.map((format) => notes[format] ?? format).join(', ') || 'ninguno';
+export const formatsBrief = (formats: Format[], notes = FORMAT_NOTES) => formats.map((format) => notes[format] ?? format).join(', ') || 'ninguno';
 
 /** Los formatos de una pieza que nace de un video ya grabado. */
 const FROM_VIDEO_NOTES: Partial<Record<Format, string>> = {
@@ -804,12 +808,12 @@ const FROM_VIDEO_NOTES: Partial<Record<Format, string>> = {
   story: 'story (el mismo video, publicado como story de video)',
 };
 
-/** Los valores de la taxonomía del perfil entre los que elige el planner, con las fichas de sus servicios. */
-function taxonomyBrief(ctx: PromptContext, taxonomy: Taxonomy, files: ProfileFiles): string[] {
+/** Los valores de la taxonomía del perfil entre los que elige el planner; `sheets` son las fichas de sus servicios. */
+export function taxonomyBrief(taxonomy: Taxonomy, sheets = ''): string[] {
   return [
     `Pilares: ${listed(taxonomy.pillars)}.`,
     `Servicios: ${listed(taxonomy.services)}.`,
-    sheetBrief(ctx, taxonomy.services, files),
+    sheets,
     `Etapas del embudo: ${listed(taxonomy.funnel)}.`,
     `Llamadas a la acción: ${listed(taxonomy.ctas)}.`,
     `Ganchos: ${listed(taxonomy.hooks)}.`,
@@ -819,7 +823,7 @@ function taxonomyBrief(ctx: PromptContext, taxonomy: Taxonomy, files: ProfileFil
 }
 
 /** Lo que el planner sabe de la duración de cada formato de video: el rango del sistema de video del perfil. */
-function durationBrief(files: ProfileFiles): string {
+export function durationBrief(files: ProfileFiles): string {
   const values = files.values(SISTEMA_DE_VIDEO);
   const ranges = FORMATS.flatMap((format) => {
     const key = durationKey({ format, footage: '' });
@@ -907,7 +911,7 @@ export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session'> = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media'> = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
@@ -923,6 +927,7 @@ export function ask<T>(
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
     ...(session ? { session } : {}),
+    ...(media?.length ? { media } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
     onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
@@ -2069,18 +2074,26 @@ async function revise(run: Run): Promise<void> {
 
 /** Los perfiles que planifica el planner, con sus archivos y los canales que sus ideas pueden activar. */
 function planTargets(ctx: Context): PlanTarget[] {
-  return ctx.store.getPlannerProfiles().flatMap((id) => {
-    const profile = ctx.store.getProfile(id);
-    return profile ? [{ profile, files: ctx.workspace.profile(id), channels: plannableChannels(ctx, profile) }] : [];
-  });
+  return ctx.store.getPlannerProfiles().flatMap((id) => planTarget(ctx, id) ?? []);
+}
+
+export function planTarget(ctx: Context, id: string): PlanTarget | null {
+  const profile = ctx.store.getProfile(id);
+  return profile && { profile, files: ctx.workspace.profile(id), channels: plannableChannels(ctx, profile) };
 }
 
 /**
  * Crea a nombre del perfil las ideas que sirven: con fecha, en su taxonomía y en un formato con template
  * suyo. Cada una sale en los canales que eligió el planner entre los ofrecidos o, sin elegir, en los del
- * perfil. Devuelve las creadas y por qué se descartó cada una de las otras.
+ * perfil. Devuelve las creadas y por qué se descartó cada una de las otras. `source` es para una idea pedida en el
+ * chat: puede ir sin fecha y guarda de qué mensaje salió.
  */
-function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTarget, ideas: Record<string, unknown>[]) {
+export function createIdeas(
+  ctx: Context,
+  { profile, files, channels: offered }: PlanTarget,
+  ideas: Record<string, unknown>[],
+  source?: Pick<Item, 'conversation_id' | 'message_id'>,
+) {
   const taxonomy = ctx.workspace.taxonomy(profile);
   const formats = plannableFormats(files);
   const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
@@ -2091,17 +2104,17 @@ function createIdeas(ctx: Context, { profile, files, channels: offered }: PlanTa
     const input = normalizeNewItem(idea, taxonomy);
     const title = String(idea.title ?? '').trim();
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
-    if (input.ok && input.item.scheduled_at && formats.includes(input.item.format)) {
+    if (input.ok && (source || input.item.scheduled_at) && formats.includes(input.item.format)) {
       const asked = (Array.isArray(idea.channels) ? idea.channels : []).flatMap((name) => byName.get(String(name)) ?? []);
       const chosen = [...new Set(asked.length ? asked : own)]
         .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
         .map(({ profile_id, network }) => ({ profile_id, network }));
       // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
       const target_seconds = plannedSeconds(files, { format: input.item.format, footage: '' }, idea.target_seconds);
-      created.push(lifecycle.create(ctx, { ...input.item, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
+      created.push(lifecycle.create(ctx, { ...input.item, ...source, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
       continue;
     }
-    const field = input.ok ? (input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;
+    const field = input.ok ? (source || input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;
     if (field === 'title') rejected.push('una idea sin título');
     else if (field === 'format') rejected.push(`"${title}" con formato "${idea.format}"`);
     else if (field === 'template') rejected.push(`"${title}" con formato "${idea.format}", sin template en ${profile.name}`);
@@ -2246,7 +2259,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
     `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
     ...materialBrief(material),
     material.need === 'video' ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
-    ...taxonomyBrief(ctx, taxonomy, files),
+    ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
     `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     withWord.length
       ? `Si la CTA es una de estas, cta_word lleva una sola palabra para pedir por mensaje directo: ${withWord.join(', ')}. Con otra CTA, cta_word vacío.`

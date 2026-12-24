@@ -78,6 +78,8 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     ...seed,
     id: fixture.id,
     profile_id: SQUAI.id,
+    conversation_id: null,
+    message_id: null,
     status: revising ? 'ajustes' : 'produciendo',
     approved_at: null,
     insumos: null,

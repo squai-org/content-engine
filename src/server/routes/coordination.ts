@@ -1,0 +1,35 @@
+import type { Hono } from 'hono';
+import * as assignments from '../assignments.ts';
+import type { Context } from '../context.ts';
+import * as proposals from '../proposals.ts';
+import { profileOfRoute } from './request.ts';
+
+/** Quien confirma: la sesión tiene un solo usuario (`app.ts`). */
+const USER = 'admin';
+
+/** Lo que la persona decide sobre lo que el coordinador encargó o propuso. Lo de otro perfil no existe. */
+export function register(app: Hono, ctx: Context): void {
+  const cardOf = (profile: string, id: string) => {
+    const found = ctx.store.coordination.assignment(profile, id);
+    return found && assignments.card(ctx, found);
+  };
+  app.get('/api/profiles/:id/assignments', (c) => {
+    const profile = profileOfRoute(ctx, c).id;
+    const found = ctx.store.coordination.assignmentOfItem(profile, c.req.query('item') ?? '');
+    return c.json(found && { ...assignments.card(ctx, found), conversation_id: found.conversation_id });
+  });
+  app.post('/api/profiles/:id/assignments/:assignment/retry', (c) => {
+    const profile = profileOfRoute(ctx, c).id;
+    assignments.retry(ctx, profile, c.req.param('assignment'));
+    return c.json(cardOf(profile, c.req.param('assignment')));
+  });
+  app.post('/api/profiles/:id/assignments/:assignment/cancel', async (c) => {
+    const profile = profileOfRoute(ctx, c).id;
+    await assignments.cancel(ctx, profile, c.req.param('assignment'));
+    return c.json(cardOf(profile, c.req.param('assignment')));
+  });
+  app.post('/api/profiles/:id/proposals/:proposal/confirm', async (c) =>
+    c.json(await proposals.confirm(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'), USER)),
+  );
+  app.post('/api/profiles/:id/proposals/:proposal/discard', (c) => c.json(proposals.discard(ctx, profileOfRoute(ctx, c).id, c.req.param('proposal'))));
+}

@@ -46,6 +46,14 @@ async function client(ctx: Context) {
 let keys = 0;
 const message = (text: string, refs: string[] = []) => ({ text, key: `mensaje-${++keys}`, refs: refs.map((id) => ({ kind: 'pieza', id })) });
 
+/** Espera a que el agente reciba el turno: antes se abren sus herramientas. */
+async function until(ready: () => boolean) {
+  for (let tries = 0; !ready(); tries += 1) {
+    assert.ok(tries < 1000, 'El agente no recibió el turno');
+    await new Promise((done) => setTimeout(done, 5));
+  }
+}
+
 test('una pregunta abre un hilo del perfil y su respuesta queda guardada', async () => {
   const { ctx, api, own } = await scene(() => ({ respuesta: 'Falta revisar una.', piezas: [] }));
   const created = await api('POST', 'squai/conversations', message('¿Qué tengo pendiente?', [own.id]));
@@ -95,7 +103,12 @@ test('los pendientes son las piezas del perfil que esperan a la persona', async 
 
 test('el chat responde mientras una producción sigue corriendo, y health lo cuenta como ocupado', async () => {
   let release = () => {};
-  let answer = () => {};
+  let answer: (() => void) | null = null;
+  const reply = async () => {
+    await until(() => answer !== null);
+    answer?.();
+    answer = null;
+  };
   const rendering = new Promise<void>((done) => { release = done; });
   const { ctx } = setup(async (input) => {
     if (input.agent === 'coordinador') return new Promise((done) => { answer = () => done({ respuesta: 'Aquí estoy.', piezas: [] }); });
@@ -111,7 +124,7 @@ test('el chat responde mientras una producción sigue corriendo, y health lo cue
 
   const { body: thread } = await api('POST', 'squai/conversations', message('¿Sigues ahí?'));
   const chat = ctx.queue.work('chat');
-  answer();
+  await reply();
   assert.equal(await chat, true);
   assert.equal((await api('GET', `squai/conversations/${thread.id}`)).body.messages[1].text, 'Aquí estoy.');
   assert.equal(await busy(), true);
@@ -122,7 +135,7 @@ test('el chat responde mientras una producción sigue corriendo, y health lo cue
   await api('POST', `squai/conversations/${thread.id}/messages`, message('Otra'));
   const second = ctx.queue.work('chat');
   assert.equal(await busy(), true);
-  answer();
+  await reply();
   await second;
   assert.equal(await busy(), false);
 });
@@ -133,7 +146,7 @@ test('dos hilos responden a la vez y ninguno recibe lo del otro', async () => {
   await api('POST', 'squai/conversations', message('Pregunta azul'));
   await api('POST', 'ana/conversations', message('Pregunta verde'));
   const turns = [ctx.queue.work('chat'), ctx.queue.work('chat')];
-  assert.equal(waiting.length, 2);
+  await until(() => waiting.length === 2);
   waiting.forEach((done) => done());
   await Promise.all(turns);
   const [blue, green] = asked.map((input) => input.prompt);
@@ -262,12 +275,13 @@ test('repetir un envío no duplica el mensaje, y el hilo espera su respuesta ant
 
 test('detener corta la respuesta en curso del propio hilo, y se puede seguir preguntando', async () => {
   const cut: string[] = [];
-  const { ctx, api } = await scene((input) => new Promise((_, reject) => {
+  const { ctx, api, asked } = await scene((input) => new Promise((_, reject) => {
     input.signal?.addEventListener('abort', () => { cut.push('cortada'); reject(input.signal?.reason); });
   }));
   const { body: thread } = await api('POST', 'squai/conversations', message('Algo largo'));
   const path = `squai/conversations/${thread.id}/messages/${thread.messages[0].id}/stop`;
   const turn = ctx.queue.work('chat');
+  await until(() => asked.length === 1);
 
   assert.equal((await api('POST', path.replace('squai/', 'ana/'))).status, 404);
   assert.deepEqual(cut, []);
@@ -296,6 +310,7 @@ test('tras reiniciar a mitad de un turno, el hilo sigue y se responde una sola v
   const before = boot(() => new Promise(() => {}));
   const { body: thread } = await (await client(before))('POST', 'squai/conversations', message('¿Sobrevives?'));
   void before.queue.work('chat');
+  await until(() => asked.length === 1);
   before.store.close();
 
   const after = boot(() => ({ respuesta: 'Sí.', piezas: [] }));

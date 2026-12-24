@@ -1,8 +1,17 @@
-/** Lo mínimo de MCP por stdio que hablan los servidores propios: iniciar, listar herramientas y llamarlas. */
+/**
+ * Lo mínimo de MCP que hablan los servidores propios: iniciar, listar herramientas y llamarlas. Por stdio, en un proceso
+ * aparte; o por HTTP dentro de este, para las herramientas que escriben en la base o recuerdan lo que hizo la ejecución.
+ */
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { once } from 'node:events';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { createInterface } from 'node:readline';
 
-/** Un servidor MCP por stdio, como lo declara `--mcp-config` de Claude Code. */
-export type McpServer = { name: string; command: string; args: string[] };
+/** Un servidor MCP como lo declara `--mcp-config` de Claude Code. */
+export type StdioServer = { name: string; command: string; args: string[] };
+export type HttpServer = { name: string; url: string; headers: Record<string, string> };
+export type McpServer = StdioServer | HttpServer;
 export type McpMessage = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } };
 export type McpContent = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 export type McpResult = { content: McpContent[]; isError: boolean };
@@ -38,4 +47,75 @@ export function serveMcp(answer: (message: McpMessage) => Promise<object | null>
     const response = await answer(message);
     if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
   });
+}
+
+export type ToolDeclaration = { name: string; description: string; inputSchema: object };
+/** Una herramienta de `serveTools`. Lo que devuelve viaja como JSON; un `McpResult`, tal cual. */
+export type Tool = ToolDeclaration & { run(args: Record<string, unknown>): unknown };
+
+const text = (value: string, isError = false): McpResult => ({ content: [{ type: 'text', text: value }], isError });
+const isResult = (value: unknown): value is McpResult => typeof value === 'object' && value !== null && 'content' in value && 'isError' in value;
+
+const MAX_BODY = 1024 * 1024;
+
+async function bodyOf(request: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY) throw new Error('Mensaje demasiado grande.');
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function same(received: string | undefined, expected: string): boolean {
+  const [a, b] = [Buffer.from(received ?? ''), Buffer.from(expected)];
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Sirve `tools` mientras dura una ejecución: solo en esta máquina, en un puerto libre y con una credencial de un solo
+ * uso que deja de servir al cerrar. `explain` decide qué lee el agente de un fallo.
+ */
+export async function serveTools(name: string, tools: Tool[], explain: (error: unknown) => string): Promise<{ server: HttpServer; close(): void }> {
+  const authorization = `Bearer ${randomBytes(32).toString('base64url')}`;
+  const declared = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  const call = async (tool: string, args: Record<string, unknown>) => {
+    const found = tools.find((candidate) => candidate.name === tool);
+    if (!found) return text(`No existe la herramienta ${tool}.`, true);
+    try {
+      const result = await found.run(args);
+      return isResult(result) ? result : text(JSON.stringify(result));
+    } catch (error) {
+      return text(explain(error), true);
+    }
+  };
+  async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    if (!same(request.headers.authorization, authorization)) return void response.writeHead(401).end();
+    if (request.method !== 'POST') return void response.writeHead(405).end();
+    let message: McpMessage;
+    try {
+      message = JSON.parse(await bodyOf(request)) as McpMessage;
+    } catch {
+      return void response.writeHead(400).end();
+    }
+    const answer = await answerMessage(name, declared, call, message);
+    if (!answer) return void response.writeHead(202).end();
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
+  }
+  const http = createServer((request, response) => {
+    handle(request, response).catch(() => response.destroy());
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  // Una ejecución que quedó colgada no impide que el proceso termine.
+  http.unref();
+  return {
+    server: { name, url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`, headers: { Authorization: authorization } },
+    close() {
+      http.close();
+      http.closeAllConnections();
+    },
+  };
 }

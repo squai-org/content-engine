@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tickWeekly } from './automations.ts';
+import { purgeAttachments } from './attachments.ts';
 import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -47,6 +48,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   });
   lifecycle.recover(ctx);
   queueReading(ctx);
+  purgeAttachments(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {
@@ -55,11 +57,11 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       console.error(message(error));
     }
   }, 3000);
-  // El chat va por su carril: responde aunque la producción esté ocupada.
+  // El chat y lo que delega van por su carril: avanzan aunque la producción esté ocupada.
   const chat = setInterval(async () => {
     if (paused()) return;
     try {
-      await ctx.queue.work('chat');
+      await Promise.all([ctx.queue.work('chat'), ctx.queue.work('encargo')]);
     } catch (error) {
       console.error(message(error));
     }
@@ -81,6 +83,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     ctx.log.prune();
     try {
       lifecycle.purgeFinished(ctx);
+      purgeAttachments(ctx);
     } catch (error) {
       console.error(message(error));
     }

@@ -1,0 +1,169 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type { ActionProposal, Assignment, Item, Job } from './domain.ts';
+
+/** Lo que el coordinador hace en un hilo además de responder: encargos a especialistas y acciones por confirmar. */
+export const COORDINATION_SCHEMA = `
+CREATE TABLE IF NOT EXISTS assignments (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  brief TEXT NOT NULL,
+  refs TEXT NOT NULL,
+  status TEXT NOT NULL,
+  job_id TEXT NOT NULL,
+  question TEXT,
+  item_id TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  used TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assignments_conversation ON assignments (conversation_id);
+CREATE INDEX IF NOT EXISTS assignments_job ON assignments (job_id);
+CREATE INDEX IF NOT EXISTS assignments_item ON assignments (item_id);
+CREATE TABLE IF NOT EXISTS action_proposals (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  conversation_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  target TEXT,
+  expected_version TEXT,
+  summary TEXT NOT NULL,
+  status TEXT NOT NULL,
+  error TEXT,
+  outcome TEXT,
+  item_id TEXT,
+  confirmed_by TEXT,
+  confirmed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS action_proposals_conversation ON action_proposals (conversation_id);
+`;
+
+type Row = Record<string, unknown>;
+type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
+export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs'>;
+export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
+/** Con qué terminó un encargo: una pieza nueva o una pregunta para la persona. */
+export type Outcome = { question: string } | ({ create: () => Item } & Pick<Assignment, 'note' | 'used'>);
+
+const toAssignment = (row: Row) =>
+  ({ ...row, refs: JSON.parse(String(row.refs)), used: JSON.parse(String(row.used)) }) as unknown as Assignment;
+const toProposal = (row: Row) =>
+  ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)) }) as unknown as ActionProposal;
+
+export function createCoordination(db: DatabaseSync, now: () => string) {
+  function transaction<T>(run: () => T): T {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = run();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  const assignments = (where: string, ...values: (string | number)[]) =>
+    (db.prepare(`SELECT * FROM assignments WHERE ${where} ORDER BY rowid`).all(...values) as Row[]).map(toAssignment);
+  const proposals = (where: string, ...values: (string | number)[]) =>
+    (db.prepare(`SELECT * FROM action_proposals WHERE ${where} ORDER BY rowid`).all(...values) as Row[]).map(toProposal);
+
+  return {
+    /** El encargo, solo si es de ese perfil. */
+    assignment: (profile: string, id: string): Assignment | null => assignments('id = ? AND profile_id = ?', id, profile)[0] ?? null,
+    assignmentOfJob: (job: string): Assignment | null => assignments('job_id = ?', job)[0] ?? null,
+    assignmentOfItem: (profile: string, item: string): Assignment | null => assignments('item_id = ? AND profile_id = ?', item, profile)[0] ?? null,
+    assignments: (conversation: string): Assignment[] => assignments('conversation_id = ?', conversation),
+
+    /** El encargo y su ejecución se guardan juntos o no se guardan. */
+    assign(input: NewAssignment, enqueue: () => Job): Assignment {
+      return transaction(() => {
+        const id = randomUUID();
+        db.prepare(
+          `INSERT INTO assignments (id, profile_id, conversation_id, message_id, kind, brief, refs, status, job_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pendiente', ?, ?)`,
+        ).run(id, input.profile_id, input.conversation_id, input.message_id, input.kind, input.brief, JSON.stringify(input.refs), enqueue().id, now());
+        return assignments('id = ?', id)[0];
+      });
+    },
+
+    /** Vuelve a poner en marcha el mismo encargo, con lo que se aclaró. */
+    resume(id: string, brief: string, enqueue: () => Job): void {
+      transaction(() => {
+        db.prepare("UPDATE assignments SET status = 'pendiente', brief = ?, job_id = ?, question = NULL, error = NULL WHERE id = ?").run(brief, enqueue().id, id);
+      });
+    },
+
+    /** La pieza y el encargo que la pidió se guardan juntos: una ejecución repetida ya lo encuentra hecho. */
+    finish(id: string, outcome: Outcome): void {
+      transaction(() => {
+        if ('question' in outcome) {
+          db.prepare("UPDATE assignments SET status = 'aclaracion', question = ? WHERE id = ?").run(outcome.question, id);
+          return;
+        }
+        const item = outcome.create();
+        db.prepare("UPDATE assignments SET status = 'hecho', item_id = ?, note = ?, used = ? WHERE id = ?").run(item.id, outcome.note, JSON.stringify(outcome.used), id);
+      });
+    },
+
+    end(id: string, status: 'fallido' | 'cancelado', error: string): void {
+      db.prepare("UPDATE assignments SET status = ?, error = ? WHERE id = ? AND status = 'pendiente'").run(status, error, id);
+    },
+
+    /** La propuesta, solo si es de ese perfil. */
+    proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
+    proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
+
+    /**
+     * Guarda la propuesta. Un turno repetido que propone lo mismo recibe la que ya estaba, y una nueva sobre lo mismo
+     * reemplaza a la que esperaba: nunca hay dos por confirmar.
+     */
+    propose(input: NewProposal): ActionProposal {
+      return transaction(() => {
+        const payload = JSON.stringify(input.payload);
+        const [same] = proposals('message_id = ? AND kind = ? AND payload = ? AND expected_version IS ?', input.message_id, input.kind, payload, input.expected_version as string);
+        if (same) return same;
+        if (input.target) {
+          db.prepare("UPDATE action_proposals SET status = 'reemplazada' WHERE conversation_id = ? AND kind = ? AND target = ? AND status = 'propuesta'").run(
+            input.conversation_id,
+            input.kind,
+            input.target,
+          );
+        }
+        const id = randomUUID();
+        db.prepare(
+          `INSERT INTO action_proposals (id, profile_id, conversation_id, message_id, kind, payload, target, expected_version, summary, item_id, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'propuesta', ?)`,
+        ).run(
+          id, input.profile_id, input.conversation_id, input.message_id, input.kind, payload,
+          input.target, input.expected_version, JSON.stringify(input.summary), input.item_id, now(),
+        );
+        return proposals('id = ?', id)[0];
+      });
+    },
+
+    /** Reserva la ejecución. true solo para una de las confirmaciones, aunque lleguen varias a la vez. */
+    claim(id: string, by: string): boolean {
+      const { changes } = db
+        .prepare("UPDATE action_proposals SET status = 'confirmando', error = NULL, confirmed_by = ?, confirmed_at = ? WHERE id = ? AND status = 'propuesta'")
+        .run(by, now(), id);
+      return changes === 1;
+    },
+
+    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. */
+    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null }: Partial<Pick<ActionProposal, 'error' | 'outcome'>> = {}): void {
+      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ? WHERE id = ? AND status = ?').run(to, error, outcome, id, from);
+    },
+
+    /** Al arrancar: de lo que se estaba ejecutando no se sabe si terminó, así que no se repite solo. */
+    interruptConfirming(error: string): void {
+      db.prepare("UPDATE action_proposals SET status = 'fallida', error = ? WHERE status = 'confirmando'").run(error);
+    },
+  };
+}

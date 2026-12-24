@@ -3,10 +3,14 @@
  * decide qué datos recibe el agente (solo los del perfil del hilo); cómo responde lo dice `.claude/agents/coordinador.md`.
  */
 import { createHash } from 'node:crypto';
-import { ask, log, type Run } from './agents.ts';
+import { ask, log, type Media, type Run } from './agents.ts';
+import * as assignments from './assignments.ts';
+import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import type { Context } from './context.ts';
+import { coordinatorTools, type Turn } from './coordinator-tools.ts';
 import type { Question } from './conversations.ts';
 import {
+  type Card,
   type Conversation,
   type ConversationView,
   FinalError,
@@ -21,7 +25,10 @@ import {
   ProviderAuthError,
   type Reference,
 } from './domain.ts';
+import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
+import { type HttpServer, serveTools } from './mcp.ts';
+import * as proposals from './proposals.ts';
 
 export const COORDINATOR = 'coordinador';
 
@@ -34,6 +41,10 @@ const MAX_TITLE = 60;
 const HISTORY_CHARS = 40_000;
 const MAX_PUBLISHED = 20;
 const MAX_PIECES = 100;
+/** Tope de la estrategia, y de las fichas juntas, en cada pedido. */
+const DOCUMENT_CHARS = 20_000;
+/** Cuántos encargos y propuestas del hilo recuerda el coordinador, desde lo más reciente. */
+const MAX_WORK = 20;
 
 const REPLY_SCHEMA = {
   type: 'object',
@@ -75,7 +86,7 @@ export function pending(ctx: Context, profile: string): Pending[] {
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
 
 function question(ctx: Context, profile: string, body: unknown): Question {
-  const { text, key, refs = [] } = (body ?? {}) as Record<string, unknown>;
+  const { text, key, refs = [], attachments = [] } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
@@ -90,6 +101,8 @@ function question(ctx: Context, profile: string, body: unknown): Question {
       if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
       return reference(item);
     }),
+    // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
+    attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
   };
 }
 
@@ -99,11 +112,26 @@ function conversation(ctx: Context, profile: string, id: string): Conversation {
   return found;
 }
 
+/** Lo que cada mensaje del hilo encargó o propuso. */
+function cardsOf(ctx: Context, id: string): Map<number, Card[]> {
+  const { coordination } = ctx.store;
+  const cards = new Map<number, Card[]>();
+  const add = (message: number, card: Card) => cards.set(message, [...(cards.get(message) ?? []), card]);
+  for (const assignment of coordination.assignments(id)) add(assignment.message_id, assignments.card(ctx, assignment));
+  for (const proposal of coordination.proposals(id)) add(proposal.message_id, proposals.card(ctx, proposal));
+  return cards;
+}
+
 export function view(ctx: Context, profile: string, id: string): ConversationView {
   const { title } = conversation(ctx, profile, id);
-  const messages = ctx.store.conversations.messages(id).map(({ conversation_id: _conversation, reply_to: _reply, ...message }) => ({
+  const saved = ctx.store.conversations.messages(id);
+  const cards = cardsOf(ctx, id);
+  const messages = saved.map(({ conversation_id: _conversation, reply_to, ...message }) => ({
     ...message,
+    // Las tarjetas van con la respuesta; mientras no la hay, con la pregunta.
+    cards: saved.some((other) => other.reply_to === message.id) ? [] : (cards.get(reply_to ?? message.id) ?? []),
     refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
+    attachments: message.attachments.map(attachmentView),
   }));
   return { id, profile_id: profile, title, messages };
 }
@@ -192,19 +220,27 @@ function referencesText(ctx: Context, profile: string, refs: Reference[]): strin
     .join('\n');
 }
 
+/** Si un mensaje, o el que le responde, trata de una pieza que el perfil ya no tiene. */
+function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
+  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  return (message) =>
+    gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
+}
+
 /**
  * El hilo guardado, desde lo más reciente hasta el tope. Un intercambio sobre una pieza que el perfil ya no tiene no
  * vuelve al proveedor.
  */
 function historyText(ctx: Context, profile: string, history: Message[]): string {
-  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  const gone = withdrawn(ctx, profile, history);
   const kept: string[] = [];
   let size = 0;
   let missing = 0;
   for (const message of [...history].reverse()) {
-    const pair = message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to);
-    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs });
-    if (gone(message) || gone(pair)) missing += 1;
+    const unread = message.status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' } : {};
+    const adjuntos = message.attachments.map((attachment) => ({ ...attachmentLabel(attachment), ...unread }));
+    const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(adjuntos.length ? { adjuntos } : {}) });
+    if (gone(message)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
       break;
@@ -216,40 +252,89 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
   return [...(missing ? [`Faltan ${missing} mensajes anteriores.`] : []), ...kept].join('\n');
 }
 
+/** Cómo va lo que el hilo encargó y propuso, con lo que se usó y por qué: el coordinador responde desde aquí. */
+function workText(ctx: Context, profile: string, id: string): string {
+  const { coordination } = ctx.store;
+  const work = [
+    ...coordination.assignments(id).map(({ id, kind, brief, status, question, item_id, note, used, error, created_at }) => {
+      const piece = assignments.pieceOf(ctx, profile, item_id);
+      // Lo que salió de una pieza que el perfil ya no tiene no vuelve al proveedor.
+      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason }) => ({ titulo: title, relacion: reason })) };
+      return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
+    }),
+    ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
+      item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error } }],
+    ),
+  ].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)).join('\n');
+}
+
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
 
+/** Un documento del perfil hasta el tope, con aviso si no entra completo. */
+const excerpt = (text: string) => (text.length > DOCUMENT_CHARS ? `${text.slice(0, DOCUMENT_CHARS)}\n\nFalta el resto del documento.` : text);
+
+/** La estrategia, las fichas de servicio y lo que quedó por confirmar al recuperar la configuración anterior del perfil. */
+function editorialSections(ctx: Context, profile: string): string[] {
+  const files = ctx.workspace.files(profile);
+  const sheets = files.list('servicios').map((name) => `### servicios/${name}\n\n${(files.read('servicios', name) ?? '').trim()}`);
+  return [
+    ...section('Estrategia del perfil', excerpt((files.read('bases', 'estrategia.md') ?? '').trim())),
+    ...section('Fichas de servicio', excerpt(sheets.join('\n\n'))),
+    ...section('Referencias por confirmar', editorial.pendingText(editorial.balance(ctx, profile))),
+  ];
+}
+
 /** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(run: Run, { session, profile_id: profile, id }: Conversation, message: Message): Promise<{ reply: Reply; context: string }> {
+async function consult(work: Turn, server: HttpServer, { session, id }: Conversation): Promise<{ reply: Reply; context: string }> {
+  const { run, profile, message } = work;
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
-  const base = [...section('Perfil', name), ...section('Piezas del perfil', piecesText(ctx, profile))];
+  const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
-  const turn = [
+  // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
+  const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
+  const gone = withdrawn(ctx, profile, past);
+  const earlier = past.filter((entry) => entry.status === 'respondido' && !gone(entry)).flatMap(({ attachments }) => attachments).reverse();
+  const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
+    ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
+    ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];
-  const request = (parts: string[], resume: string | null) =>
-    ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, session: { resume } });
+  const request = (parts: string[], media: Media[], resume: string | null) => {
+    // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
+    work.earlier = ctx.store.coordination.assignments(id).filter(({ message_id }) => message_id === message.id);
+    return ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, media, servers: [server], session: { resume } });
+  };
   if (session?.context === context) {
     try {
-      return { reply: await request(turn, session.id), context };
+      const { lines, media } = deliver(ctx, message.attachments);
+      return { reply: await request(turn(lines), media, session.id), context };
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError) throw error;
       log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
     }
   }
-  const history = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
-  return { reply: await request([...base, ...section('Conversación hasta ahora', historyText(ctx, profile, history)), ...turn], null), context };
+  const { lines, media } = deliver(ctx, [...message.attachments, ...earlier]);
+  const current = message.attachments.length;
+  const parts = [
+    ...base,
+    ...section('Conversación hasta ahora', historyText(ctx, profile, past)),
+    ...section('Adjuntos anteriores del hilo', lines.slice(current).join('\n')),
+    ...turn(lines.slice(0, current)),
+  ];
+  return { reply: await request(parts, media, null), context };
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
-function explain(error: unknown, late: boolean): string {
+function explain(error: unknown, late: boolean, attached: boolean): string {
   if (late) return 'La respuesta tardó demasiado. Reinténtalo.';
   if (error instanceof ProviderAuthError) return 'Claude no tiene la sesión iniciada en el servidor. Iníciala allí y reinténtalo.';
   if (error instanceof LimitReachedError) return 'La respuesta superó el límite de la ejecución. Prueba con una pregunta más concreta.';
-  return 'No se pudo obtener la respuesta. Reinténtalo.';
+  return `No se pudo obtener la respuesta. Reinténtalo${attached ? ' o envía el mensaje sin los adjuntos: puede que uno no se pueda leer' : ''}.`;
 }
 
 /** Corre el turno de una ejecución de la cola. Si ya se respondió (un reinicio justo después de guardar), no repite nada. */
@@ -259,8 +344,11 @@ export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
   if (!turn) return;
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout(TURN_MS);
+  const run: Run = { ctx, job, signal: signal ? AbortSignal.any([signal, limit]) : limit };
+  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
+  const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
   try {
-    const { reply, context } = await consult({ ctx, job, signal: signal ? AbortSignal.any([signal, limit]) : limit }, thread, message);
+    const { reply, context } = await consult(work, server, thread);
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
@@ -269,9 +357,11 @@ export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
     conversations.answer(message, text, cited.map(reference), session ? { id: session, context } : null);
   } catch (error) {
     if (signal?.aborted) throw error;
-    conversations.fail(message.id, explain(error, limit.aborted));
+    conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
     throw new FinalError(error instanceof Error ? error.message : String(error));
+  } finally {
+    close();
   }
 }
 

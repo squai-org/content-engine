@@ -10,7 +10,7 @@ import { ItemModal } from './views/ItemModal.tsx';
 import { GENERAL, type LibraryTab } from './views/Library.tsx';
 import type { LogsScope } from './views/Logs.tsx';
 
-export type Draft = { scheduled_at: string | null };
+export type Draft = { scheduled_at: string | null; profile?: string };
 
 function Login({ onDone }: { onDone: () => void }) {
   const [password, setPassword] = useState('');
@@ -161,9 +161,16 @@ export function App() {
 
   const go = (next: Place) => {
     const href = placeHref(next, appBase);
-    if (href !== window.location.pathname + window.location.search) window.history.pushState(null, '', href);
+    // Se recuerda de qué vista se viene, para que el chat ofrezca volver a ella.
+    if (href !== window.location.pathname + window.location.search) window.history.pushState({ from: place.view }, '', href);
     setLogs(undefined);
     setFile(undefined);
+    setPlace(next);
+  };
+  /** Cambia lo que se consulta dentro de la vista: queda en la URL sin sumar un paso al historial. */
+  const adjust = (change: Partial<Place>) => {
+    const next = { ...place, ...change };
+    window.history.replaceState(window.history.state, '', placeHref(next, appBase));
     setPlace(next);
   };
   /** Elegir en el menú la vista ya abierta no cierra lo que muestra. */
@@ -209,9 +216,10 @@ export function App() {
     boot,
     openItem: open,
     openRun,
-    createItem: (scheduled_at) => {
+    adjust,
+    createItem: (scheduled_at, owner) => {
       setSelected(null);
-      setDraft({ scheduled_at });
+      setDraft({ scheduled_at, profile: owner });
     },
     showLogs,
     connection,
@@ -284,12 +292,16 @@ export function App() {
           itemId={selected}
           runId={run}
           draft={draft}
-          profile={profile}
+          profile={draft?.profile ?? profile}
           taxonomy={status.taxonomy}
           timezone={status.timezone}
           onClose={close}
           onChanged={refresh}
           onShowLogs={showLogs}
+          onOpenThread={(owner, thread, message) => {
+            close();
+            go({ view: 'chat', profile: owner, thread, message });
+          }}
           onShowFile={showFile}
           onCreated={(id) => {
             setDraft(null);

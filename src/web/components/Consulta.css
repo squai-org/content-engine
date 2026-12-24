@@ -17,7 +17,7 @@
 }
 
 /* Los botones de la app anterior traen alto, borde y fondo propios: aquí mandan los del kit. */
-.sq-consulta button {
+.sq-consulta button:where(:not(.sq-boton)) {
   height: auto;
   border: 0;
   box-shadow: none;
@@ -148,6 +148,21 @@
   align-self: stretch;
 }
 
+.sq-consulta-pendientes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-consulta-pendientes > li {
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
 .sq-consulta-cabecera {
   display: flex;
   flex-wrap: wrap;
@@ -186,7 +201,7 @@
 }
 
 /* Foco con teclado del kit: sin anillo; los botones pasan a sólidos y las filas a acento. */
-.sq-consulta button:focus-visible {
+.sq-consulta button:where(:not(.sq-boton)):focus-visible {
   outline: none;
 }
 
