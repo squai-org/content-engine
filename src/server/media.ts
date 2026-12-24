@@ -176,6 +176,14 @@ export function mediaFolder(config: { dataDir: string }) {
       return asset;
     },
 
+    /** Como `upload`, moviendo un archivo ya verificado en disco en vez de cargarlo en memoria. */
+    adopt(id: string, extension: string, file: string): string {
+      folderOf(id);
+      const asset = `${id}/upload-${Date.now()}${extension}`;
+      renameSync(file, path(asset));
+      return asset;
+    },
+
     /** Stores a new recorded video as the original footage, dropping the previous one and its transcript. */
     async saveFootage(id: string, extension: string, body: ReadableStream): Promise<string> {
       const dir = folderOf(id);

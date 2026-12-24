@@ -54,6 +54,9 @@ import { ItemRuns } from './ItemRuns.tsx';
 import type { LogsScope } from './Logs.tsx';
 import { CampoFecha } from '../components/CampoFecha.tsx';
 import { Origen } from '../components/Origen.tsx';
+import { limitText, useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
+import { useVideoLimit } from '../video-upload.ts';
+import { isVideoFile } from '../../shared/video-upload.ts';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
 type Props = {
@@ -221,6 +224,8 @@ export function ItemModal({
   const videoRef = useRef<HTMLVideoElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const video = useVideoUpload();
+  const videoLimit = useVideoLimit(item?.profile_id ?? profile);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
   /** Cuenta las ediciones: lo que se edita mientras se guarda sigue sin guardar. */
@@ -407,7 +412,12 @@ export function ItemModal({
     onClose();
   }
 
+  /** El video va por partes, con su avance; al terminar se relee la pieza. */
+  const sendVideo = (file: File, target: 'footage' | 'asset') =>
+    video.send(item?.profile_id ?? profile, file, { target, item: itemId as string }, () => void run(async () => {}));
+
   const sendFootage = (file: File) => {
+    if (item && !takesBackdrop(item) && !takesVoice(item)) return sendVideo(file, 'footage');
     setUploading(true);
     const kind = item && takesBackdrop(item) ? 'photo' : item && takesVoice(item) ? 'voice' : 'footage';
     run(() => uploadMaterial(itemId as string, file, kind)).finally(() => setUploading(false));
@@ -525,7 +535,9 @@ export function ItemModal({
                   hidden
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) run(() => upload(item.id, file));
+                    if (file && isVideoFile(file.name)) sendVideo(file, 'asset');
+                    else if (file) run(() => upload(item.id, file));
+                    event.target.value = '';
                   }}
                 />
                 <button type="button" onClick={() => fileInput.current?.click()}>
@@ -898,11 +910,12 @@ export function ItemModal({
                         : status === 'esperando-material'
                           ? 'Sube el video completo. La producción empezará automáticamente.'
                           : `${item.format === 'story' ? 'La story de video' : 'El reel'} requiere una grabación. Puedes aprobar el guion antes de subir el video.`}
+                  {recordsVideo(item) && videoLimit ? ` Video ${limitText(videoLimit)}.` : ''}
                 </span>
               </span>
               <button
                 type="button"
-                disabled={uploading || (takesBackdrop(item) && activeJob !== null)}
+                disabled={uploading || video.busy || (takesBackdrop(item) && activeJob !== null)}
                 onClick={() => footageInput.current?.click()}
               >
                 <Icon name="upload" size={14} />
@@ -912,6 +925,8 @@ export function ItemModal({
               </button>
             </div>
           )}
+
+          <VideoProgress upload={video} limit={videoLimit} />
 
           {item && can?.footage && recordsVideo(item) && (
             <label className="field">

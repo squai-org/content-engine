@@ -116,7 +116,7 @@ test('Adjuntar en el chat: elegir, pegar, arrastrar, corregir un fallo y enviar 
   });
 
   await step('corte y reintento', 'la subida que se cortó se repite sin elegir otra vez el archivo', async () => {
-    const cut = '**/attachments/*?name=toma.mp4';
+    const cut = '**/uploads/*/parts/*';
     await page.route(cut, (route) => route.abort('connectionreset'));
     await pick([{ name: 'toma.mp4', mimeType: 'video/mp4', buffer: Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom0000')]) }]);
     await row('toma.mp4').getByRole('alert').getByText('Se cortó la conexión.').waitFor();

@@ -6,6 +6,7 @@ import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { queueReading } from './resource-reading.ts';
+import { purgeUploads } from './video-uploads.ts';
 
 
 function message(error: unknown): string {
@@ -49,6 +50,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   lifecycle.recover(ctx);
   queueReading(ctx);
   purgeAttachments(ctx);
+  purgeUploads(ctx);
   const worker = setInterval(async () => {
     if (paused()) return;
     try {
@@ -84,6 +86,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     try {
       lifecycle.purgeFinished(ctx);
       purgeAttachments(ctx);
+      purgeUploads(ctx);
     } catch (error) {
       console.error(message(error));
     }
