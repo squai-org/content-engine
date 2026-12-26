@@ -123,7 +123,7 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
 
   await step('pestañas sin contenido', 'Memoria y Rutinas dicen el paso siguiente y no ofrecen cargar ni instalar', async () => {
     await view('Memoria').click();
-    await consulting.getByText('Los aprendizajes que apruebes desde el chat aparecerán aquí.').waitFor();
+    await consulting.getByText('Aquí aparecerán las notas que Claude tome de tus correcciones y de tus resultados. Las corriges o las borras desde el chat.').waitFor();
     await readOnly();
     await view('Rutinas').click();
     await readOnly();

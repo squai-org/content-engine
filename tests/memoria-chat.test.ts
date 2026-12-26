@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Context } from '../src/server/context.ts';
 import type { LibraryEntry } from '../src/server/domain.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as memory from '../src/server/memory.ts';
+import { memoriaPorPerfil } from '../src/server/workspace-updates/250-memoria-por-perfil.ts';
 import { scene } from './chat-support.ts';
 
 const CLOSINGS = '---\nname: Cierres\ndescription: Los cierres llevan una pregunta concreta\ntipo: nota\norigen: persona\n---\n\nLos cierres llevan una pregunta concreta.\n\nNunca terminan con un emoji de cohete.\n';
@@ -146,4 +148,18 @@ test('el hilo que recibió una nota borrada no retoma su sesión', async () => {
   assert.equal(await again(), 'sesion');
   memory.saveByPerson(ctx, 'squai', [{ name: 'cierres.md', before: CLOSINGS, after: null }], 'chat');
   assert.equal(await again(), null);
+});
+
+test('un espacio de trabajo que ya existe recibe a quien ordena la memoria, y su coordinador conserva lo suyo', () => {
+  const files: Record<string, string> = { '.claude/agents/coordinador.md': '---\nname: coordinador\n---\n\nRegla propia de la persona.\n' };
+  const update = () => memoriaPorPerfil.apply({ read: (path: string) => files[path] ?? null, write: (path: string, text: string) => { files[path] = text; } } as never);
+  update();
+  const once = { ...files };
+  update();
+  assert.deepEqual(files, once);
+  assert.match(files['.claude/agents/coordinador.md'], /Regla propia de la persona\.[\s\S]*proponer_deshacer_memoria/);
+  assert.equal(files['.claude/agents/memoria.md'], INITIAL_FILES['.claude/agents/memoria.md']);
+  files['.claude/agents/memoria.md'] = 'La mía';
+  update();
+  assert.equal(files['.claude/agents/memoria.md'], 'La mía');
 });
