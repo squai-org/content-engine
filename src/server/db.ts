@@ -651,6 +651,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La foto del perfil sale de su canal: la columna de antes sobra.
   dropColumns(db, 'profiles', ['avatar']);
   db.prepare('INSERT OR IGNORE INTO profiles (id, name, type) VALUES (?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type);
+  // Sin elegir a quién planifica el planner, solo Squai: queda guardado, así nadie lo supone al leerlo.
+  db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(PLANNER_PROFILES, JSON.stringify([SQUAI.id]));
   addColumn(db, 'learnings', 'copied_from', 'INTEGER');
   addColumn(db, 'learnings', 'profile_id', "TEXT NOT NULL DEFAULT ''", () => splitLearnings(db));
   dropColumns(db, 'learnings', ['profiles']);
@@ -1507,9 +1509,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(`skills:${profile}`, preferences);
     },
 
-    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
+    /** Los perfiles que planifica el planner, en el orden elegido. */
     getPlannerProfiles(): string[] {
-      return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
+      return getSetting<string[]>(PLANNER_PROFILES, []);
     },
 
     setPlannerProfiles(profiles: string[]): void {
