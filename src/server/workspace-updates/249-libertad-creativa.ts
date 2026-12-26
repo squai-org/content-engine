@@ -36,6 +36,10 @@ const NEW: Record<string, string> = {
   [agent('critico')]: assetText('249-critico.md'),
   [skill(SLIDES_SKILL)]: assetText('249-composicion-de-laminas.md'),
 };
+/** La skill de la foto prometía una mirada del servidor que ya no existe: ahora el productor ve la lámina mientras la compone. */
+const PHOTO_SKILL = /\/skills\/post-foto-[^/]+\/.+\.md$/;
+const VISUAL_PASS = [/Después del primer render el servidor te pide un pase visual:[^\n]*/, /En el pase visual miras el render con `Read`[^\n]*/];
+const LOOK = 'Al componerla miras la lámina con la herramienta `ver` y corriges lo que no funcione antes de entregar.';
 const COORDINATOR = agent('coordinador');
 /** Lo que el coordinador sabe que puede cambiar de un agente, antes de que cada uno llevara sus topes. */
 const BEFORE_LIMITS = 'su modelo, su esfuerzo, sus turnos y sus skills';
@@ -56,7 +60,7 @@ function withSlides(manifest: string): string {
 export const libertadCreativa: WorkspaceUpdate = {
   number: 249,
   title: 'Los agentes y las skills de la app dicen el objetivo y el motivo; las láminas se componen con su propia skill',
-  apply({ read, write }) {
+  apply({ read, write, list }) {
     for (const [path, { text, factory }] of Object.entries(REWRITTEN)) {
       const before = read(path);
       if (before !== null && factory.includes(fingerprint(before))) write(path, text);
@@ -64,6 +68,11 @@ export const libertadCreativa: WorkspaceUpdate = {
     for (const [path, text] of Object.entries(NEW)) if (read(path) === null) write(path, text);
     const coordinator = read(COORDINATOR);
     if (coordinator?.includes(BEFORE_LIMITS)) write(COORDINATOR, coordinator.replace(BEFORE_LIMITS, WITH_LIMITS));
+    for (const path of [...list('.claude/skills'), ...list('bases/perfiles')]) {
+      const before = PHOTO_SKILL.test(path) ? read(path) : null;
+      const after = before && VISUAL_PASS.reduce((text, pass) => text.replace(pass, LOOK), before);
+      if (after && after !== before) write(path, after);
+    }
     const design = read(DESIGN_SKILL);
     if (design && unix(design).includes(unix(STORY_PHOTO_STEP).trim())) write(DESIGN_SKILL, unix(design).replace(unix(STORY_PHOTO_STEP).trim(), unix(STORY_STEP).trim()));
     const manifest = read(MANIFEST_PATH);

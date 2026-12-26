@@ -10,9 +10,9 @@
 
 ## Regla que debe mantenerse
 
-Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). Hay dos excepciones: el productor al componer una pieza, que escribe en la carpeta de esa pieza (ver abajo), y un agente que prepara borradores de ideas o textos, que escribe en una carpeta temporal. Ninguno de los dos tiene web mientras escribe. El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir en otra parte ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
+Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). Hay dos excepciones: el productor al componer una pieza, que escribe en la carpeta de esa pieza (ver abajo), y un agente que prepara borradores de ideas o textos, que escribe en una carpeta temporal. Quien compone no tiene web, porque de esa carpeta sale la pieza. Quien prepara borradores la conserva: nada de su carpeta se dibuja, se ejecuta ni se publica, y lo que responde lo aprueba una persona. El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir en otra parte ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
 
-El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`.
+El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`. Cuando el servidor da una carpeta de composición o de borradores agrega `Read`, `Write` y `Edit`, limitados a esa carpeta. Una skill nunca ejecuta comandos ni hooks (`disableSkillShellExecution` y `disableAllHooks`), y nadie puede escribir dentro de `.claude/`.
 
 El coordinador del chat lee adjuntos y research que no son confiables, y puede proponer cambios en cualquier archivo, también en un agente o una skill. Dos límites no dependen de lo que lea: nada se guarda sin que la persona confirme lo que cambia, y por esa vía el nombre, las herramientas y cualquier campo del frontmatter que dé permisos quedan como estaban (`definitionProblem` en `src/server/workspace.ts`).
 
@@ -30,7 +30,7 @@ Ningún agente lee por su cuenta el research semanal (`research/` ni su historia
 
 Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.
 
-Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `node --test tests/aislamiento-claude.test.ts` donde esté instalado.
+Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `npm run comprobar-claude` donde esté instalado.
 
 ## Composición de las piezas
 

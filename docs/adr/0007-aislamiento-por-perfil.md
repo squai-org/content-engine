@@ -26,6 +26,6 @@ Los agentes son los mismos para todos los perfiles y corren en un solo workspace
 
 - Una pieza con cuentas de otro perfil cuesta una ejecución más por cada una.
 - Las reglas se arman al lanzar: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado.
-- El límite depende de cómo Claude Code aplica sus permisos. `tests/aislamiento-claude.test.ts` lo comprueba con el CLI real donde está instalado; en CI se omite. Hay que correrla al subir la versión de Claude Code del servidor.
+- El límite depende de cómo Claude Code aplica sus permisos. `tests/aislamiento-claude.test.ts` lo comprueba con el CLI real donde está instalado, también en CI. Hay que correrla, con `npm run comprobar-claude`, antes de cambiar la versión de Claude Code.
 - Los resultados largos de herramientas que Claude Code guarda en su carpeta de configuración tampoco se leen.
-- `tests/dos-perfiles.test.ts` recorre todos los agentes con un señuelo en cada perfil. Un agente nuevo se agrega ahí.
+- `tests/dos-perfiles.test.ts` recorre todos los agentes con un señuelo en cada perfil. Un agente nuevo se agrega ahí. Los que solo ayudan a otro corren dentro de Claude Code y se comprueban en `tests/claude-comprobado.test.ts`.

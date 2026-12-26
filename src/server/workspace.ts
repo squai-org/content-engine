@@ -219,7 +219,7 @@ function frontmatterList(markdown: string, field: string): string[] {
 }
 
 /** Un campo de texto del frontmatter, también si sigue en las líneas de abajo (`>-` o `|`). */
-export function frontmatterText(markdown: string, field: string): string {
+function frontmatterText(markdown: string, field: string): string {
   const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
   const found = new RegExp(`^${field}:[ \\t]*(?:[>|][+-]?[ \\t]*)?(.*(?:\\r?\\n[ \\t]+.*)*)$`, 'm').exec(front)?.[1] ?? '';
   return found.replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -977,8 +977,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
        */
       agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
         const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
-        // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
-        // del perfil ya no están ahí, así que llegan en el mensaje.
+        // Claude Code busca las skills del frontmatter en `.claude/skills`: las del perfil ya no están ahí, así que
+        // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
         const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];

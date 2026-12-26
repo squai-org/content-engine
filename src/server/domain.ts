@@ -175,8 +175,7 @@ export type Slide = {
   design?: string;
 };
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
-export const TEXT_TONES = ['claro', 'oscuro'] as const;
-export type TextTone = (typeof TEXT_TONES)[number];
+export type TextTone = 'claro' | 'oscuro';
 export type Word = { text: string; start: number; end: number };
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -1642,7 +1641,7 @@ function highlightRule(rules: DesignRules): string {
 }
 
 /** El título de una lámina con foto lleva los resaltados del sistema de diseño, cada uno de las palabras que dice. */
-export function highlightViolations(title: string, rules: DesignRules): string[] {
+function highlightViolations(title: string, rules: DesignRules): string[] {
   const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
   if (highlights.length !== rules.highlights) {
     return [`El título lleva ${rules.highlights === 1 ? 'un solo resaltado' : `${rules.highlights} resaltados`}, escrito [[así]].`];
@@ -1803,7 +1802,7 @@ const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== '
 
 /**
  * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato, el resaltado del título con foto, cuántas piezas recientes no
+ * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
  * repiten la palabra de CTA. Los límites de cada red siguen en el código. Las medidas `story_foto.*` ya no se leen, porque el
  * productor compone la story mirándola; se aceptan porque los documentos de antes las traen.
  */
@@ -1832,16 +1831,6 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
     }
     if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
       problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
-    }
-    for (const key of ['story_foto.texto_ancho_minimo', 'story_foto.texto_alto_minimo', 'story_foto.texto_alto_sin_ubicacion']) {
-      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 1)) problems.push(`${key} es un entero positivo, en px.`);
-    }
-    if (
-      values.has('story_foto.texto_alto_minimo') &&
-      values.has('story_foto.texto_alto_sin_ubicacion') &&
-      values.number('story_foto.texto_alto_sin_ubicacion') < values.number('story_foto.texto_alto_minimo')
-    ) {
-      problems.push('story_foto.texto_alto_sin_ubicacion no es menor que story_foto.texto_alto_minimo.');
     }
     return problems;
   },
@@ -1936,11 +1925,6 @@ export function screenZone(values: Values): VideoZone {
  * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
  */
 export type Face = { box: Box; points: { x: number; y: number }[] };
-/** Las partes en una frase: «a, b y c». */
-export function enumerated(parts: string[]): string {
-  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
-}
-
 export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
 }

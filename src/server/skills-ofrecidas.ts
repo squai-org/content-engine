@@ -11,7 +11,7 @@ import { profileDir } from './domain.ts';
 import { type AgentSkill, filesUnder, SKILLS, type Workspace } from './workspace.ts';
 
 /** Una skill como la ve el agente: `path` es relativa al workspace o, si se copió para el encargo, absoluta. */
-export type OfferedSkill = { name: string; description: string; path: string };
+type OfferedSkill = { name: string; description: string; path: string };
 /** La carpeta con `.claude/skills` de este encargo, y las generales que no debe usar porque la suya es otra versión. */
 export type SkillFolder = { folder: string; off: string[] };
 

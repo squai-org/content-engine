@@ -32,9 +32,18 @@ test('las copias que trajo la app pasan a las nuevas y se instala lo que faltaba
   }
   assert.match(read(skillPath('diseno-pieza')), /la protagonista: el texto la acompaña/);
   assert.doesNotMatch(read(skillPath('diseno-pieza')), /solo eliges el rectángulo/);
+  const photo = filesUnder(ctx.workspace.root).filter((path) => /^bases\/.*post-foto-squai.*\.md$|^\.claude\/.*post-foto-squai.*\.md$/.test(path));
+  assert.ok(photo.length);
+  for (const path of photo) assert.doesNotMatch(read(path), /pase visual/, path);
   const offered = (format: string) => ctx.workspace.profile('squai').agentContext('productor', format).skills.map(({ name }) => name);
   for (const format of ['post', 'carrusel', 'story']) assert.ok(offered(format).includes(SLIDES_SKILL), format);
   assert.ok(!offered('motion').includes(SLIDES_SKILL));
+});
+
+test('el coordinador sabe qué topes puede cambiar de un agente', () => {
+  const { ctx, read } = workspace();
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 248 || number === 249));
+  assert.match(read(agentPath('coordinador')), /`maxMinutes` y `maxBudgetUsd`/);
 });
 
 test('lo que una persona editó queda como lo dejó, y lo que ya existía con ese nombre es suyo', () => {

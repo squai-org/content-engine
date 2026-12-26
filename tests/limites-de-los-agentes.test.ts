@@ -29,9 +29,9 @@ function exists(limit: string, place: string) {
 }
 
 test('todo tope con nombre de los módulos que hablan con los agentes está en la lista', () => {
-  const files = ['agents', 'claude', 'laminas', 'recientes'];
-  // Recortan lo que se registra para la persona, no lo que hace el agente.
-  const other = ['MAX_RESULT_CHARS', 'EXCERPT', 'MAX_READING_CHARS'];
+  const files = ['agents', 'claude', 'laminas', 'recientes', 'queue', 'assignments', 'chat'];
+  // No limitan a un agente: recortan lo que se registra o se muestra, o van en la fila de otro del mismo módulo.
+  const other = ['MAX_RESULT_CHARS', 'MAX_READING_CHARS', 'CANCEL_WAIT_MS', 'MAX_TITLE', 'MAX_REFS', 'MAX_PUBLISHED', 'MAX_PIECES', 'MAX_WORK', 'DOCUMENT_CHARS', 'ASSIGNMENT_MINUTES', 'TURN_MINUTES'];
   for (const file of files) {
     const source = readFileSync(`src/server/${file}.ts`, 'utf8');
     for (const [, name] of source.matchAll(/^(?:export )?const ([A-Z][A-Z_]+) = [\d(]/gm)) {

@@ -13,7 +13,7 @@ Un límite que no tenga uno se retira. Lo que se decide mirando la pieza (cuánt
 
 ## Por agente
 
-Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí, sin tocar el código. Sin ellos rige el valor del servidor.
+Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí o pidiéndolo en el chat, sin tocar el código. Sin ellos rige el valor del servidor.
 
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí, sin
 | `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
 | Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
 
-Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde ahí.
+Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» continúa desde ahí: la carpeta, los borradores y la conversación. La planificación de la semana y los encargos del chat no son de una pieza y empiezan de nuevo.
 
 ## Permisos
 
@@ -34,7 +34,8 @@ Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde a
 | Lo que no está permitido se niega sin preguntar | `src/server/claude.ts` · `dontAsk` | Seguridad: no hay nadie mirando la consola |
 | Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
 | Escribe solo en la carpeta de su pieza o en la de sus borradores | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
-| Quien escribe en una carpeta no tiene web | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
+| Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
+| Una skill no ejecuta comandos ni hooks | `src/server/claude.ts` · `disableSkillShellExecution` | Seguridad |
 | Un ayudante no escribe ni tiene más permisos que quien lo llama | `src/server/claude.ts` · `helperOverrides` | Seguridad |
 | No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
 | Los subagentes solo con la versión comprobada de Claude Code | `src/server/claude-version.ts` · `CHECKED_VERSION` | Seguridad: su herencia de permisos se probó en esa |
@@ -51,8 +52,9 @@ Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde a
 | La medida de la lámina | `src/server/laminas.ts` · `sizeOf` | Técnico: la que acepta la red |
 | 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
 | 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
-| Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `NATIVE_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
+| Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `FOLDER_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
 | Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
+| 12 turnos, 10 minutos y 1 dólar por búsqueda de foto | `src/server/agents.ts` · `PHOTO_LIMITS` | Costo |
 | Las fotos de archivo salen de Pexels | `src/server/domain.ts` · `PEXELS_PHOTO` | Permiso: su licencia deja publicarlas |
 | Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
@@ -63,13 +65,17 @@ Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde a
 
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
-| Las últimas 8 piezas, con 240 caracteres por parte | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
+| Las últimas 8 piezas, con 240 caracteres por parte (`EXCERPT`) | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
 | 12.000 caracteres al abrir un documento desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
 | 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
 | Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
+| Una pieza a la vez, tres respuestas del chat y dos encargos | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |
+| Tres intentos de una ejecución que falló, con 10 minutos de espera | `src/server/queue.ts` · `RETRY_MINUTES` | Costo |
+| 4.000 caracteres y 10 referencias por encargo | `src/server/assignments.ts` · `MAX_BRIEF` | Costo: lo demás se busca |
+| 8.000 caracteres y 10 referencias por mensaje; 100 piezas, 20 publicadas y 20 trabajos del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |
 | 5 encargos por respuesta del chat | `src/server/coordinator-tools.ts` · `MAX_ASSIGNMENTS` | Costo |
 | 10 recursos por lectura y 1.000 caracteres por descripción | `src/server/resource-reading.ts` · `READING_BATCH` | Costo: la cola también produce piezas |
 

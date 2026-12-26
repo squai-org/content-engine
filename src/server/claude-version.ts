@@ -1,7 +1,7 @@
 /**
  * La versión de Claude Code con que se comprobó la app (`deploy/claude-code.version`). El instalador pone esa. Con otra la
- * app sigue funcionando, pero lo que depende de su comportamiento fino queda apagado hasta comprobarlo
- * (docs/limites-de-los-agentes.md).
+ * app sigue funcionando sin subagentes, porque su herencia de permisos se comprobó en esa. Las sesiones, las skills y la
+ * memoria tienen su propio aviso si fallan: una sesión perdida se rehace y una memoria ajena corta la ejecución.
  */
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';

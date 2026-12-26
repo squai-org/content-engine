@@ -33,8 +33,6 @@ async function produce(answers: object[], item: { title: string; format: Format 
   const prompts: string[] = [];
   let last: object = answers[0];
   const { ctx } = setup(async ({ prompt, schema }) => {
-    // El pase visual de la foto no cuenta: devuelve la última propuesta sin consumir respuestas.
-    if ('seen' in ((schema as { properties?: object }).properties ?? {})) return last;
     prompts.push(prompt);
     last = answers.shift() ?? last;
     return last;

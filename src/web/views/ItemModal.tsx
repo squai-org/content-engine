@@ -338,7 +338,7 @@ export function ItemModal({
       await api(`/items/${itemId}/run`, 'POST', { action: 'produce' });
     });
 
-  /** Regenera solo esa parte con el revisor, con la anotación que tenga escrita. */
+  /** Regenera solo esa parte, con la anotación que tenga escrita. */
   const regenerate = (target: AnnotationTarget) =>
     run(async () => {
       if (dirty) await persist();
@@ -866,7 +866,7 @@ export function ItemModal({
                           : 'La story requiere tu foto. Puedes aprobar el texto antes de subirla.'
                     : item.format === 'post'
                       ? hasBackdrop(item)
-                        ? 'El agente no busca otra: solo decide de qué lado va el texto y qué parte de la foto se ve. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla sin tocar el copy.'
+                        ? 'El productor compone la pieza sobre esta foto y no busca otra. Si la cambias en una pieza ya producida, vuelve a ajustes para recomponerla sin tocar el copy.'
                         : 'Sube tu foto (jpg, png o webp, hasta 15 MB). Sin foto, el agente busca una en Pexels.'
                       : hasRecordedVideo(item)
                         ? 'El agente lo transcribe, le pone subtítulos y animaciones.'

@@ -248,11 +248,11 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. En una pieza estática el revisor cambia solo los destinos anotados; si toca una lámina sin anotación, queda un aviso en el historial. En un video las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y el MP4 se conserva. Una anotación general vale para toda la pieza.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si cambia el texto o el aspecto de una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
-Una ejecución acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual, las láminas se renderizan de nuevo solo si cambió una y el MP4 de un video se conserva. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
+Una ejecución acotada a una lámina o al copy de una pieza en revisión, con la anotación de ese destino si la tiene. Se guarda solo esa parte: el resto de la propuesta queda tal cual, al regenerar una lámina las demás quedan como estaban, y al regenerar el copy se conservan las imágenes o el MP4. Pasa por las mismas verificaciones que una propuesta y deja un evento en el historial.
 _Avoid_: rehacer, reintentar, volver a correr (eso repite una ejecución)
 
 **Versión de un texto**:
@@ -287,7 +287,7 @@ La lista breve de reglas y bases (voz, ICP, formato, ficha de servicio, ficha de
 _Avoid_: citas, fuentes (la fuente es el dato verificable de una lámina)
 
 **Manifiesto de contexto**:
-El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone el texto de esas bases y skills al principio del prompt, en el orden del manifiesto; el agente no lee `bases/` por su cuenta. En el lugar de `aprendizajes.md` van los aprendizajes aprobados que aplican a la pieza, no el archivo. Las fichas de servicio no van en el manifiesto, y las skills del frontmatter del agente se precargan siempre.
+El archivo del workspace (`contexto/manifiesto.md`, editable desde Archivos) que dice qué bases y qué skills recibe cada agente según el formato de la pieza, con `reel-grabado` para un reel desde video grabado y `todos` para lo que aplica a cualquier formato. El servidor pone al principio del prompt, en el orden del manifiesto, el texto de esas bases y, de cada skill, su descripción y cómo abrirla; el agente abre las que necesita. En el lugar de `aprendizajes.md` van los aprendizajes aprobados que aplican a la pieza, no el archivo. Las fichas de servicio no van en el manifiesto.
 _Avoid_: lista de bases, contexto (a secas), config de agentes
 
 **Informe semanal**:

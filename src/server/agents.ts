@@ -110,7 +110,7 @@ import { storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template, templatePages } from './rendering.ts';
 import type { AgentSkill, TemplateInfo } from './workspace.ts';
 import { recentPieces } from './recientes.ts';
-import { offerSkills, type SkillFolder } from './skills-encargo.ts';
+import { offerSkills, type SkillFolder } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
@@ -599,7 +599,7 @@ const revisePrompt = (ctx: PromptContext, agent: string, item: Item, recent: str
 
 function reviseRequest(ctx: PromptContext, item: Item, recent: string[], visual = proposalVisual(ctx, item)): string[] {
   return [
-    'Aplica las anotaciones del revisor humano a esta pieza: el visual y los copies de todos sus canales, en una sola revisión. Aplica tus skills y las de este mensaje.',
+    'Aplica las anotaciones del revisor humano a esta pieza: el visual y los copies de todos sus canales, en una sola revisión.',
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
@@ -630,7 +630,7 @@ function regenerateRequest(ctx: Context, item: Item, target: RegenerationTarget)
   const part = target === 'copy' ? 'el copy' : `la lámina ${target}`;
   const annotations = item.annotations.filter((annotation) => annotation.target === target);
   return [
-    `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor. Aplica tus skills y las de este mensaje.`,
+    `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor.`,
     `Pieza:\n${itemBrief(item)}`,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
@@ -783,7 +783,6 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
   return [
     contextBrief(ctx, agent, null, profile.id),
     `Planifica la parrilla de ${profile.id} (${profile.name}, perfil de ${profile.type}) del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
-    'Aplica tus skills y las de este mensaje.',
     previousResearch(files),
     ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
     `Formatos: ${formatsBrief(plannableFormats(files))}.`,
@@ -2743,7 +2742,7 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
   const withWord = taxonomy.ctas.filter((cta) => ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta }));
   return [
     contextBrief(ctx, run.job.agent, null, item.profile_id),
-    `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}. Aplica tus skills y las de este mensaje.`,
+    `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}.`,
     ...materialBrief(material),
     material.need === 'video' ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
     ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),

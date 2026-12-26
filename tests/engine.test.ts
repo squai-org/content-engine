@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -862,8 +862,6 @@ const photoPost = {
     },
   ],
 };
-
-/** El pase visual se reconoce por su esquema: pregunta si el agente vio el render. */
 
 test('post con foto: la foto se baja y queda en la carpeta donde se compone, con la plantilla como referencia', async () => {
   const fetched: string[] = [];
