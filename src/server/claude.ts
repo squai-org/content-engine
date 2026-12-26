@@ -224,7 +224,7 @@ export const UNTRUSTED_READS = [
  */
 /** Las herramientas que escriben archivos: solo existen con carpeta de escritura, y solo para esa carpeta. */
 const WRITE_TOOLS = ['Write', 'Edit'];
-/** Las que salen a la red: nunca con carpeta de escritura (la composición no tiene red). */
+/** Las que salen a la red: nunca al componer, porque de esa carpeta sale la pieza. */
 const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
@@ -232,8 +232,8 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 /**
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
- * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta que se borra al
- * terminar: como nada de ahí se ejecuta ni se entrega, conserva la web. `closed`: no lee el workspace, solo sus borradores.
+ * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta aparte: como nada
+ * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo sus borradores.
  */
 function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
   const own = tools.filter((tool) =>
@@ -252,7 +252,8 @@ function permissions(tools: string[], readable: string[], { writable, drafts, cl
 
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
- * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura o servidores propios se redefine con las de esta ejecución.
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura, borradores, ayudantes o servidores propios se redefine con las
+ * de esta ejecución.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
@@ -336,6 +337,9 @@ export function claudeArgs(
       ...(memory ? { autoMemoryEnabled: true, autoMemoryDirectory: memory } : { autoMemoryEnabled: false }),
       // Las que trae Claude Code son para programar: ocuparían el contexto de un agente creativo.
       disableBundledSkills: true,
+      // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
+      disableSkillShellExecution: true,
+      disableAllHooks: true,
       ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
     }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
