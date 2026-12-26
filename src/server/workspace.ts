@@ -194,7 +194,7 @@ const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
 
 /**
  * Lo que el frontmatter de un agente fija para su ejecución, y los problemas de lo que declara:
- * herramientas fuera de SAFE_TOOLS, un modelo, tope de turnos o esfuerzo inválidos. Lo inválido
+ * herramientas fuera de SAFE_TOOLS, un modelo, un tope (turnos, minutos, presupuesto) o un esfuerzo inválidos. Lo inválido
  * no llega a los settings.
  */
 export function agentSettings(markdown: string): { settings: AgentSettings; problems: string[] } {
@@ -211,6 +211,11 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   const maxTurns = field('maxTurns');
   if (/^[1-9]\d*$/.test(maxTurns)) settings.maxTurns = Number(maxTurns);
   else if (maxTurns) problems.push(`maxTurns debe ser un entero positivo: ${maxTurns}.`);
+  for (const limit of ['maxMinutes', 'maxBudgetUsd'] as const) {
+    const value = field(limit);
+    if (/^\d+(\.\d+)?$/.test(value) && Number(value) > 0) settings[limit] = Number(value);
+    else if (value) problems.push(`${limit} debe ser un número mayor que cero: ${value}.`);
+  }
   const effort = field('effort');
   if (EFFORTS.includes(effort)) settings.effort = effort;
   else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);
@@ -954,7 +959,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return writeVersioned(root, file, content, origin, versioning, undefined, number);
     },
 
-    /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
+    /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, esfuerzo y topes. */
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? files(null).read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };

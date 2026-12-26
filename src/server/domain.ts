@@ -521,10 +521,13 @@ export type Usage = {
 export class FinalError extends Error {}
 
 /**
- * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
- * volvería a gastar hasta el mismo tope.
+ * El agente se cortó por uno de sus topes (turnos, tiempo o presupuesto). La cola no lo reintenta sola: volvería a gastar
+ * hasta el mismo tope. Lo hecho se conserva y la persona decide si continúa.
  */
 export class LimitReachedError extends FinalError {}
+
+/** La sesión que se quiso retomar ya no está o ya no cabe: el trabajo se reconstruye desde lo guardado. */
+export class SessionLostError extends Error {}
 
 /** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
 export class ProviderAuthError extends Error {}
@@ -941,7 +944,16 @@ export const SAFE_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Ski
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Lo que el frontmatter de un agente fija para su ejecución; lo inválido se omite. */
-export type AgentSettings = { tools: string[]; model?: string; maxTurns?: number; effort?: string };
+export type AgentSettings = {
+  tools: string[];
+  model?: string;
+  maxTurns?: number;
+  effort?: string;
+  /** Lo que dura una ejecución, en minutos. */
+  maxMinutes?: number;
+  /** Lo que gasta una ejecución, en dólares. */
+  maxBudgetUsd?: number;
+};
 
 export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];

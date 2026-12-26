@@ -13,8 +13,8 @@ import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 
-/** Lo máximo que dura un encargo: acota también cuánto retiene un despliegue. */
-const ASSIGNMENT_MS = 10 * 60 * 1000;
+/** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
+const ASSIGNMENT_MINUTES = 10;
 const MAX_BRIEF = 4000;
 const MAX_REFS = 10;
 /** El servidor de herramientas propias: llegan al agente como `mcp__contenido__<herramienta>`. */
@@ -98,7 +98,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
   if (assignment?.status !== 'pendiente') return;
-  const limit = AbortSignal.timeout(ASSIGNMENT_MS);
+  const limit = AbortSignal.timeout((ctx.workspace.agentSettings(job.agent).maxMinutes ?? ASSIGNMENT_MINUTES) * 60_000);
   // Corregir el texto de la cuenta de otro perfil corre como ese perfil: lee sus documentos y no los del dueño de la pieza.
   const profile = assignment.target?.profile_id ?? assignment.profile_id;
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };

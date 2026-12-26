@@ -146,11 +146,14 @@ export type ExecutorInput = AgentSettings & {
   media?: Media[];
   /**
    * Guarda la sesión del proveedor y, con `resume`, retoma exactamente esa. Sin este campo no se guarda ninguna: es una
-   * optimización que puede faltar, nunca la única copia de la conversación.
+   * optimización que puede faltar, nunca la única copia de la conversación. `spentUsd` es lo que ya costó: el proveedor
+   * informa el total de la sesión y aquí solo se cobra lo de este turno.
    */
-  session?: { resume: string | null };
+  session?: { resume: string | null; spentUsd?: number };
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  /** El identificador de la sesión en cuanto arranca: sirve para continuar aunque el agente llegue a un tope. */
+  onSession?: (id: string) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
   onUsage?: (usage: Usage) => void;
 };

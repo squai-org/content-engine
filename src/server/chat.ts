@@ -35,8 +35,8 @@ import { copiesForAgent, readCopyRef } from './texts.ts';
 
 export const COORDINATOR = 'coordinador';
 
-/** Lo máximo que dura un turno: acota también cuánto retiene un despliegue (`/api/health`). */
-const TURN_MS = 5 * 60 * 1000;
+/** Lo que dura un turno si el coordinador no declara `maxMinutes`: acota también cuánto retiene un despliegue (`/api/health`). */
+const TURN_MINUTES = 5;
 const MAX_TEXT = 8000;
 const MAX_REFS = 10;
 const MAX_TITLE = 60;
@@ -353,7 +353,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const turn = conversations.turn(job.id);
   if (!turn) return;
   const { conversation: thread, message } = turn;
-  const limit = AbortSignal.timeout(TURN_MS);
+  const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));

@@ -6,12 +6,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
-import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
+import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, memoryFolder } from './isolation.ts';
 import type { McpServer } from './mcp.ts';
 
-const TIMEOUT_MS = 20 * 60 * 1000;
+/** Lo que dura una ejecución si su agente no declara `maxMinutes`. */
+const DEFAULT_MINUTES = 20;
 const MAX_RESULT_CHARS = 6000;
 
 type Block = {
@@ -31,6 +32,8 @@ type StreamLine = {
   error?: string;
   is_error?: boolean;
   result?: string;
+  /** En una línea `result` con error: los mensajes del CLI. */
+  errors?: string[];
   structured_output?: unknown;
   total_cost_usd?: number;
   usage?: {
@@ -49,15 +52,17 @@ type StreamLine = {
 /**
  * Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. `limit` marca que
  * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar;
- * `auth`, que Claude no tiene la sesión iniciada en este servidor.
+ * `auth`, que Claude no tiene la sesión iniciada en este servidor; `lost`, que la sesión retomada ya no está o no cabe.
  */
-export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true } | null;
+export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true; lost?: true } | null;
 
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
   push(chunk: string): AgentEvent[];
   /** La carpeta de memoria con que arrancó Claude, `null` si está apagada; sin definir hasta leer la línea de arranque. */
   memory(): string | null | undefined;
+  /** El identificador de la sesión, desde la línea de arranque. */
+  session(): string | undefined;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
   end(): { events: AgentEvent[]; answer: Answer; usage: Usage | null };
 };
@@ -99,6 +104,9 @@ function extractJson(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+/** Lo que dice Claude Code cuando la sesión que se retoma ya no existe, o cuando su historia ya no cabe en el modelo. */
+const LOST_SESSION = /No conversation found with session ID|Prompt is too long/i;
+
 /** La respuesta sale de structured_output, del JSON en result o del JSON del último texto. */
 function answerOf(result: StreamLine | null, lastText: string, unauthenticated: boolean): Answer {
   if (!result) return null;
@@ -109,7 +117,10 @@ function answerOf(result: StreamLine | null, lastText: string, unauthenticated: 
     const spent = (result.total_cost_usd ?? 0).toFixed(4);
     return { error: `El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $${spent}).`, limit: true };
   }
-  if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.', ...(unauthenticated ? { auth: true } : {}) };
+  if (result.is_error) {
+    const error = result.result ?? (result.errors?.join('\n') || 'Claude devolvió un error.');
+    return { error, ...(unauthenticated ? { auth: true } : {}), ...(LOST_SESSION.test(error) ? { lost: true } : {}) };
+  }
   if (result.structured_output !== undefined) return { output: result.structured_output };
   try {
     try {
@@ -142,6 +153,7 @@ export function claudeStream(): ClaudeStream {
   let result: StreamLine | null = null;
   let unauthenticated = false;
   let memory: string | null | undefined;
+  let session: string | undefined;
 
   function read(raw: string): AgentEvent[] {
     if (!raw.trim()) return [];
@@ -152,6 +164,7 @@ export function claudeStream(): ClaudeStream {
       return [];
     }
     if (line.type === 'result') result = line;
+    session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
     if (line.type === 'assistant') unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
@@ -161,6 +174,7 @@ export function claudeStream(): ClaudeStream {
 
   return {
     memory: () => memory,
+    session: () => session,
     push(chunk) {
       pending += chunk;
       const lines = pending.split('\n');
@@ -188,7 +202,7 @@ export const UNTRUSTED_READS = [
 /**
  * Los argumentos de `claude -p`. Modelo, tope de turnos y esfuerzo salen del frontmatter del agente
  * y van como flags explícitos: con `--agent`, la sesión principal no garantiza tomarlos del
- * frontmatter. El presupuesto es del server y vale igual para todos los agentes. Las herramientas
+ * frontmatter. El presupuesto del server es para el agente que no declara el suyo. Las herramientas
  * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
  * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`; `denied`, lo que no lee del workspace por ser de otro
  * perfil; `memory`, la carpeta de notas de Claude del perfil, si la tiene.
@@ -243,7 +257,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media'> &
+  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media'> &
     AgentSettings & { definition?: string; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -267,7 +281,7 @@ export function claudeArgs(
     // la guarda, y retoma únicamente su identificador: nunca la última de la carpeta, que comparten todos los perfiles.
     ...(session ? (session.resume ? ['--resume', session.resume] : []) : ['--no-session-persistence']),
     '--max-budget-usd',
-    String(maxBudgetUsd),
+    String(ownBudgetUsd ?? maxBudgetUsd),
     ...(model ? ['--model', model] : []),
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
@@ -324,7 +338,13 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       });
       child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
       const stream = claudeStream();
+      let announced = false;
       const emit = (events: AgentEvent[]) => {
+        const session = stream.session();
+        if (session && !announced) {
+          announced = true;
+          input.onSession?.(session);
+        }
         // La línea de arranque llega antes que cualquier turno: con la memoria de otra carpeta no se sigue.
         const started = stream.memory();
         if (started !== undefined && real(started) !== real(memory) && !foreignMemory) {
@@ -333,6 +353,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         }
         if (!foreignMemory) events.forEach((event) => onEvent?.(event));
       };
+      const minutes = input.maxMinutes ?? DEFAULT_MINUTES;
       let stderr = '';
       let timedOut = false;
       let foreignMemory = false;
@@ -340,7 +361,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       const timer = setTimeout(() => {
         timedOut = true;
         stop();
-      }, TIMEOUT_MS);
+      }, minutes * 60_000);
       signal?.addEventListener('abort', stop, { once: true });
 
       child.stdout.setEncoding('utf8');
@@ -357,13 +378,14 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         signal?.removeEventListener('abort', stop);
         const { events, answer, usage } = stream.end();
         emit(events);
-        if (usage) onUsage?.(usage);
+        if (usage) onUsage?.({ ...usage, cost_usd: Math.max(0, usage.cost_usd - (input.session?.spentUsd ?? 0)) });
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (foreignMemory) return reject(new FinalError('Claude arrancó con una memoria que no es la de este perfil. La ejecución se detuvo antes de empezar.'));
-        if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
+        if (timedOut) return reject(new LimitReachedError(`El agente alcanzó su tope de tiempo sin terminar (${String(minutes).replace('.', ',')} minutos).`));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
         if ('error' in answer) {
           if (answer.auth) return reject(new ProviderAuthError(answer.error));
+          if (answer.lost && input.session?.resume) return reject(new SessionLostError(answer.error));
           return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
         }
         resolve(answer.output);
