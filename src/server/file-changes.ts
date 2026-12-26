@@ -198,6 +198,14 @@ const generalOf = (ctx: Context, profile: string, files: File[]) => files.filter
 
 const listed = (files: File[]) => new Intl.ListFormat('es').format(files.map(titleOf));
 
+/** A quién alcanza el cambio y desde cuándo rige. */
+function reach(name: string, changes: Change[], general: File[]): string[] {
+  if (ofMemory(changes)) return [`Solo cambia lo que Claude recuerda de ${name}. Rige desde el siguiente encargo, también en las piezas en curso, y lo que se quita no se vuelve a anotar.`];
+  if (!general.length) return [`Solo afecta a ${name}. Se aplicará a sus nuevas piezas y encargos.`, keptText(changes)];
+  const which = general.length < changes.length ? `: ${listed(general)}` : '';
+  return [`Afecta a todos los perfiles, no solo a ${name}${which}. Se aplicará desde el siguiente encargo de cada uno.`, keptText(changes)];
+}
+
 /** Cambiar o restaurar archivos. Rige desde el siguiente encargo; lo que ya está en marcha conserva sus insumos. */
 export const changeFiles: ActionKind<Payload> = {
   prepare(ctx, profile, { alcance, conflicto, cambios }) {
@@ -206,8 +214,7 @@ export const changeFiles: ActionKind<Payload> = {
     const changes = draft(ctx, profile, payload.edits);
     if (changes.every(({ before, after }) => before === after)) throw new InputError('Eso ya está así: no hay nada que cambiar.');
     const files = distinct(payload.edits);
-    const memorized = ofMemory(files);
-    if (memorized && files.some(({ kind }) => kind !== 'memoria')) throw new InputError('Las notas de la memoria se cambian en una propuesta aparte.');
+    if (ofMemory(files) && files.some(({ kind }) => kind !== 'memoria')) throw new InputError('Las notas de la memoria se cambian en una propuesta aparte.');
     const general = generalOf(ctx, profile, files);
     const name = nameOf(ctx, profile);
     const conflict = text(conflicto);
@@ -220,10 +227,7 @@ export const changeFiles: ActionKind<Payload> = {
       summary: {
         title: `${erased ? 'Borrar' : only ? 'Restaurar' : 'Cambiar'} ${what} ${general.length ? 'para todos los perfiles' : `de ${name}`}`,
         detail: [
-          ...(memorized ? [`Solo cambia lo que Claude recuerda de ${name}. Rige desde el siguiente encargo, también en las piezas en curso, y lo que se quita no se vuelve a anotar.`] : [general.length
-            ? `Afecta a todos los perfiles, no solo a ${name}${general.length < files.length ? `: ${listed(general)}` : ''}. Se aplicará desde el siguiente encargo de cada uno.`
-            : `Solo afecta a ${name}. Se aplicará a sus nuevas piezas y encargos.`,
-          keptText(changes)]),
+          ...reach(name, changes, general),
           ...(conflict ? [`Choca con la guía: ${conflict}`] : []),
           changesText(ctx, payload, changes),
         ].join('\n'),

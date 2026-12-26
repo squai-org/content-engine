@@ -9,11 +9,6 @@ import { ChannelDisconnected } from './networks.ts';
 type ResultsContext = Pick<Context, 'store' | 'networks' | 'now' | 'config'>;
 export type ResultsQuery = { from?: string; to?: string; network?: string; account?: string; item?: string };
 
-const METRIC_NAMES = { likes: 'me_gusta', comments: 'comentarios', reach: 'alcance', saved: 'guardados', shares: 'compartidos', views: 'visualizaciones', conversions: 'conversiones' };
-/** Las métricas con el nombre que lee un agente. */
-export const namedMetrics = <T>(metrics: Partial<Record<keyof typeof METRIC_NAMES, T>>) =>
-  Object.fromEntries(Object.entries(metrics).map(([key, value]) => [METRIC_NAMES[key as keyof typeof METRIC_NAMES], value]));
-
 const METRICS = ['likes', 'comments', 'reach', 'saved', 'shares', 'views'] as const;
 type Metrics = Record<(typeof METRICS)[number], number | null>;
 type ResultPublication = {

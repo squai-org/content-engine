@@ -9,6 +9,7 @@ import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
 import { type Assignment, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as facts from './memory-facts.ts';
 import type { HttpServer } from './mcp.ts';
 import { recentPieces } from './recientes.ts';
 
@@ -105,7 +106,11 @@ export const correccion: AssignmentKind = {
       note: written.note,
       // Lo que leyó de otro perfil no queda en el encargo del dueño.
       used: guest ? [] : usedOf(opened),
-      create: () => lifecycle.correctCopy(ctx, target, written.text, { request: brief, assignment_id: id }),
+      create: () => {
+        const corrected = lifecycle.correctCopy(ctx, target, written.text, { request: brief, assignment_id: id });
+        facts.textCorrected(ctx, item, assignment, target, base.copy, written.text.copy);
+        return corrected;
+      },
     };
   },
 };

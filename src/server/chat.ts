@@ -31,6 +31,7 @@ import {
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
+import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
@@ -244,6 +245,9 @@ function withdrawn(ctx: Context, profile: string, history: Message[]): (message:
  */
 function historyText(ctx: Context, profile: string, history: Message[]): string {
   const gone = withdrawn(ctx, profile, history);
+  // Lo que el agente contó de una nota que la persona quitó volvería por aquí.
+  const forgotten = ctx.store.memory.forgotten(profile);
+  const quoted = ({ author, text }: Message) => author !== 'persona' && ideas(text).some((idea) => repeats(idea, forgotten));
   const kept: string[] = [];
   let size = 0;
   let missing = 0;
@@ -251,7 +255,7 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
     const unread = message.status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' } : {};
     const adjuntos = message.attachments.map((attachment) => ({ ...attachmentLabel(attachment), ...unread }));
     const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(adjuntos.length ? { adjuntos } : {}) });
-    if (gone(message)) missing += 1;
+    if (gone(message) || quoted(message)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
       break;

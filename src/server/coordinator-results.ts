@@ -3,9 +3,9 @@
  * fuente y sus fechas, y como mucho sugiere el siguiente encargo: sugerir no encarga nada.
  */
 import type { Context } from './context.ts';
-import type { Assignment, Card } from './domain.ts';
+import { type Assignment, type Card, namedMetrics as named } from './domain.ts';
 import * as facts from './memory-facts.ts';
-import { namedMetrics as named, readResults, type ResultsReport } from './reports.ts';
+import { readResults, type ResultsReport } from './reports.ts';
 
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 
@@ -59,8 +59,8 @@ export async function consultResults(ctx: Context, origin: Origin, args: Record<
   };
   const report = await readResults(ctx, origin.profile_id, query);
   const suggestion = given(args.sugerencia)?.slice(0, MAX_SUGGESTION) ?? null;
-  // Una sola pieza no deja comparar.
-  if (!query.item) facts.measured(ctx, origin.profile_id, report);
+  // Una consulta acotada no deja comparar, y gastaría la comparación de la semana.
+  if (Object.values(query).every((value) => value === undefined)) facts.measured(ctx, origin.profile_id, report);
   ctx.store.coordination.saveResults(origin, JSON.stringify(query), report, suggestion);
   return forAgent(report);
 }

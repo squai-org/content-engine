@@ -12,6 +12,7 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { deniedReads } from '../src/server/isolation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as memory from '../src/server/memory.ts';
+import { tick } from '../src/server/memory-run.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { insights, linkedinAccount, login, proposal, reelProposal, setup, slide, useTool, VIDEO_HTML } from './support.ts';
 
@@ -177,7 +178,7 @@ test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ning�
 
   // Lo que pasó con sus piezas se anota en la memoria de cada uno.
   clock.advance(2 * 60 * 60 * 1000);
-  memory.tick(ctx);
+  tick(ctx);
   await drain();
 
   const runs = seen.filter(({ profile }) => profile !== null);

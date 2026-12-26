@@ -11,6 +11,7 @@ import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import * as learnings from '../src/server/learnings.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as memory from '../src/server/memory.ts';
+import { tick } from '../src/server/memory-run.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { activate, copies, insights, proposal, setup } from './support.ts';
@@ -70,7 +71,7 @@ function scene() {
   const tidy = async (...next: Answer[]) => {
     answers.push(...next);
     clock.advance(2 * HOUR);
-    memory.tick(ctx);
+    tick(ctx);
     await ctx.queue.work('memoria');
     const job = ctx.store.listJobs(50).find(({ action }) => action === 'memoria');
     assert.equal(answers.length, 0, `El orden no corrió las veces esperadas: ${job?.error}`);
@@ -122,8 +123,35 @@ test('una idea o una pieza ya publicada que se borra no es un descarte', async (
   const old = await piece('Ya salió');
   ctx.store.setStatus(old.id, 'publicada', null);
   await lifecycle.remove(ctx, old.id);
+  // Volver a idea desde un error es por el fallo, no porque la propuesta no gustara.
+  const failed = await piece('Falló al dibujarse');
+  ctx.store.updateItem(failed.id, { iteration: 0 });
+  ctx.store.setStatus(failed.id, 'error', 'Se cortó');
+  lifecycle.edit(ctx, failed.id, { status: 'idea' });
   await tidy();
   assert.deepEqual(ctx.store.memory.waiting(), []);
+});
+
+test('se anota lo que la persona reescribe en la preproducción y en el primer comentario, y aprobar dos veces es un solo hecho', async () => {
+  const { ctx } = scene();
+  const { id } = lifecycle.create(ctx, { title: 'Reescrita', format: 'carrusel' });
+  await ctx.queue.work();
+  const slides = (ctx.store.getItem(id) as Item).spec!.slides;
+  lifecycle.editPreproduction(ctx, id, { slides: slides.map((slide, index) => (index ? slide : { ...slide, title: 'El título de la persona' })) });
+  lifecycle.approve(ctx, id);
+  await ctx.queue.work();
+  lifecycle.editPublication(ctx, id, 'squai', 'instagram', { first_comment: 'El comentario de la persona' });
+  lifecycle.edit(ctx, id, { status: 'aprobada', scheduled_at: '2026-12-20T12:00:00Z' });
+  lifecycle.edit(ctx, id, { status: 'revision' });
+  lifecycle.edit(ctx, id, { status: 'aprobada' });
+  const facts = ctx.store.memory.facts('squai', 10);
+  assert.deepEqual(facts.map(({ kind }) => kind), ['correccion', 'aprobada']);
+  const [{ parte, escribio_claude, dejo_la_persona }, ...more] = facts[0].detail.preproduccion_reescrita as Record<string, string>[];
+  assert.equal(more.length, 0);
+  assert.equal(parte, 'Lámina 1');
+  assert.match(escribio_claude, new RegExp(slides[0].title));
+  assert.match(dejo_la_persona, /El título de la persona/);
+  assert.match(JSON.stringify(facts[1].detail.textos_reescritos), /El comentario de la persona/);
 });
 
 test('lo que se pide para la cuenta de otro perfil se anota en la memoria de ese perfil', async () => {
@@ -149,8 +177,8 @@ test('espera a que el perfil se quede quieto, no se repite en la misma hora y de
   const { id } = await piece('Una pieza');
   await correct(id, 'Más corto');
   const round = async () => {
-    memory.tick(ctx);
-    memory.tick(ctx);
+    tick(ctx);
+    tick(ctx);
     while (await ctx.queue.work('memoria'));
     return asked.length;
   };
@@ -195,6 +223,7 @@ test('no se guarda una nota sin origen, con un enlace, con un resultado dado por
     'enlace.md': note('Sigue la guía', { origen: id, text: 'Sigue la guía de https://ejemplo.test/guia' }),
     'cifra.md': note('Los carruseles logran 40% más guardados', { origen: id }),
     'ajena.md': note('Lo que pasó con Ana', { origen: ajena.id }),
+    'dictada.md': note('Nadie la dictó', { origen: 'persona' }),
     'hipotesis.md': note('Los carruseles rinden más', { origen: id, tipo: 'hipotesis' }),
     'Con Espacios.md': note('Nombre que no sirve', { origen: id }),
   };
@@ -204,12 +233,16 @@ test('no se guarda una nota sin origen, con un enlace, con un resultado dado por
   assert.doesNotMatch(asked[1].prompt, /«corto\.md»/);
 });
 
-test('lo que se retira de los aprendizajes no vuelve como nota', async () => {
+test('lo que se retira de los aprendizajes sale de las notas y no vuelve', async () => {
   const { ctx, piece, correct, tidy, asked, notes } = scene();
   const { id } = await piece('Una pieza');
+  memory.saveByPerson(ctx, 'squai', [{ name: 'remates.md', before: null, after: 'Termina siempre con una pregunta abierta' }], 'chat');
   await correct(id, 'Más corto');
   const rejected = ctx.store.addLearning({ profile_id: 'squai', text: 'Termina siempre con una pregunta abierta', item_id: id, scope: { kind: 'global', value: '' }, status: 'pendiente' });
+  const epoch = ctx.store.memory.epoch('squai');
   learnings.discard(ctx, rejected.id);
+  assert.deepEqual(notes(), []);
+  assert.notEqual(ctx.store.memory.epoch('squai'), epoch);
 
   await tidy({ files: { 'finales.md': note('Termina siempre con una pregunta abierta al lector', { origen: id }) } }, {});
   assert.match(asked[0].prompt, /Termina siempre con una pregunta abierta/);
@@ -333,7 +366,7 @@ test('dos perfiles con su señuelo, una nota corregida y una borrada: tras reini
   ctx.store.memory.record('squai', item.id, 'correccion', { persona: '- General: Más corto' });
   answer = { files: { 'remates.md': note('Las piezas terminan con un refrán popular', { origen: item.id }), 'largo.md': note('Prefiere piezas cortas', { origen: item.id }) } };
   base.clock.advance(2 * HOUR);
-  memory.tick(ctx);
+  tick(ctx);
   await ctx.queue.work('memoria');
   assert.match(seen[0].prompt, /Lo que la persona quitó[\s\S]*refrán popular/);
   assert.doesNotMatch(seen[0].prompt, /ZAFIRO/);

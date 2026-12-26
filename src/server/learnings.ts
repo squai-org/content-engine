@@ -11,10 +11,11 @@ import {
   type Learning,
   type LearningScope,
   type LearningStatus,
-  withoutAccents,
 } from './domain.ts';
 import type { LearningPatch } from './db.ts';
+import { similar } from './closeness.ts';
 import { extractFigures } from './figures.ts';
+import { banish } from './memory.ts';
 
 /** La base de antes, donde el revisor escribía los aprendizajes sin aprobación. */
 export const LEGACY_LEARNINGS = 'aprendizajes.md';
@@ -52,27 +53,6 @@ export function applies(learning: Pick<Learning, 'scope' | 'profile_id'>, target
   if (scope.kind === 'global') return true;
   return scope.kind === 'formato' ? scope.value === target.format : scope.value === target.service;
 }
-
-/** Las palabras con contenido de un texto, sin tildes ni mayúsculas. */
-function words(text: string): Set<string> {
-  const plain = withoutAccents(text).toLowerCase();
-  return new Set(plain.match(/\p{L}{4,}/gu) ?? []);
-}
-
-/** Cuántas de sus palabras con contenido comparten dos textos, de 0 a 1. */
-export function closeness(a: string, b: string): number {
-  const left = words(a);
-  const right = words(b);
-  if (!left.size || !right.size) return clean(a).toLowerCase() === clean(b).toLowerCase() ? 1 : 0;
-  const shared = [...left].filter((word) => right.has(word)).length;
-  return shared / (left.size + right.size - shared);
-}
-
-/** Desde aquí, dos textos dicen lo mismo. */
-export const SAME = 0.6;
-
-/** Dos aprendizajes dicen lo mismo si comparten la mayoría de sus palabras con contenido. */
-export const similar = (a: string, b: string) => closeness(a, b) >= SAME;
 
 /** Los aprendizajes de la base de antes: una regla por línea de lista. */
 export function legacyLearnings(markdown: string): string[] {
@@ -212,10 +192,9 @@ export function edit(ctx: Ctx, id: number, change: Change): Learning {
   return ctx.store.updateLearning(learning.id, patch);
 }
 
-/** Lo que la persona no quiere como aprendizaje tampoco vuelve como nota de la memoria. */
-function drop(ctx: Ctx, { id, profile_id, item_id, text }: Learning, status: 'descartado' | 'archivado'): Learning {
-  ctx.store.memory.forget(profile_id, [text]);
-  ctx.store.memory.record(profile_id, item_id, 'aprendizaje', { retirado_por_la_persona: text });
+/** Lo que la persona no quiere como aprendizaje tampoco queda ni vuelve como nota de la memoria. */
+function drop(ctx: Ctx, { id, profile_id, text }: Learning, status: 'descartado' | 'archivado'): Learning {
+  banish(ctx, profile_id, text);
   return ctx.store.updateLearning(id, { status });
 }
 

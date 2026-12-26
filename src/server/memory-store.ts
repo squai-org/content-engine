@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { Spec } from './domain.ts';
 
 /**
  * Lo que rodea a las notas de cada perfil: los hechos que esperan entrar en ellas, lo que la persona quitó, y cada vez que
@@ -15,6 +16,10 @@ CREATE TABLE IF NOT EXISTS memory_facts (
   noted_at TEXT
 );
 CREATE INDEX IF NOT EXISTS memory_facts_waiting ON memory_facts (profile_id) WHERE noted_at IS NULL;
+CREATE TABLE IF NOT EXISTS memory_drafts (
+  item_id TEXT PRIMARY KEY,
+  spec TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS memory_forgotten (
   profile_id TEXT NOT NULL,
   text TEXT NOT NULL,
@@ -37,8 +42,8 @@ CREATE TABLE IF NOT EXISTS memory_state (
 );
 `;
 
-/** Qué pasó con una pieza, con un aprendizaje o con lo publicado. */
-export type FactKind = 'correccion' | 'aprobada' | 'descartada' | 'aprendizaje' | 'metricas';
+/** Qué pasó con una pieza o con lo publicado. */
+export type FactKind = 'correccion' | 'aprobada' | 'descartada' | 'metricas';
 export type Fact = { id: number; item_id: string | null; kind: FactKind; detail: Record<string, unknown>; at: string };
 /** Una nota antes y después de un orden; null si no existía o si se retiró. */
 export type NoteChange = { name: string; before: string | null; after: string | null };
@@ -50,18 +55,25 @@ type Row = Record<string, unknown>;
 
 export function createMemory(db: DatabaseSync, now: () => string) {
   const toBatch = (row: Row) => ({ ...row, changes: JSON.parse(String(row.changes)) }) as unknown as Batch;
-  const state = (profile: string, set: string, ...values: (string | number)[]) =>
-    db.prepare(`INSERT INTO memory_state (profile_id) VALUES (?) ON CONFLICT DO NOTHING`).run(profile) &&
-    db.prepare(`UPDATE memory_state SET ${set} WHERE profile_id = ?`).run(...values, profile);
 
   return {
+    /** Aprobar otra vez lo mismo no es otro hecho. */
     record(profile: string, item: string | null, kind: FactKind, detail: Record<string, unknown>): void {
+      const last = db.prepare('SELECT detail FROM memory_facts WHERE profile_id = ? AND item_id = ? AND kind = ? ORDER BY id DESC LIMIT 1').get(profile, item, kind) as Row | undefined;
+      if (last?.detail === JSON.stringify(detail)) return;
       db.prepare('INSERT INTO memory_facts (profile_id, item_id, kind, detail, at) VALUES (?, ?, ?, ?, ?)').run(profile, item, kind, JSON.stringify(detail), now());
     },
     /** Los hechos que faltan por anotar, del más viejo al más nuevo. */
     facts: (profile: string, limit: number): Fact[] =>
       (db.prepare('SELECT id, item_id, kind, detail, at FROM memory_facts WHERE profile_id = ? AND noted_at IS NULL ORDER BY id LIMIT ?').all(profile, limit) as Row[])
         .map((row) => ({ ...row, detail: JSON.parse(String(row.detail)) }) as unknown as Fact),
+    /** Lo que escribió el agente en una preproducción, hasta que la persona la aprueba o la descarta. */
+    keepDraft: (item: string, spec: Spec) =>
+      void db.prepare('INSERT INTO memory_drafts (item_id, spec) VALUES (?, ?) ON CONFLICT DO UPDATE SET spec = excluded.spec').run(item, JSON.stringify(spec)),
+    takeDraft(item: string): Spec | null {
+      const row = db.prepare('DELETE FROM memory_drafts WHERE item_id = ? RETURNING spec').get(item) as Row | undefined;
+      return row ? (JSON.parse(String(row.spec)) as Spec) : null;
+    },
     lastFact: (profile: string, kind: FactKind): string | null =>
       (db.prepare('SELECT MAX(at) AS at FROM memory_facts WHERE profile_id = ? AND kind = ?').get(profile, kind) as { at: string | null }).at,
     /** Si el perfil tiene o tuvo esa pieza. */
@@ -71,7 +83,8 @@ export function createMemory(db: DatabaseSync, now: () => string) {
       (db.prepare(`SELECT f.profile_id, MIN(f.at) AS first, MAX(f.at) AS last, s.tried_at, COALESCE(s.failed, 0) AS failed
         FROM memory_facts f LEFT JOIN memory_state s ON s.profile_id = f.profile_id WHERE f.noted_at IS NULL GROUP BY f.profile_id`).all() as Row[])
         .map((row) => ({ ...row, failed: row.failed === 1 }) as unknown as Waiting),
-    tried: (profile: string, failed: boolean) => void state(profile, 'tried_at = ?, failed = ?', now(), failed ? 1 : 0),
+    tried: (profile: string, failed: boolean) =>
+      void db.prepare('INSERT INTO memory_state (profile_id, tried_at, failed) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET tried_at = excluded.tried_at, failed = excluded.failed').run(profile, now(), failed ? 1 : 0),
 
     /** Lo que la persona quitó de la memoria o de los aprendizajes. */
     forget(profile: string, texts: string[]): void {
@@ -88,7 +101,7 @@ export function createMemory(db: DatabaseSync, now: () => string) {
 
     /** Cambia cuando algo sale de la memoria: una conversación que lo recibió no se retoma. */
     epoch: (profile: string): number => Number((db.prepare('SELECT epoch FROM memory_state WHERE profile_id = ?').get(profile) as Row | undefined)?.epoch ?? 0),
-    advance: (profile: string) => void state(profile, 'epoch = epoch + 1'),
+    advance: (profile: string) => void db.prepare('INSERT INTO memory_state (profile_id, epoch) VALUES (?, 1) ON CONFLICT DO UPDATE SET epoch = epoch + 1').run(profile),
 
     /** Guarda un orden y da por anotados los hechos que recibió. */
     settle(profile: string, facts: Fact[], batch: { summary: string; changes: NoteChange[] } | null): void {

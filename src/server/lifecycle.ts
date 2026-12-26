@@ -67,6 +67,7 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import * as facts from './memory-facts.ts';
+import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
@@ -268,6 +269,7 @@ export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copie
 export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec });
+  facts.drafted(ctx, saved);
   saveCopies(ctx, item.id, plan.copies);
   const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
   ctx.store.addEvent(item.id, 'planner', `Título, ${plan.spec.slides.length ? 'texto' : 'guion'}, copy, campos y fecha completados desde ${from}`);
@@ -336,6 +338,7 @@ function approvable(ctx: Context, id: string): Item {
 
 export function approve(ctx: Context, id: string): Item {
   const approved = markApproved(ctx, approvable(ctx, id), 'la persona');
+  facts.draftApproved(ctx, approved);
   const next = approvedStage(approved);
   // Aprobar es una orden de la persona: encola aunque la automatización de producir esté apagada.
   if (next !== 'produciendo' || !queueRun(ctx, 'produce', approved)) enter(ctx, approved, next);
@@ -381,6 +384,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec });
   saveCopies(ctx, item.id, preproduction.copies);
+  facts.drafted(ctx, saved);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
   const hook = preproductionRequired(saved)
     ? undefined
@@ -517,8 +521,8 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     linkOutput(ctx, updated);
     facts.approved(ctx, updated);
   }
-  // Volver a idea deja la propuesta, y volver a preproducción, la versión que ya estaba hecha.
-  if (item.status !== 'idea' && ((moved === 'idea' && item.spec) || (moved === 'preproduccion' && item.iteration > 0))) facts.discarded(ctx, updated, 'La persona la devolvió para hacerla de nuevo');
+  // Desde un error se vuelve a idea porque algo falló, no porque la propuesta no gustara.
+  if (moved === 'idea' && item.status === 'esperando-material') facts.discarded(ctx, updated, 'La persona la devolvió a idea');
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
@@ -712,14 +716,9 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.
   if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
-  if (action === 'describe') {
-    const job = ctx.store.enqueue('describe', READER, null);
-    if (!job) throw new LifecycleError('Ya hay una lectura de recursos en cola.', 400);
-    return job;
-  }
-  if (action === 'memoria') {
-    const job = ctx.store.enqueue('memoria', 'memoria', null);
-    if (!job) throw new LifecycleError('Ya hay un orden de la memoria en cola.', 400);
+  if (action === 'describe' || action === 'memoria') {
+    const job = ctx.store.enqueue(action, action === 'describe' ? READER : MEMORY_AGENT, null);
+    if (!job) throw new LifecycleError(`Ya hay ${action === 'describe' ? 'una lectura de recursos' : 'un orden de la memoria'} en cola.`, 400);
     return job;
   }
   if (action === 'chat' || action === 'encargo') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
@@ -1076,7 +1075,6 @@ export function correctCopy(
 ): Item {
   const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
   const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
-  facts.textCorrected(ctx, item, publication, origin.request, base.copy, text.copy);
   return publication.copy_version === target.working ? useCopy(ctx, item, publication, number) : item;
 }
 

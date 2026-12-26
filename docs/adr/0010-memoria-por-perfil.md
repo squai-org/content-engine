@@ -16,13 +16,13 @@ Con Claude Code 2.1.358 se comprobó, contra una API falsa:
 
 ## Decisión
 
-- **Leer es de Claude Code; escribir, del servidor.** La carpeta `bases/perfiles/<perfil>/memoria` tiene una nota por tema y su índice. Todas las ejecuciones del perfil reciben el índice y ninguna escribe ahí. Anthropic recomienda lo mismo cuando quien lee la memoria también lee contenido ajeno: que la tenga en solo lectura.
-- **Entran hechos, no conversaciones.** El servidor anota cuatro cosas en la base de datos: lo que la persona corrigió, lo que aprobó, lo que descartó y las métricas de la semana. Cada hecho lleva su pieza y separa las palabras de la persona del material de la pieza. El research, los adjuntos y lo que trajo la web no se anotan. Lo que se pide para la cuenta de otro perfil va a la memoria de ese perfil.
+- **Leer es de Claude Code; escribir, del servidor.** La carpeta `bases/perfiles/<perfil>/memoria` tiene una nota por tema y su índice. Las ejecuciones del perfil reciben el índice y ninguna escribe ahí. No lo recibe quien debe mirar sin saber lo de antes (`critico`) ni quien ordena las notas, que ya las tiene. Anthropic recomienda lo mismo cuando quien lee la memoria también lee contenido ajeno: que la tenga en solo lectura.
+- **Entran hechos, no conversaciones.** El servidor anota cuatro cosas en la base de datos: lo que la persona corrigió (también a mano, en la preproducción o en un texto), lo que aprobó, lo que descartó y las métricas de la semana. Cada hecho lleva su pieza y separa las palabras de la persona del material de la pieza. El research, los adjuntos y lo que trajo la web no se anotan. Lo que se pide para la cuenta de otro perfil va a la memoria de ese perfil.
 - **Un agente, `memoria`, convierte los hechos en notas.** Decide qué vale recordar, une las repetidas y retira las que ya no aplican. Trabaja sobre una copia, sin web, sin el workspace y sin otro perfil a la vista. Es el único que escribe, así que no hay dos versiones de una nota.
 - **El servidor comprueba lo que se puede comprobar sin juzgar:** que cada nota diga de qué piezas del perfil sale, que una hipótesis lleve su fecha y su muestra, que un resultado con cifras sea una hipótesis, que no haya enlaces ni etiquetas y que no vuelva lo que la persona quitó. Lo que no pasa se le devuelve una vez y, si insiste, se queda fuera.
-- **Lo quitado no vuelve por ningún lado.** El índice se arma siempre con las notas que hay. El historial de las notas no lo lee ninguna ejecución. Una conversación que recibió algo ya quitado no se retoma: empieza otra. Lo que la persona borra, y el aprendizaje que descarta o archiva, queda en una lista contra la que se compara cada nota nueva.
+- **Lo quitado no vuelve por ningún lado.** El índice se arma siempre con las notas que hay. El historial de las notas solo lo abre el coordinador, cuando la persona pide volver a una versión. Una conversación que recibió algo ya quitado no se retoma: empieza otra, sin las respuestas que lo repetían. Lo que la persona borra queda en una lista contra la que se compara cada nota nueva, frase por frase; lo contrario de lo quitado sí se puede anotar. Un aprendizaje que descarta o archiva sale además de las notas que lo decían.
 - **Se corrige y se borra en el chat, con confirmación.** Es la misma acción `archivo` de los demás archivos, con `borrar` solo para notas. A diferencia de ellos, el cambio rige también para las piezas en curso: una nota orienta y no forma parte de lo que se aprobó.
-- **Cada orden se puede deshacer** desde el chat. Vuelven las notas como estaban, salvo las que la persona tocó después y lo que quitó.
+- **Cada orden se puede deshacer** desde el chat. Vuelven las notas como estaban, salvo las que la persona tocó después y lo que quitó, y la tarjeta dice qué vuelve.
 - **Se ordena cuando el perfil se queda quieto.** Diez minutos después del último hecho, o una hora después del primero, y como mucho una vez por hora. Va en su propio lugar de la cola. Se apaga con `enabled: false` en su archivo; los hechos esperan.
 
 ## Alternativas
@@ -37,6 +37,9 @@ Con Claude Code 2.1.358 se comprobó, contra una API falsa:
 - Cada perfil con movimiento gasta una ejecución más, con un tope de 0,5 USD y como mucho una por hora. Las demás ejecuciones reciben además su índice.
 - Que una nota diga bien lo que pasó depende del modelo. El texto de una pieza viaja como material y las instrucciones dicen que no manda, pero eso no es un límite del servidor. Lo que sí lo es: esa ejecución no tiene más que las notas a su alcance, y ninguna nota cambia permisos ni la marca.
 - Que lo quitado no vuelva «con otras palabras» se compara por palabras en común. Una reescritura completa puede pasar; al agente se le da la lista para que no lo haga.
+- Una nota que se rechaza dos veces se pierde con su hecho; queda anotado en la ejecución.
+- Si el servidor se corta mientras guarda un orden, al arrancar rehace los índices y repite el orden con los mismos hechos. Lo que alcanzó a guardar no se puede deshacer de una vez, solo nota por nota.
+- Una pieza que sale en la cuenta de otro perfil no se compara con sus métricas ahí: los resultados son de las cuentas de su dueño.
 - Una nota borrada sigue en el historial de archivos del servidor hasta que rota, para poder restaurarla.
 - Las piezas anteriores a este cambio no dejan hechos: la memoria empieza vacía.
 - La lectura depende de Claude Code. `npm run comprobar-claude` lo comprueba con el instalado; hay que correrlo antes de cambiar la versión.

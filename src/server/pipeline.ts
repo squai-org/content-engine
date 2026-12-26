@@ -5,7 +5,7 @@ import { purgeAttachments } from './attachments.ts';
 import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
-import * as memory from './memory.ts';
+import * as memory from './memory-run.ts';
 import { queueReading } from './resource-reading.ts';
 import { purgeUploads } from './video-uploads.ts';
 
@@ -49,6 +49,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     details: { commit: ctx.config.commit },
   });
   lifecycle.recover(ctx);
+  memory.recover(ctx);
   queueReading(ctx);
   purgeAttachments(ctx);
   purgeUploads(ctx);

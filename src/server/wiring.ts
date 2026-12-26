@@ -7,7 +7,7 @@ import { SQUAI, type Taxonomy } from './domain.ts';
 import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
-import * as memory from './memory.ts';
+import * as memory from './memory-run.ts';
 import { RESTARTED } from './proposals.ts';
 import { createQueue } from './queue.ts';
 import { SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';

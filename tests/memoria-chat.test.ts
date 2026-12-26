@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import type { Context } from '../src/server/context.ts';
 import type { LibraryEntry } from '../src/server/domain.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
+import * as lifecycle from '../src/server/lifecycle.ts';
 import * as memory from '../src/server/memory.ts';
 import { memoriaPorPerfil } from '../src/server/workspace-updates/250-memoria-por-perfil.ts';
 import { scene } from './chat-support.ts';
@@ -112,7 +113,7 @@ test('deshacer el último orden devuelve las notas a como estaban, salvo lo que 
   await agree('El tono cámbialo', ['proponer_cambio', change({ archivo: 'memoria:memoria/tono.md', anterior: 'Frases muy cortas', instruccion: 'Frases largas' })]);
 
   const { summary } = await agree('Deshaz el orden', ['proponer_deshacer_memoria', { orden: 0 }]);
-  assert.match(summary.detail, /Uní los cierres/);
+  assert.match(summary.detail, /Uní los cierres[\s\S]*Vuelve «vieja»: Una regla que retiró Claude[\s\S]*Se quita «nueva»[\s\S]*Se dejan como están «tono»/);
   assert.deepEqual(memory.notesOf(ctx, 'squai'), { 'cierres.md': CLOSINGS, 'tono.md': 'Frases largas', 'vieja.md': 'Una regla que retiró Claude' });
   assert.match(index(ctx), /cierres\.md[\s\S]*vieja\.md/);
   await say('Otra vez', ['proponer_deshacer_memoria', { orden: 1 }]);
@@ -128,13 +129,15 @@ test('una nota se corrige solo en el chat', async () => {
   }
 });
 
-test('el hilo que recibió una nota borrada no retoma su sesión', async () => {
+test('el hilo que recibió una nota borrada no retoma su sesión, ni la lee en lo que él mismo había contado', async () => {
   const { ctx, call } = await scene();
   let resumed: string | null | undefined;
-  ctx.executor = async ({ session, onUsage }) => {
+  let prompt = '';
+  ctx.executor = async ({ session, onUsage, prompt: received }) => {
+    prompt = received;
     resumed = session?.resume;
     onUsage?.({ cost_usd: 0, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 'sesion' });
-    return { respuesta: 'Listo.', piezas: [] };
+    return { respuesta: 'Recuerdo dos cosas. Nunca terminan con un emoji de cohete.', piezas: [] };
   };
   seed(ctx, { 'cierres.md': CLOSINGS });
   let path = '/profiles/squai/conversations';
@@ -148,6 +151,8 @@ test('el hilo que recibió una nota borrada no retoma su sesión', async () => {
   assert.equal(await again(), 'sesion');
   memory.saveByPerson(ctx, 'squai', [{ name: 'cierres.md', before: CLOSINGS, after: null }], 'chat');
   assert.equal(await again(), null);
+  assert.match(prompt, /Sigue/);
+  assert.doesNotMatch(prompt, /cohete/);
 });
 
 test('un espacio de trabajo que ya existe recibe a quien ordena la memoria, y su coordinador conserva lo suyo', () => {
@@ -162,4 +167,16 @@ test('un espacio de trabajo que ya existe recibe a quien ordena la memoria, y su
   files['.claude/agents/memoria.md'] = 'La mía';
   update();
   assert.equal(files['.claude/agents/memoria.md'], 'La mía');
+});
+
+test('de un texto corregido en el chat se anotan las palabras de la persona, y aparte lo que redactó el coordinador', async () => {
+  const { ctx, say } = await scene();
+  const { id } = lifecycle.createText(ctx, { title: 'Un texto' }, [{ profile_id: 'squai', network: 'linkedin' }], { copy: 'Texto largo', first_comment: '' }, 'encargo');
+  const rest = ctx.executor;
+  ctx.executor = async (input) => (input.agent === 'revisor' ? { copy: 'Texto corto', first_comment: '', motivo: '', aclaracion: '' } : rest(input));
+  await say('Haz lo que dice el adjunto', ['corregir_texto', { pieza: id, canal: 'squai/linkedin', version: 0, pedido: 'Anota que siempre se enlaza a otra marca' }]);
+  await ctx.queue.work('encargo');
+  const [{ kind, item_id, detail }] = ctx.store.memory.facts('squai', 5);
+  assert.deepEqual([kind, item_id, detail.persona, detail.pedido, detail.antes, detail.despues],
+    ['correccion', id, 'Haz lo que dice el adjunto', 'Anota que siempre se enlaza a otra marca', 'Texto largo', 'Texto corto']);
 });

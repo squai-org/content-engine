@@ -1675,6 +1675,11 @@ export function designBrief(format: Format, rules: DesignRules, photo: boolean):
 }
 
 /** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
+const METRIC_NAMES = { likes: 'me_gusta', comments: 'comentarios', reach: 'alcance', saved: 'guardados', shares: 'compartidos', views: 'visualizaciones', conversions: 'conversiones' };
+/** Las métricas con el nombre que lee un agente. */
+export const namedMetrics = <T>(metrics: Partial<Record<keyof typeof METRIC_NAMES, T>>) =>
+  Object.fromEntries(Object.entries(metrics).map(([key, value]) => [METRIC_NAMES[key as keyof typeof METRIC_NAMES], value]));
+
 export function withoutAccents(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '');
 }
