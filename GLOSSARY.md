@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, esperando-material, pro
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o láminas), copy por canal y palabra de CTA, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
+La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas), copy por canal y palabra de CTA, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Propuesta de composición**:
@@ -25,7 +25,7 @@ La carpeta autónoma de HyperFrames que escribe el productor para un motion, un 
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
 **Composición de láminas**:
-La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
+La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. La medida la dice la primera lámina. Al corregir, el texto y la composición cambian por separado: si se pide otra composición, los textos no se tocan. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena
 
 **Sesión de la pieza**:
@@ -105,7 +105,7 @@ Lo que comparten todos los perfiles: agentes, skills genéricas, manifiesto, reg
 _Avoid_: común, global (eso es el alcance de un aprendizaje)
 
 **Plantilla**:
-Diseño de post o carrusel editable en Templates. El productor la recibe en la carpeta de la pieza como punto de partida: puede usarla, cambiarla o componer sin ella. Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
+Diseño de post o carrusel editable en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver [ADR 0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
@@ -113,10 +113,6 @@ Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa 
 
 **Marca del perfil**:
 Los documentos que dicen cómo se ve y cómo habla un perfil: `ficha.md`, `voz-y-tono.md`, `sistema-de-diseno.md`, `tokens.css`, `DESIGN.md` (la **marca de video**), `sistema-de-video.md` y `personajes.md`, más sus logos. Biblioteca → Marca los reúne en dos skills de solo lectura, «Identidad visual» y «Voz y tono», que muestran los valores vigentes sin guardar otra copia. Solo cambia con una propuesta confirmada en el chat y rige para las piezas nuevas: las que ya empezaron conservan la marca con la que empezaron. Una preferencia de la marca admite excepciones; una excepción se queda en su pieza y no cambia la marca.
-
-**Formato sin plantilla**:
-Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
-_Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
 El MP4 que se renderiza una vez para Instagram y LinkedIn. Mide 1080×1920 y usa H.264 High, yuv420p y bitrate variable de hasta 25 Mbps. Conserva los fps del material entre 23 y 60 inclusive. Fuera de ese rango o sin grabación usa 30 fps. Lleva audio AAC a 48 kHz y 128 kbps, el índice al principio (`faststart`) y pesa hasta 300 MB. El render comprueba su codificación. El peso, la tasa, la duración o el formato que admita cada red no bloquean la creación, el render ni la aprobación: se tramitan al llamar a la API del destino y su rechazo queda como motivo en esa publicación, sin afectar a las demás.
