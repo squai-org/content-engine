@@ -21,6 +21,7 @@
  * versión guarda, además de su composición y sus recursos, la revisión, los textos por canal y el MP4: se compara y se
  * recupera aunque después cambien Biblioteca o los medios de la pieza.
  */
+import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { type ChannelCopy, type Item, type Transcript } from './domain.ts';
@@ -340,6 +341,12 @@ export function compositionFolder(config: { dataDir: string }) {
         copies: read(TEXTS) ? (JSON.parse(read(TEXTS)) as ChannelCopy[]) : [],
         video: existsSync(join(dir, VIDEO)),
       };
+    },
+
+    /** La huella de cómo se ve una versión de láminas, o null si no se compuso en una carpeta. */
+    look(id: string, iteration: number): string | null {
+      const slides = this.delivery(id, iteration)?.files.filter((file) => /^(?:lamina-\d+\.html|.+\.css)$/.test(file));
+      return slides?.length ? createHash('sha256').update(slides.map((file) => readFileSync(join(snapshot(id, iteration), file))).join('\n')).digest('hex') : null;
     },
 
     /** El MP4 guardado de la versión, o null si no lo tiene. */

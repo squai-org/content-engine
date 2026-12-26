@@ -318,6 +318,22 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       return proposed(turn, 'recuperar-texto', args);
     },
   },
+  {
+    name: 'proponer_version_visual',
+    description: 'Prepara volver a una versión guardada de lo que se ve en una pieza, con sus textos, y se la muestra a la persona para que la confirme. No la cambia.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        version: { type: 'integer', description: 'La versión de la pieza; 0 para la última que se veía distinta.' },
+      },
+      required: ['pieza', 'version'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'recuperar-visual', args);
+    },
+  },
 ];
 
 export function coordinatorTools(turn: Turn): Tool[] {

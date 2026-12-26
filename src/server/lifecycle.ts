@@ -563,7 +563,7 @@ function requireGuestCopies(ctx: Context, item: Item): void {
 }
 
 /** Si la pieza tiene una ejecución en cola o corriendo. */
-function busy(ctx: Pick<Context, 'store'>, id: string): boolean {
+export function busy(ctx: Pick<Context, 'store'>, id: string): boolean {
   const job = ctx.store.latestJob(id);
   return job?.status === 'queued' || job?.status === 'running';
 }
@@ -668,6 +668,9 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
   return job;
 }
 
+/** Si la pieza puede volver ahora a una versión guardada. */
+export const canReproduce = ({ status }: Pick<Item, 'status'>): boolean => status === 'revision' || status === 'error';
+
 /**
  * Encola la reproducción de una versión guardada de la pieza: su plan final con sus insumos, sin Claude ni selección
  * nueva. Va como producción con destino, la versión: corre desde revisión o error como cualquier producción.
@@ -676,7 +679,7 @@ export function reproduceVersion(ctx: Context, id: string, iteration: number): J
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (item.cleaned_at) throw new LifecycleError(`La pieza terminó y el ${item.cleaned_at.slice(0, 10)} se borraron sus insumos: sus versiones ya no se reproducen.`, 409);
-  if (item.status !== 'revision' && item.status !== 'error') throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
+  if (!canReproduce(item)) throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
   const version = ctx.store.listItemVersions(id).find((entry) => entry.iteration === iteration);
   if (!version?.insumos) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
   const job = queueRun(ctx, 'produce', item, iteration);

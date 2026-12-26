@@ -141,6 +141,11 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
+    /** Cuándo se confirmó lo siguiente que se pidió sobre la misma pieza, o null. */
+    nextConfirmed({ item_id, confirmed_at }: ActionProposal): string | null {
+      const row = db.prepare('SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ?').get(item_id, confirmed_at) as { at: string | null };
+      return row.at;
+    },
 
     /**
      * Guarda la propuesta. Un turno repetido que propone lo mismo recibe la que ya estaba, y una nueva sobre lo mismo

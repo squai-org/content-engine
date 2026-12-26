@@ -6,8 +6,9 @@
 import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
+import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, type CopyRef, InputError, type Item, NETWORK_LABEL } from './domain.ts';
+import { type ActionProposal, type Card, type CopyRef, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
@@ -34,6 +35,8 @@ export type ActionKind<P = unknown> = {
    * se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    */
   run(ctx: Context, payload: P, id: string): string | Promise<string>;
+  /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */
+  works?: true;
 };
 
 /** Lo que una persona ve de una pieza al decidir: cambia con su contenido o su estado, no con sus métricas. */
@@ -49,6 +52,7 @@ function ownPiece(ctx: Context, profile: string, id: unknown): Item | null {
 }
 
 const produce: ActionKind<{ item: string }> = {
+  works: true,
   prepare(ctx, profile, { pieza }) {
     const item = ownPiece(ctx, profile, pieza);
     if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
@@ -103,6 +107,7 @@ function adjustable(ctx: Context, item: Item): 'version' | 'mensaje' | null {
 
 /** Lo que se pide solo para una pieza: queda en su versión de trabajo y no toca la marca. */
 const adjust: ActionKind<{ item: string; text: string }> = {
+  works: true,
   prepare(ctx, profile, { pieza, indicacion }) {
     const item = ownPiece(ctx, profile, pieza);
     if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
@@ -174,7 +179,50 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, publicar: confirmOutput };
+/** Las versiones guardadas de lo que se ve en la pieza, y la última que se veía distinta de la de ahora. */
+function visualVersions(ctx: Context, item: Item): { numbers: number[]; previous: number | undefined } {
+  const folder = compositionFolder(ctx.config);
+  const numbers = lifecycle.view(ctx, item).versions.map(({ iteration }) => iteration);
+  const look = (iteration: number) => folder.look(item.id, iteration) ?? String(iteration);
+  return { numbers, previous: numbers.filter((number) => number < item.iteration && look(number) !== look(item.iteration)).at(-1) };
+}
+
+const spokenList = new Intl.ListFormat('es');
+
+/** Las láminas y el copy de una versión guardada vuelven como versión nueva: ninguna se pierde. */
+const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
+  works: true,
+  prepare(ctx, profile, { pieza, version }) {
+    const item = ownPiece(ctx, profile, pieza);
+    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const { numbers, previous } = visualVersions(ctx, item);
+    const iteration = Number(version) || previous;
+    if (!iteration) throw new InputError('La pieza no tiene una versión anterior que se vea distinta.', 409);
+    if (iteration === item.iteration) throw new InputError('Esa versión ya está en uso.', 409);
+    if (!numbers.includes(iteration)) throw new InputError(`La pieza guarda las versiones ${spokenList.format(numbers.map(String))}.`, 404);
+    if (!lifecycle.canReproduce(item)) throw new InputError(`«${item.title}» no puede volver a otra versión ahora: está en ${item.status}.`, 409);
+    return {
+      payload: { item: item.id, iteration },
+      target: item.id,
+      item_id: item.id,
+      summary: {
+        title: `Volver a la versión ${iteration} de «${item.title}»`,
+        detail: `La pieza vuelve a verse como en la versión ${iteration}, con sus textos y su copy. La versión ${item.iteration} se conserva.`,
+        confirm: 'Usar esta versión',
+      },
+    };
+  },
+  version(ctx, profile, { item: id }) {
+    const item = ownPiece(ctx, profile, id);
+    return item && pieceVersion(ctx, item);
+  },
+  run(ctx, { item, iteration }) {
+    lifecycle.reproduceVersion(ctx, item, iteration);
+    return `La versión ${iteration} se está dibujando de nuevo.`;
+  },
+};
+
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -231,8 +279,32 @@ export function discard(ctx: Context, profile: string, id: string): Card {
   return card(ctx, own(ctx, profile, id));
 }
 
-export function card(ctx: Context, { id, kind, summary, status, error, outcome, profile_id, item_id }: ActionProposal): Card {
+/** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
+function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
+  const { status, kind, confirmed_at } = proposal;
+  if (status !== 'confirmada' || !confirmed_at || !ACTION_KINDS[kind]?.works) return null;
+  if (lifecycle.busy(ctx, item.id)) return { busy: true, error: null, notices: [] };
+  // Lo que pasó después de confirmar la siguiente es de esa.
+  const until = ctx.store.coordination.nextConfirmed(proposal);
+  const notices = ctx.store.listEvents(item.id).filter(({ kind, at }) => kind === 'aviso' && at >= confirmed_at && (!until || at < until)).map(({ detail }) => detail);
+  return { busy: false, error: until ? null : item.error, notices };
+}
+
+/** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */
+function reviewable(ctx: Context, item: Item): CopyRef | null {
+  if (!isVisual(item.format) || !item.iteration) return null;
+  const written = ctx.store.listPublications(item.id).filter(({ copy_version }) => copy_version !== null);
+  const text = written.find(({ profile_id }) => profile_id === item.profile_id) ?? written[0];
+  return text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
+}
+
+export function card(ctx: Context, proposal: ActionProposal): Card {
+  const { id, kind, summary, status, error, outcome, profile_id, item_id } = proposal;
   const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
-  const copy = text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy };
+  const item = ownPiece(ctx, profile_id, item_id);
+  const work = item && workOf(ctx, proposal, item);
+  const copy = text
+    ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number }
+    : item && work && !work.busy ? reviewable(ctx, item) : null;
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work };
 }

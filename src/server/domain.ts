@@ -2213,8 +2213,10 @@ export type Card =
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
       type: 'propuesta';
       piece: CardPiece | null;
-      /** El texto de su salida, para revisarla en el visor. */
+      /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;
+      /** Cómo va la pieza que se puso a trabajar al confirmarla, y lo que hay que saber de ella, como algo que no se pudo cumplir. */
+      work: { busy: boolean; error: string | null; notices: string[] } | null;
     })
   | ConnectionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */

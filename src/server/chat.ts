@@ -274,7 +274,7 @@ function workText(ctx: Context, profile: string, id: string): string {
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
     ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
-      item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error } }],
+      item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error, pieza: item_id } }],
     ),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.

@@ -5,13 +5,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
+import { createApp } from '../src/server/app.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
-import { type Annotation, type Item, resourceKey } from '../src/server/domain.ts';
+import { type Annotation, type Card, type ConversationView, type Item, type ItemView, resourceKey } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import * as profiles from '../src/server/profiles.ts';
-import { copies, setup } from './support.ts';
+import { activate, copies, login, setup, useTool } from './support.ts';
 
 const TEXTS = { kicker: '', title: 'Delegar no es soltar', body: 'Pide el resultado, no los pasos.' };
 const COPY = 'Delegar empieza por decir qué esperas.';
@@ -227,4 +228,95 @@ test('tres correcciones seguidas de un post que nació de una plantilla, y vuelt
   assert.equal(delivered(id, 'lamina-1.html'), first);
   assert.deepEqual(files.templatesFor({ format: 'post' }).map(({ name }) => files.read('templates', name)), before, 'ninguna plantilla cambió');
   assert.equal(delivered(other.id, 'lamina-1.html'), untouched, 'la otra pieza sigue igual');
+});
+
+/** El hilo de un perfil: la persona pide y el coordinador usa una herramienta; el resto lo hace el productor de `world`. */
+async function thread(compose?: (turn: Turn) => object | void) {
+  const env = world(compose);
+  const { ctx } = env;
+  activate(ctx);
+  const produce = ctx.executor;
+  let turn: [string, Record<string, unknown>];
+  const answers: string[] = [];
+  ctx.executor = async (input) => {
+    if (input.agent !== 'coordinador') return produce(input);
+    answers.push(JSON.stringify(await useTool(input, ...turn).catch((error: Error) => ({ error: error.message }))));
+    return { respuesta: 'Listo.', piezas: [] };
+  };
+  const app = createApp(ctx);
+  const cookie = await login(app);
+  const api = async (method: string, path: string, body?: unknown) =>
+    (await app.request(`/api/${path}`, { method, headers: { cookie, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json();
+  let path = 'profiles/squai/conversations';
+  const cards = async () => ((await api('GET', path)) as ConversationView).messages.flatMap((message) => message.cards) as Extract<Card, { type: 'propuesta' }>[];
+  /** Pide algo y confirma la tarjeta que sale. */
+  const ask = async (text: string, tool: string, args: Record<string, unknown>) => {
+    turn = [tool, args];
+    const started = path.split('/').length > 3;
+    const sent = (await api('POST', started ? `${path}/messages` : path, { text, key: crypto.randomUUID() })) as ConversationView;
+    path = `profiles/squai/conversations/${sent.id}`;
+    await ctx.queue.work('chat');
+    const card = (await cards()).at(-1);
+    if (card?.status !== 'propuesta') return null;
+    await api('POST', `profiles/squai/proposals/${card.id}/confirm`);
+    return (await cards()).at(-1);
+  };
+  return { ...env, api, ask, cards, answers };
+}
+
+test('pedido desde el hilo: la tarjeta cuenta cómo va la pieza y abre su imagen y su copy en el perfil correcto', async () => {
+  const why = 'No hay con qué generar el código QR. Sube su imagen y la pongo.';
+  const { ctx, clock, api, ask, cards, work } = await thread(({ dir, turn }) => {
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS), turn === 1 ? '' : 'body{background:navy}'));
+    if (turn > 1) return { cambia: 'composicion', no_se_pudo: why };
+  });
+  ctx.store.updateHook('aprobar-preproduccion', { enabled: true });
+  const { id } = ctx.store.createItem({ title: 'Delegar', format: 'post' });
+  const produced = await ask('Produce el post de delegar', 'proponer_produccion', { pieza: id });
+  assert.deepEqual([produced?.work?.busy, produced?.copy], [true, null], 'mientras trabaja no hay qué revisar');
+  await work();
+  const ready = (await cards())[0];
+  assert.deepEqual([ready.work, ready.piece?.status], [{ busy: false, error: null, notices: [] }, 'revision']);
+  assert.deepEqual(ready.copy, { profile_id: 'squai', network: 'instagram', number: 1 });
+  const seen = (await api('GET', `items/${id}`)) as ItemView;
+  assert.equal(seen.assets.length, 1);
+  assert.deepEqual(seen.active_channels.map(({ profile_name, network }) => [profile_name, network]), [['Squai', 'instagram']]);
+
+  clock.advance(60_000);
+  await ask('Fondo azul y un código QR', 'proponer_ajuste', { pieza: id, indicacion: 'Fondo azul y un código QR' });
+  await work();
+  const [first, second] = await cards();
+  assert.deepEqual(first.work?.notices, [], 'el aviso es de quien lo causó');
+  assert.deepEqual(second.work?.notices, [why]);
+});
+
+test('desde el hilo se vuelve a la primera imagen, y la de ahora no se pierde', async () => {
+  const { make, correct, ask, work, get, delivered, answers } = await thread(({ dir, turn }) =>
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS), `body{order:${turn}}`)));
+  const { id } = await make();
+  for (const text of ['Otra', 'Otra más']) await correct(id, { target: 'general', text });
+  assert.equal(get(id).iteration, 3);
+  assert.equal(await ask('Vuelve a la novena', 'proponer_version_visual', { pieza: id, version: 9 }), null);
+  assert.match(answers.at(-1) ?? '', /versiones 1, 2 y 3/);
+  const card = await ask('Vuelve a la primera', 'proponer_version_visual', { pieza: id, version: 1 });
+  assert.match(card?.summary.title ?? '', /versión 1/);
+  await work();
+  assert.equal(get(id).iteration, 4);
+  assert.equal(delivered(id, 'lamina-1.html'), delivered(id, 'lamina-1.html', 1));
+  assert.match(delivered(id, 'lamina-1.html', 3), /order:3/);
+  await ask('Vuelve a la anterior', 'proponer_version_visual', { pieza: id, version: 0 });
+  await work();
+  assert.equal(delivered(id, 'lamina-1.html'), delivered(id, 'lamina-1.html', 3));
+});
+
+test('la anterior es la que se veía distinta: un cambio de copy no cuenta', async () => {
+  const { make, correct, ask, work, delivered, get } = await thread(({ dir, turn }) =>
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS), `body{order:${turn}}`)));
+  const { id } = await make();
+  await correct(id, { target: 'general', text: 'Otra' });
+  await correct(id, { target: 'copy', text: 'Más corto' });
+  assert.equal(get(id).iteration, 3);
+  await ask('Vuelve a la imagen anterior', 'proponer_version_visual', { pieza: id, version: 0 });
+  await work();
+  assert.equal(delivered(id, 'lamina-1.html'), delivered(id, 'lamina-1.html', 1));
 });
