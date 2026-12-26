@@ -27,15 +27,17 @@ jobs:
           path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
           key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx playwright-core install --with-deps --only-shell chromium
+      # La misma versión que instala el servidor, contra una API falsa: sin credenciales ni gasto.
+      - run: npm install -g "@anthropic-ai/claude-code@$(cat deploy/claude-code.version)"
       - run: npm run typecheck
       - name: npm test
         shell: bash
         run: |
           set -o pipefail
           npm test 2>&1 | tee test-output.txt
-          # Que ninguna prueba se salte por falta de navegador o FFmpeg: aquí ambos están instalados.
-          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright)' test-output.txt; then
-            echo '::error::Pruebas omitidas por falta de navegador o FFmpeg.'
+          # Que ninguna prueba se salte por falta de navegador, FFmpeg o Claude Code: aquí están instalados.
+          if grep -E '# SKIP .*(FFmpeg|headless shell|playwright|claude)' test-output.txt; then
+            echo '::error::Pruebas omitidas por falta de navegador, FFmpeg o Claude Code.'
             exit 1
           fi
       - run: npm run build

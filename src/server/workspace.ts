@@ -228,6 +228,9 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
     if (/^\d+(\.\d+)?$/.test(value) && Number(value) > 0) settings[limit] = Number(value);
     else if (value) problems.push(`${limit} debe ser un número mayor que cero: ${value}.`);
   }
+  const enabled = field('enabled');
+  if (enabled === 'true' || enabled === 'false') settings.enabled = enabled === 'true';
+  else if (enabled) problems.push(`enabled debe ser true o false: ${enabled}.`);
   const effort = field('effort');
   if (EFFORTS.includes(effort)) settings.effort = effort;
   else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);

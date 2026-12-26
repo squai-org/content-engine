@@ -1,0 +1,95 @@
+# Los límites de los agentes
+
+Todo lo que el servidor le impide, le recorta o le exige a un agente, con su motivo. Hay cuatro motivos válidos:
+
+- **Seguridad:** protege los datos, las cuentas o el servidor.
+- **Permiso:** la decisión es de una persona.
+- **Costo:** gasta tokens, dinero o tiempo de la cola.
+- **Técnico:** sin él algo no funciona.
+
+Un límite que no tenga uno se retira. Lo que se decide mirando la pieza (cuántas láminas, qué tamaño, qué estructura) no es un límite del servidor: va en la marca, en una skill o en el encargo.
+
+**Cuándo repasarla:** al cambiar de modelo, al cambiar la versión de Claude Code y al agregar un límite. Un límite puesto porque un modelo anterior fallaba puede sobrar en el siguiente. Quien repasa prueba sin cada límite de costo con la [evaluación creativa](evaluacion-creativa.md) antes de decidir.
+
+## Por agente
+
+Van en el frontmatter de cada archivo de `.claude/agents` y se cambian ahí, sin tocar el código. Sin ellos rige el valor del servidor.
+
+| Límite | Dónde | Motivo |
+| --- | --- | --- |
+| `tools`: qué herramientas usa | `src/server/workspace.ts` · `SAFE_TOOLS` | Seguridad: ninguna ejecuta comandos |
+| `Agent(nombre)`: a quién puede pedir ayuda | `src/server/workspace.ts` · `SUBAGENT` | Costo: cada ayudante gasta del mismo presupuesto |
+| `model` y `effort` | `src/server/workspace.ts` · `EFFORTS` | Costo |
+| `maxTurns` | `src/server/workspace.ts` · `maxTurns` | Costo |
+| `maxMinutes`: 20 si no lo dice; 5 en el chat y 10 en un encargo del chat | `src/server/claude.ts` · `DEFAULT_MINUTES` | Costo: ocupa su lugar en la cola |
+| `maxBudgetUsd`; sin él, `AGENT_MAX_BUDGET_USD` | `src/server/claude.ts` · `maxBudgetUsd` | Costo |
+| Sin memoria propia en el archivo del agente | `src/server/workspace.ts` · `La memoria es de cada perfil` | Seguridad: un agente trabaja para varios perfiles |
+
+Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde ahí.
+
+## Permisos
+
+| Límite | Dónde | Motivo |
+| --- | --- | --- |
+| Lo que no está permitido se niega sin preguntar | `src/server/claude.ts` · `dontAsk` | Seguridad: no hay nadie mirando la consola |
+| Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
+| Escribe solo en la carpeta de su pieza o en la de sus borradores | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
+| Quien escribe en una carpeta no tiene web | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
+| Un ayudante no escribe ni tiene más permisos que quien lo llama | `src/server/claude.ts` · `helperOverrides` | Seguridad |
+| No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
+| Los subagentes solo con la versión comprobada de Claude Code | `src/server/claude-version.ts` · `CHECKED_VERSION` | Seguridad: su herencia de permisos se probó en esa |
+| Una sesión no pasa a otra pieza, perfil ni agente | `src/server/session-store.ts` · `piece_sessions` | Seguridad |
+| Aprobar, publicar y cambiar la marca | `src/server/proposals.ts` · `confirm` | Permiso |
+| Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
+
+## Composición
+
+| Límite | Dónde | Motivo |
+| --- | --- | --- |
+| Las láminas se dibujan sin red ni scripts, y solo con archivos de la carpeta | `src/server/render.ts` · `slidesRenderer` | Seguridad: es código escrito por un agente |
+| Los videos se componen sin red | `src/server/engines.ts` · `FOLDER_POLICY` | Seguridad |
+| La medida de la lámina | `src/server/laminas.ts` · `sizeOf` | Técnico: la que acepta la red |
+| 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
+| 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
+| Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `NATIVE_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
+| Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
+| Las fotos de archivo salen de Pexels | `src/server/domain.ts` · `PEXELS_PHOTO` | Permiso: su licencia deja publicarlas |
+| Los sonidos salen de fuentes con licencia comprobada | `src/server/sounds.ts` · `allowed` | Permiso: se publican con fines comerciales |
+| Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
+| Un texto aprobado que no se ve en su lámina se le avisa una vez; no la detiene | `src/server/laminas.ts` · `missingTexts` | Permiso: la persona aprobó esas palabras |
+| La mirada nueva viene apagada y da un solo turno más | `src/server/agents.ts` · `freshLook` | Costo |
+
+## Lo que recibe
+
+| Límite | Dónde | Motivo |
+| --- | --- | --- |
+| Las últimas 8 piezas, con 240 caracteres por parte | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
+| 12.000 caracteres al abrir un documento desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
+| 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
+| 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
+| 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
+| Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
+| Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
+| 5 encargos por respuesta del chat | `src/server/coordinator-tools.ts` · `MAX_ASSIGNMENTS` | Costo |
+| 10 recursos por lectura y 1.000 caracteres por descripción | `src/server/resource-reading.ts` · `READING_BATCH` | Costo: la cola también produce piezas |
+
+## Retirados en el [#249](https://github.com/squai-org/content-engine/issues/249)
+
+- Las skills completas pegadas en cada mensaje.
+- El post con foto que solo dejaba cambiar la alineación y la posición, y el texto de la story en un rectángulo con dos tonos.
+- Un solo pase visual, con una lista fija de preguntas.
+- Las plantillas como única forma de dibujar un post o un carrusel.
+- El corte sin aviso de lo que un agente llevaba hecho al llegar a un tope.
+
+## Sin motivo de los cuatro: pendientes de retirar
+
+Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247), el [#246](https://github.com/squai-org/content-engine/issues/246) y el [#219](https://github.com/squai-org/content-engine/issues/219).
+
+| Límite | Dónde |
+| --- | --- |
+| Cantidad de láminas, emojis y resaltados del título | `src/server/domain.ts` · `slideViolations` |
+| Una palabra de CTA por mensaje directo, sin repetir las últimas | `src/server/domain.ts` · `ctaWordViolations` |
+| La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
+| Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |
+| `align`, `position` y la plantilla en la propuesta de un post | `src/server/agents.ts` · `SLIDES_SCHEMA` |
+| Un formato sin plantilla no se produce | `src/server/lifecycle.ts` · `missingTemplate` |

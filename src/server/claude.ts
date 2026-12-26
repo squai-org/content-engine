@@ -382,6 +382,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         // Quien pide ayuda espera la respuesta, y solo a los agentes que nombra su archivo: los de Claude Code no existen.
         CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
         CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
+        // La versión la fija deploy/claude-code.version.
+        DISABLE_AUTOUPDATER: '1',
         // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
         MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
       };

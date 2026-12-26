@@ -13,11 +13,12 @@ import { parseArgs } from 'node:util';
 import { inCleanCopy, JUDGE, loadApp, snapshot } from '../src/evaluation/app.ts';
 import { type Case, collectCases, estimateCost, MAX_CASES, readJson, writeJson } from '../src/evaluation/cases.ts';
 import { agreement, brandOf, judge, MIN_AGREEMENT, readCriteria } from '../src/evaluation/judge.ts';
-import { isVideo, similarities, videoFrames, visualHash } from '../src/evaluation/measures.ts';
+import { isVideo, similarities, visualHash } from '../src/evaluation/measures.ts';
 import { type JudgedGrade, renderEvaluation, type VersionResult } from '../src/evaluation/report.ts';
 import { openReview, reviewServer } from '../src/evaluation/review.ts';
 import { Budget, BudgetSpent, budgeted, pendingTrials, readFailures, readTrials, recentPieces, runCases, runInfo, withoutClaude } from '../src/evaluation/runs.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
+import { videoFrames } from '../src/server/video-frames.ts';
 import { agentSettings } from '../src/server/workspace.ts';
 
 const ROOT = resolve(process.env.EVALUACION_DIR ?? join('data', 'evaluacion'));
@@ -149,21 +150,23 @@ async function grade(names: [string, string]): Promise<void> {
   console.log(`Gasto: ${usd(allowed.spent)}.`);
 }
 
-function result(name: string): VersionResult {
+async function result(name: string): Promise<VersionResult> {
   const trials = readTrials(ROOT, name);
-  const seen = trials.map((trial) => {
+  const seen: { trial: (typeof trials)[number]; hashes: bigint[] }[] = [];
+  for (const trial of trials) {
     const folder = join(ROOT, 'temporal', 'cuadros');
     rmSync(folder, { recursive: true, force: true });
     mkdirSync(folder, { recursive: true });
-    const images = trial.piece.files.flatMap((file) => (isVideo(file) ? videoFrames(FFMPEG, join(trial.dir, file), folder) : [join(trial.dir, file)]));
+    const images: string[] = [];
+    for (const file of trial.piece.files) images.push(...(isVideo(file) ? await videoFrames(FFMPEG, join(trial.dir, file), folder) : [join(trial.dir, file)]));
     const hashes = images.map((image) => visualHash(FFMPEG, image));
     rmSync(folder, { recursive: true, force: true });
-    return { trial, hashes };
-  });
+    seen.push({ trial, hashes });
+  }
   return { info: runInfo(ROOT, name), trials, failures: readFailures(ROOT, name), similarities: similarities(seen, recentPieces(ROOT, name)) };
 }
 
-function report(names: [string, string]): void {
+async function report(names: [string, string]): Promise<void> {
   const workspace = workspaceWithCriteria(names);
   const criteria = readCriteria(workspace);
   const opened = openReview(ROOT, names);
@@ -171,7 +174,7 @@ function report(names: [string, string]): void {
   const file = join(ROOT, 'informes', `${names.join('-y-')}.md`);
   const text = renderEvaluation({
     cases: readJson<Case[]>(CASES),
-    results: [result(names[0]), result(names[1])],
+    results: [await result(names[0]), await result(names[1])],
     review: opened,
     criteria,
     agreements: agreement(criteria, opened.pieces, judged),
@@ -192,7 +195,7 @@ try {
   else if (command === 'producir') await produce(version(args[0]));
   else if (command === 'revisar') review(versions());
   else if (command === 'calificar') await grade(versions());
-  else if (command === 'informe') report(versions());
+  else if (command === 'informe') await report(versions());
   else fail('Uso: npm run evaluacion -- copiar | reunir | producir | revisar | calificar | informe. Ver docs/evaluacion-creativa.md.');
 } catch (error) {
   fail((error as Error).message);

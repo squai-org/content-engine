@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { claudeExecutor } from './claude.ts';
+import { installedVersion, versionNotice } from './claude-version.ts';
 import { createApp } from './app.ts';
 import { graphInstagram } from './instagram.ts';
 import { shareOnLinkedIn } from './linkedin.ts';
@@ -54,3 +55,7 @@ migrateAll(ctx);
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));
 serve({ fetch: createApp(ctx).fetch, port: config.port, hostname: config.host });
 console.log(`content-engine en ${config.publicUrl}`);
+void installedVersion(config.claudeBin).then((version) => {
+  const found = versionNotice(version);
+  if (found) log.warn('claude.version', found);
+});

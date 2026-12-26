@@ -13,6 +13,8 @@ import type { McpContent, McpResult, Tool } from './mcp.ts';
 import { imageContent } from './resource-tools.ts';
 import { VIDEO_ASSETS, type Workspace } from './workspace.ts';
 
+/** La skill genérica que guía la composición de láminas; la instala la actualización 249. */
+export const SLIDES_SKILL = 'composicion-de-laminas';
 /** El servidor con que el productor mira sus láminas: `mcp__laminas__ver`. */
 export const SLIDES_SERVER = 'laminas';
 const SLIDE = /^lamina-(\d+)\.html$/;

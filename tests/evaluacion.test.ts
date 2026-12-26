@@ -9,13 +9,14 @@ import { before, test } from 'node:test';
 import { type App, CRITERIA_FILE, inCleanCopy, loadApp, type Ports, snapshot } from '../src/evaluation/app.ts';
 import { type Case, collectCases, estimateCost } from '../src/evaluation/cases.ts';
 import { agreement, type Criterion, judge, MIN_GRADES, parseCriteria, readCriteria } from '../src/evaluation/judge.ts';
-import { hashSimilarity, interval, pairedDifference, similarities, textSimilarity, videoFrames, visualHash } from '../src/evaluation/measures.ts';
+import { hashSimilarity, interval, pairedDifference, similarities, textSimilarity, visualHash } from '../src/evaluation/measures.ts';
 import type { Piece } from '../src/evaluation/piece.ts';
 import { renderEvaluation, type VersionResult } from '../src/evaluation/report.ts';
 import { createReview, type Grade, type Graded, openReview, type Review, reviewServer, reviewView, type Verdict } from '../src/evaluation/review.ts';
 import { Budget, readFailures, readTrials, recentPieces, runCases, type RunOptions, type Trial, withoutClaude } from '../src/evaluation/runs.ts';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { ProviderAuthError, SQUAI } from '../src/server/domain.ts';
+import { videoFrames } from '../src/server/video-frames.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { copies, fixtureWorkspace, proposal, standardVideo, writeSlides } from './support.ts';
 
@@ -46,6 +47,7 @@ const ports: Ports = {
     normalizeVoice: async () => 16,
     transcribe: async () => [],
     listen: async () => '',
+    glance: async () => [],
     frames: async () => [],
   },
 };
@@ -321,7 +323,7 @@ test('la diferencia entre versiones se compara caso a caso y con intervalo', () 
 
 const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
-test('la huella visual distingue composiciones y un video se mira por fotogramas', { skip: ffmpeg ? false : 'falta FFmpeg' }, () => {
+test('la huella visual distingue composiciones y un video se mira por fotogramas', { skip: ffmpeg ? false : 'falta FFmpeg' }, async () => {
   const dir = folder();
   const draw = (name: string, ...args: string[]) => {
     const { status, stderr } = spawnSync('ffmpeg', ['-v', 'error', ...args, join(dir, name)], { encoding: 'utf8' });
@@ -337,7 +339,7 @@ test('la huella visual distingue composiciones y un video se mira por fotogramas
   const video = draw('v.mp4', '-f', 'lavfi', '-i', 'testsrc=s=180x320:d=12:r=10', '-pix_fmt', 'yuv420p');
   const frames = join(dir, 'cuadros');
   mkdirSync(frames);
-  assert.equal(videoFrames('ffmpeg', video, frames).length, 6);
+  assert.equal((await videoFrames('ffmpeg', video, frames)).length, 6);
 });
 
 const DOCUMENT = '---\nname: evaluador\nmodel: claude-opus-5-5\neffort: high\n---\n\nLo común.\n\n## Originalidad\n\nQue no se repita.\n\n## Utilidad\n\nQue sirva.\n';

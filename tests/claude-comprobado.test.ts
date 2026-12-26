@@ -1,13 +1,13 @@
 // Lo que la app espera de la versión fija de Claude Code (deploy/claude-code.version): sesiones, skills, borradores,
 // subagentes y memoria. Corre contra el instalado con una API falsa, sin gastar: `npm run comprobar-claude`, también en el
-// servidor. Sin `claude` en el PATH (como en CI) no corre.
+// servidor. Sin `claude` en el PATH no corre.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
-import { CHECKED_VERSION, installedVersion } from '../src/server/claude-version.ts';
+import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
 import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
 import { serveTools } from '../src/server/mcp.ts';
 import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
@@ -25,6 +25,13 @@ function producer(tools = 'Read, Glob, Skill') {
     claudeExecutor(claudeBin, 3)({ agent: 'productor', prompt: 'p', tools: ['Read', 'Glob', 'Skill'], schema, profile: 'ana', cwd: root, onEvent: (event) => events.push(event), ...extra });
   return { home, root, write, ask, events, results: () => events.filter(({ kind, name }) => kind === 'tool_result' && !name.startsWith('explorador')).slice(0, -1) };
 }
+
+test('al arrancar se avisa si la versión instalada no es la comprobada, y el instalador pone esa', () => {
+  assert.equal(versionNotice(CHECKED_VERSION), null);
+  assert.match(versionNotice('9.9.9') ?? '', new RegExp(`9\\.9\\.9.*${CHECKED_VERSION}.*sin subagentes`));
+  assert.match(versionNotice(null) ?? '', /no responde/);
+  assert.match(readFileSync('deploy/install.sh', 'utf8'), /@anthropic-ai\/claude-code@\$claude_version"/);
+});
 
 test('la versión instalada es la comprobada', realClaude, async () => {
   assert.equal(await installedVersion(claudeBin), CHECKED_VERSION);

@@ -2,6 +2,7 @@
 
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
 import { addValues } from './valores.ts';
+import { assetText } from './workspace-updates/assets.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
 import { PERSONAJES } from './workspace-updates/136-motion-componentes.ts';
@@ -12,15 +13,17 @@ import { currentVideoSystem, designWithOptions, factoryVideoSystem } from './wor
 const agent = (
   name: string,
   description: string,
-  maxTurns: number,
+  limits: { turns: number; minutes: number; usd: number },
   body: string,
-  { tools = 'Read, Glob, Grep, Skill, WebSearch, WebFetch', model = 'claude-sonnet-5-5' } = {},
+  { tools, model = 'claude-sonnet-5-5' }: { tools: string; model?: string },
 ) => `---
 name: ${name}
 description: ${description}
 tools: ${tools}
 model: ${model}
-maxTurns: ${maxTurns}
+maxTurns: ${limits.turns}
+maxMinutes: ${limits.minutes}
+maxBudgetUsd: ${limits.usd}
 effort: high
 ---
 
@@ -59,28 +62,11 @@ export function videoComponents(id: string): string {
 
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
-  '.claude/agents/planner.md': agent(
-    'planner',
-    'Planifica la parrilla semanal de contenido a partir de la estrategia.',
-    40,
-    'Eres el estratega de contenido de la marca.\n\nLas bases que te corresponden llegan en el mensaje. La estrategia manda sobre cualquier idea propia.\n\nEntregas ideas de piezas para una semana, cada una con pilar, formato, servicio, etapa del embudo, una sola llamada a la acción y fecha.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
-  ),
-  '.claude/agents/productor.md': agent(
-    'productor',
-    'Convierte una idea de la parrilla en una propuesta con copy y pieza visual.',
-    30,
-    'Eres el creador de contenido de la marca.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Voz y tono mandan sobre cualquier plantilla.\n\nEntregas el copy del post y el contenido de cada lámina para el template elegido. En un video escribes su preproducción o compones su carpeta de HyperFrames, según lo que pida el mensaje.\n\nNo inventas cifras, clientes, testimonios ni resultados.',
-  ),
-  '.claude/agents/revisor.md': agent(
-    'revisor',
-    'Aplica las anotaciones del revisor humano a una propuesta existente.',
-    20,
-    'Eres el editor de la marca.\n\nRecibes una propuesta y las anotaciones de una persona. Cambias solo lo que piden las anotaciones y conservas el resto igual.\n\nLas bases y las skills del formato que te corresponden llegan en el mensaje. Si una anotación contradice las bases, gana la anotación.',
-  ),
+  ...Object.fromEntries(['planner', 'productor', 'revisor', 'explorador', 'critico'].map((name) => [`.claude/agents/${name}.md`, assetText(`249-${name}.md`)])),
   '.claude/agents/bibliotecario.md': agent(
     'bibliotecario',
     'Describe el contenido de un recurso visual para que otros agentes lo encuentren.',
-    5,
+    { turns: 5, minutes: 5, usd: 0.2 },
     `Miras un recurso visual (foto, logo, ícono, ilustración, forma o muestra de una fuente) y escribes una descripción breve en español para encontrarlo por su contenido.
 
 Di qué se ve: sujetos, objetos, lugar, acción, encuadre, colores dominantes, estilo y el texto que aparezca. En una fuente, su clase, peso y carácter. Dos o tres frases, sin opinar sobre su calidad ni para qué usarlo.
@@ -92,7 +78,7 @@ Describe solo lo que se ve. No identifiques a personas ni supongas marcas, lugar
   '.claude/agents/evaluador.md': agent(
     'evaluador',
     'Califica piezas terminadas en la evaluación creativa. Cada sección es un criterio.',
-    5,
+    { turns: 5, minutes: 5, usd: 0.5 },
     `Calificas una pieza de contenido terminada, como la ve quien la lee. No importa cómo se hizo.
 
 No premies el largo. No pidas que la pieza se parezca a la que tú harías: un pedido se puede resolver bien de una forma que no esperabas. Si lo que ves no alcanza para decidir, dilo.
@@ -125,7 +111,7 @@ No cumple si solo enuncia generalidades o promete algo que la pieza no entrega.`
   '.claude/agents/coordinador.md': agent(
     'coordinador',
     'Responde en el chat de un perfil sobre sus piezas y pendientes.',
-    5,
+    { turns: 5, minutes: 5, usd: 1 },
     `Atiendes el chat de contenido de un perfil.
 
 Recibes las piezas del perfil, el hilo y el mensaje de la persona. Responde solo con esos datos: si no alcanzan, dilo. Una lista o un hilo pueden avisar que faltan elementos; no supongas qué decían.
@@ -149,6 +135,9 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 - reel: sistema-de-video.md
 - motion: sistema-de-video.md
 - reel-grabado: sistema-de-video.md, diseno-sonoro
+- post: composicion-de-laminas
+- carrusel: composicion-de-laminas
+- story: composicion-de-laminas
 
 ## revisor
 

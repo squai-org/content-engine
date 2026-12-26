@@ -1,5 +1,5 @@
 // Lo mismo que `aislamiento.test.ts`, contra el Claude Code instalado: sus permisos son los que cumplen el límite. Habla
-// con una API falsa en esta máquina, así que no gasta ni sale a la red. Sin `claude` en el PATH (como en CI) no corre.
+// con una API falsa en esta máquina, así que no gasta ni sale a la red. Sin `claude` en el PATH no corre.
 import assert from 'node:assert/strict';
 import { symlinkSync } from 'node:fs';
 import { join } from 'node:path';

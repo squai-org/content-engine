@@ -22,3 +22,9 @@ export function installedVersion(bin: string): Promise<string | null> {
   }
   return version;
 }
+
+/** Lo que se registra al arrancar si la versión instalada no es la comprobada; null si es esa. */
+export const versionNotice = (version: string | null): string | null =>
+  version === CHECKED_VERSION
+    ? null
+    : `Claude Code instalado: ${version ?? 'no responde'}. La app se comprobó con ${CHECKED_VERSION}: los agentes trabajan sin subagentes hasta instalar esa o comprobar la nueva con «npm run comprobar-claude».`;

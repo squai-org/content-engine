@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "workspace:revert": "node --env-file-if-exists=.env scripts/revert-workspace.ts",
     "regresion": "node --env-file-if-exists=.env scripts/regresion.ts",
-    "evaluacion": "node --env-file-if-exists=.env scripts/evaluacion.ts"
+    "evaluacion": "node --env-file-if-exists=.env scripts/evaluacion.ts",
+    "comprobar-claude": "node --test tests/claude-comprobado.test.ts tests/aislamiento-claude.test.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

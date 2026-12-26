@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 
 /** El que usaría la app: el de `CLAUDE_BIN` o el del PATH. */
 export const claudeBin = process.env.CLAUDE_BIN ?? 'claude';
-/** Falso donde no hay `claude` en el PATH, como en CI: esas pruebas no corren. */
+/** Falso donde no hay `claude` en el PATH: esas pruebas no corren. */
 export const installed = process.platform !== 'win32' && spawnSync(claudeBin, ['--version']).status === 0;
 export const realClaude = { skip: !installed && 'no hay claude en esta máquina', timeout: 120_000 };
 

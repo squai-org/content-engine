@@ -955,6 +955,8 @@ export type AgentSettings = {
   maxMinutes?: number;
   /** Lo que gasta una ejecución, en dólares. */
   maxBudgetUsd?: number;
+  /** Solo lo leen los agentes que la app puede no llamar: hoy, la mirada nueva sobre la pieza terminada. */
+  enabled?: boolean;
 };
 
 export const LOG_LEVELS = ['info', 'warn', 'error'] as const;

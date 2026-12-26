@@ -9,8 +9,7 @@
 // no cuente y para no contar como pruebas independientes los intentos de un mismo caso
 // (https://www.anthropic.com/research/statistical-approach-to-model-evals).
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { extname, join } from 'node:path';
+import { extname } from 'node:path';
 import { allText, opening, type Piece } from './piece.ts';
 import type { Trial } from './runs.ts';
 
@@ -48,21 +47,6 @@ export function visualHash(ffmpeg: string, image: string): bigint {
 export function hashSimilarity(a: bigint, b: bigint): number {
   const different = (a ^ b).toString(2).replaceAll('0', '').length;
   return 1 - different / 64;
-}
-
-/** Los instantes de un video que se miran, repartidos en su duración. */
-export const FRAMES = 6;
-
-/** Deja en `folder` los fotogramas de un video, para mirarlo sin reproducirlo. */
-export function videoFrames(ffmpeg: string, video: string, folder: string): string[] {
-  // Sin ffprobe: `thumbnail` no reparte y `fps` pide la duración, que ffmpeg dice al abrir el archivo.
-  const info = spawnSync(ffmpeg, ['-hide_banner', '-i', video], { encoding: 'utf8' }).stderr;
-  const [, hours, minutes, seconds] = /Duration: (\d+):(\d+):([\d.]+)/.exec(info) ?? [];
-  const duration = Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
-  if (!(duration > 0)) throw new Error(`No se pudo leer la duración de ${video}.`);
-  const { status, stderr } = spawnSync(ffmpeg, ['-v', 'error', '-y', '-i', video, '-vf', `fps=${FRAMES}/${duration},scale=540:-2`, '-frames:v', String(FRAMES), join(folder, 'cuadro-%d.jpg')], { encoding: 'utf8' });
-  if (status !== 0) throw new Error(`No se pudieron sacar fotogramas de ${video}: ${stderr.trim()}`);
-  return readdirSync(folder).filter((name) => /^cuadro-\d+\.jpg$/.test(name)).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map((name) => join(folder, name));
 }
 
 const mean = (values: number[]): number | null => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);

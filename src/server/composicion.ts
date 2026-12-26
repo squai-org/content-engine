@@ -365,38 +365,48 @@ function entryProblems(dir: string, entry: string): string[] {
 /** Lo que entrega el productor en cada turno de composición, además de los archivos de la carpeta. */
 export type ProducerTurn<T> = { answer: T; review: string };
 
+const renderFailed = (diagnostic: string) => `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}`;
+
 /**
  * El ciclo de composición y render, igual para cualquier formato que se componga en carpeta:
- * el productor escribe (`compose`, con el diagnóstico anterior si lo hay), el servidor comprueba los contratos técnicos
+ * el productor escribe (`compose`, con lo que pasó antes si lo hay), el servidor comprueba los contratos técnicos
  * y renderiza. Un problema de entrega o un `RenderFailure` vuelve al productor como diagnóstico, sobre la misma carpeta,
- * hasta `attempts` turnos. Si se agotan, el último diagnóstico queda guardado en la carpeta y se lanza.
+ * hasta `attempts` fallos. Si se agotan, el último diagnóstico queda guardado en la carpeta y se lanza.
  * Otros errores (cancelación, el agente no responde) pasan tal cual: el trabajo de la carpeta se conserva igual.
  */
 export async function composeAndRender<T>(options: {
   folder: CompositionFolder;
   item: Pick<Item, 'id'>;
   attempts: number;
-  compose: (diagnostic: string | null) => Promise<ProducerTurn<T>>;
-  render: (dir: string, answer: T) => Promise<void>;
+  /** `news`: lo que pasó con la entrega anterior de esta ejecución, o el diagnóstico que dejó otra. */
+  compose: (news: string | null) => Promise<ProducerTurn<T>>;
+  /** Lo que devuelve es algo que el productor debería mirar antes de entregar: tiene otro turno, y no cuenta como fallo. */
+  render: (dir: string, answer: T) => Promise<string | void>;
   /** Los archivos que se renderizan, si no es la entrada de un video. */
   entries?: (answer: T) => string[];
 }): Promise<ProducerTurn<T>> {
   const { folder, item, attempts, compose, render, entries } = options;
   const dir = folder.work(item.id);
-  let diagnostic = folder.diagnostic(item.id);
-  for (let attempt = 1; ; attempt++) {
-    const turn = await compose(diagnostic);
+  const kept = folder.diagnostic(item.id);
+  let news = kept && renderFailed(kept);
+  for (let failures = 0; ; ) {
+    const turn = await compose(news);
     const problems = deliveryProblems(dir, entries?.(turn.answer));
     try {
       if (problems.length) throw new RenderFailure(problems.join(' '));
-      await render(dir, turn.answer);
+      const notes = await render(dir, turn.answer);
+      if (notes) {
+        news = notes;
+        continue;
+      }
       folder.keepDiagnostic(item.id, null);
       return turn;
     } catch (error) {
       if (!(error instanceof RenderFailure)) throw error;
-      diagnostic = error.message;
-      if (attempt >= attempts) {
-        folder.keepDiagnostic(item.id, diagnostic);
+      news = renderFailed(error.message);
+      failures += 1;
+      if (failures >= attempts) {
+        folder.keepDiagnostic(item.id, error.message);
         throw error;
       }
     }
