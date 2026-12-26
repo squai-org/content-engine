@@ -115,24 +115,24 @@ test('un paquete conserva sus condiciones y cada versión sigue resolviendo tras
 test('rechaza HTML, SVG activo, fuentes e imágenes dañadas sin publicar paquetes parciales ni cambiar la versión', browser, async t => {
   const { request, save } = await instance(t);
   const path = library();
-  const [first] = await save(path, upload('logo', [icon('green')]));
+  const [first] = await save(path, upload('ilustracion', [icon('green')]));
   const invalid: [FormData, RegExp][] = [
-    [upload('logo', [icon('red'), icon('blue')]), /procedencia/],
-    [upload('logo', [new File(['<html>'], 'portada.html')]), /imagen/],
-    [upload('logo', [new File([svg('green')], 'logo.svg', { type: 'text/html' })]), /tipo/],
+    [upload('ilustracion', [icon('red'), icon('blue')]), /procedencia/],
+    [upload('ilustracion', [new File(['<html>'], 'portada.html')]), /imagen/],
+    [upload('ilustracion', [new File([svg('green')], 'logo.svg', { type: 'text/html' })]), /tipo/],
     [upload('imagen', [new File([new Uint8Array([255, 216, 255])], 'foto.jpg')]), /Imagen inválida/],
     [upload('fuente', [new File(['wOF2rota'], 'rota.woff2')]), /Fuente inválida/],
   ];
   for (const extra of ['<script/>', '<foreignObject/>', '<path onload="x"/>', '<path fill="url(https://example.invalid)"/>']) {
     const bad = new File([svg('red').replace('</svg>', extra + '</svg>')], 'invalido.svg');
-    invalid.push([upload('logo', [icon('red'), bad], pack), /SVG no admitido/]);
+    invalid.push([upload('ilustracion', [icon('red'), bad], pack), /SVG no admitido/]);
   }
   for (const [form, reason] of invalid) {
     const result = await request(path, form);
     assert.equal(result.status, 400);
     assert.match((await result.json()).error, reason);
   }
-  const replacement = await request(`${path}?replace=${first.id}`, upload('logo', [new File(['<html/>'], 'logo.svg')]));
+  const replacement = await request(`${path}?replace=${first.id}`, upload('ilustracion', [new File(['<html/>'], 'logo.svg')]));
   assert.equal(replacement.status, 400);
   assert.deepEqual((await (await request(path)).json()).resources, [{ ...first, scope: 'perfil' }]);
 });

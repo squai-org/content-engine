@@ -38,7 +38,7 @@ test('Los recursos de un perfil se buscan, cargan, sustituyen, retiran y recuper
   const file = (name: string, color: string) => new File([svg(color)], name, { type: 'image/svg+xml' });
   await save('/api/resources', Array.from({ length: 24 }, (_, index) => file(`general-${index}.svg`, 'gray')), { pack: 'Lote', source: 'Propio', terms: 'Uso interno' });
   await save('/api/profiles/lago/resources', [file('foto.svg', 'blue')], { description: 'Un lago al amanecer' });
-  await save('/api/profiles/squai/resources', [file('marca.svg', 'black')], { kind: 'logo' });
+  ctx.workspace.profile('squai').resources.save([{ kind: 'logo', name: 'marca.svg', mime: 'image/svg+xml', bytes: Buffer.from(svg('black')) }]);
   const search = async (profile: string) =>
     (await (await app.request(`/api/profiles/${profile}/resources/search?kind=logo,imagen`, { headers: { cookie } })).json()) as ResourcePage;
   const lago = await search('lago');

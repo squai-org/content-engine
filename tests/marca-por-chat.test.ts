@@ -37,7 +37,7 @@ async function scene() {
   ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', voice('Tono alegre.'), 'archivos');
   const app = createApp(ctx);
   const cookie = await login(app);
-  const call = async (method: string, path: string, data?: unknown, bytes?: Uint8Array) => {
+  const call = async (method: string, path: string, data?: unknown, bytes?: Uint8Array | FormData) => {
     const result = await app.request(`/api${path}`, {
       method,
       headers: { cookie, ...(data === undefined ? {} : { 'content-type': 'application/json' }) },
@@ -240,4 +240,47 @@ test('la marca no se edita, restaura ni borra desde los archivos', async () => {
   }
   assert.equal(await read(), voice('Otra.'));
   assert.equal((await call('PUT', '/files/bases/estrategia.md?profile=squai', { content: 'Estrategia' })).status, 200);
+});
+
+test('el logo del perfil no se añade, sustituye, restaura ni retira desde los recursos', async () => {
+  const { ctx, call } = await scene();
+  const { resources } = ctx.workspace.profile('squai');
+  const saved = (name: string, id?: string) =>
+    resources.save([{ kind: 'logo', name, mime: 'image/svg+xml', bytes: Buffer.from(SVG) }], id)[0];
+  const current = saved('Vigente');
+  saved('Vigente', current.id);
+  const old = saved('Retirado');
+  resources.retire(old.id);
+  const upload = (kind: string) => {
+    const form = new FormData();
+    form.set('kind', kind);
+    form.set('files', new File([SVG], 'nuevo.svg', { type: 'image/svg+xml' }));
+    return form;
+  };
+  const brand = async () => (await call('GET', '/profiles/squai/brand')).body.logos;
+  const before = await brand();
+  const library = '/profiles/squai/resources';
+  const attempts: [name: string, method: string, path: string, data?: unknown, form?: FormData][] = [
+    ['añadir', 'POST', library, undefined, upload('logo')],
+    ['sustituir', 'POST', `${library}?replace=${current.id}`, undefined, upload('logo')],
+    ['restaurar una versión', 'POST', `${library}/${current.id}/restore`, { version: 1 }],
+    ['recuperar un retirado', 'POST', `${library}/${old.id}/restore`, {}],
+    ['retirar', 'DELETE', `${library}/${current.id}?confirm=true`],
+  ];
+  const seen: [name: string, status: number, brandKept: boolean][] = [];
+  for (const [name, method, path, data, form] of attempts) {
+    const previous = JSON.stringify(await brand());
+    const { status, body } = await call(method, path, data, form);
+    seen.push([name, status, JSON.stringify(await brand()) === previous]);
+    if (status === 403) assert.match(body.error, /chat/);
+  }
+  assert.deepEqual(seen, attempts.map(([name]) => [name, 403, true]));
+  assert.deepEqual(await brand(), before);
+
+  // Lo que no es la marca del perfil se sigue gestionando desde los recursos.
+  assert.equal((await call('POST', library, undefined, upload('imagen'))).status, 201);
+  const shared = await call('POST', '/resources', undefined, upload('logo'));
+  assert.equal(shared.status, 201);
+  assert.equal((await call('DELETE', `${library}/${shared.body[0].id}`)).status, 404, 'lo General no se retira desde un perfil');
+  assert.equal((await call('DELETE', `/resources/${shared.body[0].id}`)).status, 200);
 });
