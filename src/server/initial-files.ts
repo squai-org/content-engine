@@ -62,6 +62,7 @@ export function videoComponents(id: string): string {
 /** Ruta relativa al workspace (con '/') → contenido inicial. */
 export const INITIAL_FILES: Record<string, string> = {
   ...Object.fromEntries(['planner', 'productor', 'revisor', 'explorador', 'critico'].map((name) => [`.claude/agents/${name}.md`, assetText(`249-${name}.md`)])),
+  '.claude/agents/memoria.md': assetText('250-memoria.md'),
   '.claude/agents/bibliotecario.md': agent(
     'bibliotecario',
     'Describe el contenido de un recurso visual para que otros agentes lo encuentren.',

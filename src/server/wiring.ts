@@ -7,6 +7,7 @@ import { SQUAI, type Taxonomy } from './domain.ts';
 import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as memory from './memory.ts';
 import { RESTARTED } from './proposals.ts';
 import { createQueue } from './queue.ts';
 import { SQUAI_TAXONOMY } from './workspace-updates/117-planificacion-y-taxonomia.ts';
@@ -31,6 +32,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal });
+        if (job.action === 'memoria') return memory.tidy({ ctx, job, signal });
         return runJob({ ctx, job, signal });
       },
       finished: (job) => lifecycle.runFinished(ctx, job),

@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { profileDir } from './domain.ts';
-import { VERSIONS_DIR } from './workspace.ts';
+import { memoryDir, VERSIONS_DIR } from './workspace.ts';
 
 /**
  * La Biblioteca General: lo único que comparten todos los perfiles. Una carpeta que no está aquí ni es de un perfil no
@@ -52,6 +52,8 @@ export function deniedReads(root: string, profile: string | null, env: NodeJS.Pr
   return [
     ...denyOutside(root, '', [...allowed, VERSIONS_DIR]),
     ...denyOutside(root, VERSIONS_DIR, allowed.map((dir) => `${VERSIONS_DIR}/${dir}`)),
+    // El historial de las notas guarda las que se borraron: de ahí volverían.
+    ...(profile ? [`Read(./${VERSIONS_DIR}/${memoryDir(profile)}/**)`] : []),
     `Read(${absoluteRule(config)})`,
     `Read(${absoluteRule(temporary)})`,
   ];
@@ -59,6 +61,13 @@ export function deniedReads(root: string, profile: string | null, env: NodeJS.Pr
 
 /** La carpeta de notas de Claude de cada perfil. Mientras no exista, su memoria queda apagada. */
 export function memoryFolder(root: string, profile: string | null): string | null {
-  const folder = profile && join(root, profileDir(profile), 'memoria');
+  const folder = profile && join(root, memoryDir(profile));
   return folder && existsSync(folder) ? folder : null;
 }
+
+/**
+ * Lo que ninguna ejecución escribe. Con la memoria encendida, Claude Code deja escribir en su carpeta a cualquier agente
+ * con Write o Edit aunque ninguna regla lo permita, también a quien está leyendo la web. Las notas las guarda el servidor
+ * (ADR-0010).
+ */
+export const deniedWrites = (profile: string | null): string[] => (profile ? [`Edit(./${memoryDir(profile)}/**)`] : []);

@@ -144,10 +144,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'memoria'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo, `encargo` es lo que el chat delega y `memoria` ordena las notas de los perfiles. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'memoria'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -1219,7 +1219,8 @@ export type VersionOrigin =
   | 'plantilla'
   | 'skills'
   | 'marca'
-  | 'chat';
+  | 'chat'
+  | 'memoria';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */

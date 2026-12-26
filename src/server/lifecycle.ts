@@ -66,6 +66,7 @@ import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
+import * as facts from './memory-facts.ts';
 import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
@@ -512,7 +513,12 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  if (moved === 'aprobada') linkOutput(ctx, updated);
+  if (moved === 'aprobada') {
+    linkOutput(ctx, updated);
+    facts.approved(ctx, updated);
+  }
+  // Volver a idea deja la propuesta, y volver a preproducción, la versión que ya estaba hecha.
+  if (item.status !== 'idea' && ((moved === 'idea' && item.spec) || (moved === 'preproduccion' && item.iteration > 0))) facts.discarded(ctx, updated, 'La persona la devolvió para hacerla de nuevo');
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
@@ -711,6 +717,11 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
     if (!job) throw new LifecycleError('Ya hay una lectura de recursos en cola.', 400);
     return job;
   }
+  if (action === 'memoria') {
+    const job = ctx.store.enqueue('memoria', 'memoria', null);
+    if (!job) throw new LifecycleError('Ya hay un orden de la memoria en cola.', 400);
+    return job;
+  }
   if (action === 'chat' || action === 'encargo') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
@@ -741,9 +752,11 @@ export function runFinished(ctx: Context, job: Job): void {
   } else if (job.target !== null) {
     // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.
     const used = item.annotations.filter((annotation) => annotation.target === job.target);
+    facts.corrected(ctx, item, used);
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
+    facts.corrected(ctx, item, item.annotations);
     ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
@@ -1063,6 +1076,7 @@ export function correctCopy(
 ): Item {
   const { item, publication, base } = copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
   const number = ctx.store.copies.add(publication, { ...text, ...origin, base: base.number, author: 'agente' });
+  facts.textCorrected(ctx, item, publication, origin.request, base.copy, text.copy);
   return publication.copy_version === target.working ? useCopy(ctx, item, publication, number) : item;
 }
 
@@ -1154,6 +1168,9 @@ export async function remove(ctx: Context, id: string): Promise<void> {
   if (!ctx.store.getItem(id)) return;
   const active = ctx.store.latestJob(id);
   if (active) await ctx.queue.cancel(active.id);
+  // Se lee otra vez: cancelar pudo dejarla en otro estado. En una idea sola Claude no propuso nada, y lo publicado no se descarta.
+  const item = ctx.store.getItem(id);
+  if (item?.spec && item.status !== 'publicada') facts.discarded(ctx, item, 'La persona la borró');
   ctx.store.deleteItem(id);
   mediaFolder(ctx.config).remove(id);
   compositionFolder(ctx.config).remove(id);

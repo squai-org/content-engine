@@ -59,14 +59,20 @@ function words(text: string): Set<string> {
   return new Set(plain.match(/\p{L}{4,}/gu) ?? []);
 }
 
-/** Dos aprendizajes dicen lo mismo si comparten la mayoría de sus palabras con contenido. */
-export function similar(a: string, b: string): boolean {
+/** Cuántas de sus palabras con contenido comparten dos textos, de 0 a 1. */
+export function closeness(a: string, b: string): number {
   const left = words(a);
   const right = words(b);
-  if (!left.size || !right.size) return clean(a).toLowerCase() === clean(b).toLowerCase();
+  if (!left.size || !right.size) return clean(a).toLowerCase() === clean(b).toLowerCase() ? 1 : 0;
   const shared = [...left].filter((word) => right.has(word)).length;
-  return shared / (left.size + right.size - shared) >= 0.6;
+  return shared / (left.size + right.size - shared);
 }
+
+/** Desde aquí, dos textos dicen lo mismo. */
+export const SAME = 0.6;
+
+/** Dos aprendizajes dicen lo mismo si comparten la mayoría de sus palabras con contenido. */
+export const similar = (a: string, b: string) => closeness(a, b) >= SAME;
 
 /** Los aprendizajes de la base de antes: una regla por línea de lista. */
 export function legacyLearnings(markdown: string): string[] {
@@ -206,12 +212,19 @@ export function edit(ctx: Ctx, id: number, change: Change): Learning {
   return ctx.store.updateLearning(learning.id, patch);
 }
 
+/** Lo que la persona no quiere como aprendizaje tampoco vuelve como nota de la memoria. */
+function drop(ctx: Ctx, { id, profile_id, item_id, text }: Learning, status: 'descartado' | 'archivado'): Learning {
+  ctx.store.memory.forget(profile_id, [text]);
+  ctx.store.memory.record(profile_id, item_id, 'aprendizaje', { retirado_por_la_persona: text });
+  return ctx.store.updateLearning(id, { status });
+}
+
 export function discard(ctx: Ctx, id: number): Learning {
-  return ctx.store.updateLearning(find(ctx, id, ['pendiente']).id, { status: 'descartado' });
+  return drop(ctx, find(ctx, id, ['pendiente']), 'descartado');
 }
 
 export function archive(ctx: Ctx, id: number): Learning {
-  return ctx.store.updateLearning(find(ctx, id, ['aprobado']).id, { status: 'archivado' });
+  return drop(ctx, find(ctx, id, ['aprobado']), 'archivado');
 }
 
 /**

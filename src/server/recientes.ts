@@ -33,6 +33,16 @@ function structureOf({ spec }: Item): string[] | string {
   return brief([guionText(spec), spec.propuesta?.visual, spec.propuesta?.animaciones].filter(Boolean).join(' · '));
 }
 
+/** Cómo es una pieza, en pocas líneas: con qué arranca y cómo está armada. */
+export const pieceFacts = (item: Item, copy: string) => ({
+  titulo: item.title,
+  formato: item.format,
+  gancho: item.hook || undefined,
+  situacion: item.situation || undefined,
+  abre_con: brief(copy.trim().split('\n')[0]) || undefined,
+  estructura: structureOf(item),
+});
+
 /**
  * Las últimas piezas del perfil, sin `except`, y las carpetas de sus imágenes. `open`: cómo las mira el agente, por la
  * ruta de su imagen o con la herramienta `abrir`.
@@ -48,12 +58,7 @@ export function recentPieces(ctx: RecentContext, profile: string, { except, open
     const copy = ctx.store?.listPublications?.(item.id).find((publication) => publication.profile_id === profile)?.copy ?? '';
     return JSON.stringify({
       id: open === 'abrir' ? `piezas:${item.id}` : item.id,
-      titulo: item.title,
-      formato: item.format,
-      gancho: item.hook || undefined,
-      situacion: item.situation || undefined,
-      abre_con: brief(copy.trim().split('\n')[0]) || undefined,
-      estructura: structureOf(item),
+      ...pieceFacts(item, copy),
       imagen: open === 'ruta' ? (image ?? undefined) : undefined,
     });
   });
