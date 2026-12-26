@@ -10,6 +10,8 @@ type Props = {
   /** "HH:MM", o `null` sin hora. */
   value: string | null;
   onChange: (value: string | null) => void;
+  /** Se cerró, sin cancelar, con algo escrito que no es una hora: no se aplicó. */
+  onInvalid?: () => void;
   disabled?: boolean;
   /** Sin etiqueta a la vista, para una fila que ya la nombra. */
   compact?: boolean;
@@ -40,7 +42,7 @@ function read(text: string): string | null | undefined {
  * Elegir una hora escribiéndola o en las listas de horas y minutos. Se aplica con Aceptar, Enter o tocando fuera;
  * Cancelar y Escape dejan la que había. Lo que no es una hora nunca se aplica.
  */
-export function SelectorHora({ label, value, onChange, disabled, compact, required, zone, warning, error }: Props) {
+export function SelectorHora({ label, value, onChange, onInvalid, disabled, compact, required, zone, warning, error }: Props) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -87,7 +89,11 @@ export function SelectorHora({ label, value, onChange, disabled, compact, requir
       discarded.current = false;
       setDraft(value ?? '');
       place();
-    } else if (!discarded.current && !invalid && parsed !== value) {
+    } else if (discarded.current) {
+      return;
+    } else if (invalid) {
+      onInvalid?.();
+    } else if (parsed !== value) {
       onChange(parsed ?? null);
     }
   };

@@ -952,7 +952,7 @@ export function ItemModal({
               </p>
               {shown.withdrawn && item?.status === 'aprobada' && (
                 <p className="banner warning">
-                  El texto cambió después de aprobarse. No sale en este canal hasta que lo apruebes.
+                  Falta aprobar lo que sale en este canal. No sale hasta que lo apruebes.
                   <span className="spacer" />
                   <button type="button" className="primary" disabled={dirty} onClick={() => run(() => api(`${publicationPath(shown.profile_id, shown.network)}/approve`, 'POST', { expected: shown.copy_version }))}>
                     Aprobar texto

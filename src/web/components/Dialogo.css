@@ -1,5 +1,5 @@
 /* Diálogo del kit (`Dialogo`). */
-.sq-reprogramar {
+.sq-dialogo {
   box-sizing: border-box;
   width: min(440px, calc(100% - var(--espacio-32)));
   padding: var(--espacio-24);
@@ -11,31 +11,32 @@
   color: var(--texto-1);
 }
 
-.sq-reprogramar::backdrop {
+.sq-dialogo::backdrop {
   background: var(--velo);
   -webkit-backdrop-filter: blur(var(--desenfoque-velo));
   backdrop-filter: blur(var(--desenfoque-velo));
 }
 
-.sq-reprogramar form {
+.sq-dialogo > h2 {
+  margin: 0 0 var(--espacio-16);
+}
+
+.sq-dialogo form {
   display: flex;
   flex-direction: column;
   gap: var(--espacio-16);
 }
 
-.sq-reprogramar :is(h2, p) {
+.sq-dialogo form > p {
   margin: 0;
-}
-
-.sq-reprogramar :is(h2 ~ p) {
   color: var(--texto-2);
 }
 
-.sq-reprogramar .sq-reprogramar-error {
+.sq-dialogo form > .sq-dialogo-error {
   color: var(--error);
 }
 
-.sq-reprogramar-acciones {
+.sq-dialogo-acciones {
   display: flex;
   justify-content: flex-end;
   gap: var(--espacio-8);

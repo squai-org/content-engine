@@ -3,6 +3,7 @@ import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Resultados } from './Resultados.tsx';
+import { Salida } from './Salida.tsx';
 import './Tarjetas.css';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -34,9 +35,21 @@ export const working = (card: Card) =>
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
 export type OpenPiece = (item: string, copy?: CopyRef | null) => void;
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto' };
-type FrameProps = { title: string; badge: [string, Tono]; error: string | null; acts: Act[]; piece: Card['piece']; copy?: CopyRef | null; onOpen: OpenPiece; onDone: () => void; children: ReactNode };
+type FrameProps = {
+  title: string;
+  badge: [string, Tono];
+  error: string | null;
+  acts: Act[];
+  piece: Card['piece'];
+  copy?: CopyRef | null;
+  /** Qué dice el botón que abre la pieza. */
+  open?: string;
+  onOpen: OpenPiece;
+  onDone: () => void;
+  children: ReactNode;
+};
 
-function Frame({ title, badge: [word, tone], error, acts, piece, copy, onOpen, onDone, children }: FrameProps) {
+function Frame({ title, badge: [word, tone], error, acts, piece, copy, open = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   async function act(path: string) {
@@ -73,7 +86,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, onOpen, o
           ))}
           {piece && (
             <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
-              {copy ? `Ver versión ${copy.number}` : 'Abrir pieza'}
+              {open}
             </Boton>
           )}
         </div>
@@ -102,7 +115,7 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 /** Una tarjeta del hilo. Solo existen estas: lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   if (card.type === 'propuesta') {
-    const { id, summary, status, error, outcome, piece } = card;
+    const { id, summary, status, error, outcome, piece, copy } = card;
     const path = `/profiles/${profile}/proposals/${id}`;
     const acts: Act[] =
       status === 'propuesta'
@@ -112,8 +125,9 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           ]
         : [];
     return (
-      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} onOpen={onOpen} onDone={onDone}>
+      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} copy={copy} open={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>
+        {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
       </Frame>
     );
   }
@@ -128,7 +142,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         : [];
   const [word, tone] = ASSIGNMENT_STATUS[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} onOpen={onOpen} onDone={onDone}>
+    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} open={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           <p className="cuerpo">{note}</p>
