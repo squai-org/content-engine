@@ -95,7 +95,7 @@ export function fakeInstagram(store: Store, now: () => Date) {
     authorizeUrl: () => {
       throw new InputError('Falta la app de Instagram.');
     },
-    connect: async () => FAKE_ACCOUNT,
+    connect: async () => [FAKE_ACCOUNT],
     publish: async (channel, publication) => {
       const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);
@@ -141,7 +141,7 @@ export function fakeLinkedIn(now: () => Date) {
     authorizeUrl: () => {
       throw new InputError('Falta la app de LinkedIn.');
     },
-    connect: async () => linkedinAccount(now()),
+    connect: async () => [linkedinAccount(now())],
     publish: async (channel, publication) => {
       const failure = state.failure ?? state.failures[channel.profile_id];
       if (failure) throw new Error(failure);

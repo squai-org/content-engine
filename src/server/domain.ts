@@ -1006,12 +1006,23 @@ export type ServerSnapshot = {
 export const NETWORKS = ['instagram', 'linkedin'] as const;
 export type Network = (typeof NETWORKS)[number];
 export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
+/** Cómo se nombra una cuenta. La que viene de las variables del servidor no trae nombre. */
+export const accountName = ({ network, username }: { network: Network; username: string | null }): string =>
+  !username ? 'Cuenta conectada' : network === 'instagram' ? `@${username}` : username;
 export function isNetwork(value: string): value is Network {
   return (NETWORKS as readonly string[]).includes(value);
 }
 
 /** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
-export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+export type Account = {
+  accountId: string;
+  username: string;
+  avatar: string;
+  token: string;
+  expiresAt: number | null;
+  /** Los permisos que dio la persona, como los nombra la red; ausente si la red no los informa o la cuenta es de antes de guardarlos. */
+  scopes?: string[];
+};
 /** Qué canal: el perfil y la red. La misma forma en canales, publicaciones y lo que llega por la API. */
 export type ChannelKey = { profile_id: string; network: Network };
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
@@ -2235,6 +2246,42 @@ export type ActionProposal = {
   created_at: string;
 };
 type CardPiece = { id: string; title: string; status: Status };
+/** Una conexión mostrada en un hilo: desde qué mensaje se pidió y qué se autorizó. */
+export type Connection = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  network: Network;
+  /** Las cuentas que autorizó la persona, con sus tokens, mientras no confirma una. Nunca sale del servidor. */
+  pending: Account[] | null;
+  /** Con qué `state` vuelve la persona y hasta cuándo sirve; 0 si ya se usó. */
+  state: string | null;
+  state_until: number;
+  /** Por qué no terminó el último intento. */
+  error: string | null;
+};
+/** La conexión de un perfil con una red como está ahora. No lleva tokens. */
+export type ConnectionCard = {
+  type: 'conexion';
+  piece?: undefined;
+  id: string;
+  network: Network;
+  title: string;
+  status: 'sin-conectar' | 'conectada' | 'por-reconectar' | 'por-confirmar';
+  /** La cuenta del canal, también si se desconectó o venció. */
+  account: { id: string; name: string; expiresAt: number | null } | null;
+  /** Las cuentas autorizadas entre las que la persona confirma una. */
+  choices: { id: string; name: string }[];
+  /** Qué permitió la persona en la cuenta por confirmar o, si no hay, en la del canal; `granted` es null si la red no lo informó. */
+  grants: { name: string; granted: boolean | null }[];
+  /** Publicaciones de piezas aprobadas que van a salir en el canal. */
+  outgoing: number;
+  /** Qué falta en el servidor para poder conectar; vacío si nada. */
+  setup: string;
+  /** Por qué no terminó el último intento. La cuenta sigue como estaba. */
+  error: string | null;
+};
 /** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
 export type Card =
   | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
@@ -2249,6 +2296,7 @@ export type Card =
       used: (UsedReference & { changed: boolean })[];
     })
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null })
+  | ConnectionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
   | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };
 

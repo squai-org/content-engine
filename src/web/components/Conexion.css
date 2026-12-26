@@ -1,0 +1,9 @@
+.sq-tarjeta p.sq-conexion-cuenta {
+  color: var(--texto-1);
+}
+
+/* El selector abre con su texto alineado al resto de la tarjeta. */
+.sq-conexion-cuentas {
+  display: flex;
+  margin-left: calc(var(--espacio-16) * -1);
+}
