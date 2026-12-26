@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { currentFigures, type ItemView, type Slide, SQUAI, withRegenerated } from '../src/server/domain.ts';
+import { currentFigures, type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
 import { activate, copies, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {

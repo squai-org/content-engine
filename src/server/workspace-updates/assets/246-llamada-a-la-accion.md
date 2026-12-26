@@ -5,7 +5,7 @@ description: Qué le pide una pieza a quien la recibe, cómo se pide en cada red
 
 # Llamada a la acción
 
-Es el paso que la pieza le propone a quien ya recibió algo de ella. Sale de la estrategia, no de la costumbre: una pieza que pide por pedir gasta la confianza que acaba de ganar.
+Es lo que la pieza le propone hacer a quien la vio. Depende de para qué existe la pieza según la estrategia del perfil, y muchas no necesitan pedir nada.
 
 ## Qué pedir
 
@@ -58,7 +58,7 @@ Consultado el 26 de diciembre de 2026. Esto no es gusto de la marca. Si una red 
 **LinkedIn**
 
 - Muestra menos las publicaciones que piden interacción vacía, como «comenta si estás de acuerdo» [5].
-- No permite comentarios publicados por una herramienta automática [6]. «Comenta y te lo envío» obliga a alguien a responder uno por uno.
+- No permite comentarios que publique un script o una herramienta sin que alguien haga clic [6]. «Comenta y te lo envío» obliga a una persona a responder uno por uno.
 - Un enlace en el texto sale sin tarjeta de vista previa: la API no la arma [7].
 - El carrusel sale como un PDF de imágenes: un enlace dentro de una lámina no se puede tocar.
 

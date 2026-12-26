@@ -566,7 +566,9 @@ function retireCtaWords(db: DatabaseSync): void {
   db.exec('BEGIN');
   try {
     db.exec('CREATE TABLE IF NOT EXISTS retired_cta_words (item_id TEXT PRIMARY KEY, word TEXT NOT NULL)');
-    db.exec("INSERT OR REPLACE INTO retired_cta_words (item_id, word) SELECT id, cta_word FROM items WHERE cta_word != ''");
+    // Si la columna volvió con la versión anterior, manda lo que tenga ahora: una palabra borrada allí no reaparece.
+    db.exec('DELETE FROM retired_cta_words');
+    db.exec("INSERT INTO retired_cta_words (item_id, word) SELECT id, cta_word FROM items WHERE cta_word != ''");
     db.exec('ALTER TABLE items DROP COLUMN cta_word');
     db.exec('COMMIT');
   } catch (error) {
@@ -583,13 +585,11 @@ export function restoreCtaWords(path: string): number {
   const db = new DatabaseSync(path);
   try {
     let restored = 0;
-    addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
-    if (hasColumn(db, 'retired_cta_words', 'word')) {
-      const { changes } = db.prepare(
-        "UPDATE items SET cta_word = (SELECT word FROM retired_cta_words WHERE item_id = items.id) WHERE cta_word = '' AND id IN (SELECT item_id FROM retired_cta_words)",
-      ).run();
+    addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''", () => {
+      if (!hasColumn(db, 'retired_cta_words', 'word')) return;
+      const { changes } = db.prepare('UPDATE items SET cta_word = word FROM retired_cta_words WHERE item_id = items.id').run();
       restored = Number(changes);
-    }
+    });
     return restored;
   } finally {
     db.close();

@@ -2719,7 +2719,7 @@ function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }
     else if (free.length && !free.some((slot) => slot.slice(0, 16) === scheduled_at.slice(0, 16))) {
       problems.push('scheduled_at no es un hueco libre de la planificación: copia uno de la lista.');
     } else if (new Date(scheduled_at) <= ctx.now()) problems.push('scheduled_at ya pasó.');
-    // De un video solo se comprueba que esté completo: el guion, el copy y la CTA los guían las skills.
+    // De un video solo se comprueba que esté completo: el guion, el copy y la llamada a la acción los guían las skills.
     if (material.need === 'video') return [...problems, ...(String(output.script ?? '').trim() ? [] : ['Falta el guion en script.']), ...proposalGaps(output.propuesta)];
     if (!String(output.text ?? '').trim()) problems.push('Falta el texto de la foto en text.');
     problems.push(...copiesProblems(copiesFor(ownChannels(ctx, item), output.copies), design));
@@ -2773,7 +2773,6 @@ async function planPiece(run: Run): Promise<void> {
   const { first_comment: _comment, keep_visible: _visible, ...chosen } = input.item;
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
-  const planned: Item = { ...item, ...fields };
   lifecycle.recordPiecePlan(
     ctx,
     item,

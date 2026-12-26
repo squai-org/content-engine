@@ -47,7 +47,6 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const covers = (strategy: string, topic: string) =>
   new RegExp(`^(?:#+ .*\\b(?:${topic})\\b|[^\\p{L}\\n]*(?:${topic})\\b[^:\\n]{0,30}:)`, 'mu').test(normal(strategy));
 
-/** Si la estrategia nombra el valor. */
 function names(strategy: string, value: string): boolean {
   const phrase = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(normal(value))}(?![\\p{L}\\p{N}])`, 'u');
   return normal(strategy).split('\n').some((line) => phrase.test(line));

@@ -7,7 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
 import type { Planning, Taxonomy } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
-import { activate, login, proposal, reach, setup } from './support.ts';
+import { activate, login, proposal, setup } from './support.ts';
 
 /** La app con sesión y atajos para leer y escribir por la API. */
 async function api(ctx: ReturnType<typeof setup>['ctx']) {

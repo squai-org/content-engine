@@ -44,7 +44,9 @@ Para volver atrás, revertir cada perfil **antes** de instalar la versión anter
 La palabra de CTA salió de la base de datos al arrancar la versión con #246. Los textos ya la traen escrita y no cambian; el dato aparte queda en la tabla `retired_cta_words`.
 
 1. Respaldar la base de datos y el workspace juntos.
-2. Con la app detenida, correr `npm run cta:revert`: revierte la actualización 246 del workspace y devuelve la palabra a cada pieza.
+2. Con la app detenida, correr `npm run cta:revert`: revierte la actualización 246 del workspace y devuelve la palabra a cada pieza. Si otra actualización escribió después en los mismos archivos, se detiene sin tocar nada: entonces se vuelve con el respaldo que hizo el deploy.
 3. Instalar la versión anterior antes de volver a arrancar. Si arranca otra vez la versión con #246, la columna se retira de nuevo.
+
+Las marcas de qué llamadas pedían palabra (`ctasWithWord`) no vuelven solas en un perfil cuya taxonomía se guardó después: están en las versiones anteriores de su `taxonomia.json`.
 
 Una actualización revertida no se aplica sola otra vez: para volver a la versión con #246, sus cambios del workspace tienen que publicarse con otro número.

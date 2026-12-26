@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +14,7 @@ import * as profiles from '../src/server/profiles.ts';
 import { createWorkspace, filesUnder } from '../src/server/workspace.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { linkedinAccount, login, offeredSkill, proposal, setup, slide } from './support.ts';
+import { fixtureWorkspace, linkedinAccount, login, offeredSkill, proposal, reach, setup, slide } from './support.ts';
 
 const SKILL = 'llamada-a-la-accion';
 const CTA = 246;
@@ -202,6 +203,65 @@ test('la actualización da la skill a cada perfil y quita la palabra de todo el 
   assert.deepEqual(snapshot(), before);
 });
 
+/** Una instalación en disco, con la base y el workspace donde los busca el comando de la vuelta atrás. */
+function onDisk() {
+  const dataDir = mkdtempSync(join(tmpdir(), 'ce-atras-'));
+  const { ctx: base } = setup(async () => null, {}, { updates: [] });
+  const store = createStore(join(dataDir, 'content.db'));
+  const ctx = { ...base, store, workspace: fixtureWorkspace(join(dataDir, 'workspace')) };
+  const read = (path: string) => readFileSync(join(dataDir, 'workspace', path), 'utf8');
+  /** Como `npm run cta:revert`, con la app detenida. */
+  const revert = () => {
+    store.close();
+    return spawnSync(process.execPath, ['scripts/revert-cta.ts'], {
+      encoding: 'utf8',
+      env: { ...process.env, DATA_DIR: dataDir, ADMIN_PASSWORD: 'x', SESSION_SECRET: 'y'.repeat(32), PUBLIC_URL: 'https://ce.test' },
+    });
+  };
+  return { ctx, read, revert };
+}
+
+test('volver a la versión anterior devuelve los documentos, y a un perfil creado después el valor que esa versión exige', () => {
+  const { ctx, read, revert } = onDisk();
+  const manifest = 'contexto/manifiesto.md';
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number !== CTA));
+  const before = read(manifest);
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  profiles.create(ctx, { name: 'Lago', type: 'empresa' });
+  const design = 'bases/perfiles/lago/sistema-de-diseno.md';
+  assert.doesNotMatch(read(design), WORD);
+
+  const { status, stderr } = revert();
+  assert.equal(status, 0, stderr);
+  assert.equal(read(manifest), before);
+  assert.match(read(design), /^cta\.piezas_sin_repetir_palabra: 10$/m);
+});
+
+test('la vuelta atrás se detiene si otra actualización escribió después en los mismos archivos', () => {
+  const { ctx, read, revert } = onDisk();
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  const manifest = read('contexto/manifiesto.md');
+  const { status, stderr } = revert();
+  assert.equal(status, 1);
+  assert.match(stderr, /249.*respaldo/s);
+  assert.equal(read('contexto/manifiesto.md'), manifest);
+});
+
+test('ningún documento de la app obliga a cerrar vendiendo: lo decide la skill, también en el perfil que copia el diseño', () => {
+  const { ctx, read, files, update } = installed();
+  update();
+  profiles.create(ctx, { name: 'Lago', type: 'empresa', copyFrom: 'squai' });
+  // La estrategia y los agentes son de la persona; el planner reparte la semana con la taxonomía hasta #235.
+  const closing = files().filter((path) => /carrusel-squai\/SKILL\.md$|sistema-de-video\.md$|\/DESIGN\.md$|(?:video-reel|copy-instagram|diseno-pieza)\/SKILL\.md$/.test(path) && /cierre|[Úú]ltima tarjeta/.test(read(path) ?? ''));
+  assert.ok(closing.some((path) => path.includes('/lago/')));
+  for (const path of closing) {
+    assert.doesNotMatch(read(path) ?? '', /cierre invita a la oferta|la de venta\. Antes|y la llamada a la acción, como invitación/, path);
+  }
+  for (const path of ['bases/perfiles/squai/skills/carrusel-squai/SKILL.md', 'bases/perfiles/lago/skills/carrusel-squai/SKILL.md', 'bases/perfiles/squai/sistema-de-video.md', 'bases/perfiles/squai/DESIGN.md', '.claude/skills/video-reel/SKILL.md']) {
+    assert.match(read(path) ?? '', /`llamada-a-la-accion`/, path);
+  }
+});
+
 test('la actualización conserva lo que la persona cambió', () => {
   const { read, update, write } = installed();
   const word = '.claude/skills/palabra-de-cta/SKILL.md';
@@ -211,6 +271,7 @@ test('la actualización conserva lo que la persona cambió', () => {
   write(word, `${read(word)}\n- Regla propia.\n`);
   write(closing, (read(closing) ?? '').replace('squai.io', 'otra.firma'));
   write(manifest, (read(manifest) ?? '').replace('fichas-de-servicio, palabra-de-cta', 'mia, palabra-de-cta, fichas-de-servicio'));
+  write(manifest, (read(manifest) ?? '').replace('## revisor', '##  Revisor'));
   write(network, `${read(network)}- Regla propia.\n`);
   const own = '---\nname: llamada-a-la-accion\ndescription: Mía.\n---\n\nLa mía.\n';
   const { ctx } = installed();
@@ -222,6 +283,7 @@ test('la actualización conserva lo que la persona cambió', () => {
   assert.equal(read(closing), kept.closing);
   assert.match(read(manifest) ?? '', /^- todos: mia, fichas-de-servicio$/m);
   assert.doesNotMatch(read(manifest) ?? '', /palabra-de-cta/);
+  assert.equal((read(manifest) ?? '').match(/^- todos: llamada-a-la-accion$/gm)?.length, 3, 'también a un título con otros espacios');
   assert.match(read(network) ?? '', /- Regla propia\./);
   assert.doesNotMatch(read(network) ?? '', WORD);
 
@@ -238,23 +300,24 @@ test('una instalación nueva nace sin la palabra y con la skill', () => {
   assert.ok(workspace.files('squai').read('skills', SKILL));
 });
 
-test('una pieza que empezó antes sigue con sus documentos, aunque nombren la palabra', async () => {
-  const { ctx, produce, api } = await world();
-  const item = await produce('squai');
-  const copy = copiesOf(item);
-  // Sus insumos son los de antes de la actualización: traen el valor que ya nadie lee.
-  const files = ctx.workspace.files('squai');
-  const design = files.read('bases', 'sistema-de-diseno.md') ?? '';
-  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/sistema-de-diseno.md'), design.replace('---\n', '---\ncta.piezas_sin_repetir_palabra: 10\n'));
-  ctx.store.updateItem(item.id, { insumos: null });
+test('una pieza aprobada antes sigue con las instrucciones con que se aprobó, y sus ajustes terminan', async () => {
+  const inputs: ExecutorInput[] = [];
+  const env = setup(async (input) => {
+    inputs.push(input);
+    return closes(input);
+  }, {}, { updates: WORKSPACE_UPDATES.map(({ number }) => number).filter((number) => number !== CTA) });
+  const { ctx } = env;
+  const item = await reach(ctx, 'revision', { title: 'Qué delegar', format: 'carrusel' });
   lifecycle.keepInputs(ctx, 'squai');
-  writeFileSync(join(ctx.workspace.root, 'bases/perfiles/squai/sistema-de-diseno.md'), design);
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  assert.match(ctx.workspace.files('squai').read('manifiesto', 'manifiesto.md') ?? '', new RegExp(SKILL));
 
-  await api('PATCH', `items/${item.id}`, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más directo.' }] });
+  lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más directo.' }], status: 'ajustes' });
   await ctx.queue.work();
-  const after = await api<ItemView>('GET', `items/${item.id}`);
-  assert.equal(after.status, 'revision', after.error ?? '');
-  assert.deepEqual(Object.keys(copiesOf(after)), Object.keys(copy));
+  const after = ctx.store.getItem(item.id);
+  assert.equal(after?.status, 'revision', after?.error ?? '');
+  assert.equal(after?.iteration, item.iteration + 1);
+  assert.match(offeredSkill(inputs.at(-1)!, 'palabra-de-cta') ?? '', /palabra/, 'recibe la skill de entonces');
 });
 
 test('al actualizar, cada pieza conserva su texto y sus resultados y la palabra queda respaldada; se puede volver atrás', async () => {
@@ -299,6 +362,14 @@ test('al actualizar, cada pieza conserva su texto y sus resultados y la palabra 
   createStore(path).close();
   assert.equal(restoreCtaWords(path), 2);
   assert.deepEqual(words(), ['AGENTE', 'MAPA']);
+
+  // Y una palabra que se borró allí no reaparece.
+  const cleared = new DatabaseSync(path);
+  cleared.prepare("UPDATE items SET cta_word = '' WHERE id = ?").run(plain.id);
+  cleared.close();
+  createStore(path).close();
+  assert.equal(restoreCtaWords(path), 1);
+  assert.deepEqual(words(), ['AGENTE', '']);
 });
 
 test('la API ya no ofrece la palabra ni la acepta de un cliente anterior, y no toca lo demás', async () => {

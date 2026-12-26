@@ -1,7 +1,7 @@
 // Solo se crea lo que falta. La composición de video vive en el motor y no requiere archivos en Templates.
 
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
-import { addValues } from './valores.ts';
+import { addValues, withoutValue } from './valores.ts';
 import { assetText } from './workspace-updates/assets.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
@@ -45,7 +45,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla el perfil: personalidad, vocabulario y tono según el momento del lector.'),
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES),
+    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), withoutValue(DESIGN_VALUES, 'cta.piezas_sin_repetir_palabra')),
     [`${dir}/sistema-de-video.md`]: currentVideoSystem(factoryVideoSystem()),
     // Los personajes de marca son de Squai: otro perfil no los hereda.
     ...(id === SQUAI.id && { [`${dir}/personajes.md`]: PERSONAJES }),
