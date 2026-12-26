@@ -161,6 +161,7 @@ export async function runRegression(options: {
         schema: request.schema,
         ...workspace.agentSettings(agent),
         cwd: workspace.root,
+        profile: SQUAI.id,
         onUsage: (usage) => {
           costUsd = usage.cost_usd;
         },

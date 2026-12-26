@@ -214,6 +214,8 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   const effort = field('effort');
   if (EFFORTS.includes(effort)) settings.effort = effort;
   else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);
+  // Los agentes los comparten todos los perfiles: sus notas también, si las guardara el agente (ADR-0007).
+  if (field('memory')) problems.push('Un agente no lleva memoria propia: la memoria es de cada perfil.');
   return { settings, problems };
 }
 

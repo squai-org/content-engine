@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { AgentEvent } from '../src/server/agents.ts';
 import type { Usage } from '../src/server/domain.ts';
 import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
+import { deniedReads } from '../src/server/isolation.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { LimitReachedError, ProviderAuthError, SAFE_TOOLS } from '../src/server/domain.ts';
 
@@ -147,14 +148,14 @@ test('argumentos de claude: las carpetas fuera del workspace que el agente puede
 test('argumentos de claude: solo herramientas seguras y nunca leer el research', () => {
   const args = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Bash', 'Write', 'Grep'] }, 3);
   assert.equal(args[args.indexOf('--tools') + 1], 'Read,Grep');
-  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'Grep']);
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read(./**)']);
   const denied = args.slice(args.indexOf('--disallowedTools') + 1, args.indexOf('--allowedTools'));
   assert.deepEqual(denied, ['Read(./bases/perfiles/*/research/**)', 'Read(./.versiones/bases/perfiles/*/research/**)']);
   for (const tool of ['Bash', 'Write', 'Edit']) assert.ok(!args.includes(tool), tool);
   // Sin `tools` en el frontmatter rige el conjunto SAFE_TOOLS completo (comportamiento previo a #38).
   const none = claudeArgs({ agent: 'revisor', prompt: 'p', schema: SCHEMA, tools: [] }, 3);
   assert.equal(none[none.indexOf('--tools') + 1], SAFE_TOOLS.join(','));
-  assert.deepEqual(none.slice(none.indexOf('--allowedTools')), ['--allowedTools', ...SAFE_TOOLS]);
+  assert.deepEqual(none.slice(none.indexOf('--allowedTools')), ['--allowedTools', 'Read(./**)', 'WebSearch', 'WebFetch', 'Skill']);
 });
 
 test('argumentos de claude: con carpeta de escritura solo escribe y lee ahí y en el workspace, sin red ni consola, y niega lo demás sin preguntar', () => {
@@ -170,7 +171,7 @@ test('argumentos de claude: con carpeta de escritura solo escribe y lee ahí y e
   // Sin carpeta de escritura, Write y Edit siguen fuera aunque se pidan.
   const plain = claudeArgs({ agent: 'productor', prompt: 'p', schema: SCHEMA, tools: ['Read', 'Write'] }, 3);
   assert.equal(plain[plain.indexOf('--tools') + 1], 'Read');
-  assert.ok(!plain.includes('--permission-mode'));
+  assert.equal(plain[plain.indexOf('--permission-mode') + 1], 'dontAsk');
 });
 
 test('el presupuesto por ejecución se configura en el server', () => {
@@ -185,10 +186,12 @@ test('el presupuesto por ejecución se configura en el server', () => {
 // Windows no lanza un script con shebang sin shell; CI corre en Linux.
 const posixOnly = { skip: process.platform === 'win32' && 'el claude falso es un script con shebang' };
 
+const workspace = mkdtempSync(join(tmpdir(), 'ce-claude-'));
+
 function fakeClaude(prompt: string, signal?: AbortSignal, onEvent?: (event: AgentEvent) => void) {
   const bin = resolve('tests/fixtures/claude/fake-claude.mjs');
   chmodSync(bin, 0o755);
-  return claudeExecutor(bin, 3)({ agent: 'planner', prompt, schema: SCHEMA, tools: ['Read', 'WebSearch'], cwd: tmpdir(), signal, onEvent });
+  return claudeExecutor(bin, 3)({ agent: 'planner', prompt, schema: SCHEMA, tools: ['Read', 'WebSearch'], cwd: workspace, profile: 'squai', signal, onEvent });
 }
 
 test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en trozos', posixOnly, async () => {
@@ -198,8 +201,8 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const [echo, ...rest] = events;
   const args = JSON.parse(echo.body) as string[];
   assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
-  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'] }, 3));
-  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read', 'WebSearch']);
+  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'], denied: deniedReads(workspace, 'squai') }, 3));
+  assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read(./**)', 'WebSearch']);
   assert.deepEqual(
     rest.map((event) => event.kind),
     ['thinking', 'tool', 'tool_result', 'text'],
@@ -256,7 +259,8 @@ test('claudeExecutor entrega el uso aunque Claude responda con error', posixOnly
       prompt: 'is-error',
       schema: SCHEMA,
       tools: [],
-      cwd: tmpdir(),
+      profile: 'squai',
+      cwd: workspace,
       onUsage: (usage) => used.push(usage),
     }),
     /usage limit/,
@@ -297,7 +301,7 @@ console.log(JSON.stringify({ type: 'assistant', error: 'authentication_failed', 
 console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Not logged in' }));
 `);
   chmodSync(bin, 0o755);
-  const asked = claudeExecutor(bin, 3)({ agent: 'coordinador', prompt: 'p', schema: SCHEMA, tools: [], cwd: tmpdir() });
+  const asked = claudeExecutor(bin, 3)({ agent: 'coordinador', prompt: 'p', schema: SCHEMA, tools: [], profile: 'squai', cwd: workspace });
   await assert.rejects(asked, ProviderAuthError);
 });
 

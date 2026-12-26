@@ -3,7 +3,7 @@
  * decide qué datos recibe el agente (solo los del perfil del hilo); cómo responde lo dice `.claude/agents/coordinador.md`.
  */
 import { createHash } from 'node:crypto';
-import { ask, log, type Media, type Run } from './agents.ts';
+import { ask, type Execution, log, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import * as brand from './brand.ts';
@@ -348,13 +348,13 @@ function explain(error: unknown, late: boolean, attached: boolean): string {
 }
 
 /** Corre el turno de una ejecución de la cola. Si ya se respondió (un reinicio justo después de guardar), no repite nada. */
-export async function answerTurn({ ctx, job, signal }: Run): Promise<void> {
+export async function answerTurn({ ctx, job, signal }: Execution): Promise<void> {
   const { conversations } = ctx.store;
   const turn = conversations.turn(job.id);
   if (!turn) return;
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout(TURN_MS);
-  const run: Run = { ctx, job, signal: signal ? AbortSignal.any([signal, limit]) : limit };
+  const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
   try {

@@ -3,7 +3,7 @@
  * su historial y su costo, y sobrevive a un reinicio. El especialista no publica, no abre hilos ni pide confirmaciones:
  * devuelve un resultado o una pregunta. Un especialista nuevo se suma en `ASSIGNMENT_KINDS`.
  */
-import { log, type Run } from './agents.ts';
+import { type Execution, log, type Run } from './agents.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
@@ -94,12 +94,12 @@ function explain(error: unknown, late: boolean): string {
 }
 
 /** Corre el encargo de una ejecución de la cola. Si ya terminó (un reinicio justo después de guardar), no repite nada. */
-export async function runAssignment({ ctx, job, signal }: Run): Promise<void> {
+export async function runAssignment({ ctx, job, signal }: Execution): Promise<void> {
   const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
   if (assignment?.status !== 'pendiente') return;
   const limit = AbortSignal.timeout(ASSIGNMENT_MS);
-  const run: Run = { ctx, job, signal: signal ? AbortSignal.any([signal, limit]) : limit };
+  const run: Run = { ctx, job, profile: assignment.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const opened = new Map<string, Opened>();
   const { server, close } = await serveTools(TOOLS_SERVER, readTools({ ctx, profile: assignment.profile_id, opened }), toolError(ctx));
   try {

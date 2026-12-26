@@ -31,7 +31,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal });
-        return runJob(ctx, job, signal);
+        return runJob({ ctx, job, signal });
       },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),

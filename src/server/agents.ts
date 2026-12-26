@@ -129,6 +129,8 @@ export type ExecutorInput = AgentSettings & {
   prompt: string;
   schema: object;
   cwd: string;
+  /** El perfil para el que trabaja: el adapter le niega la lectura de los demás. `null`, solo lo General. */
+  profile: string | null;
   /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
   dirs?: string[];
   /**
@@ -867,7 +869,9 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 }
 
 
-export type Run = { ctx: Context; job: Job; signal?: AbortSignal };
+export type Execution = { ctx: Context; job: Job; signal?: AbortSignal };
+/** Una ejecución y el perfil para el que trabaja su agente: de los demás no recibe ni lee nada (ADR-0007). `null`, solo lo General. */
+export type Run = Execution & { profile: string | null };
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -903,9 +907,9 @@ export function withContract(prompt: string, schema: object): string {
  * La búsqueda de recursos del perfil de la pieza. Solo antes de aprobarla: después usa los insumos que se congelaron,
  * y un recurso que no estaba entre ellos no se podría dibujar.
  */
-function resourceServers({ ctx, job }: Run): McpServer[] {
+function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
-  return item && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
+  return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
@@ -924,6 +928,7 @@ export function ask<T>(
     ...run.ctx.workspace.agentSettings(agent),
     ...(tools ? { tools } : {}),
     cwd: run.ctx.workspace.root,
+    profile: run.profile,
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
     ...(available.length ? { servers: available } : {}),
@@ -2187,7 +2192,7 @@ async function plan(run: Run): Promise<void> {
   const failures: string[] = [];
   for (const target of targets) {
     run.signal?.throwIfAborted();
-    const failure = await planProfile(run, target, from, to, targets.length > 1);
+    const failure = await planProfile({ ...run, profile: target.profile.id }, target, from, to, targets.length > 1);
     if (failure) failures.push(failure);
   }
   if (failures.length) throw new Error(failures.join('\n'));
@@ -2394,9 +2399,9 @@ async function describeResources(run: Run): Promise<void> {
   if (pending.length > READING_BATCH) queueReading(ctx);
 }
 
-export async function runJob(ctx: Context, job: Job, signal?: AbortSignal): Promise<void> {
-  const run: Run = { ctx, job, signal };
-  // Con pieza, el planner la completa desde su material; sin pieza, planifica la semana.
+export async function runJob({ ctx, job, signal }: Execution): Promise<void> {
+  const run: Run = { ctx, job, signal, profile: job.item_id ? requireItem(ctx, job).profile_id : null };
+  // Con pieza, el planner la completa desde su material; sin pieza, planifica la semana de cada perfil por separado.
   if (job.action === 'plan') return job.item_id ? planPiece(run) : plan(run);
   if (job.action === 'report') return weeklyReport(ctx);
   if (job.action === 'describe') return describeResources(run);

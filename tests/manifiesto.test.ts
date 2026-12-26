@@ -163,7 +163,7 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
   assert.deepEqual(tools('productor'), ['Read', 'Skill']);
   assert.deepEqual(claudeArgs({ agent: 'productor', prompt: 'p', schema: {}, tools: ['Read', 'Skill'] }, 3).slice(-3), [
     '--allowedTools',
-    'Read',
+    'Read(./**)',
     'Skill',
   ]);
   const settings = inputs.find((input) => input.agent === 'productor');
@@ -180,6 +180,10 @@ test('guardar un agente con herramientas que escriben o ejecutan se rechaza', as
   const unsafe = await save(productor.replace(/^tools:.*$/m, 'tools: Read, Bash, Write'));
   assert.equal(unsafe.status, 400);
   assert.match(((await unsafe.json()) as { error: string }).error, /Herramientas no permitidas: Bash, Write/);
+  // Los agentes son de todos los perfiles: una memoria propia los mezclaría.
+  const remembering = await save(productor.replace(/^tools:/m, 'memory: project\ntools:'));
+  assert.equal(remembering.status, 400);
+  assert.match(((await remembering.json()) as { error: string }).error, /memoria/);
   const flag = await save(productor.replace(/^model:.*$/m, 'model: --dangerously-skip-permissions'));
   assert.equal(flag.status, 400);
   const turns = await save(productor.replace(/^maxTurns:.*$/m, 'maxTurns: muchos'));
