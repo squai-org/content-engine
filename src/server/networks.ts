@@ -22,12 +22,14 @@ export type NetworkClient = {
   configured(company?: boolean): boolean;
   /** Qué configurar para que el servidor pueda conectar cuentas de la red: lo que se muestra mientras no lo esté. */
   setup: string;
+  /** Qué puede hacer la app con una cuenta y los permisos de la red que necesita cada cosa. */
+  grants?: { name: string; needs: string[] }[];
   /** A dónde vuelve la red después de autorizar. */
   redirectUri(): string;
   /** URL de la red para conectar una cuenta. Falla si el servidor no tiene la app de la red. */
   authorizeUrl(state: string, company?: boolean): string;
-  /** Completa la autorización con el código que devolvió la red y entrega la cuenta conectada. */
-  connect(code: string, company?: boolean, organization?: string): Promise<Account>;
+  /** Completa la autorización con el código que devolvió la red y entrega las cuentas que autorizó la persona: al menos una. */
+  connect(code: string, company?: boolean, organization?: string): Promise<Account[]>;
   publish(channel: Channel, publication: PublishRequest): Promise<Published>;
   insights(channel: Channel, previous?: Insights | null): Promise<Insights>;
 };

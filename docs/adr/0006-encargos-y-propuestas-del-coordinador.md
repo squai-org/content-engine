@@ -19,4 +19,5 @@ Desde el chat se van a pedir ideas, producción, perfiles, rutinas y publicacion
 
 - Un especialista nuevo es una entrada en `ASSIGNMENT_KINDS`, una acción nueva es una en `ACTION_KINDS` y ambas se ofrecen con una herramienta en `COORDINATOR_TOOLS`.
 - Un mensaje repetido recupera sus encargos por orden y tipo, no por su texto: el agente no repite las mismas palabras.
+- Conectar una cuenta ([#207](https://github.com/squai-org/content-engine/issues/207)) tiene su propia tarjeta y no es una propuesta: entre pedirla y confirmarla la persona sale a autorizar en la red, y solo a la vuelta se sabe qué cuenta es. Conserva lo demás: el servidor pone el perfil y el hilo, el agente no recibe tokens, y la cuenta cambia una vez, si el canal sigue siendo el que la persona vio (`connections.ts`).
 - Qué pide una aclaración, qué material sirve y cómo se explica se decide en `.claude/agents/`, no en el código.

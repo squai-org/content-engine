@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
+import { Conexion } from './Conexion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { Resultados } from './Resultados.tsx';
 import './Tarjetas.css';
@@ -117,6 +118,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
       </Frame>
     );
   }
+  if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const { id, kind, brief, status, running, question, note, error, piece, copy, used } = card;
   const path = `/profiles/${profile}/assignments/${id}`;

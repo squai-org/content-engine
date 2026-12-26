@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { requestId } from 'hono/request-id';
 import * as automations from './automations.ts';
 import * as channels from './channels.ts';
+import * as connections from './connections.ts';
 import * as credentials from './credentials.ts';
 import type { Context } from './context.ts';
 import { revertWorkspaceUpdate } from './workspace-updates.ts';
@@ -56,6 +57,7 @@ import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
+import { register as registerConnections } from './routes/connections.ts';
 import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerCopies } from './routes/copies.ts';
@@ -69,7 +71,6 @@ import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
 import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
 
-const STATE_SECONDS = 600;
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
 const TEXT_FIELDS = [
@@ -314,6 +315,15 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/profiles/:id/channels', (c) => c.json(channels.infos(ctx, profileOf(c).id)));
 
+  const rememberState = (c: Request, value: string) =>
+    setSignedCookie(c, stateCookie, value, config.sessionSecret, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure,
+      path: cookiePath,
+      maxAge: connections.STATE_SECONDS,
+    });
+
   // El estado viaja en una cookie firmada junto al perfil y la red que conecta: el callback sabe a quién darle
   // la cuenta y rechaza la vuelta de otra red.
   app.post('/api/profiles/:id/channels/:network/start', async (c) => {
@@ -323,13 +333,7 @@ export function createApp(ctx: Context): Hono {
     const organization = c.req.query('organization') ?? '';
     if (organization && !/^\d+$/.test(organization)) throw new InputError('El ID de la página debe ser numérico.');
     const url = channels.authorizeUrl(ctx, profile, network, state);
-    await setSignedCookie(c, stateCookie, `${state}:${profile}:${network}:${organization}`, config.sessionSecret, {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure,
-      path: cookiePath,
-      maxAge: STATE_SECONDS,
-    });
+    await rememberState(c, `${state}:${profile}:${network}:${organization}`);
     return c.json({ url });
   });
 
@@ -339,19 +343,25 @@ export function createApp(ctx: Context): Hono {
     const signed = await getSignedCookie(c, config.sessionSecret, stateCookie);
     deleteCookie(c, stateCookie, { path: cookiePath });
     const [expected, profile = '', started = '', organization = ''] = signed ? signed.split(':') : [];
+    // Lo que se pidió en un hilo vuelve a ese hilo.
+    const { state = '', code, error, error_description: description } = c.req.query();
+    const asked = ctx.store.connections.ofState(state);
+    if (asked) {
+      await connections.arrive(ctx, asked, { trusted: expected === state && asked.network === network, code, error, description });
+      return c.redirect(`${prefix}${connections.place(ctx, asked)}`);
+    }
     const back = (query: string) => c.redirect(`${prefix}/?${query}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`);
     const fail = (reason: string) => back(`conexion=error&motivo=${encodeURIComponent(reason)}`);
-    const denied = c.req.query('error_description') ?? c.req.query('error');
+    const denied = description ?? error;
     if (denied) return fail(denied);
-    const code = c.req.query('code');
-    if (!expected || c.req.query('state') !== expected || started !== network || !code || !store.getProfile(profile)) {
+    if (!expected || state !== expected || started !== network || !code || !store.getProfile(profile)) {
       return fail('La autorización no es válida o expiró. Intenta de nuevo.');
     }
     try {
       await channels.connect(ctx, profile, network, code, organization);
-    } catch (error) {
-      ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${(error as Error).message}`);
-      return fail((error as Error).message);
+    } catch (failure) {
+      ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${NETWORK_LABEL[network]} de ${profile}: ${(failure as Error).message}`);
+      return fail((failure as Error).message);
     }
     return back('conexion=ok');
   });
@@ -639,6 +649,7 @@ export function createApp(ctx: Context): Hono {
 
   registerProfiles(app, ctx);
   registerConversations(app, ctx);
+  registerConnections(app, ctx, rememberState);
   registerDictation(app, ctx);
   registerAttachments(app, ctx);
   registerUploads(app, ctx);

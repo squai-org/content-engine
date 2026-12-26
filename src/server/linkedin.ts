@@ -259,7 +259,7 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
       return `${AUTHORIZE_URL}?${query}`;
     },
 
-    async connect(code, company = false, organization = ''): Promise<Account> {
+    async connect(code, company = false, organization = ''): Promise<Account[]> {
       const app = credentials.read(store, appId(company));
       const exchange = await call(TOKEN_URL, {
         method: 'POST',
@@ -300,19 +300,19 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
         const id = pages[0].split(':').pop();
         const { body } = await call(`${API_URL}/rest/organizations/${id}`, { headers: restHeaders(admin) });
         store.setSetting(memberKey(token), member.id);
-        return { accountId: pages[0], username: String(body.localizedName ?? pages[0]), avatar: '', token,
-          expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null };
+        return [{ accountId: pages[0], username: String(body.localizedName ?? pages[0]), avatar: '', token,
+          expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null }];
       }
       const { body: member } = await call(`${API_URL}/v2/userinfo`, { headers });
       if (!member.sub) throw new Error('LinkedIn no entregó la cuenta conectada.');
-      return {
+      return [{
         accountId: String(member.sub),
         username: String(member.name ?? ''),
         avatar: String(member.picture ?? ''),
         token,
         // El reloj del servidor manda: el token vence `expires_in` segundos después de entregarse.
         expiresAt: expiresIn > 0 ? now().getTime() + expiresIn * 1000 : null,
-      };
+      }];
     },
 
     publish,
