@@ -68,6 +68,6 @@ export function memoryFolder(root: string, profile: string | null): string | nul
 /**
  * Lo que ninguna ejecución escribe. Con la memoria encendida, Claude Code deja escribir en su carpeta a cualquier agente
  * con Write o Edit aunque ninguna regla lo permita, también a quien está leyendo la web. Las notas las guarda el servidor
- * (ADR-0010).
+ * (ADR-0011).
  */
 export const deniedWrites = (profile: string | null): string[] => (profile ? [`Edit(./${memoryDir(profile)}/**)`] : []);

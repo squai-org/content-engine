@@ -1,4 +1,4 @@
-// La memoria de cada perfil (#250, ADR-0010): lo que pasó con sus piezas entra como hechos, el agente `memoria` lo ordena
+// La memoria de cada perfil (#250, ADR-0011): lo que pasó con sus piezas entra como hechos, el agente `memoria` lo ordena
 // en notas sobre una copia, y el servidor decide qué se guarda.
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

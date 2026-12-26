@@ -295,7 +295,7 @@ Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que 
 _Avoid_: reporte, resumen semanal
 
 **Memoria del perfil**:
-Las notas que Claude lleva de un perfil, una por tema, y su índice, que reciben las ejecuciones de ese perfil. Salen de **hechos** que anota el servidor (qué corrigió, aprobó o descartó la persona y qué midieron sus publicaciones), cada uno con su pieza; el agente `memoria` los ordena sin pedir aprobación: une notas, retira las que no aplican, y ese **orden** se puede deshacer. Orientan y no mandan: una regla que debe cumplirse va en la marca. Se ven en Memoria, en la Biblioteca, y se corrigen o borran en el chat; lo que la persona quita no vuelve. Cada perfil tiene la suya y ningún otro la lee. Ver [ADR 0010](docs/adr/0010-memoria-por-perfil.md).
+Las notas que Claude lleva de un perfil, una por tema, y su índice, que reciben las ejecuciones de ese perfil. Salen de **hechos** que anota el servidor (qué corrigió, aprobó o descartó la persona y qué midieron sus publicaciones), cada uno con su pieza; el agente `memoria` los ordena sin pedir aprobación: une notas, retira las que no aplican, y ese **orden** se puede deshacer. Orientan y no mandan: una regla que debe cumplirse va en la marca. Se ven en Memoria, en la Biblioteca, y se corrigen o borran en el chat; lo que la persona quita no vuelve. Cada perfil tiene la suya y ningún otro la lee. Ver [ADR 0011](docs/adr/0011-memoria-por-perfil.md).
 _Avoid_: aprendizaje (lo aprueba la persona y se inyecta entero), sesión, historial
 
 **Hipótesis**:

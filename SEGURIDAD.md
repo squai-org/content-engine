@@ -34,7 +34,7 @@ Riesgos residuales: un perfil creado mientras corre una ejecución no está entr
 
 ## Memoria de los perfiles
 
-Lo que entra en la memoria de un perfil llega a todas sus piezas siguientes, así que un texto ajeno ahí duraría más que en cualquier otro sitio ([ADR 0010](docs/adr/0010-memoria-por-perfil.md)). Las barreras:
+Lo que entra en la memoria de un perfil llega a todas sus piezas siguientes, así que un texto ajeno ahí duraría más que en cualquier otro sitio ([ADR 0011](docs/adr/0011-memoria-por-perfil.md)). Las barreras:
 
 1. **Ninguna ejecución escribe en la memoria.** Con la memoria encendida, Claude Code deja escribir en su carpeta a cualquier agente con `Write` o `Edit`, también a quien lee la web. `deniedWrites` (`src/server/isolation.ts`) lo niega siempre. El historial de las notas tampoco se lee del disco.
 2. **Quien las ordena no ve nada más.** Trabaja sobre una copia, sin web, sin el workspace y sin otro perfil. Recibe hechos que anota el servidor (`src/server/memory-facts.ts`): ni research, ni adjuntos, ni lo que respondió la web.

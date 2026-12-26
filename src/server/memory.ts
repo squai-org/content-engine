@@ -1,6 +1,6 @@
 /**
  * Las notas de cada perfil: leerlas, guardarlas con su historial, rehacer su índice y volver atrás un orden. Claude Code
- * carga el índice al empezar cada ejecución. Quien las ordena está en memory-run.ts (ADR-0010).
+ * carga el índice al empezar cada ejecución. Quien las ordena está en memory-run.ts (ADR-0011).
  */
 import { createHash } from 'node:crypto';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';

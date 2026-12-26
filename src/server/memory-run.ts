@@ -1,7 +1,7 @@
 /**
  * El orden de la memoria: el agente `memoria` vuelve notas los hechos de un perfil (memory-facts.ts), une las repetidas y
  * retira las que ya no aplican. Trabaja sobre una copia, sin web ni el resto del workspace; aquí se decide cuándo corre y se
- * comprueba lo que dejó antes de guardarlo (ADR-0010).
+ * comprueba lo que dejó antes de guardarlo (ADR-0011).
  */
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
