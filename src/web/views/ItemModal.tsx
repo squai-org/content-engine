@@ -403,7 +403,10 @@ export function ItemModal({
   const proposes = item !== null && durationKey(item) !== null;
   const figures = item?.events ? currentFigures(item.events) : null;
   const can = item?.allowed;
-  const locked = can ? !can.content : false;
+  // Mientras carga la pieza los campos están vacíos: editarlos ahí guardaría ese vacío encima de lo que tiene.
+  const loading = itemId !== null && item === null;
+  const locked = can ? !can.content : loading;
+  const formatLocked = can ? !can.format : loading;
   const lastJob = item?.jobs?.at(-1) ?? null;
   const activeJob = lastJob && isBusy(lastJob.status) ? lastJob : null;
   const produced = item !== null && (item.iteration > 0);
@@ -707,7 +710,7 @@ export function ItemModal({
               <span>Formato</span>
               <select
                 value={fields.format}
-                disabled={can ? !can.format : false}
+                disabled={formatLocked}
                 onChange={(event) => set('format', event.target.value as Format)}
               >
                 {FORMATS.map((format) => (
@@ -722,7 +725,7 @@ export function ItemModal({
                 <span>Story de</span>
                 <select
                   value={fields.story_material}
-                  disabled={can ? !can.format : false}
+                  disabled={formatLocked}
                   onChange={(event) => set('story_material', event.target.value as Fields['story_material'])}
                 >
                   {STORY_MATERIALS.map((material) => (
@@ -738,7 +741,7 @@ export function ItemModal({
                 <span>Voz en off</span>
                 <select
                   value={fields.voiceover ? 'si' : 'no'}
-                  disabled={can ? !can.format : false}
+                  disabled={formatLocked}
                   onChange={(event) => set('voiceover', event.target.value === 'si')}
                 >
                   <option value="no">Sin voz: texto en pantalla, música y efectos</option>
