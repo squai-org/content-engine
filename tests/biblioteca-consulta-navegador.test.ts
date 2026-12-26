@@ -69,7 +69,10 @@ test('Biblioteca se consulta en seis vistas, con la marca en solo lectura y el �
 
   await page.goto(`${origin}/?vista=biblioteca&perfil=squai`);
   await page.getByPlaceholder('Contraseña').fill('clave');
+  // Entrar también es un POST: se espera su respuesta para no contarlo entre las escrituras.
+  const entered = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/login');
   await page.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await entered;
   page.on('request', (request) => {
     const { pathname } = new URL(request.url());
     if (request.method() !== 'GET' && pathname !== '/api/templates/preview') writes.push(`${request.method()} ${pathname}`);
