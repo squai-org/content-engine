@@ -4,7 +4,8 @@
  */
 import type { Context } from './context.ts';
 import type { Assignment, Card } from './domain.ts';
-import { readResults, type ResultsReport } from './reports.ts';
+import * as facts from './memory-facts.ts';
+import { namedMetrics as named, readResults, type ResultsReport } from './reports.ts';
 
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 
@@ -12,11 +13,8 @@ type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 const MAX_PUBLICATIONS = 30;
 const MAX_SUGGESTION = 500;
 const STATUS = { available: 'con métricas', missing: 'sin datos', inaccessible: 'inaccesible' };
-const NAMES = { likes: 'me_gusta', comments: 'comentarios', reach: 'alcance', saved: 'guardados', shares: 'compartidos', views: 'visualizaciones', conversions: 'conversiones' };
 
 const given = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
-const named = <T>(metrics: Partial<Record<keyof typeof NAMES, T>>) =>
-  Object.fromEntries(Object.entries(metrics).map(([key, value]) => [NAMES[key as keyof typeof NAMES], value]));
 
 function forAgent({ period, sources }: ResultsReport) {
   return {
@@ -61,6 +59,8 @@ export async function consultResults(ctx: Context, origin: Origin, args: Record<
   };
   const report = await readResults(ctx, origin.profile_id, query);
   const suggestion = given(args.sugerencia)?.slice(0, MAX_SUGGESTION) ?? null;
+  // Una sola pieza no deja comparar.
+  if (!query.item) facts.measured(ctx, origin.profile_id, report);
   ctx.store.coordination.saveResults(origin, JSON.stringify(query), report, suggestion);
   return forAgent(report);
 }

@@ -4,11 +4,17 @@
  * los adjuntos llegan hasta aquí.
  */
 import type { Context } from './context.ts';
-import { type Annotation, annotationList, annotationUnit, channelId, type Item, type Publication } from './domain.ts';
+import { type Annotation, annotationList, annotationUnit, channelId, DAY_MS, type Item, type Publication } from './domain.ts';
 import { compositionFolder } from './composicion.ts';
 import { pieceFacts } from './recientes.ts';
+import { namedMetrics, type ResultsReport } from './reports.ts';
 
 type FactsContext = Pick<Context, 'store' | 'config'>;
+
+/** Las cifras cambian a diario y las conclusiones no: se comparan una vez por semana, con holgura para el informe. */
+const MEASURED_EVERY_MS = 6 * DAY_MS;
+/** Las publicaciones medidas que se comparan, de la más nueva a la más vieja. */
+const MAX_MEASURED = 30;
 
 /** Un texto entero cansaría y repetiría la pieza: alcanza para ver qué cambió. */
 const TEXT_CHARS = 600;
@@ -68,4 +74,22 @@ export function approved(ctx: FactsContext, item: Item): void {
 export function discarded(ctx: FactsContext, item: Item, how: string): void {
   const said = item.annotations.filter((annotation) => !guestOf(item, annotation));
   ctx.store.memory.record(item.profile_id, item.id, 'descartada', { como: how, persona: said.length ? annotationList(said, annotationUnit(item)) : undefined, pieza: pieceOf(ctx, item) });
+}
+
+/** Lo que resultó de cada publicación medida, junto a cómo era la pieza. */
+export function measured(ctx: FactsContext & Pick<Context, 'now'>, profile: string, { sources }: ResultsReport): void {
+  const last = ctx.store.memory.lastFact(profile, 'metricas');
+  if (last && ctx.now().getTime() - Date.parse(last) < MEASURED_EVERY_MS) return;
+  const found = sources.flatMap(({ network, publications }) => publications.filter(({ status }) => status === 'available').map((publication) => ({ network, publication })));
+  const publicaciones = found
+    .sort((a, b) => b.publication.publishedAt.localeCompare(a.publication.publishedAt))
+    .slice(0, MAX_MEASURED)
+    .flatMap(({ network, publication }) => {
+      const item = ctx.store.getItem(publication.item);
+      if (!item) return [];
+      const copy = ctx.store.listPublications(item.id).find((entry) => entry.profile_id === profile && entry.network === network)?.copy ?? '';
+      const reported = Object.fromEntries(Object.entries({ ...publication.metrics, conversions: publication.conversions }).filter(([, value]) => value !== null));
+      return [{ pieza_id: item.id, canal: network, publicada: publication.publishedAt.slice(0, 10), ...pieceFacts(item, copy), metricas: namedMetrics(reported) }];
+    });
+  if (publicaciones.length) ctx.store.memory.record(profile, null, 'metricas', { nota: 'Métricas acumuladas hasta la fecha del hecho. Lo que falta no se midió: no es cero.', publicaciones });
 }

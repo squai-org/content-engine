@@ -91,6 +91,11 @@ test('el coordinador consulta resultados, los muestra con su fuente y solo sugie
   assert.deepEqual(ctx.store.coordination.assignments(id), []);
   assert.deepEqual(ctx.store.coordination.proposals(id), []);
   assert.deepEqual(ctx.store.listJobs().map(({ action }) => action), ['chat']);
+  // Lo medido espera en la memoria del perfil para compararlo con lo que se hizo.
+  const facts = ctx.store.memory.facts('squai', 10);
+  assert.deepEqual(facts.map(({ kind }) => kind), ['metricas']);
+  assert.match(JSON.stringify(facts), /Con cero/);
+  assert.doesNotMatch(JSON.stringify(facts), /Ajena|Sin medición/);
 });
 
 test('la consulta acota por pieza e intervalo, no alcanza a otro perfil y el hilo recuerda la sugerencia', async () => {
