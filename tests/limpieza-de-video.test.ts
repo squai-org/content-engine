@@ -7,6 +7,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemView, Network } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { resolveReferences } from '../src/server/referencias.ts';
 import * as sounds from '../src/server/sounds.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
@@ -53,6 +54,7 @@ async function world() {
     const properties = (input.schema as { properties?: Record<string, unknown> }).properties ?? {};
     if ('imports' in properties) return { local: [tracks[Math.min(composed, tracks.length - 1)]], imports: [], fallos: [], notas: '' };
     if ('aprobado' in properties) return { aprobado: true, revision: 'Se oye bien.' };
+    if (input.profile !== 'squai') return answer(`v${composed}`);
     if (!input.writable) return reelProposal;
     composed += 1;
     writeFileSync(join(input.writable, 'index.html'), `<!doctype html><html><body><div data-composition-id="root">Corte ${composed}</div></body></html>`);
@@ -71,7 +73,7 @@ async function world() {
     tracks.push((await sounds.importSound(ctx, input, new Response(Buffer.concat([MP3, Buffer.alloc(8, bytes)])).body as ReadableStream)).id);
   }
   instagram.connected = true;
-  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  profiles.create(ctx, { name: 'Ana', type: 'persona' });
   ctx.store.saveChannel('ana', 'linkedin', ANA);
   ctx.store.saveChannel('ana', 'instagram', ANA);
   return { ...env, tracks };
@@ -160,7 +162,7 @@ test('cada destino conserva el MP4 que recibió, con sus textos, enlaces, costes
   const corrected = ctx.store.getItem(item.id) as Item;
   assert.equal(corrected.status, 'revision', corrected.error ?? '');
   assert.notDeepEqual(corrected.assets, item.assets);
-  const learning = ctx.store.addLearning({ text: 'Música más calmada', item_id: item.id, scope: { kind: 'global', value: '' }, status: 'pendiente' });
+  const learning = ctx.store.addLearning({ profile_id: 'squai', text: 'Música más calmada', item_id: item.id, scope: { kind: 'global', value: '' }, status: 'pendiente' });
   const cost = ctx.store.itemUsage(item.id);
   const jobs = ctx.store.listItemJobs(item.id).length;
   delete linkedin.failures.ana;

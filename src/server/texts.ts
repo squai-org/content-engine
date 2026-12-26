@@ -3,7 +3,7 @@
  * versiones. Cómo se escribe y cómo se corrige lo dicen las skills del perfil; aquí solo se comprueba que haya un texto
  * que el canal pueda recibir.
  */
-import { ask, contextBrief, type Run } from './agents.ts';
+import { ask, contextBrief, finishedPieceBrief, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
@@ -28,9 +28,8 @@ type Answer = { title?: string; copy?: string; first_comment?: string; motivo?: 
 const section = (title: string, text: string) => (text ? `## ${title}\n\n${text}` : '');
 
 /** Le pide el texto al agente. Devuelve su pregunta o un texto que el canal puede recibir. */
-async function write(run: Run, assignment: Assignment, server: HttpServer, schema: object, context: string, lines: string[]): Promise<{ question: string } | Written> {
+async function write(run: Run, profile_id: string, refs: string[], server: HttpServer, schema: object, context: string, lines: string[]): Promise<{ question: string } | Written> {
   const { ctx } = run;
-  const { profile_id, refs } = assignment;
   const prompt = [
     context,
     ...lines,
@@ -56,10 +55,10 @@ export const texto: AssignmentKind = {
   agent: 'productor',
   async run(run, assignment, server, opened) {
     const { ctx } = run;
-    const { id, profile_id, conversation_id, message_id, brief } = assignment;
+    const { id, profile_id, conversation_id, message_id, brief, refs } = assignment;
     const profile = ctx.store.getProfile(profile_id);
     if (!profile) throw new InputError('El perfil ya no existe.', 404);
-    const written = await write(run, assignment, server, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto'), [
+    const written = await write(run, profile_id, refs, server, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto'), [
       `Escribe un texto de LinkedIn para ${profile.name}, según este encargo del coordinador.`,
       section('Encargo', brief),
     ]);
@@ -87,18 +86,24 @@ export const correccion: AssignmentKind = {
     const { ctx } = run;
     const { id, brief, target } = assignment;
     if (!target) throw new InputError('Falta qué texto se corrige.');
+    const { profile_id, network } = target;
     const { item, base } = lifecycle.copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
     // El texto de LinkedIn tiene sus propias skills, sea cual sea el formato de la pieza.
-    const context = contextBrief(ctx, this.agent, item, item.profile_id, target.network === 'linkedin' ? 'texto' : undefined);
-    const written = await write(run, assignment, server, CORRECTION_SCHEMA, context, [
-      `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[target.network]} de ${ctx.store.getProfile(target.profile_id)?.name ?? target.profile_id}, a partir de la versión ${base.number}.`,
+    const context = contextBrief(ctx, this.agent, item, profile_id, network === 'linkedin' ? 'texto' : undefined);
+    // En la cuenta de otro perfil, recibe la pieza terminada en lugar de los materiales del dueño.
+    const guest = profile_id !== item.profile_id;
+    const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
+    const written = await write(run, profile_id, guest ? [] : assignment.refs, server, CORRECTION_SCHEMA, context, [
+      `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}, a partir de la versión ${base.number}.`,
+      guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : '',
       section('Qué pide la persona', brief),
       section(`Versión ${base.number}`, JSON.stringify({ copy: base.copy, first_comment: base.first_comment })),
     ]);
     if ('question' in written) return written;
     return {
       note: written.note,
-      used: usedOf(opened),
+      // Lo que leyó de otro perfil no queda en el encargo del dueño.
+      used: guest ? [] : usedOf(opened),
       create: () => lifecycle.correctCopy(ctx, target, written.text, { request: brief, assignment_id: id }),
     };
   },

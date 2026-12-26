@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { squaiInstagram } from '../src/server/channels.ts';
+import { connected } from '../src/server/channels.ts';
 import { type Channel, type LogEntry, logLine } from '../src/server/domain.ts';
 import { tickWeekly } from '../src/server/automations.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
@@ -28,7 +28,7 @@ test('una ruta que lanza deja un error con ruta, request id y stack', async () =
   const app = createApp(ctx);
   const cookie = await login(app);
 
-  const failed = await app.request('/api/insights', { headers: { cookie } });
+  const failed = await app.request('/api/insights?profile=squai', { headers: { cookie } });
   assert.equal(failed.status, 500);
   const requestId = failed.headers.get('x-request-id');
   assert.ok(requestId);
@@ -218,7 +218,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
       return Response.json({ username: 'heysquai', followers_count: 1, media_count: 2 });
     }) as typeof fetch,
   });
-  await instagram.insights(squaiInstagram(ctx) as Channel);
+  await instagram.insights(connected(ctx, 'squai', 'instagram') as Channel);
 
   const app = createApp(ctx);
   const cookie = await login(app);

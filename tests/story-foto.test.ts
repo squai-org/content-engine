@@ -207,7 +207,7 @@ test('la foto de fondo deja de ser exclusiva del post: la story de foto la acept
 
 test('la story de foto no exige plantilla: sin story.html se preproduce igual y no figura entre los formatos sin plantilla', async () => {
   const { ctx } = await storyWorld();
-  ctx.workspace.remove('templates', 'story.html');
+  ctx.workspace.profile('squai').remove('templates', 'story.html');
   assert.ok(!ctx.workspace.profile('squai').missingTemplates().some((need) => need.format === 'story'));
   const pre = await preproduced(ctx);
   assert.equal(pre.status, 'preproduccion');

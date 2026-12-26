@@ -77,7 +77,7 @@ for (const { name, fields, upload, material, required } of FORMATS) {
   for (const missing of required) {
     test(`${name}: sin la skill ${missing} avisa cómo recuperarla y no produce por otra vía`, async () => {
       const { ctx, asked, call, get, drain, create, rendered } = await world();
-      ctx.workspace.remove('skills', missing);
+      ctx.workspace.profile('squai').remove('skills', missing);
       const id = await create(fields);
       const refused = await call<{ error: string }>('POST', `/api/items/${id}/run`, { action: 'produce' });
       assert.equal(refused.status, 409);
@@ -92,14 +92,14 @@ for (const { name, fields, upload, material, required } of FORMATS) {
 
 test('con la actualización que instala la skill revertida, avisa; al volver a crearla la pieza se produce', async () => {
   const { ctx, call, get, drain, create } = await world();
-  const skill = ctx.workspace.read('skills', 'composicion-hyperframes') as string;
+  const skill = ctx.workspace.profile('squai').read('skills', 'composicion-hyperframes') as string;
   revertWorkspaceUpdate(ctx, 144);
   const id = await create({ format: 'motion' });
   assert.equal((await call('POST', `/api/items/${id}/run`, { action: 'produce' })).status, 409);
   // Biblioteca crea el archivo vacío antes de restaurar una versión: vacía sigue faltando.
-  ctx.workspace.write('skills', 'composicion-hyperframes', '', 'archivos');
+  ctx.workspace.profile('squai').write('skills', 'composicion-hyperframes', '', 'archivos');
   assert.equal((await call('POST', `/api/items/${id}/run`, { action: 'produce' })).status, 409);
-  ctx.workspace.write('skills', 'composicion-hyperframes', skill, 'archivos');
+  ctx.workspace.profile('squai').write('skills', 'composicion-hyperframes', skill, 'archivos');
   assert.equal((await call('POST', `/api/items/${id}/run`, { action: 'produce' })).status, 200);
   await drain();
   assert.equal((await get(id)).status, 'preproduccion');
@@ -122,10 +122,10 @@ async function oldPiece(patch: { status: Status; sketch?: boolean; approved?: bo
   const id = await env.create({ format: 'motion' });
   // Un motion se pone a preproducir al crearlo: aquí ya pasó por ahí con el motor anterior.
   await ctx.queue.cancel(ctx.store.latestJob(id)?.id as string);
-  const skills = ['propuesta-de-composicion', 'composicion-hyperframes', 'audio-de-la-pieza'].map((name) => [name, ctx.workspace.read('skills', name) as string]);
-  for (const [name] of skills) ctx.workspace.remove('skills', name);
+  const skills = ['propuesta-de-composicion', 'composicion-hyperframes', 'audio-de-la-pieza'].map((name) => [name, ctx.workspace.profile('squai').read('skills', name) as string]);
+  for (const [name] of skills) ctx.workspace.profile('squai').remove('skills', name);
   const { hash } = captureInsumos(ctx, ctx.store.getItem(id) as Item);
-  for (const [name, text] of skills) ctx.workspace.write('skills', name, text, 'archivos');
+  for (const [name, text] of skills) ctx.workspace.profile('squai').write('skills', name, text, 'archivos');
   const spec = patch.sketch ? ({ ...oldSpec, sketch: { id: 'hoja', scenes: [], status: 'pendiente' } } as unknown as Spec) : oldSpec;
   ctx.store.updateItem(id, { spec, ...(patch.approved === false ? {} : { approved_at: ctx.now().toISOString(), insumos: hash }) });
   ctx.store.setStatus(id, patch.status, null);
@@ -146,7 +146,7 @@ test('una pieza que esperaba su boceto se produce con la composición en carpeta
 
 test('sin las skills, la pieza que esperaba su boceto queda en error con cómo recuperarla', async () => {
   const { ctx, id, get, drain, asked } = await oldPiece({ status: 'produciendo', sketch: true });
-  ctx.workspace.remove('skills', 'composicion-hyperframes');
+  ctx.workspace.profile('squai').remove('skills', 'composicion-hyperframes');
   lifecycle.recover(ctx);
   await drain();
   const item = await get(id);
@@ -184,7 +184,7 @@ async function oldVideo(status: Status) {
 
 test('un video aprobado del motor anterior se publica con su mismo MP4, sin skills ni plantilla', async () => {
   const { ctx, id, call, get, published, folderRenders, asked } = await oldVideo('revision');
-  for (const name of ['composicion-hyperframes', 'audio-de-la-pieza', 'propuesta-de-composicion']) ctx.workspace.remove('skills', name);
+  for (const name of ['composicion-hyperframes', 'audio-de-la-pieza', 'propuesta-de-composicion']) ctx.workspace.profile('squai').remove('skills', name);
   const past = new Date(ctx.now().getTime() - 60_000).toISOString();
   const { status, body } = await call('PATCH', `/api/items/${id}`, { status: 'aprobada', scheduled_at: past });
   assert.equal(status, 200, JSON.stringify(body));

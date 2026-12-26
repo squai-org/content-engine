@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import { ctaWordViolations } from '../src/server/domain.ts';
+import { ctaWordViolations, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { activate, fixtureDesignRules, login, proposal, reach, setup } from './support.ts';
 
@@ -10,7 +10,7 @@ const design = fixtureDesignRules();
 function setupWithCtaWord(executor: Parameters<typeof setup>[0]) {
   const fixture = setup(executor);
   const { workspace } = fixture.ctx;
-  workspace.setTaxonomy({ ...workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
+  workspace.setTaxonomy({ ...workspace.taxonomy(SQUAI), ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
   return fixture;
 }
 
@@ -133,7 +133,7 @@ test('al cambiar la CTA la palabra vieja no se queda pegada: el panel la borra y
   const patch = (id: string, body: object) =>
     app.request(`/api/items/${id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
 
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctas: ['Palabra clave', 'Enlace', 'Diagnóstico'], ctasWithWord: ['Palabra clave', 'Diagnóstico'] }, 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Palabra clave', 'Enlace', 'Diagnóstico'], ctasWithWord: ['Palabra clave', 'Diagnóstico'] }, 'archivos', SQUAI);
   const earlier = ctx.store.createItem({ title: 'Anterior', cta: 'Diagnóstico' });
   ctx.store.updateItem(earlier.id, { cta_word: 'RECIENTE', scheduled_at: ctx.now().toISOString() });
   const item = await reach(ctx, 'revision', { title: 'x', format: 'carrusel', cta: 'Palabra clave' });

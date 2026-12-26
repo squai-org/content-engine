@@ -40,8 +40,8 @@ import {
   isConnected,
   type Planning,
   PLANNING_NUMBERS,
+  type ProfileIdentity,
   type Publication,
-  SQUAI,
   weekStart,
   BRAND_IN_CHAT,
   isBrandFile,
@@ -175,15 +175,18 @@ export function createApp(ctx: Context): Hono {
 
   app.get('/api/status', (c) =>
     c.json({
-      instagram: Boolean(channels.squaiInstagram(ctx)),
+      accounts: store.listChannels().filter((channel) => isConnected(channel, ctx.now())).length,
       timezone: config.timezone,
-      taxonomy: workspace.taxonomy(),
-      planning: store.getPlanning(),
       paused: ctx.monitor.pausedReason(),
     } satisfies AppStatus),
   );
 
   const existing = (id: string) => existingProfile(ctx, id);
+  /** El perfil que pide la consulta. Sin decirlo no se supone ninguno (ADR-0007). */
+  const asked = (id: unknown) => {
+    if (typeof id !== 'string' || !id) throw new InputError('Elige un perfil.');
+    return existing(id);
+  };
   const profileOf = (c: Request) => profileOfRoute(ctx, c);
 
   async function savePlanning(c: Request, profile: string) {
@@ -210,7 +213,7 @@ export function createApp(ctx: Context): Hono {
     return c.json(store.getPlanning(profile));
   }
 
-  async function saveTaxonomy(c: Request, profile = SQUAI) {
+  async function saveTaxonomy(c: Request, profile: ProfileIdentity) {
     const body = (await c.req.json()) as Record<string, unknown>;
     const clean = (value: unknown) =>
       Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
@@ -231,20 +234,19 @@ export function createApp(ctx: Context): Hono {
     return c.json(workspace.setTaxonomy(taxonomy, 'archivos', profile));
   }
 
-  // Las rutas sin perfil son las de squai.
-  app.put('/api/planning', (c) => savePlanning(c, SQUAI.id));
-  app.put('/api/taxonomy', (c) => saveTaxonomy(c));
   app.get('/api/profiles/:id/planning', (c) => c.json(store.getPlanning(profileOf(c).id)));
   app.put('/api/profiles/:id/planning', (c) => savePlanning(c, profileOf(c).id));
   app.get('/api/profiles/:id/taxonomy', (c) => c.json(workspace.taxonomy(profileOf(c))));
   app.put('/api/profiles/:id/taxonomy', (c) => saveTaxonomy(c, profileOf(c)));
 
+  /** El siguiente horario del perfil que no ocupa otra pieza suya. */
   app.get('/api/slots/next', (c) => {
+    const { id } = asked(c.req.query('profile'));
     const taken = store
       .listItems()
-      .filter((item) => item.scheduled_at && item.id !== c.req.query('except'))
+      .filter((item) => item.profile_id === id && item.scheduled_at && item.id !== c.req.query('except'))
       .map((item) => item.scheduled_at as string);
-    return c.json({ at: nextSlot(store.getPlanning().slots, taken, ctx.now(), config.timezone) });
+    return c.json({ at: nextSlot(store.getPlanning(id).slots, taken, ctx.now(), config.timezone) });
   });
 
   app.get('/api/server', (c) => c.json(ctx.monitor.snapshot()));
@@ -272,22 +274,22 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/insights', async (c) => {
     const network = c.req.query('network') ?? 'instagram';
     if (!isNetwork(network)) throw new InputError('Red no válida.');
-    const channel = channels.connected(ctx, c.req.query('profile') ?? SQUAI.id, network);
+    const channel = channels.connected(ctx, asked(c.req.query('profile')).id, network);
     if (!channel) return c.json({ error: `Conecta ${NETWORK_LABEL[network]} para ver la analítica.` }, 409);
     const insights = await channels.insights(ctx, channel, c.req.query('refresh') === '1');
     const performance = channels.performance(ctx, channel, insights);
     return c.json({ ...insights, performance });
   });
 
-  /** Los templates del perfil de `?profile=` (squai si no viene). */
+  /** Los templates que le faltan al perfil de `?profile=`. */
   app.get('/api/templates', (c) => {
-    const files = workspace.profile(existing(c.req.query('profile') ?? SQUAI.id).id);
+    const files = workspace.profile(asked(c.req.query('profile')).id);
     return c.json({ missing: files.missingTemplates() });
   });
 
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
-    const files = workspace.profile(existing(typeof body.profile === 'string' ? body.profile : SQUAI.id).id);
+    const files = workspace.profile(asked(body.profile).id);
     const result = preview(files, body.content ?? '', body.service ?? '');
     if (!result) {
       return c.json(
@@ -298,11 +300,11 @@ export function createApp(ctx: Context): Hono {
     return c.json(result);
   });
 
-  /** La vista previa aislada de un componente de Biblioteca con los tokens y recursos del perfil (squai si no viene). */
+  /** La vista previa aislada de un componente de Biblioteca con los tokens y recursos del perfil; en General, sin los de ninguna marca. */
   app.post('/api/componentes/preview', async (c) => {
     const body = (await c.req.json()) as { content?: unknown; profile?: unknown };
     if (typeof body.content !== 'string') throw new InputError('Falta el código del componente.');
-    const files = workspace.profile(existing(typeof body.profile === 'string' && body.profile !== 'general' ? body.profile : SQUAI.id).id);
+    const files = workspace.profile(body.profile === 'general' ? 'general' : asked(body.profile).id);
     return c.json(previewComponent(body.content, files));
   });
 
@@ -649,18 +651,17 @@ export function createApp(ctx: Context): Hono {
   registerReports(app, ctx);
 
   /**
-   * El tipo de archivo de la ruta y los archivos del perfil de `?profile=` (squai si no viene),
-   * o null si el tipo no existe. Un perfil de persona no ofrece servicios.
+   * El tipo de archivo de la ruta y los archivos del perfil de `?profile=`, o los de la Biblioteca General si no viene o
+   * es `general`; null si el tipo no existe. Un perfil de persona no ofrece servicios.
    */
   const filesOf = (c: Request): { kind: Kind; files: ReturnType<typeof workspace.files> } | null => {
     const kind = c.req.param('kind') ?? '';
     if (!isKind(kind)) return null;
-    // `general` es la Biblioteca General; un perfil indicado crea sus skills nuevas en el perfil.
-    const asked = c.req.query('profile');
-    if (asked === 'general') return { kind, files: workspace.files(null) };
-    const profile = existing(asked ?? SQUAI.id);
+    const id = c.req.query('profile') ?? 'general';
+    if (id === 'general') return { kind, files: workspace.files(null) };
+    const profile = existing(id);
     if (kind === 'servicios' && profile.type === 'persona') throw new InputError('Un perfil de persona no ofrece servicios.');
-    return { kind, files: workspace.files(profile.id, asked !== undefined) };
+    return { kind, files: workspace.files(profile.id, true) };
   };
   /** El ámbito de cada archivo de un tipo, para distinguir lo general de lo del perfil. */
   app.get('/api/file-scopes/:kind', (c) => {
@@ -751,12 +752,10 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ok: true });
   });
 
-  /** Los aprendizajes; con `?profile=`, solo los que llegan a ese perfil. */
+  /** Los aprendizajes del perfil. */
   app.get('/api/aprendizajes', (c) => {
-    const profile = c.req.query('profile');
-    if (profile !== undefined) existing(profile);
-    const all = store.listLearnings();
-    const listed = profile === undefined ? all : all.filter((learning) => learnings.reaches(learning, profile));
+    const profile = asked(c.req.query('profile')).id;
+    const listed = store.listLearnings().filter((learning) => learning.profile_id === profile);
     const saved = channels.savedMetrics(ctx, profile);
     return c.json({ learnings: listed.map(learning => {
       const metrics = learning.item_id && saved.get(learning.item_id);

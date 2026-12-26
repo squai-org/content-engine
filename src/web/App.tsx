@@ -272,8 +272,8 @@ export function App() {
           </div>
         ))}
         <button type="button" className="sidebar-foot" onClick={() => choose('perfiles')}>
-          <span className={`dot ${status.instagram ? 'ok' : 'off'}`} />
-          {status.instagram ? 'Instagram conectado' : 'Instagram sin conectar'}
+          <span className={`dot ${status.accounts ? 'ok' : 'off'}`} />
+          {status.accounts ? `${status.accounts} ${status.accounts === 1 ? 'cuenta conectada' : 'cuentas conectadas'}` : 'Sin cuentas conectadas'}
         </button>
       </nav>
       <div className="sq-columna">
@@ -296,7 +296,6 @@ export function App() {
           runId={run}
           draft={draft}
           profile={draft?.profile ?? profile}
-          taxonomy={status.taxonomy}
           timezone={status.timezone}
           onClose={close}
           onChanged={refresh}

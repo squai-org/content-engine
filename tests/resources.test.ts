@@ -145,12 +145,12 @@ test('admite fotos, SVG y copias independientes del catálogo común', browser, 
   assert.equal(image.mime, 'image/jpeg');
   const [vector] = await save(path, upload('svg', [icon('gold')]));
   assert.equal(vector.mime, 'image/svg+xml');
-  ctx.workspace.write('skills', 'icono-sol.svg', svg('yellow'), 'archivos');
+  ctx.workspace.profile('squai').write('skills', 'icono-sol.svg', svg('yellow'), 'archivos');
   assert.ok((await (await request(path)).json()).common.includes('icons/sol.svg'));
   const form = new FormData();
   form.set('common', 'icons/sol.svg');
   const [copy] = await save(path, form);
-  ctx.workspace.write('skills', 'icono-sol.svg', svg('blue'), 'archivos');
-  assert.match(ctx.workspace.videoAsset('icons/sol.svg')!.toString(), /blue/);
-  assert.match(ctx.workspace.videoAsset(`icons/${resourceKey(copy)}.svg`)!.toString(), /yellow/);
+  ctx.workspace.profile('squai').write('skills', 'icono-sol.svg', svg('blue'), 'archivos');
+  assert.match(ctx.workspace.profile('squai').videoAsset('icons/sol.svg')!.toString(), /blue/);
+  assert.match(ctx.workspace.profile('squai').videoAsset(`icons/${resourceKey(copy)}.svg`)!.toString(), /yellow/);
 });

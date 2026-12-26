@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import type { AppStatus } from '../src/server/domain.ts';
+import type { Taxonomy } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createWorkspace } from '../src/server/workspace.ts';
 import { createContext } from '../src/server/wiring.ts';
@@ -85,16 +85,16 @@ test('un workspace existente se migra al perfil squai al arrancar: conserva cont
   assert.doesNotMatch(after[`${SQUAI}/skills/post-foto-squai/SKILL.md`], /\.claude\/skills\/post-foto-squai/);
 
   // Archivos muestra lo mismo que antes, con el historial de cada archivo movido.
-  assert.deepEqual(workspace.list('bases'), ['DESIGN.md', 'estrategia.md', 'ficha.md', 'icp.md', 'personajes.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
-  assert.deepEqual(workspace.list('servicios'), ['grow.md', 'learn.md', 'one.md']);
-  assert.ok(workspace.list('templates').includes('editorial.html'));
-  assert.ok(workspace.list('skills').includes('carrusel-squai'));
-  assert.ok(workspace.list('skills').includes('copy-instagram'));
-  assert.deepEqual(workspace.list('redes'), ['instagram.md']);
+  assert.deepEqual(workspace.profile('squai').list('bases'), ['DESIGN.md', 'estrategia.md', 'ficha.md', 'icp.md', 'personajes.md', 'research.md', 'sistema-de-diseno.md', 'sistema-de-video.md', 'voz-y-tono.md']);
+  assert.deepEqual(workspace.profile('squai').list('servicios'), ['grow.md', 'learn.md', 'one.md']);
+  assert.ok(workspace.profile('squai').list('templates').includes('editorial.html'));
+  assert.ok(workspace.profile('squai').list('skills').includes('carrusel-squai'));
+  assert.ok(workspace.profile('squai').list('skills').includes('copy-instagram'));
+  assert.deepEqual(workspace.profile('squai').list('redes'), ['instagram.md']);
   for (const [kind, name] of [['bases', 'voz-y-tono.md'], ['servicios', 'grow.md'], ['templates', 'editorial.html'], ['skills', 'carrusel-squai'], ['research', '2026-11-23.md']] as const) {
-    const versions = workspace.versions(kind, name);
+    const versions = workspace.profile('squai').versions(kind, name);
     assert.deepEqual(versions.map((entry) => [entry.id, entry.origin]), [[2, 'archivos'], [1, 'inicial']], `${kind}/${name}`);
-    assert.equal(workspace.version(kind, name, 1)?.content, 'antes');
+    assert.equal(workspace.profile('squai').version(kind, name, 1)?.content, 'antes');
   }
 
   createWorkspace(root);
@@ -135,7 +135,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
     'contexto/manifiesto.md',
     'redes/instagram.md',
   ]);
-  assert.deepEqual(workspace.templatesFor({ format: 'motion' }).map((template) => template.name), []);
+  assert.deepEqual(workspace.profile('squai').templatesFor({ format: 'motion' }).map((template) => template.name), []);
 });
 
 test('nace la tabla de perfiles con squai, de tipo empresa', () => {
@@ -181,7 +181,7 @@ test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', as
   const restarted = createContext(parts);
   const app = createApp(restarted);
   const headers = { cookie: await login(app) };
-  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as AppStatus).taxonomy;
+  const status = async () => ((await (await app.request('/api/profiles/squai/taxonomy', { headers })).json()) as Taxonomy);
   assert.deepEqual((await status()).pillars, ['Anti-humo']);
   assert.deepEqual((await status()).services, ['One']);
   assert.ok((await status()).hooks.length > 0);
@@ -189,7 +189,7 @@ test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', as
   // Ya migrada, la taxonomía de antes no queda copiada en la base.
   assert.equal(restarted.store.getSetting('taxonomy', null), null);
 
-  await app.request('/api/taxonomy', { method: 'PUT', headers, body: JSON.stringify({ ...saved, pillars: ['Nuevo'] }) });
+  await app.request('/api/profiles/squai/taxonomy', { method: 'PUT', headers, body: JSON.stringify({ ...saved, pillars: ['Nuevo'] }) });
   createContext(parts);
   assert.deepEqual((await status()).pillars, ['Nuevo']);
 });

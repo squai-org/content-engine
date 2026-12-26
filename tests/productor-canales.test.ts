@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ItemEvent, ItemView } from '../src/server/domain.ts';
+import { type ItemEvent, type ItemView, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { login, proposal, setup } from './support.ts';
@@ -38,56 +38,106 @@ function world(respond: (input: ExecutorInput, calls: number) => unknown) {
 const copiesOf = (ctx: ReturnType<typeof setup>['ctx'], id: string) =>
   Object.fromEntries(ctx.store.listPublications(id).map((p) => [`${p.profile_id}/${p.network}`, [p.copy, p.first_comment]]));
 
-test('una pieza con canales de dos perfiles recibe un copy por canal, cada uno con la ficha de su perfil', async () => {
-  const { ctx, inputs } = world(() => answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Copy de José.' }));
-  const item = lifecycle.create(ctx, {
-    title: 'Amplificada',
-    format: 'carrusel',
-  }, AMPLIFICADA);
+/** Quién escribe: el productor de la pieza o el encargo del copy para la cuenta de José. */
+const forJose = (input: ExecutorInput) => input.profile === 'jose-rico';
+
+test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la pieza terminada y solo los documentos de ese perfil', async () => {
+  const { ctx, inputs } = world((input) =>
+    forJose(input) ? answer({ [JOSE]: 'Copy de José.' }) : answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Colado por el productor de Squai.' }));
+  ctx.workspace.files('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI.\n', 'archivos');
+  ctx.workspace.files('jose-rico').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE JOSÉ.\n', 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Diagnóstico'], ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
+  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', cta: 'Diagnóstico' }, AMPLIFICADA);
   await ctx.queue.work();
 
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
-  const [productor] = inputs;
-  assert.match(productor.prompt, new RegExp(`<canal id="${MARCA}">[\\s\\S]*Ficha de Squai[\\s\\S]*</canal>`));
-  assert.match(productor.prompt, new RegExp(`<canal id="${JOSE}">[\\s\\S]*Ficha de José[\\s\\S]*</canal>`));
-  assert.match(productor.prompt, /# Instagram/);
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision', ctx.store.getItem(item.id)?.error ?? '');
+  assert.deepEqual(inputs.map(({ profile }) => profile), ['squai', 'jose-rico']);
+  const [own, guest] = inputs;
+  assert.match(own.prompt, new RegExp(`<canal id="${MARCA}">[\\s\\S]*Ficha de Squai[\\s\\S]*</canal>`));
+  assert.match(own.prompt, /# Instagram/);
+  assert.match(own.prompt, /SEÑUELO DE SQUAI/);
+  assert.doesNotMatch(own.prompt, /José|jose-rico/);
+
+  assert.match(guest.prompt, new RegExp(`<canal id="${JOSE}">[\\s\\S]*Ficha de José[\\s\\S]*</canal>`));
+  assert.match(guest.prompt, /SEÑUELO DE JOSÉ/);
+  assert.match(guest.prompt, /# Instagram/);
+  assert.doesNotMatch(guest.prompt, /SEÑUELO DE SQUAI|Ficha de Squai|bases\/perfiles\/squai/);
+  // La pieza terminada: sus láminas y el texto con que sale en la cuenta de su dueño.
+  assert.match(guest.prompt, /La IA no piensa por ti/);
+  assert.match(guest.prompt, /Copy de la marca\./);
+  const word = ctx.store.getItem(item.id)?.cta_word;
+  assert.ok(word && guest.prompt.includes(`La palabra de CTA de la pieza es ${word}:`), 'la palabra que quedó en esta versión');
+  assert.ok(!guest.servers?.length, 'no recibe la búsqueda de recursos del dueño');
+
   assert.deepEqual(copiesOf(ctx, item.id), {
     [MARCA]: ['Copy de la marca.', `Primer comentario de ${MARCA}`],
     [JOSE]: ['Copy de José.', `Primer comentario de ${JOSE}`],
   });
+
+  // Otro copy trae otra palabra: el encargo recibe la de esta versión, no la anterior.
+  lifecycle.regenerate(ctx, item.id, 'copy');
+  await ctx.queue.work();
+  const next = ctx.store.getItem(item.id)?.cta_word;
+  assert.notEqual(next, word);
+  assert.ok(forJose(inputs.at(-1)!) && inputs.at(-1)!.prompt.includes(`La palabra de CTA de la pieza es ${next}:`));
 });
 
-test('un ajuste dirigido a un canal solo cambia el copy de ese canal, en una sola revisión del visual y los copies', async () => {
-  const { ctx, inputs } = world((input) =>
-    input.agent === 'revisor'
-      ? { ...answer({ [MARCA]: 'Marca reescrita.', [JOSE]: 'José más personal.' }), learning: '', learning_scope: 'global' }
-      : answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Copy de José.' }),
-  );
+test('un ajuste dirigido a la cuenta de otro perfil lo hace su encargo: el revisor de la pieza no corre y lo demás no cambia', async () => {
+  let adjusting = false;
+  const { ctx, inputs, rendered } = world((input) =>
+    forJose(input)
+      ? { ...answer({ [JOSE]: adjusting ? 'José más personal.' : 'Copy de José.' }), learning: 'José cuenta lo que vivió.', learning_scope: 'global' }
+      : answer({ [MARCA]: 'Copy de la marca.' }));
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const item = lifecycle.create(ctx, {
-    title: 'Amplificada',
-    format: 'carrusel',
-  }, AMPLIFICADA);
+  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel' }, AMPLIFICADA);
   await ctx.queue.work();
+  const adjust = (annotations: object[]) =>
+    app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ status: 'ajustes', annotations }) });
 
-  const patched = await app.request(`/api/items/${item.id}`, {
-    method: 'PATCH',
-    headers,
-    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: JOSE, text: 'Más personal.' }] }),
-  });
-  assert.equal(patched.status, 200);
+  adjusting = true;
+  inputs.length = 0;
+  const drawn = rendered.length;
+  assert.equal((await adjust([{ target: JOSE, text: 'Más personal.' }])).status, 200);
   await ctx.queue.work();
-
-  const revisor = inputs.filter((input) => input.agent === 'revisor');
-  assert.equal(revisor.length, 1);
-  assert.match(revisor[0].prompt, new RegExp(`- Copy de ${JOSE}: Más personal\\.`));
-  assert.match(revisor[0].prompt, /Copy de la marca\.[\s\S]*Copy de José\./);
-  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.deepEqual(inputs.map(({ profile }) => profile), ['jose-rico']);
+  assert.match(inputs[0].prompt, new RegExp(`- Copy de ${JOSE}: Más personal\\.`));
+  assert.match(inputs[0].prompt, /Copy de José\./, 'parte del texto actual');
+  assert.equal(rendered.length, drawn, 'no vuelve a renderizar');
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision', ctx.store.getItem(item.id)?.error ?? '');
   assert.deepEqual(copiesOf(ctx, item.id), {
     [MARCA]: ['Copy de la marca.', `Primer comentario de ${MARCA}`],
     [JOSE]: ['José más personal.', `Primer comentario de ${JOSE}`],
   });
+  // Lo que se aprende del texto de José es de José.
+  const [learning] = ctx.store.listLearnings('pendiente');
+  assert.deepEqual([learning.text, learning.profile_id, learning.item_id], ['José cuenta lo que vivió.', 'jose-rico', item.id]);
+
+  // Al revés: lo que se anota para José no le llega al revisor de Squai, y sin anotarlo el copy de José no se reescribe.
+  inputs.length = 0;
+  assert.equal((await adjust([{ target: MARCA, text: 'Más corto.' }])).status, 200);
+  await ctx.queue.work();
+  assert.deepEqual(inputs.map(({ agent, profile }) => [agent, profile]), [['revisor', 'squai']]);
+  assert.doesNotMatch(inputs[0].prompt, /José|jose-rico/);
+});
+
+test('si el encargo no logra el copy de la otra cuenta, la pieza llega a revisión con el aviso y no se aprueba sin él', async () => {
+  const { ctx } = world((input) => {
+    if (forJose(input)) throw new Error('Claude caído');
+    return answer({ [MARCA]: 'Copy de la marca.' });
+  });
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', scheduled_at: '2030-01-01T12:00:00.000Z' }, AMPLIFICADA);
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
+  assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'aviso' && /José Rico en Instagram/.test(event.detail)));
+  const approve = () => app.request(`/api/items/${item.id}`, { method: 'PATCH', headers, body: JSON.stringify({ status: 'aprobada' }) });
+  const refused = await approve();
+  assert.equal(refused.status, 409);
+  assert.match(((await refused.json()) as { error: string }).error, /Falta el copy de José Rico en Instagram/);
+  lifecycle.editPublication(ctx, item.id, 'jose-rico', 'instagram', { copy: 'Lo escribió la persona.' });
+  assert.equal((await approve()).status, 200);
 });
 
 test('la pieza de un perfil sin el template del formato no avanza de idea y dice por qué', async () => {
@@ -109,25 +159,17 @@ test('la pieza de un perfil sin el template del formato no avanza de idea y dice
   );
 });
 
-test('las cifras se validan contra las bases del perfil dueño y la ficha del servicio, no contra la ficha de otro perfil', async () => {
-  const { ctx, inputs } = world((_, calls) =>
-    answer({ [MARCA]: calls === 1 ? 'Somos 12 personas.' : 'Somos un equipo.', [JOSE]: 'Llevo 9 años en esto. Grupos de hasta 15 personas.' }),
-  );
+test('las cifras del copy de otra cuenta se validan contra la pieza y las bases de ese perfil, no contra las del dueño', async () => {
+  const { ctx, inputs } = world((input) =>
+    forJose(input) ? answer({ [JOSE]: 'Llevo 9 años en esto. Grupos de hasta 15 personas. Somos 12 personas.' }) : answer({ [MARCA]: 'Somos un equipo de 12 personas.' }));
   ctx.workspace.files('jose-rico').write('bases', 'ficha.md', '# Ficha\n\nFicha de José: llevo 9 años en esto.\n', 'archivos');
-  ctx.workspace.write('bases', 'icp.md', '# ICP\n\nGrupos de hasta 15 personas.\n', 'archivos');
-  const item = lifecycle.create(ctx, {
-    title: 'Amplificada',
-    format: 'carrusel',
-    service: 'Grow',
-  }, AMPLIFICADA);
+  ctx.workspace.profile('squai').write('bases', 'icp.md', '# ICP\n\nSomos 12 personas. Grupos de hasta 15 personas.\n', 'archivos');
+  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', service: 'Grow' }, AMPLIFICADA);
   await ctx.queue.work();
-
-  const productor = inputs.filter((input) => input.agent === 'productor');
-  assert.equal(productor.length, 2);
-  // "15 personas" está en las bases del dueño; "9 años" solo en la ficha de José y "12 personas" en ninguna.
-  assert.match(productor[1].prompt, /Cifras sin respaldo[^\n]*"12 personas"/);
-  assert.match(productor[1].prompt, /Cifras sin respaldo[^\n]*"9 años"/);
-  assert.doesNotMatch(productor[1].prompt, /Cifras sin respaldo[^\n]*"15 personas"/);
+  const guest = inputs.filter(forJose);
+  assert.equal(guest.length, 2);
+  // "9 años" está en la ficha de José y "12 personas" en la pieza; "15 personas" solo en las bases de Squai.
+  assert.match(guest[1].prompt, /Cifras sin respaldo[^\n]*: "15 personas"\./);
   const event = ctx.store.listEvents(item.id).find((entry) => entry.kind === 'cifras');
-  assert.equal(event?.detail, '9 años');
+  assert.equal(event?.detail, '15 personas');
 });

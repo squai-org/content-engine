@@ -13,10 +13,9 @@ type Props = {
   /** El perfil abierto; sin él se ven las tarjetas. */
   open?: string;
   onOpen: (profile?: string) => void;
-  taxonomy: Taxonomy;
   timezone: string;
   onOpenItem: (itemId: string) => void;
-  /** Al guardar la taxonomía o la planificación de un perfil (la de squai es la que usa el resto de la app). */
+  /** Al guardar la taxonomía o la planificación de un perfil. */
   onTaxonomySaved?: () => void;
   /** Al conectar o desconectar un canal (el Instagram de squai es el que publica y da la analítica). */
   onChannelsChanged?: () => void;
@@ -186,7 +185,7 @@ function Wizard({ profiles, onClose, onCreated }: { profiles: Profile[]; onClose
  * Perfiles: una tarjeta por perfil y la página de cada uno con su ficha, estrategia, canales, taxonomía,
  * templates y aprendizajes.
  */
-export function Profiles({ open, onOpen, taxonomy, timezone, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
+export function Profiles({ open, onOpen, timezone, onOpenItem, onTaxonomySaved, onChannelsChanged, returned }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   // La tarjeta y la página muestran el estado al día del perfil abierto (activo, foto).
   const current = profiles.find((profile) => profile.id === open);
@@ -273,7 +272,7 @@ export function Profiles({ open, onOpen, taxonomy, timezone, onOpenItem, onTaxon
             services={services}
           />
         )}
-        {tab === 'aprendizajes' && <Learnings key={current.id} taxonomy={taxonomy} onOpen={onOpenItem} profile={current.id} />}
+        {tab === 'aprendizajes' && <Learnings key={current.id} onOpen={onOpenItem} profile={current.id} />}
       </section>
     );
   }

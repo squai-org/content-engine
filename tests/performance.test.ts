@@ -131,8 +131,8 @@ test('api: Analítica entrega el mismo rendimiento reciente que lee el planner',
   ctx.store.updatePublication(item.id, 'squai', 'instagram', { permalink: 'https://instagram.com/p/x' });
   instagram.connected = true;
   instagram.stats = { ...instagram.stats, media: [metrics('https://instagram.com/p/x', { saved: 4, shares: 4, reach: 80 })] };
-  const body = (await (await app.request('/api/insights?refresh=1', { headers })).json()) as InsightsView;
-  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW, ctx.store.getPlanning()));
+  const body = (await (await app.request('/api/insights?refresh=1&profile=squai', { headers })).json()) as InsightsView;
+  assert.deepEqual(body.performance, performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), instagram.stats.media, NOW, ctx.store.getPlanning('squai')));
   assert.deepEqual(
     body.performance.best.map((piece) => [piece.title, piece.rate]),
     [['p', 0.1]],
@@ -212,11 +212,11 @@ test('planner y aprendizajes distinguen el rendimiento de LinkedIn de empresa', 
   ctx.store.updatePublication(item.id, 'squai', 'linkedin', { permalink });
   ctx.networks.linkedin.insights = async () => ({ fetchedAt: NOW.getTime(), username: 'Squai', warning: '',
     followers: 0, mediaCount: 1, media: [metrics(permalink, { shares: 7 })] });
-  ctx.store.addLearning({ text: 'Mostrar el ejemplo primero', scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: item.id });
+  ctx.store.addLearning({ profile_id: 'squai', text: 'Mostrar el ejemplo primero', scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: item.id });
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   assert.match(prompts[0], /squai\/linkedin[\s\S]*7,0 % · texto · Prueba de alcance/);
   const app = createApp(ctx);
-  const result = await app.request('/api/aprendizajes', { headers: { cookie: await login(app) } });
+  const result = await app.request('/api/aprendizajes?profile=squai', { headers: { cookie: await login(app) } });
   assert.equal((await result.json()).learnings[0].metrics['squai/linkedin'].shares, 7);
 });

@@ -435,7 +435,7 @@ test('las herramientas exigen la credencial de su ejecución y dejan de servir a
 
 test('la actualización del workspace enseña al coordinador a encargar sin perder lo que editó la persona', () => {
   const { ctx } = setup(async () => ({}), {}, { updates: [201] });
-  const agent = ctx.workspace.read('agents', 'coordinador.md')!;
+  const agent = ctx.workspace.profile('squai').read('agents', 'coordinador.md')!;
   assert.match(agent, /encargar_idea/);
   assert.match(agent, /^maxTurns: 20$/m);
   assert.doesNotMatch(agent, /Por ahora solo consultas/);
@@ -448,7 +448,7 @@ test('la actualización del workspace enseña al coordinador a encargar sin perd
 
 test('la actualización del workspace enseña al coordinador a usar los adjuntos y lo que falta confirmar', () => {
   const { ctx } = setup(async () => ({}), {}, { updates: [201, 203] });
-  const agent = ctx.workspace.read('agents', 'coordinador.md')!;
+  const agent = ctx.workspace.profile('squai').read('agents', 'coordinador.md')!;
   assert.match(agent, /Recibes la estrategia, las fichas de servicio y las piezas/);
   for (const heading of ['## Encargos y propuestas', '## Referencias por confirmar', '## Adjuntos']) assert.equal(agent.split(heading).length, 2, heading);
   coordinadorConAdjuntos.apply({ read: () => agent, write: () => assert.fail('aplicarla otra vez no cambia nada') } as never);

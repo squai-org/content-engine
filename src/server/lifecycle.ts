@@ -481,6 +481,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
+    if (moved === 'aprobada') requireGuestCopies(ctx, item);
   }
   // La preproducción de otro formato ya no sirve: se aprueba de nuevo la que se escriba para el formato nuevo.
   const reshaped = changed(item, patch).some((key) => key === 'format' || (key === 'story_material' && (patch.format ?? item.format) === 'story'));
@@ -513,6 +514,15 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
   return ctx.store.getItem(id) as Item;
+}
+
+/** El copy para la cuenta de otro perfil lo escribe un encargo aparte y puede faltar: la pieza no se aprueba sin él. */
+function requireGuestCopies(ctx: Context, item: Item): void {
+  if (item.format === 'story') return;
+  const missing = ctx.store.listPublications(item.id).filter((publication) =>
+    publication.profile_id !== item.profile_id && !isSent(publication) && !publication.copy.trim());
+  if (!missing.length) return;
+  throw new LifecycleError(`Falta el copy de ${missing.map((publication) => where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
 }
 
 /** Si la pieza tiene una ejecución en cola o corriendo. */

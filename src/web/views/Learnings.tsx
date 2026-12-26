@@ -4,20 +4,19 @@ import {
   ApiError,
   FORMAT_LABEL,
   FORMATS,
+  inProfile,
   type Learning,
   type LearningScope,
-  type Profile,
   type Taxonomy,
 } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
-/** Con `profile`, solo los aprendizajes que llegan a ese perfil (la pestaña del perfil). */
-type Props = { taxonomy: Taxonomy; onOpen: (itemId: string) => void; profile?: string };
+type Props = { onOpen: (itemId: string) => void; profile: string };
 
 type Listing = { learnings: Learning[]; limit: number };
 /** Lo que responde el servidor cuando no se puede aprobar: un duplicado que fusionar o el tope. */
 type Conflict = { id: number; error: string; duplicate?: Learning };
-type Draft = { text: string; scope: string; profiles: string[] };
+type Draft = { text: string; scope: string };
 
 function scopeLabel(scope: LearningScope): string {
   if (scope.kind === 'formato') return `Formato ${FORMAT_LABEL[scope.value as keyof typeof FORMAT_LABEL] ?? scope.value}`;
@@ -26,54 +25,23 @@ function scopeLabel(scope: LearningScope): string {
 }
 
 /** Las opciones de alcance: global, cada formato y cada servicio, como `kind:value`. */
-function scopeOptions(taxonomy: Taxonomy): { value: string; label: string }[] {
+function scopeOptions(services: string[]): { value: string; label: string }[] {
   return [
     { value: 'global:', label: 'Global' },
     ...FORMATS.map((format) => ({ value: `formato:${format}`, label: `Formato ${FORMAT_LABEL[format]}` })),
-    ...taxonomy.services.map((service) => ({ value: `servicio:${service}`, label: `Servicio ${service}` })),
+    ...services.map((service) => ({ value: `servicio:${service}`, label: `Servicio ${service}` })),
   ];
 }
 
 const keyOf = (scope: LearningScope) => `${scope.kind}:${scope.value}`;
 
-/** Los perfiles a los que se restringe un aprendizaje; ninguno marcado, llega a todos. */
-function ProfilePicker({
-  profiles,
-  value,
-  onChange,
-}: {
-  profiles: Profile[];
-  value: string[];
-  onChange: (value: string[]) => void;
-}) {
-  return (
-    <div className="learning-profiles" role="group" aria-label="Perfiles">
-      <span className="muted">{value.length ? 'Solo para' : 'Para todos los perfiles'}</span>
-      {profiles.map((profile) => {
-        const on = value.includes(profile.id);
-        return (
-          <button
-            key={profile.id}
-            type="button"
-            className={on ? 'primary' : undefined}
-            aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((id) => id !== profile.id) : [...value, profile.id])}
-          >
-            {profile.name}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 /**
- * Aprendizajes: los que propuso el revisor esperan aprobación (con alcance), edición o descarte;
+ * Los aprendizajes del perfil: los que propuso el revisor esperan aprobación (con alcance), edición o descarte;
  * los aprobados se inyectan hasta que se promueven a una base o skill, o se archivan.
  */
-export function Learnings({ taxonomy, onOpen, profile }: Props) {
+export function Learnings({ onOpen, profile }: Props) {
   const [listing, setListing] = useState<Listing>({ learnings: [], limit: 0 });
-  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [services, setServices] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [targets, setTargets] = useState<string[]>([]);
   const [promotion, setPromotion] = useState<Record<number, string>>({});
@@ -81,17 +49,18 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const [list, all, bases, skills] = await Promise.all([
-      api<Listing>(profile ? `/aprendizajes?profile=${encodeURIComponent(profile)}` : '/aprendizajes'),
-      api<Profile[]>('/profiles'),
-      api<string[]>('/files/bases'),
-      api<string[]>('/files/skills'),
+    const [list, taxonomy, bases, skills] = await Promise.all([
+      api<Listing>(inProfile('/aprendizajes', profile)),
+      api<Taxonomy>(`/profiles/${encodeURIComponent(profile)}/taxonomy`),
+      api<string[]>(inProfile('/files/bases', profile)),
+      api<Record<string, string>>(inProfile('/file-scopes/skills', profile)),
     ]);
     setListing(list);
-    setProfiles(all);
+    setServices(taxonomy.services);
+    // Una skill de General la leen todos los perfiles: lo aprendido con uno solo va a lo suyo.
     setTargets([
       ...bases.filter((name) => name !== 'aprendizajes.md').map((name) => `bases/${name}`),
-      ...skills.map((name) => `skills/${name}`),
+      ...Object.keys(skills).filter((name) => skills[name] === 'perfil').map((name) => `skills/${name}`),
     ]);
   }, [profile]);
 
@@ -113,14 +82,14 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
   }
 
   const draft = (learning: Learning): Draft =>
-    drafts[learning.id] ?? { text: learning.text, scope: keyOf(learning.scope), profiles: learning.profiles };
+    drafts[learning.id] ?? { text: learning.text, scope: keyOf(learning.scope) };
   const setDraft = (learning: Learning, patch: Partial<Draft>) =>
     setDrafts((current) => ({ ...current, [learning.id]: { ...draft(learning), ...patch } }));
 
   async function approve(learning: Learning, extra: Record<string, unknown> = {}) {
-    const { text, scope, profiles: chosen } = draft(learning);
+    const { text, scope } = draft(learning);
     const [kind, ...value] = scope.split(':');
-    const body = { text, scope: kind, value: value.join(':'), profiles: chosen, ...extra };
+    const body = { text, scope: kind, value: value.join(':'), ...extra };
     await act(() => api(`/aprendizajes/${learning.id}/aprobar`, 'POST', body)).catch((failure) => {
       if (!(failure instanceof ApiError) || failure.status !== 409) throw failure;
       setError('');
@@ -131,7 +100,7 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
   const pending = listing.learnings.filter((learning) => learning.status === 'pendiente');
   const active = listing.learnings.filter((learning) => learning.status === 'aprobado');
   const closed = listing.learnings.filter((learning) => !['pendiente', 'aprobado'].includes(learning.status));
-  const options = scopeOptions(taxonomy);
+  const options = scopeOptions(services);
 
   return (
     <section className="view">
@@ -145,7 +114,7 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
       </header>
       <div className="scroll">
         <p className="muted">
-          El revisor propone un aprendizaje al aplicar ajustes. Solo los aprobados llegan a las piezas de su alcance; sin
+          El revisor propone un aprendizaje al aplicar ajustes. Solo los aprobados llegan a las piezas de este perfil que cubre su alcance; sin
           cifras, que van en las bases o en la ficha del servicio.
         </p>
 
@@ -159,11 +128,6 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
                 value={draft(learning).text}
                 aria-label="Aprendizaje"
                 onChange={(event) => setDraft(learning, { text: event.target.value })}
-              />
-              <ProfilePicker
-                profiles={profiles}
-                value={draft(learning).profiles}
-                onChange={(chosen) => setDraft(learning, { profiles: chosen })}
               />
               <LearningMetrics learning={learning} />
               <div className="learning-actions">
@@ -230,11 +194,6 @@ export function Learnings({ taxonomy, onOpen, profile }: Props) {
                 value={draft(learning).text}
                 aria-label="Aprendizaje"
                 onChange={(event) => setDraft(learning, { text: event.target.value })}
-              />
-              <ProfilePicker
-                profiles={profiles}
-                value={learning.profiles}
-                onChange={(chosen) => act(() => api(`/aprendizajes/${learning.id}`, 'PATCH', { profiles: chosen }))}
               />
               <LearningMetrics learning={learning} />
               <div className="learning-actions">

@@ -177,6 +177,7 @@ export function edit(ctx: Pick<Context, 'store' | 'workspace'>, id: string, body
   const hook = ctx.store.getHook(id);
   if (!hook) return null;
   const agents = ctx.workspace
+    .files(null)
     .list('agents')
     .filter((file) => file.endsWith('.md'))
     .map((file) => file.slice(0, -'.md'.length));

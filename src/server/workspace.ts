@@ -91,14 +91,14 @@ function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
   };
 }
 
-/** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, templates) en la carpeta de `profile`. */
+/** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, informes, templates) en la carpeta de `profile`. */
 function specsFor(profile: string): Record<Kind, KindSpec> {
   const dir = profileDir(profile);
   return {
     bases: { dir, extensions: ['.md'] },
     servicios: { dir: `${dir}/servicios`, extensions: ['.md'] },
     research: { dir: `${dir}/${RESEARCH_DIR}`, extensions: ['.md'] },
-    informes: { dir: 'informes', extensions: ['.md'] },
+    informes: { dir: `${dir}/informes`, extensions: ['.md'] },
     templates: { dir: `${dir}/templates`, extensions: ['.html', '.css'] },
     skills: { dir: SKILLS, extensions: [], nested: 'SKILL.md' },
     agents: { dir: '.claude/agents', extensions: ['.md'] },
@@ -214,6 +214,8 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   const effort = field('effort');
   if (EFFORTS.includes(effort)) settings.effort = effort;
   else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);
+  // Los agentes los comparten todos los perfiles: sus notas también, si las guardara el agente (ADR-0007).
+  if (field('memory')) problems.push('Un agente no lleva memoria propia: la memoria es de cada perfil.');
   return { settings, problems };
 }
 
@@ -255,7 +257,7 @@ export type Named = { name: string; text: string };
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
-const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'templates'];
+const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/;
@@ -921,17 +923,18 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
   }
 
-  /** Lo que no dice de qué perfil es, es de squai. */
-  const squai = profile(SQUAI.id);
-  const { read, write, writeResearchIndex } = squai;
+  /** Hasta #245 el informe semanal era solo el de squai y vivía en la raíz: pasa a su carpeta con su historial. */
+  for (const file of filesUnder(root, 'informes')) moveVersioned(root, file, `${PROFILE}/${file}`);
+  for (const dir of ['informes', `${VERSIONS_DIR}/informes`]) removeEmpty(join(root, dir));
 
-  /** Mueve al histórico el research único que dejaba la versión anterior en las bases. */
+  /** Mueve al histórico de squai el research único que dejaba la versión anterior en las bases. */
   function migrateResearch(): void {
     const legacy = join(root, LEGACY_RESEARCH);
     if (!existsSync(legacy)) return;
     const content = readFileSync(legacy, 'utf8');
     const week = /Semana del (\d{4}-\d{2}-\d{2}) al (\d{4}-\d{2}-\d{2})/.exec(content);
     const from = week?.[1] ?? versioning.now().toISOString().slice(0, 10);
+    const { write, writeResearchIndex } = profile(SQUAI.id);
     write('research', `${from}.md`, content, 'previa');
     rmSync(legacy);
     rmSync(historyPath(root, LEGACY_RESEARCH), { force: true });
@@ -942,7 +945,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
   return {
     root,
-    ...squai,
     files,
     profile,
     createProfile,
@@ -954,7 +956,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
 
     /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
     agentSettings(agent: string): AgentSettings {
-      const definition = NAME.test(agent) ? read('agents', `${agent}.md`) : null;
+      const definition = NAME.test(agent) ? files(null).read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };
     },
 
@@ -974,7 +976,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** La taxonomía del perfil: lo que no guardó queda vacío. */
-    taxonomy(profile: ProfileIdentity = SQUAI): Taxonomy {
+    taxonomy(profile: ProfileIdentity): Taxonomy {
       return forProfile(profile, readTaxonomy(profile.id));
     },
 
@@ -983,7 +985,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */
-    storedTaxonomy(profile = SQUAI.id): Partial<Taxonomy> | null {
+    storedTaxonomy(profile: string): Partial<Taxonomy> | null {
       return readJson<Partial<Taxonomy> | null>(join(root, taxonomyFile(profile)), null);
     },
 
@@ -1003,7 +1005,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     },
 
     /** Guarda la taxonomía del perfil con versión y devuelve lo que quedó guardado. */
-    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: ProfileIdentity = SQUAI): Taxonomy {
+    setTaxonomy(taxonomy: Taxonomy, origin: VersionOrigin, profile: ProfileIdentity): Taxonomy {
       const saved = forProfile(profile, taxonomy);
       writeVersioned(root, taxonomyFile(profile.id), `${JSON.stringify(saved, null, 2)}\n`, origin, versioning);
       return saved;

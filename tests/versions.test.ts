@@ -13,7 +13,7 @@ async function client(env: Record<string, string> = {}) {
   const app = createApp(harness.ctx);
   const headers = { cookie: await login(app) };
   const call = async <T>(path: string, method = 'GET', body?: unknown) => {
-    const response = await app.request(`/api/files${path}`, {
+    const response = await app.request(`/api/files${path}${path.includes('?') ? '&' : '?'}profile=squai`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -84,7 +84,7 @@ test('un archivo inicial deja versión', () => {
   const root = mkdtempSync(join(tmpdir(), 'versiones-'));
   const workspace = createWorkspace(root, { now: () => new Date('2026-12-01T00:00:00Z'), keep: 10 });
   assert.deepEqual(
-    workspace.versions('bases', 'estrategia.md').map(({ at, origin }) => ({ at, origin })),
+    workspace.profile('squai').versions('bases', 'estrategia.md').map(({ at, origin }) => ({ at, origin })),
     [{ at: '2026-12-01T00:00:00.000Z', origin: 'inicial' }],
   );
 });

@@ -66,7 +66,7 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown = 
   const app = createApp(result.ctx);
   const cookie = await login(app);
   const request = (path: string, init: RequestInit = {}) => app.request(path, { ...init, headers: { cookie, ...(init.headers ?? {}) } });
-  await request('/api/planning', {
+  await request('/api/profiles/squai/planning', {
     method: 'PUT',
     body: JSON.stringify({ pieces: 3, slots: [{ weekday: 1, time: '09:00' }, { weekday: 3, time: '09:00' }] }),
   });

@@ -6,6 +6,8 @@ import {
   isFormat,
   type Item,
   LEARNING_SCOPES,
+  type ProfileIdentity,
+  SQUAI,
   type Learning,
   type LearningScope,
   type LearningStatus,
@@ -43,14 +45,9 @@ function clean(text: unknown): string {
  */
 export type Target = Pick<Item, 'profile_id'> & Partial<Pick<Item, 'format' | 'service'>>;
 
-/** Si el aprendizaje llega al perfil: no tiene perfiles (llega a todos) o el perfil es uno de ellos. */
-export function reaches(learning: Pick<Learning, 'profiles'>, profile: string): boolean {
-  return !learning.profiles.length || learning.profiles.includes(profile);
-}
-
-/** Si el aprendizaje aplica: llega al perfil de la pieza y su alcance la cubre. */
-export function applies(learning: Pick<Learning, 'scope' | 'profiles'>, target: Target): boolean {
-  if (!reaches(learning, target.profile_id)) return false;
+/** Si el aprendizaje aplica: es del perfil de la pieza y su alcance la cubre. */
+export function applies(learning: Pick<Learning, 'scope' | 'profile_id'>, target: Target): boolean {
+  if (learning.profile_id !== target.profile_id) return false;
   const { scope } = learning;
   if (scope.kind === 'global') return true;
   return scope.kind === 'formato' ? scope.value === target.format : scope.value === target.service;
@@ -88,8 +85,8 @@ export function suggestedScope(kind: unknown, item: Pick<Item, 'format' | 'servi
 }
 
 /**
- * Deja pendiente lo que propone el revisor al aplicar ajustes, sugerido para el perfil de la pieza;
- * vacío no propone nada.
+ * Deja pendiente lo que propone el revisor al aplicar ajustes, en el perfil de la pieza; vacío no
+ * propone nada.
  */
 export function propose(ctx: Pick<Context, 'store'>, item: Item, text: string, scopeKind: unknown): Learning | null {
   const value = clean(text);
@@ -97,7 +94,7 @@ export function propose(ctx: Pick<Context, 'store'>, item: Item, text: string, s
   return ctx.store.addLearning({
     text: value,
     scope: suggestedScope(scopeKind, item),
-    profiles: [item.profile_id],
+    profile_id: item.profile_id,
     status: 'pendiente',
     item_id: item.id,
   });
@@ -112,9 +109,9 @@ export function forTarget(store: Pick<Context['store'], 'listLearnings'>, target
     .reverse();
 }
 
-/** Importa una sola vez los aprendizajes de la base de antes como aprobados globales. */
+/** Importa una sola vez los aprendizajes de la base de antes, que era de squai, como aprobados globales suyos. */
 export function importLegacy(ctx: Pick<Context, 'store' | 'workspace'>): number {
-  return ctx.store.importLegacyLearnings(legacyLearnings(ctx.workspace.read('bases', LEGACY_LEARNINGS) ?? ''));
+  return ctx.store.importLegacyLearnings(legacyLearnings(ctx.workspace.profile(SQUAI.id).read('bases', LEGACY_LEARNINGS) ?? ''));
 }
 
 function find(ctx: Ctx, id: number, statuses: LearningStatus[]): Learning {
@@ -140,31 +137,20 @@ function approvable(text: unknown): string {
   return value;
 }
 
-function scopeOf(ctx: Ctx, kind: unknown, value: unknown): LearningScope {
+function scopeOf(ctx: Ctx, profile: ProfileIdentity | null, kind: unknown, value: unknown): LearningScope {
   const text = clean(value);
   if (kind === 'global') return GLOBAL;
   if (kind === 'formato' && isFormat(text)) return { kind, value: text };
-  if (kind === 'servicio' && ctx.workspace.taxonomy().services.includes(text)) return { kind, value: text };
+  if (kind === 'servicio' && profile && ctx.workspace.taxonomy(profile).services.includes(text)) return { kind, value: text };
   throw new LearningError(
-    `Alcance inválido: ${LEARNING_SCOPES.join(', ')}; el formato es uno de ${FORMATS.join(', ')} y el servicio, uno de la taxonomía.`,
+    `Alcance inválido: ${LEARNING_SCOPES.join(', ')}; el formato es uno de ${FORMATS.join(', ')} y el servicio, uno de los de su perfil.`,
     400,
   );
-}
-
-/** Los perfiles a los que se restringe un aprendizaje: una lista de perfiles que existen, sin repetir. */
-function profilesOf(ctx: Pick<Context, 'store'>, value: unknown): string[] {
-  if (!Array.isArray(value)) throw new LearningError('Los perfiles van en una lista; vacía, el aprendizaje llega a todos.', 400);
-  const ids = [...new Set(value.map((id) => String(id)))];
-  const missing = ids.filter((id) => !ctx.store.getProfile(id));
-  if (missing.length) throw new LearningError(`No existe el perfil ${missing.join(', ')}.`, 400);
-  return ids;
 }
 
 export type Approval = {
   scope?: unknown;
   value?: unknown;
-  /** Los perfiles a los que se restringe; si falta, los sugeridos. Vacío, llega a todos. */
-  profiles?: unknown;
   /** El texto editado; si falta, el propuesto. Al fusionar, el texto que queda en el aprobado. */
   text?: unknown;
   /** Fusiona con este aprendizaje aprobado en vez de sumar uno. */
@@ -174,21 +160,21 @@ export type Approval = {
 };
 
 /**
- * Aprueba un pendiente con el alcance elegido. Rechaza cifras; si se parece a uno aprobado, ofrece
- * fusionarlo; si ya hay `learningsLimit` activos, pide promover o archivar uno.
+ * Aprueba un pendiente con el alcance elegido. Rechaza cifras; si se parece a uno aprobado del perfil, ofrece
+ * fusionarlo; si el perfil ya tiene `learningsLimit` activos, pide promover o archivar uno.
  */
 export function approve(ctx: Ctx, id: number, input: Approval): Learning {
   const learning = find(ctx, id, ['pendiente']);
   if (input.merge != null) {
     const target = find(ctx, Number(input.merge), ['aprobado']);
+    if (target.profile_id !== learning.profile_id) throw new LearningError('Ese aprendizaje es de otro perfil.', 400);
     const text = approvable(input.text ?? target.text);
     ctx.store.updateLearning(target.id, { text });
     return ctx.store.updateLearning(learning.id, { status: 'fusionado', merged_into: target.id });
   }
   const text = approvable(input.text ?? learning.text);
-  const scope = scopeOf(ctx, input.scope, input.value);
-  const profiles = input.profiles === undefined ? learning.profiles : profilesOf(ctx, input.profiles);
-  const active = ctx.store.listLearnings('aprobado');
+  const scope = scopeOf(ctx, ctx.store.getProfile(learning.profile_id), input.scope, input.value);
+  const active = ctx.store.listLearnings('aprobado').filter((other) => other.profile_id === learning.profile_id);
   const duplicate = input.ignoreDuplicate ? undefined : active.find((other) => similar(other.text, text));
   if (duplicate) {
     throw new LearningError('Se parece a un aprendizaje aprobado: fusiónalos o apruébalo aparte.', 409, {
@@ -203,15 +189,12 @@ export function approve(ctx: Ctx, id: number, input: Approval): Learning {
       { reason: 'tope' },
     );
   }
-  return ctx.store.updateLearning(learning.id, { status: 'aprobado', text, scope, profiles });
+  return ctx.store.updateLearning(learning.id, { status: 'aprobado', text, scope });
 }
 
-export type Change = { text?: unknown; profiles?: unknown };
+export type Change = { text?: unknown };
 
-/**
- * Cambia el texto o los perfiles de un pendiente o de un aprobado; el texto de un aprobado tampoco
- * admite cifras.
- */
+/** Cambia el texto de un pendiente o de un aprobado; el de un aprobado tampoco admite cifras. */
 export function edit(ctx: Ctx, id: number, change: Change): Learning {
   const learning = find(ctx, id, ['pendiente', 'aprobado']);
   const patch: LearningPatch = {};
@@ -220,7 +203,6 @@ export function edit(ctx: Ctx, id: number, change: Change): Learning {
     if (!value) throw new LearningError('Escribe el aprendizaje.', 400);
     patch.text = value;
   }
-  if (change.profiles !== undefined) patch.profiles = profilesOf(ctx, change.profiles);
   return ctx.store.updateLearning(learning.id, patch);
 }
 
@@ -233,7 +215,7 @@ export function archive(ctx: Ctx, id: number): Learning {
 }
 
 /**
- * Pasa un aprobado a una base o skill existente: agrega su texto al final, con versión de origen
+ * Pasa un aprobado a una base o skill de su perfil: agrega su texto al final, con versión de origen
  * `aprendizaje`, y deja de inyectarse.
  */
 export function promote(ctx: Ctx, id: number, target: { kind?: unknown; name?: unknown }): Learning {
@@ -243,8 +225,11 @@ export function promote(ctx: Ctx, id: number, target: { kind?: unknown; name?: u
   if ((kind !== 'bases' && kind !== 'skills') || name === LEGACY_LEARNINGS) {
     throw new LearningError('Se promueve a una base o a una skill.', 400);
   }
-  const current = ctx.workspace.read(kind, name);
+  const files = ctx.workspace.files(learning.profile_id);
+  const current = files.read(kind, name);
   if (current === null) throw new LearningError(`No existe ${kind}/${name}.`, 404);
-  ctx.workspace.write(kind, name, `${current.trimEnd()}\n\n- ${learning.text}\n`, 'aprendizaje');
+  // Una skill de General la leen todos los perfiles: lo aprendido con uno no va ahí.
+  if (files.scope(kind, name) === 'general') throw new LearningError(`${name} es una skill de General: promueve a una base o skill del perfil.`, 400);
+  files.write(kind, name, `${current.trimEnd()}\n\n- ${learning.text}\n`, 'aprendizaje');
   return ctx.store.updateLearning(learning.id, { status: 'promovido', promoted_to: `${kind}/${name}` });
 }

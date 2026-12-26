@@ -25,6 +25,7 @@ async function approvedVideo() {
   const item = await reach(ctx, 'aprobada', { title: 'Video', format: 'motion' });
   for (const network of ['linkedin', 'instagram'] as const) {
     lifecycle.activateChannel(ctx, item.id, 'ana', network);
+    ctx.store.updatePublication(item.id, 'ana', network, { copy: 'Copy de Ana.' });
   }
   clock.advance(DAY + 60000);
   return { ...env, item };

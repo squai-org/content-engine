@@ -48,15 +48,15 @@ test('el research queda en un archivo por semana, fuera de las bases, y el índi
   await drain(ctx);
 
   assert.notEqual(first.from, second.from);
-  const names = (await (await app.request('/api/files/research', { headers: { cookie } })).json()) as string[];
+  const names = (await (await app.request('/api/files/research?profile=squai', { headers: { cookie } })).json()) as string[];
   assert.deepEqual(names, [`${first.from}.md`, `${second.from}.md`, 'indice.md'].sort());
-  const index = await (await app.request('/api/files/research/indice.md', { headers: { cookie } })).text();
+  const index = await (await app.request('/api/files/research/indice.md?profile=squai', { headers: { cookie } })).text();
   assert.match(index, new RegExp(`Último: \\[${second.from}\\]\\(${second.from}\\.md\\)`));
   assert.match(index, new RegExp(first.from));
   assert.match(readFileSync(join(ctx.workspace.root, `bases/perfiles/squai/research/${first.from}.md`), 'utf8'), /Semana 1\./);
   assert.match(readFileSync(join(ctx.workspace.root, `bases/perfiles/squai/research/${second.from}.md`), 'utf8'), /Semana 2\./);
   assert.ok(!existsSync(join(ctx.workspace.root, 'bases/research-semanal.md')));
-  assert.ok(!(await (await app.request('/api/files/bases', { headers: { cookie } })).json() as string[]).includes('research-semanal.md'));
+  assert.ok(!(await (await app.request('/api/files/bases?profile=squai', { headers: { cookie } })).json() as string[]).includes('research-semanal.md'));
 
   const [firstPlan, secondPlan] = prompts.filter((entry) => entry.agent === 'planner');
   assert.doesNotMatch(firstPlan.prompt, /Noticia web/);
@@ -77,8 +77,8 @@ test('al arrancar, el research semanal existente se mueve al histórico', () => 
   for (const boot of [1, 2]) {
     const workspace = createWorkspace(root);
     assert.ok(!existsSync(join(root, 'bases/research-semanal.md')), `arranque ${boot}`);
-    assert.deepEqual(workspace.list('research'), ['2026-12-07.md', 'indice.md']);
-    assert.equal(workspace.read('research', '2026-12-07.md'), old);
-    assert.match(workspace.read('research', 'indice.md') ?? '', /Último: \[2026-12-07\]\(2026-12-07\.md\)/);
+    assert.deepEqual(workspace.profile('squai').list('research'), ['2026-12-07.md', 'indice.md']);
+    assert.equal(workspace.profile('squai').read('research', '2026-12-07.md'), old);
+    assert.match(workspace.profile('squai').read('research', 'indice.md') ?? '', /Último: \[2026-12-07\]\(2026-12-07\.md\)/);
   }
 });

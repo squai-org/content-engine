@@ -366,11 +366,11 @@ test('el juez ve la pieza, el pedido, la marca y lo reciente, sin saber de qué 
   const brief = { id: 'x', profile_id: 'squai', format: 'post', title: 'Qué delegar', message: 'Tres tareas.' } as Case;
   const grade = await judge(run, 'ffmpeg', criterion, { brief, brand: 'Voz directa.', recent: [piece('Arranque de ayer')] }, piece('Arranque de hoy', { files: ['1.jpg'] }), dir);
   assert.deepEqual(grade, { criterion: 'Originalidad', fingerprint: criterion.fingerprint, verdict: 'no cumple', reason: 'Repite el arranque.' });
-  const { prompt, media, noTools, agent, model } = seen as unknown as ExecutorInput;
+  const { prompt, media, noTools, agent, model, profile } = seen as unknown as ExecutorInput;
   for (const text of ['Qué delegar', 'Tres tareas.', 'Voz directa.', 'Arranque de ayer', 'Arranque de hoy']) assert.ok(prompt.includes(text), text);
   assert.ok(!/\bv2\b|\bmain\b/.test(prompt));
   assert.equal(document, criterion.agent);
-  assert.deepEqual({ agent, model, noTools, images: media?.length }, { agent: 'evaluador', model: 'claude-opus-5-5', noTools: true, images: 1 });
+  assert.deepEqual({ agent, model, noTools, profile, images: media?.length }, { agent: 'evaluador', model: 'claude-opus-5-5', noTools: true, profile: null, images: 1 });
 });
 
 /** `total` piezas calificadas por los dos: la persona reprueba las primeras `failed` y el modelo falla en `wrong` de ellas. */

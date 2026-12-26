@@ -13,6 +13,7 @@ import {
   isRecompose,
   RECOMPOSE,
   type Slide,
+  type Taxonomy,
   unrequestedSlideChanges,
   localClock,
   performanceOf,
@@ -282,24 +283,24 @@ test('api: estado, conexión y analítica de instagram', async () => {
   const { ctx, instagram } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as { instagram: boolean }).instagram;
-  assert.equal(await status(), false);
-  const locked = await app.request('/api/insights', { headers });
+  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as AppStatus).accounts;
+  assert.equal(await status(), 0);
+  const locked = await app.request('/api/insights?profile=squai', { headers });
   assert.equal(locked.status, 409);
   assert.deepEqual(await locked.json(), { error: 'Conecta Instagram para ver la analítica.' });
 
   instagram.connected = true;
-  assert.equal(await status(), true);
-  assert.deepEqual(await (await app.request('/api/insights?refresh=1', { headers })).json(), {
+  assert.equal(await status(), 1);
+  assert.deepEqual(await (await app.request('/api/insights?refresh=1&profile=squai', { headers })).json(), {
     ...instagram.stats,
-    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning()),
+    performance: performanceOf([], [], [], ctx.now(), ctx.store.getPlanning('squai')),
   });
   const [channel] = (await (await app.request('/api/profiles/squai/channels', { headers })).json()) as {
     connected: boolean;
   }[];
   assert.equal(channel.connected, true);
   await app.request('/api/profiles/squai/channels/instagram', { method: 'DELETE', headers });
-  assert.equal(await status(), false);
+  assert.equal(await status(), 0);
 });
 
 test('health avisa si hay una ejecución corriendo', async () => {
@@ -339,7 +340,7 @@ test('api exige sesión y protege rutas de archivos', async () => {
   assert.equal(bad.status, 401);
   const headers = { cookie: await login(app) };
   assert.equal((await app.request('/api/files/skills', { headers })).status, 200);
-  const traversal = await app.request('/api/files/bases/..%2F..%2Fsecreto.md', { headers });
+  const traversal = await app.request('/api/files/bases/..%2F..%2Fsecreto.md?profile=squai', { headers });
   assert.equal(traversal.status, 400);
   await app.request('/api/files/skills/nueva', {
     method: 'PUT',
@@ -394,7 +395,7 @@ test('el planner reintenta cuando no propone ideas', async () => {
   assert.equal(ctx.store.listItems().length, 1);
   assert.equal(ctx.store.listJobs().find((entry) => entry.id === job?.id)?.status, 'done');
   assert.match(
-    ctx.workspace.latestResearch()?.content ?? '',
+    ctx.workspace.profile('squai').latestResearch()?.content ?? '',
     /Research semanal: Instagram/,
   );
   const kinds = ctx.store.listJobEvents(job?.id as string).map((event) => event.kind);
@@ -407,7 +408,7 @@ test('la planificación por defecto pide 4 piezas en 4 franjas, una por día', a
     prompts.push(prompt);
     return { items: [planned], research: '' };
   });
-  const { pieces, slots } = ctx.store.getPlanning();
+  const { pieces, slots } = ctx.store.getPlanning('squai');
   assert.equal(pieces, 4);
   assert.equal(slots.length, pieces);
   assert.equal(new Set(slots.map((slot) => slot.weekday)).size, pieces);
@@ -597,7 +598,7 @@ test('api: vista previa de template, planificación y servidor', async () => {
   const preview = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ content, service: 'Learn' }),
+    body: JSON.stringify({ content, service: 'Learn', profile: 'squai' }),
   });
   const body = (await preview.json()) as { width: number; formats: string[]; slides: string[] };
   assert.equal(body.width, 1080);
@@ -608,11 +609,11 @@ test('api: vista previa de template, planificación y servidor', async () => {
   const invalid = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ content: '<p>{{title}}</p>' }),
+    body: JSON.stringify({ content: '<p>{{title}}</p>', profile: 'squai' }),
   });
   assert.equal(invalid.status, 400);
 
-  const planning = await app.request('/api/planning', {
+  const planning = await app.request('/api/profiles/squai/planning', {
     method: 'PUT',
     headers,
     body: JSON.stringify({
@@ -707,7 +708,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
   const headers = { cookie: await login(app) };
   clock.set('2026-11-16T12:00:00Z');
   const next = async (query = '') =>
-    ((await (await app.request(`/api/slots/next${query}`, { headers })).json()) as { at: string | null }).at;
+    ((await (await app.request(`/api/slots/next?profile=squai${query}`, { headers })).json()) as { at: string | null }).at;
   assert.equal(await next(), '2026-11-16T17:00:00.000Z');
   const created = await app.request('/api/items', {
     method: 'POST',
@@ -716,9 +717,9 @@ test('api: siguiente horario libre y taxonomía', async () => {
   });
   const { id } = (await created.json()) as { id: string };
   assert.equal(await next(), '2026-11-17T17:00:00.000Z');
-  assert.equal(await next(`?except=${id}`), '2026-11-16T17:00:00.000Z');
+  assert.equal(await next(`&except=${id}`), '2026-11-16T17:00:00.000Z');
 
-  const taxonomy = await app.request('/api/taxonomy', {
+  const taxonomy = await app.request('/api/profiles/squai/taxonomy', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ pillars: [' Anti-humo ', '', 3], services: 'One', funnel: ['TOFU'] }),
@@ -726,7 +727,7 @@ test('api: siguiente horario libre y taxonomía', async () => {
   const expected = { pillars: ['Anti-humo', '3'], services: [], funnel: ['TOFU'], ctas: [], hooks: [], situations: [] };
   assert.deepEqual(await taxonomy.json(), expected);
   const status = (await (await app.request('/api/status', { headers })).json()) as AppStatus;
-  assert.deepEqual(status.taxonomy, expected);
+  assert.deepEqual(await (await app.request('/api/profiles/squai/taxonomy', { headers })).json(), expected);
   assert.equal(status.timezone, 'America/Bogota');
 });
 
@@ -734,7 +735,7 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
   const { ctx } = setup(async () => proposal);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const status = async () => ((await (await app.request('/api/status', { headers })).json()) as AppStatus).taxonomy;
+  const status = async () => ((await (await app.request('/api/profiles/squai/taxonomy', { headers })).json()) as Taxonomy);
   const seeded = await status();
   assert.deepEqual(seeded.hooks, [
     'Situación vivida',
@@ -754,7 +755,7 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
   createContext(parts);
   assert.deepEqual((await status()).hooks, seeded.hooks);
   assert.deepEqual((await status()).pillars, ['Anti-humo']);
-  const saved = await app.request('/api/taxonomy', {
+  const saved = await app.request('/api/profiles/squai/taxonomy', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ hooks: [' Mito roto ', ''], situations: ['Dueño de pyme'] }),
@@ -890,14 +891,14 @@ test('post con foto: la lámina se renderiza con la plantilla con foto y la foto
 test('la plantilla con foto solo se ofrece al post y se reconoce por el placeholder de imagen', () => {
   const { ctx } = setup(async () => proposal);
   const names = (format: Format) =>
-    ctx.workspace.templatesFor({ format }).map((info) => info.name);
+    ctx.workspace.profile('squai').templatesFor({ format }).map((info) => info.name);
   assert.ok(names('post').includes('post-foto-squai.html'));
   for (const format of ['carrusel', 'story', 'reel'] as const) {
     assert.ok(!names(format).includes('post-foto-squai.html'), format);
   }
-  const info = ctx.workspace.templatesFor({ format: 'post' }).find((entry) => entry.name === 'post-foto-squai.html');
+  const info = ctx.workspace.profile('squai').templatesFor({ format: 'post' }).find((entry) => entry.name === 'post-foto-squai.html');
   assert.equal(info?.photo, true);
-  assert.ok(ctx.workspace.templatesFor({ format: 'post' }).some((entry) => !entry.photo));
+  assert.ok(ctx.workspace.profile('squai').templatesFor({ format: 'post' }).some((entry) => !entry.photo));
 });
 
 test('api: la vista previa de la plantilla con foto muestra una lámina de muestra con foto', async () => {
@@ -908,7 +909,7 @@ test('api: la vista previa de la plantilla con foto muestra una lámina de muest
   const response = await app.request('/api/templates/preview', {
     method: 'POST',
     headers,
-    body: JSON.stringify({ content, service: 'Learn' }),
+    body: JSON.stringify({ content, service: 'Learn', profile: 'squai' }),
   });
   const body = (await response.json()) as { formats: string[]; slides: string[] };
   assert.deepEqual(body.formats, ['post']);
@@ -1121,7 +1122,7 @@ test('el workspace de ejemplo trae la skill post-foto-squai con sus referencias 
   assert.doesNotMatch(text, /present_files|playwright|--embed|build_post|analyze_image|\.py\b|<mark>/i);
   for (const agent of ['productor', 'revisor']) {
     assert.deepEqual(ctx.workspace.agentSettings(agent).tools.slice(-2), ['WebSearch', 'WebFetch'], agent);
-    assert.match(ctx.workspace.read('agents', `${agent}.md`) ?? '', /^skills:.*\bpost-foto-squai\b/m, agent);
+    assert.match(ctx.workspace.profile('squai').read('agents', `${agent}.md`) ?? '', /^skills:.*\bpost-foto-squai\b/m, agent);
   }
 
   // Un post sin foto subida ofrece la plantilla con foto, y la elegida se produce con la foto de Pexels.
@@ -1237,7 +1238,7 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   );
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
   assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
-  assert.deepEqual(ctx.workspace.templatesFor({ format: 'post', backdrop: true }).map((info) => info.name), ['post-foto-squai.html']);
+  assert.deepEqual(ctx.workspace.profile('squai').templatesFor({ format: 'post', backdrop: true }).map((info) => info.name), ['post-foto-squai.html']);
 
   writeFileSync(join(ctx.config.dataDir, 'media', item.id, 'vieja.jpg'), 'x');
   lifecycle.requestRun(ctx, 'produce', item.id);
@@ -1268,7 +1269,7 @@ test('foto de fondo subida: sin plantilla con foto el formato queda sin plantill
   const { ctx, upload } = await photoApp();
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
   assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);
-  ctx.workspace.remove('templates', 'post-foto-squai.html');
+  ctx.workspace.profile('squai').remove('templates', 'post-foto-squai.html');
   assert.equal(lifecycle.view(ctx, ctx.store.getItem(item.id)!).missing_template, true);
   assert.throws(() => lifecycle.requestRun(ctx, 'produce', item.id), /con foto de fondo/);
 });
@@ -1561,10 +1562,10 @@ test('un productor.md sin herramientas web ni skill de foto igual produce el pos
     inputs.push(input);
     return photoPost;
   });
-  const frozen = (ctx.workspace.read('agents', 'productor.md') ?? '')
+  const frozen = (ctx.workspace.profile('squai').read('agents', 'productor.md') ?? '')
     .replace(/^tools:.*$/m, 'tools: Read, Glob, Grep, Skill')
     .replace(/^skills:.*$/m, 'skills: copy-instagram, diseno-pieza');
-  ctx.workspace.write('agents', 'productor.md', frozen, 'archivos');
+  ctx.workspace.profile('squai').write('agents', 'productor.md', frozen, 'archivos');
 
   const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
   await ctx.queue.work();

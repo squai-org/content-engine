@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   api,
+  inProfile,
   conversionsSummary,
   type InsightsView,
   interactionsOf as interactions,
@@ -73,23 +74,23 @@ function bestMoment(media: MediaInsight[]): string {
   return best ? best[0] : 'Sin datos';
 }
 
-/** Los informes semanales del workspace: el último abierto y los anteriores a un clic. */
-function Reports() {
+/** Los informes semanales del perfil: el último abierto y los anteriores a un clic. */
+function Reports({ profile }: { profile: string }) {
   const [names, setNames] = useState<string[]>([]);
   const [open, setOpen] = useState('');
   const [content, setContent] = useState('');
 
   useEffect(() => {
-    api<string[]>('/files/informes').then((files) => {
+    api<string[]>(inProfile('/files/informes', profile)).then((files) => {
       const newest = files.filter((name) => name.endsWith('.md')).sort().reverse();
       setNames(newest);
       setOpen(newest[0] ?? '');
     });
-  }, []);
+  }, [profile]);
 
   useEffect(() => {
     if (!open) return;
-    api<{ content: string }>(`/files/informes/${open}`).then((file) => setContent(file.content));
+    api<{ content: string }>(inProfile(`/files/informes/${open}`, profile)).then((file) => setContent(file.content));
   }, [open]);
 
   return (
@@ -110,15 +111,18 @@ function Reports() {
   );
 }
 
-export function Analytics() {
+export function Analytics({ profile }: { profile: string }) {
   const [sources, setSources] = useState<Source[] | null>(null);
   const [selected, setSelected] = useState('');
   const connected = !!selected;
-  const linkedin = sources?.find(source => query(source) === selected)?.network === 'linkedin';
+  const source = sources?.find(source => query(source) === selected);
+  const linkedin = source?.network === 'linkedin';
+  /** Los informes son los del perfil de la cuenta que se mira. */
+  const shown = source?.profile_id ?? profile;
   useEffect(() => {
     api<Source[]>('/insights/channels').then(list => {
       setSources(list);
-      const first = list.find(source => source.profile_id === 'squai' && source.network === 'instagram') ?? list[0];
+      const first = list.find(source => source.profile_id === profile) ?? list[0];
       if (first) setSelected(query(first));
     }).catch(error => setError(error.message));
   }, []);
@@ -174,7 +178,7 @@ export function Analytics() {
         </button>
       </header>
       <div className="scroll">
-        <Reports />
+        <Reports key={shown} profile={shown} />
         {sources?.length === 0 && <p className="empty">Conecta una cuenta en la pestaña Canales de su perfil para ver cómo rinden las publicaciones.</p>}
         {error && <p className="banner error">{error}</p>}
         {data?.warning && <p className="banner">{data.warning}</p>}

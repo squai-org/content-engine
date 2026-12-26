@@ -8,6 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ConversationView, CopyRef, ItemView, Publication } from '../src/server/domain.ts';
 import { publishDue } from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { linkedinAccount, login, setup, useTool } from './support.ts';
@@ -20,7 +21,7 @@ const BASE = 'Esperar cuesta tiempo.\n\nUn tablero lo mostró.';
 
 async function scene() {
   let turn: Turn;
-  let write = (_input: ExecutorInput): Written => ({ title: 'Menos esperas', copy: BASE, first_comment: 'Caso de uso', motivo: 'Una experiencia del equipo' });
+  let write = (_input: ExecutorInput): Written | Promise<Written> => ({ title: 'Menos esperas', copy: BASE, first_comment: 'Caso de uso', motivo: 'Una experiencia del equipo' });
   const env = setup(async (input) => {
     if (input.agent !== 'coordinador') return write(input);
     const result = await useTool(input, turn.name, turn.args);
@@ -28,7 +29,7 @@ async function scene() {
   });
   const { ctx } = env;
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 218));
-  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  profiles.create(ctx, { name: 'Ana', type: 'persona' });
   ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
   ctx.store.saveChannel('ana', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'ana' });
   const app = createApp(ctx);
@@ -193,6 +194,30 @@ test('cambiar un texto aprobado retira solo la aprobación de su canal, y no sal
   await publishDue(ctx);
   assert.deepEqual(linkedin.published.map(({ caption }) => caption), ['Texto de Ana', 'Corregido']);
   assert.equal((await piece(id)).status, 'publicada');
+});
+
+test('corregir el texto de la cuenta de otro perfil usa solo los documentos de ese perfil y la pieza terminada', async () => {
+  const { ctx, twoChannels, send, piece, provide } = await scene();
+  ctx.workspace.profile('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI', 'archivos');
+  ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE ANA', 'archivos');
+  const id = await twoChannels();
+  let input: ExecutorInput | undefined;
+  const opened: unknown[] = [];
+  provide(async (received) => {
+    input = received;
+    for (const { id } of (await useTool(received, 'buscar', { texto: 'SEÑUELO' })).resultados) opened.push(await useTool(received, 'abrir', { id }));
+    return answer('Otro texto de Ana');
+  });
+  const { cards: [card] } = await send('Más corto', { name: 'corregir_texto', args: { pieza: id, canal: 'ana/linkedin', version: 0, pedido: 'Más corto' } });
+  assert.equal((card as Assigned).status, 'hecho', JSON.stringify(card));
+  assert.equal(input?.profile, 'ana');
+  assert.match(input!.prompt, /SEÑUELO DE ANA/);
+  assert.match(input!.prompt, /Texto de Ana/);
+  assert.ok(input!.prompt.includes(`Texto con que sale en squai/linkedin:\n${BASE}`), 'recibe la pieza terminada');
+  assert.doesNotMatch(input!.prompt, /SEÑUELO DE SQUAI/);
+  assert.match(JSON.stringify(opened), /SEÑUELO DE ANA/);
+  assert.doesNotMatch(JSON.stringify(opened), /SEÑUELO DE SQUAI/);
+  assert.equal(of(await piece(id), 'ana').copy, 'Otro texto de Ana');
 });
 
 test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y aprobarla la deja lista', async () => {

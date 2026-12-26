@@ -42,6 +42,7 @@ import {
   STATUS_LABEL,
   type Status,
   type Taxonomy,
+  inProfile,
   localClock,
   toZonedInput,
   upload,
@@ -61,6 +62,9 @@ import { useVideoLimit } from '../video-upload.ts';
 import { isVideoFile } from '../../shared/video-upload.ts';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
+/** Lo que se ofrece mientras carga la taxonomía del perfil de la pieza. */
+const NO_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
+
 type Props = {
   itemId: string | null;
   /** La ejecución que se abre al entrar, si viene de la Cola. */
@@ -68,7 +72,6 @@ type Props = {
   draft: Draft | null;
   /** El perfil activo: el dueño que se propone para una pieza nueva. */
   profile: string;
-  taxonomy: Taxonomy;
   /** La zona horaria del servidor: la fecha se muestra y se edita en ella, no en la del navegador. */
   timezone: string;
   onClose: () => void;
@@ -176,7 +179,6 @@ export function ItemModal({
   runId,
   draft,
   profile,
-  taxonomy,
   timezone,
   onClose,
   onChanged,
@@ -193,7 +195,7 @@ export function ItemModal({
   const [error, setError] = useState('');
   /** Al crear: el perfil dueño elegido, sus canales y su taxonomía. */
   const [owner, setOwner] = useState<OwnerChoice | null>(null);
-  const offered = (itemId ? item?.taxonomy : owner?.taxonomy) ?? taxonomy;
+  const offered = (itemId ? item?.taxonomy : owner?.taxonomy) ?? NO_TAXONOMY;
   const fileInput = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
@@ -367,8 +369,8 @@ export function ItemModal({
   async function nextSlot() {
     setError('');
     try {
-      const query = itemId ? `?except=${itemId}` : '';
-      const { at } = await api<{ at: string | null }>(`/slots/next${query}`);
+      const query = itemId ? `/slots/next?except=${itemId}` : '/slots/next';
+      const { at } = await api<{ at: string | null }>(inProfile(query, item?.profile_id ?? owner?.profile_id ?? profile));
       if (at) {
         setFields((current) => ({ ...current, ...scheduleFields(at, timezone) }));
         touch();

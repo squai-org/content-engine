@@ -41,7 +41,7 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
     await ctx.queue.work();
     return id;
   };
-  const learnings = async () => ((await (await call('/aprendizajes')).json()) as { learnings: Learning[] }).learnings;
+  const learnings = async () => ((await (await call('/aprendizajes?profile=squai')).json()) as { learnings: Learning[] }).learnings;
   const pending = async () => (await learnings()).filter((entry) => entry.status === 'pendiente');
   return { ctx, app, call, produce, adjust, learnings, pending, inputs };
 }
@@ -49,9 +49,9 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
 test('un ajuste con aprendizaje deja un pendiente ligado a la pieza y no modifica ninguna base', async () => {
   const { call, adjust, pending } = await harness();
   const readBases = async () => {
-    const names = (await (await call('/files/bases')).json()) as string[];
+    const names = (await (await call('/files/bases?profile=squai')).json()) as string[];
     return Promise.all(
-      names.map(async (name) => [name, ((await (await call(`/files/bases/${name}`)).json()) as { content: string }).content]),
+      names.map(async (name) => [name, ((await (await call(`/files/bases/${name}?profile=squai`)).json()) as { content: string }).content]),
     );
   };
   const bases = await readBases();
@@ -86,7 +86,7 @@ test('un aprobado por servicio llega solo a las piezas de ese servicio; uno glob
   const [byService] = await pending();
   assert.deepEqual(byService.scope, { kind: 'servicio', value: 'Grow' });
   await call(`/aprendizajes/${byService.id}/aprobar`, 'POST', { scope: 'servicio', value: 'Grow' });
-  const global = ctx.store.addLearning({ text: 'Nunca prometer resultados garantizados.', scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: null });
+  const global = ctx.store.addLearning({ text: 'Nunca prometer resultados garantizados.', scope: { kind: 'global', value: '' }, profile_id: 'squai', status: 'pendiente', item_id: null });
   await call(`/aprendizajes/${global.id}/aprobar`, 'POST', { scope: 'global' });
 
   inputs.length = 0;
@@ -118,7 +118,7 @@ test('aprobar un texto con cifras se rechaza con el motivo y sigue pendiente', a
 test('un duplicado se detecta al aprobar y se puede fusionar con el aprobado', async () => {
   const { ctx, call, learnings } = await harness();
   const add = (text: string) =>
-    ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: null });
+    ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profile_id: 'squai', status: 'pendiente', item_id: null });
   const first = add('Evitar la palabra revolución en los títulos.');
   await call(`/aprendizajes/${first.id}/aprobar`, 'POST', { scope: 'global' });
   const second = add('En los títulos, evitar la palabra revolución.');
@@ -146,7 +146,7 @@ test('al llegar al tope de activos se pide promover o archivar uno', async () =>
   const { ctx, call } = await harness('x', 'global', { APRENDIZAJES_ACTIVOS: '2' });
   const texts = ['Abrir con una situación concreta.', 'Cerrar con la palabra de CTA.', 'Hablar de tú, nunca de usted.'];
   const ids = texts.map(
-    (text) => ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, status: 'pendiente', item_id: null }).id,
+    (text) => ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profile_id: 'squai', status: 'pendiente', item_id: null }).id,
   );
   for (const id of ids.slice(0, 2)) {
     assert.equal((await call(`/aprendizajes/${id}/aprobar`, 'POST', { scope: 'global' })).status, 200);
@@ -166,6 +166,7 @@ test('promover lo agrega a la base, lo marca promovido y deja de inyectarse', as
   const learning = ctx.store.addLearning({
     text: 'Hablar de tú, nunca de usted.',
     scope: { kind: 'global', value: '' },
+    profile_id: 'squai',
     status: 'pendiente',
     item_id: null,
   });
@@ -175,9 +176,9 @@ test('promover lo agrega a la base, lo marca promovido y deja de inyectarse', as
   const body = (await promoted.json()) as Learning;
   assert.equal(body.status, 'promovido');
   assert.equal(body.promoted_to, 'bases/voz-y-tono.md');
-  const base = (await (await call('/files/bases/voz-y-tono.md')).json()) as { content: string };
+  const base = (await (await call('/files/bases/voz-y-tono.md?profile=squai')).json()) as { content: string };
   assert.match(base.content, /- Hablar de tú, nunca de usted\.\n$/);
-  const versions = (await (await call('/files/bases/voz-y-tono.md/versions')).json()) as { origin: string }[];
+  const versions = (await (await call('/files/bases/voz-y-tono.md/versions?profile=squai')).json()) as { origin: string }[];
   assert.equal(versions[0].origin, 'aprendizaje');
 
   inputs.length = 0;
@@ -201,7 +202,7 @@ test('descartar un pendiente lo saca de los pendientes sin aprobarlo', async () 
 
 test('los aprendizajes de la base de antes se importan al arrancar como aprobados globales, una sola vez', async () => {
   const { ctx, learnings } = await harness();
-  ctx.workspace.write(
+  ctx.workspace.profile('squai').write(
     'bases',
     'aprendizajes.md',
     '# Aprendizajes\n\nReglas derivadas de las correcciones del revisor humano.\n\n- Evitar la palabra revolución.\n- El hook no pregunta.\n',
@@ -223,73 +224,89 @@ test('los aprendizajes de la base de antes se importan al arrancar como aprobado
   );
 });
 
-test('un aprendizaje restringido a otro perfil no llega a las piezas ni al planner de squai; sin perfiles llega a todos', async () => {
-  const { call, adjust, produce, pending, inputs } = await harness('Cerrar cada lámina con una pregunta corta.', 'global');
+test('un aprendizaje es de un solo perfil: el de la pieza, y no llega a los demás', async () => {
+  const { ctx, call, adjust, pending } = await harness('Cerrar cada lámina con una pregunta corta.', 'global');
   await call('/profiles', 'POST', { name: 'José', type: 'persona' });
   await adjust('carrusel');
   const [entry] = await pending();
-  assert.deepEqual(entry.profiles, ['squai']);
-  const approved = await call(`/aprendizajes/${entry.id}/aprobar`, 'POST', { scope: 'global', profiles: ['jose'] });
-  assert.equal(approved.status, 200);
-  assert.deepEqual(((await approved.json()) as Learning).profiles, ['jose']);
-
-  inputs.length = 0;
-  await produce('carrusel');
-  await call('/hooks/parrilla-semanal/fire', 'POST');
-  for (const input of inputs) assert.doesNotMatch(input.prompt, /Cerrar cada lámina/);
-
-  const opened = await call(`/aprendizajes/${entry.id}`, 'PATCH', { profiles: [] });
-  assert.deepEqual(((await opened.json()) as Learning).profiles, []);
-  inputs.length = 0;
-  await produce('carrusel');
-  await call('/hooks/parrilla-semanal/fire', 'POST');
-  assert.ok(inputs.length >= 2);
-  for (const input of inputs) assert.match(input.prompt, /Cerrar cada lámina/);
+  assert.equal(entry.profile_id, 'squai');
+  const approved = await call(`/aprendizajes/${entry.id}/aprobar`, 'POST', { scope: 'global' });
+  assert.equal(((await approved.json()) as Learning).profile_id, 'squai');
+  assert.deepEqual(forTarget(ctx.store, { profile_id: 'squai' }), ['Cerrar cada lámina con una pregunta corta.']);
+  assert.deepEqual(forTarget(ctx.store, { profile_id: 'jose', format: 'carrusel' }), []);
 });
 
-test('la lista de un perfil trae los aprendizajes sin perfiles y los suyos; un perfil que no existe se rechaza', async () => {
-  const { ctx, call } = await harness();
+test('la lista, los parecidos y el tope son de cada perfil', async () => {
+  const { ctx, call } = await harness('x', 'global', { APRENDIZAJES_ACTIVOS: '1' });
   await call('/profiles', 'POST', { name: 'José', type: 'persona' });
-  const add = (text: string, profiles: string[]) =>
-    ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profiles, status: 'pendiente', item_id: null });
-  add('Para todos los perfiles.', []);
-  add('Solo de squai.', ['squai']);
-  const jose = add('Solo de José.', ['jose']);
-  const texts = async (path: string) =>
-    ((await (await call(path)).json()) as { learnings: Learning[] }).learnings.map((entry) => entry.text).sort();
-
-  assert.deepEqual(await texts('/aprendizajes?profile=jose'), ['Para todos los perfiles.', 'Solo de José.']);
-  assert.deepEqual(await texts('/aprendizajes?profile=squai'), ['Para todos los perfiles.', 'Solo de squai.']);
-  assert.equal((await texts('/aprendizajes')).length, 3);
+  const add = (text: string, profile_id: string) =>
+    ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profile_id, status: 'pendiente', item_id: null });
+  const approve = (id: number, body: object = { scope: 'global' }) => call(`/aprendizajes/${id}/aprobar`, 'POST', body);
+  const squai = add('Evitar la palabra revolución en los títulos.', 'squai');
+  const jose = add('Evitar la palabra revolución en los títulos.', 'jose');
+  const texts = async (profile: string) =>
+    ((await (await call(`/aprendizajes?profile=${profile}`)).json()) as { learnings: Learning[] }).learnings.map((entry) => entry.id);
+  assert.deepEqual([await texts('squai'), await texts('jose')], [[squai.id], [jose.id]]);
+  assert.equal((await call('/aprendizajes')).status, 400);
   assert.equal((await call('/aprendizajes?profile=nadie')).status, 404);
 
-  const rejected = await call(`/aprendizajes/${jose.id}/aprobar`, 'POST', { scope: 'global', profiles: ['nadie'] });
-  assert.equal(rejected.status, 400);
-  assert.match(((await rejected.json()) as { error: string }).error, /nadie/);
+  assert.equal((await approve(squai.id)).status, 200);
+  // Ni se parece a uno de otro perfil ni gasta su tope, y no se fusiona con él.
+  assert.equal((await approve(jose.id, { merge: squai.id })).status, 400);
+  assert.equal((await approve(jose.id)).status, 200);
+  // El servicio del alcance es uno de los de su perfil: José no ofrece ninguno.
+  assert.equal((await approve(add('Otra regla distinta.', 'jose').id, { scope: 'servicio', value: 'Grow' })).status, 400);
 });
 
-test('los aprendizajes de antes de los perfiles quedan sin perfiles y siguen llegando a las piezas de todos', () => {
+test('promover escribe en los archivos del perfil del aprendizaje, nunca en los de otro ni en lo General', async () => {
+  const { ctx, call } = await harness();
+  await call('/profiles', 'POST', { name: 'Ana', type: 'empresa', copyFrom: 'squai' });
+  const { id } = ctx.store.addLearning({ text: 'Hablar de usted.', scope: { kind: 'global', value: '' }, profile_id: 'ana', status: 'aprobado', item_id: null });
+  const before = ctx.workspace.profile('squai').read('bases', 'voz-y-tono.md');
+  const generic = await call(`/aprendizajes/${id}/promover`, 'POST', { kind: 'skills', name: 'copy-instagram' });
+  assert.equal(generic.status, 400);
+  assert.match(((await generic.json()) as { error: string }).error, /General/);
+  assert.doesNotMatch(ctx.workspace.files(null).read('skills', 'copy-instagram') ?? '', /Hablar de usted/);
+  assert.equal((await call(`/aprendizajes/${id}/promover`, 'POST', { kind: 'bases', name: 'voz-y-tono.md' })).status, 200);
+  assert.match(ctx.workspace.profile('ana').read('bases', 'voz-y-tono.md') ?? '', /- Hablar de usted\.\n$/);
+  assert.equal(ctx.workspace.profile('squai').read('bases', 'voz-y-tono.md'), before);
+});
+
+test('los aprendizajes de antes que valían para varios o para todos quedan copiados en cada perfil, con su origen', () => {
   const path = join(mkdtempSync(join(tmpdir(), 'ce-aprendizajes-')), 'content.db');
+  const before = createStore(path);
+  for (const id of ['ana', 'bruno']) before.createProfile({ id, name: id, type: 'empresa' });
+  const piece = before.createItem({ title: 'De Ana', format: 'post', profile_id: 'ana' }).id;
+  before.close();
+  // La tabla como la dejaba la versión anterior: una lista de perfiles, vacía para todos.
   const old = new DatabaseSync(path);
-  old.exec(`
-    CREATE TABLE learnings (
-      id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'global',
-      scope_value TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, item_id TEXT, promoted_to TEXT NOT NULL DEFAULT '',
-      merged_into INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-    );
-    INSERT INTO learnings (text, scope, scope_value, status, created_at, updated_at) VALUES
-      ('Nunca prometer resultados.', 'global', '', 'aprobado', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z'),
-      ('Cerrar con una pregunta.', 'formato', 'carrusel', 'aprobado', '2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z');
-  `);
+  old.exec("ALTER TABLE learnings DROP COLUMN profile_id; ALTER TABLE learnings DROP COLUMN copied_from; ALTER TABLE learnings ADD COLUMN profiles TEXT NOT NULL DEFAULT '[]'");
+  const insert = old.prepare("INSERT INTO learnings (text, scope, scope_value, status, profiles, item_id, merged_into, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '2026-10-01', '2026-10-02')");
+  insert.run('Para todos.', 'formato', 'carrusel', 'aprobado', '[]', piece, null);
+  insert.run('Para dos.', 'global', '', 'aprobado', '["bruno","squai"]', null, null);
+  insert.run('Solo de Bruno.', 'global', '', 'aprobado', '["bruno"]', null, null);
+  insert.run('Por decidir.', 'global', '', 'pendiente', '["ana","bruno"]', piece, null);
+  insert.run('Fusionado.', 'global', '', 'fusionado', '[]', null, 1);
   old.close();
 
   for (let start = 0; start < 2; start++) {
     const store = createStore(path);
-    assert.deepEqual(store.listLearnings().map((entry) => entry.profiles), [[], []]);
-    assert.deepEqual(forTarget(store, { profile_id: 'otro', format: 'carrusel', service: '' }), [
-      'Nunca prometer resultados.',
-      'Cerrar con una pregunta.',
-    ]);
-    assert.deepEqual(forTarget(store, { profile_id: 'squai', format: 'post', service: '' }), ['Nunca prometer resultados.']);
+    const all = store.listLearnings().reverse();
+    assert.deepEqual(all.map(({ text, profile_id, copied_from }) => [text, profile_id, copied_from]), [
+      ['Para todos.', 'ana', null],
+      ['Para dos.', 'squai', null],
+      ['Solo de Bruno.', 'bruno', null],
+      ['Por decidir.', 'ana', null],
+      ['Fusionado.', 'squai', null],
+      ['Para todos.', 'bruno', 1],
+      ['Para todos.', 'squai', 1],
+      ['Para dos.', 'bruno', 2],
+      ['Por decidir.', 'bruno', 4],
+    ], 'lo cerrado no se copia: ya no vale para nadie');
+    const [first, copy] = [all[0], all[5]];
+    assert.deepEqual({ ...copy, id: first.id, profile_id: first.profile_id, copied_from: null }, first, 'la copia conserva alcance, estado, pieza y fechas');
+    assert.equal(all[4].merged_into, 1);
+    assert.deepEqual(forTarget(store, { profile_id: 'bruno', format: 'carrusel' }).sort(), ['Para dos.', 'Para todos.', 'Solo de Bruno.']);
+    store.close();
   }
 });

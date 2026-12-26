@@ -63,7 +63,7 @@ test('pasan sin reintento una cifra de la ficha, una de las bases y una de una l
       slides: [proposal.slides[0], { ...proposal.slides[1], body: 'Sube un 40 % la adopción.', source: 'Informe McKinsey 2025' }, ...proposal.slides.slice(2)],
     },
   ]);
-  const saved = await app.request('/api/files/bases/datos.md', {
+  const saved = await app.request('/api/files/bases/datos.md?profile=squai', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ content: '# Datos\n\nLas sesiones son 2 veces por semana.' }),
@@ -86,8 +86,8 @@ test('una cifra escrita solo en la idea de la pieza se rechaza', async () => {
 
 test('una cifra que solo aparece en el research semanal o en otra ficha se rechaza', async () => {
   const { ctx, prompts, produce } = await scenario([{ copy: 'El 50 % lo usa mal. Cupo de 25 personas.' }, {}]);
-  ctx.workspace.saveResearch('2026-01-05', '2026-01-11', 'El 50 % de las empresas usa mal la IA.');
-  ctx.workspace.write('servicios', 'one.md', '# One\n\nCupo de 25 personas.', 'archivos');
+  ctx.workspace.profile('squai').saveResearch('2026-01-05', '2026-01-11', 'El 50 % de las empresas usa mal la IA.');
+  ctx.workspace.profile('squai').write('servicios', 'one.md', '# One\n\nCupo de 25 personas.', 'archivos');
   await produce();
   assert.equal(prompts.length, 2);
   assert.match(prompts[1].prompt, /"50 %", "25 personas"/);

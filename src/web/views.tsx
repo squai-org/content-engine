@@ -125,9 +125,9 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Aprendizajes',
     icon: 'sparkle',
     tone: 'yellow',
-    render: ({ status, openItem }) => <Learnings taxonomy={status.taxonomy} onOpen={openItem} />,
+    render: ({ profile, openItem }) => <Learnings key={profile} profile={profile} onOpen={openItem} />,
   },
-  analitica: { label: 'Analítica', icon: 'chart', tone: 'pink', render: () => <Analytics /> },
+  analitica: { label: 'Analítica', icon: 'chart', tone: 'pink', render: ({ profile }) => <Analytics key={profile} profile={profile} /> },
   perfiles: {
     label: 'Perfiles',
     icon: 'users',
@@ -136,7 +136,6 @@ export const VIEWS: Record<View, ViewSpec> = {
       <Profiles
         open={place.profile}
         onOpen={(profile) => go({ view: 'perfiles', profile })}
-        taxonomy={status.taxonomy}
         timezone={status.timezone}
         onOpenItem={openItem}
         onTaxonomySaved={boot}

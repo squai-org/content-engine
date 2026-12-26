@@ -437,16 +437,15 @@ function toLog(row: Row): LogEntry {
 }
 
 function toLearning(row: Row): Learning {
-  const { scope, scope_value, profiles, ...rest } = row;
+  const { scope, scope_value, ...rest } = row;
   return {
     ...(rest as unknown as Learning),
     scope: { kind: scope, value: scope_value } as LearningScope,
-    profiles: JSON.parse(profiles as string) as string[],
   };
 }
 
 /** Lo que se puede cambiar de un aprendizaje. */
-export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'profiles' | 'status' | 'promoted_to' | 'merged_into'>>;
+export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'promoted_to' | 'merged_into'>>;
 
 function toMusic(row: Row): MusicTrack {
   return {
@@ -533,6 +532,30 @@ function migrateMotion(db: DatabaseSync): void {
   }
 }
 
+/**
+ * Hasta #245 un aprendizaje valía para una lista de perfiles, vacía para todos. Ahora es de uno: el que vale para
+ * varios queda en el de su pieza (o en squai) y se copia a los demás, que guardan de cuál salieron. Lo cerrado
+ * (descartado, fusionado, archivado o promovido) ya no vale para nadie: se queda en uno, como registro.
+ */
+function splitLearnings(db: DatabaseSync): void {
+  const listed = (db.prepare('PRAGMA table_info(learnings)').all() as Row[]).some(({ name }) => name === 'profiles');
+  const everyone = (db.prepare('SELECT id FROM profiles ORDER BY id').all() as Row[]).map(({ id }) => String(id));
+  const rows = db.prepare('SELECT learnings.*, items.profile_id AS owner FROM learnings LEFT JOIN items ON items.id = learnings.item_id ORDER BY learnings.id').all() as Row[];
+  const assign = db.prepare('UPDATE learnings SET profile_id = ? WHERE id = ?');
+  const copy = db.prepare(
+    `INSERT INTO learnings (text, scope, scope_value, status, item_id, promoted_to, merged_into, created_at, updated_at, profile_id, copied_from)
+     SELECT text, scope, scope_value, status, item_id, promoted_to, merged_into, created_at, updated_at, ?, id FROM learnings WHERE id = ?`,
+  );
+  for (const row of rows) {
+    const chosen = listed ? (JSON.parse(String(row.profiles)) as string[]) : [];
+    const profiles = chosen.length ? chosen : everyone;
+    const first = [String(row.owner), SQUAI.id].find((id) => profiles.includes(id)) ?? profiles[0];
+    assign.run(first, row.id as number);
+    if (row.status !== 'aprobado' && row.status !== 'pendiente') continue;
+    for (const profile of profiles) if (profile !== first) copy.run(profile, row.id as number);
+  }
+}
+
 /** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
 const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 
@@ -599,8 +622,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'finished_at', 'TEXT', () => db.exec("UPDATE items SET finished_at = updated_at WHERE status = 'publicada'"));
   addColumn(db, 'items', 'cleaned_at', 'TEXT');
   addColumn(db, 'item_versions', 'replay', 'TEXT');
-  // Los aprendizajes de antes quedan sin perfiles: siguen llegando a las piezas de todos.
-  addColumn(db, 'learnings', 'profiles', "TEXT NOT NULL DEFAULT '[]'");
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
   // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
   addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
@@ -630,6 +651,11 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   // La foto del perfil sale de su canal: la columna de antes sobra.
   dropColumns(db, 'profiles', ['avatar']);
   db.prepare('INSERT OR IGNORE INTO profiles (id, name, type) VALUES (?, ?, ?)').run(SQUAI.id, SQUAI.name, SQUAI.type);
+  // Sin elegir a quién planifica el planner, solo Squai: queda guardado, así nadie lo supone al leerlo.
+  db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(PLANNER_PROFILES, JSON.stringify([SQUAI.id]));
+  addColumn(db, 'learnings', 'copied_from', 'INTEGER');
+  addColumn(db, 'learnings', 'profile_id', "TEXT NOT NULL DEFAULT ''", () => splitLearnings(db));
+  dropColumns(db, 'learnings', ['profiles']);
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai y la clave vieja se borra.
   db.exec('BEGIN');
   try {
@@ -793,21 +819,21 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return (db.prepare(sql).all(...params) as Row[]).map(toItem);
     },
 
-    recentTitles(limit: number): string[] {
+    recentTitles(profile: string, limit: number): string[] {
       const rows = db
-        .prepare('SELECT title FROM items ORDER BY created_at DESC LIMIT ?')
-        .all(limit) as Row[];
+        .prepare('SELECT title FROM items WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
+        .all(profile, limit) as Row[];
       return rows.map((row) => row.title as string);
     },
 
-    /** Las palabras de CTA de las `limit` piezas con fecha más recientes, sin contar `exceptId`. */
-    recentCtaWords(exceptId: string, limit: number): string[] {
+    /** Las palabras de CTA de las `limit` piezas con fecha más recientes del perfil, sin contar `exceptId`. */
+    recentCtaWords(profile: string, exceptId: string, limit: number): string[] {
       const rows = db
         .prepare(
-          `SELECT cta_word FROM items WHERE id != ? AND cta_word != '' AND scheduled_at IS NOT NULL
+          `SELECT cta_word FROM items WHERE profile_id = ? AND id != ? AND cta_word != '' AND scheduled_at IS NOT NULL
            ORDER BY scheduled_at DESC LIMIT ?`,
         )
-        .all(exceptId, limit) as Row[];
+        .all(profile, exceptId, limit) as Row[];
       return rows.map((row) => row.cta_word as string);
     },
 
@@ -1258,16 +1284,16 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     addLearning(input: {
       text: string;
       scope: LearningScope;
-      profiles?: string[];
+      profile_id: string;
       status: LearningStatus;
       item_id: string | null;
     }): Learning {
       const at = now();
       const { lastInsertRowid } = db
         .prepare(
-          'INSERT INTO learnings (text, scope, scope_value, profiles, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO learnings (text, scope, scope_value, profile_id, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(input.text, input.scope.kind, input.scope.value, JSON.stringify(input.profiles ?? []), input.status, input.item_id, at, at);
+        .run(input.text, input.scope.kind, input.scope.value, input.profile_id, input.status, input.item_id, at, at);
       return getLearning(Number(lastInsertRowid)) as Learning;
     },
 
@@ -1285,11 +1311,10 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     updateLearning(id: number, patch: LearningPatch): Learning {
-      const { scope, profiles, ...rest } = patch;
+      const { scope, ...rest } = patch;
       const fields: Record<string, unknown> = {
         ...rest,
         ...(scope ? { scope: scope.kind, scope_value: scope.value } : {}),
-        ...(profiles ? { profiles: JSON.stringify(profiles) } : {}),
       };
       const columns = Object.keys(fields);
       db.prepare(`UPDATE learnings SET ${columns.map((column) => `${column} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(
@@ -1301,14 +1326,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     /**
-     * Importa como aprobados globales los aprendizajes de la base de antes, una sola vez: la marca
+     * Importa como aprobados globales de squai los aprendizajes de su base de antes, una sola vez: la marca
      * se guarda en la misma transacción. Devuelve cuántos importó.
      */
     importLegacyLearnings(texts: string[]): number {
       if (getSetting(LEGACY_LEARNINGS_IMPORTED, false)) return 0;
       const at = now();
       const insert = db.prepare(
-        `INSERT INTO learnings (text, scope, status, created_at, updated_at) VALUES (?, 'global', 'aprobado', ?, ?)`,
+        `INSERT INTO learnings (text, scope, profile_id, status, created_at, updated_at) VALUES (?, 'global', '${SQUAI.id}', 'aprobado', ?, ?)`,
       );
       db.exec('BEGIN');
       try {
@@ -1467,7 +1492,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
      * La planificación del perfil. Un número que no guardó (porque se agregó después) toma el inicial del
      * documento de la actualización 117.
      */
-    getPlanning(profile = SQUAI.id): Planning {
+    getPlanning(profile: string): Planning {
       return { ...INITIAL_PLANNING, ...getSetting<Partial<Planning>>(planningKey(profile), {}) };
     },
 
@@ -1484,9 +1509,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       setSetting(`skills:${profile}`, preferences);
     },
 
-    /** Los perfiles que planifica el planner, en el orden elegido; sin elegir, squai. */
+    /** Los perfiles que planifica el planner, en el orden elegido. */
     getPlannerProfiles(): string[] {
-      return getSetting<string[]>(PLANNER_PROFILES, [SQUAI.id]);
+      return getSetting<string[]>(PLANNER_PROFILES, []);
     },
 
     setPlannerProfiles(profiles: string[]): void {

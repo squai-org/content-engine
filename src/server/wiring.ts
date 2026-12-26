@@ -31,7 +31,7 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
       run: (job, signal) => {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal });
-        return runJob(ctx, job, signal);
+        return runJob({ ctx, job, signal });
       },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),
@@ -66,9 +66,9 @@ function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspac
   // Migrada a la estrategia (#234), la taxonomía de fábrica no vuelve a crearse.
   if (isMigrated({ store }, SQUAI.id)) return;
   const legacy = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
-  const stored = workspace.storedTaxonomy();
+  const stored = workspace.storedTaxonomy(SQUAI.id);
   if (!stored || Object.keys(SQUAI_TAXONOMY).some((key) => !(key in stored))) {
-    workspace.setTaxonomy({ ...SQUAI_TAXONOMY, ...legacy, ...stored }, 'migracion');
+    workspace.setTaxonomy({ ...SQUAI_TAXONOMY, ...legacy, ...stored }, 'migracion', SQUAI);
   }
   if (legacy) store.deleteSetting(LEGACY_TAXONOMY_KEY);
 }
