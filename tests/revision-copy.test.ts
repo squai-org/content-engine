@@ -82,7 +82,10 @@ test('un texto de LinkedIn pedido en el chat queda por revisar, con su versión 
 
 test('cambiar la skill de copy del perfil cambia el siguiente texto sin reiniciar, y solo el de ese perfil', async () => {
   const { ask, piece, provide, ctx, correct } = await scene();
-  provide(({ prompt }) => ({ title: 'T', ...answer(prompt.includes('ABRE-CON-UN-DATO') ? 'Un dato' : 'Una tesis') }));
+  provide(async (input) => {
+    const { contenido } = await useTool(input, 'abrir', { id: 'skills:skills/copy-linkedin' });
+    return { title: 'T', ...answer(contenido.includes('ABRE-CON-UN-DATO') ? 'Un dato' : 'Una tesis') };
+  });
   const copyOf = async () => of(await piece(((await ask()).cards[0] as Assigned).piece!.id), 'squai').copy;
   assert.equal(await copyOf(), 'Una tesis');
   ctx.workspace.profile('squai').write('skills', 'copy-linkedin', '# Copy\n\nABRE-CON-UN-DATO', 'archivos');

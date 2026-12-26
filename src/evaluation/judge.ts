@@ -13,7 +13,8 @@ import type { Executor, Media } from '../server/agents.ts';
 import { agentSettings } from '../server/workspace.ts';
 import { CRITERIA_FILE, JUDGE } from './app.ts';
 import type { Case } from './cases.ts';
-import { isVideo, videoFrames } from './measures.ts';
+import { videoFrames } from '../server/video-frames.ts';
+import { isVideo } from './measures.ts';
 import type { Grade, Graded, Verdict } from './review.ts';
 import { allText, opening, type Piece } from './piece.ts';
 
@@ -80,8 +81,8 @@ function judgePrompt(criterion: Criterion, { brief, brand, recent }: Setting, pi
   ].join('\n\n');
 }
 
-function images(ffmpeg: string, dir: string, piece: Piece, folder: string): Media[] {
-  const files = piece.files.flatMap((name) => (isVideo(name) ? videoFrames(ffmpeg, join(dir, name), folder) : [join(dir, name)]));
+async function images(ffmpeg: string, dir: string, piece: Piece, folder: string): Promise<Media[]> {
+  const files = (await Promise.all(piece.files.map((name) => (isVideo(name) ? videoFrames(ffmpeg, join(dir, name), folder) : [join(dir, name)])))).flat();
   return files.map((file, index) => ({ label: `Imagen ${index + 1}`, mime: extname(file) === '.png' ? 'image/png' : 'image/jpeg', data: readFileSync(file).toString('base64') }));
 }
 
@@ -101,7 +102,7 @@ export async function judge(run: Executor, ffmpeg: string, criterion: Criterion,
       ...agentSettings(criterion.agent).settings,
       cwd,
       noTools: true,
-      media: images(ffmpeg, dir, piece, cwd),
+      media: await images(ffmpeg, dir, piece, cwd),
     })) as { motivo: string; veredicto: Verdict };
     return { criterion: criterion.name, fingerprint: criterion.fingerprint, verdict: answer.veredicto, reason: answer.motivo };
   } finally {

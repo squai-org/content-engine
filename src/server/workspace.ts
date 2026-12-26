@@ -79,7 +79,7 @@ const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 const PROFILE = profileDir(SQUAI.id);
 /** Las skills de los templates del perfil; las genéricas de formato siguen en `.claude/skills`. */
 const PROFILE_SKILLS = `${PROFILE}/skills`;
-const SKILLS = '.claude/skills';
+export const SKILLS = '.claude/skills';
 /** Lo que un perfil nuevo puede copiar de otro para no nacer bloqueado: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
 /** Los personajes de marca del perfil: los arma el motion con las partes de Open Peeps. */
 const BRAND_CHARACTERS_FILE = 'personajes.md';
@@ -218,6 +218,13 @@ function frontmatterList(markdown: string, field: string): string[] {
   return value.split(',').map((name) => name.trim()).filter(Boolean);
 }
 
+/** Un campo de texto del frontmatter, también si sigue en las líneas de abajo (`>-` o `|`). */
+function frontmatterText(markdown: string, field: string): string {
+  const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
+  const found = new RegExp(`^${field}:[ \\t]*(?:[>|][+-]?[ \\t]*)?(.*(?:\\r?\\n[ \\t]+.*)*)$`, 'm').exec(front)?.[1] ?? '';
+  return found.replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2');
+}
+
 /** La definición de un agente sin lo que limita sus herramientas: descripción, persona y skills precargadas. */
 export function agentDefinition(markdown: string): { description: string; prompt: string; skills: string[] } {
   const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
@@ -241,18 +248,23 @@ export function withSkillTexts(markdown: string, skills: Named[]): string {
 /** Un modelo por alias o ID (`claude-sonnet-5-5`, `opus`, `claude-opus-5-5[1m]`): nunca algo que parezca un flag. */
 const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
 
+/** Otro agente al que este puede pedir ayuda, siempre por su nombre. */
+const SUBAGENT = /^Agent\(([a-z0-9][a-z0-9-]*)\)$/;
+
 /**
  * Lo que el frontmatter de un agente fija para su ejecución, y los problemas de lo que declara:
- * herramientas fuera de SAFE_TOOLS, un modelo, tope de turnos o esfuerzo inválidos. Lo inválido
+ * herramientas fuera de SAFE_TOOLS, un modelo, un tope (turnos, minutos, presupuesto) o un esfuerzo inválidos. Lo inválido
  * no llega a los settings.
  */
 export function agentSettings(markdown: string): { settings: AgentSettings; problems: string[] } {
   const field = (name: string) => frontmatterList(markdown, name).join(',');
-  const declared = frontmatterList(markdown, 'tools');
+  const listed = frontmatterList(markdown, 'tools');
+  const subagents = listed.flatMap((tool) => SUBAGENT.exec(tool)?.[1] ?? []);
+  const declared = listed.filter((tool) => !SUBAGENT.test(tool));
   const unsafe = declared.filter((tool) => !SAFE_TOOLS.includes(tool));
-  const settings: AgentSettings = { tools: declared.filter((tool) => SAFE_TOOLS.includes(tool)) };
+  const settings: AgentSettings = { tools: declared.filter((tool) => SAFE_TOOLS.includes(tool)), ...(subagents.length ? { subagents } : {}) };
   const problems = unsafe.length
-    ? [`Herramientas no permitidas: ${unsafe.join(', ')}. Solo se permiten ${SAFE_TOOLS.join(', ')}.`]
+    ? [`Herramientas no permitidas: ${unsafe.join(', ')}. Solo se permiten ${SAFE_TOOLS.join(', ')} y Agent(nombre) para pedir ayuda a otro agente.`]
     : [];
   const model = field('model');
   if (MODEL.test(model)) settings.model = model;
@@ -260,6 +272,14 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   const maxTurns = field('maxTurns');
   if (/^[1-9]\d*$/.test(maxTurns)) settings.maxTurns = Number(maxTurns);
   else if (maxTurns) problems.push(`maxTurns debe ser un entero positivo: ${maxTurns}.`);
+  for (const limit of ['maxMinutes', 'maxBudgetUsd'] as const) {
+    const value = field(limit);
+    if (/^\d+(\.\d+)?$/.test(value) && Number(value) > 0) settings[limit] = Number(value);
+    else if (value) problems.push(`${limit} debe ser un número mayor que cero: ${value}.`);
+  }
+  const enabled = field('enabled');
+  if (enabled === 'true' || enabled === 'false') settings.enabled = enabled === 'true';
+  else if (enabled) problems.push(`enabled debe ser true o false: ${enabled}.`);
   const effort = field('effort');
   if (EFFORTS.includes(effort)) settings.effort = effort;
   else if (effort) problems.push(`effort debe ser ${EFFORTS.join(', ')}: ${effort}.`);
@@ -269,7 +289,7 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
 }
 
 /** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
-const FREE_FIELDS = { agents: ['description', 'model', 'maxTurns', 'effort', 'skills'], skills: ['description'] };
+const FREE_FIELDS = { agents: ['description', 'model', 'effort', 'maxTurns', 'maxMinutes', 'maxBudgetUsd', 'enabled', 'skills'], skills: ['description'] };
 
 /** Las líneas del frontmatter que dicen quién es un agente o una skill y qué puede hacer. Si no cambian, tampoco sus permisos. */
 export function permissionLines(kind: keyof typeof FREE_FIELDS, markdown: string): string {
@@ -337,6 +357,8 @@ export function serviceSheetName(service: string): string | null {
 }
 
 export type Named = { name: string; text: string };
+/** Una skill que el manifiesto le da a un agente, con el archivo tal cual. `own`: es del perfil y no una general. */
+export type AgentSkill = { name: string; description: string; markdown: string; own: boolean };
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
@@ -951,27 +973,29 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
        * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
        * agente sin sección en el manifiesto recibe la inicial.
        * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
+       * De cada base va su texto; de cada skill, además, la descripción con la que se ofrece.
        */
-      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
+      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
         const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
-        // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
-        // del perfil ya no están ahí, así que llegan en el mensaje.
+        // Claude Code busca las skills del frontmatter en `.claude/skills`: las del perfil ya no están ahí, así que
+        // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
         const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
-        const load = (kind: Kind, name: string): Named[] => {
-          if (kind === 'bases' && name === LEARNINGS) {
+        const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
+        const base = (name: string): Named[] => {
+          if (name === LEARNINGS) {
             const list = learnings.map((text) => `- ${text}`).join('\n');
             return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
           }
-          if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
-          const text = read(kind, name);
+          const text = valid('bases', name) ? read('bases', name) : null;
           return text?.trim() ? [{ name, text: body(text) }] : [];
         };
-        return {
-          bases: names.flatMap((name) => load('bases', name)),
-          skills: names.flatMap((name) => load('skills', name)),
+        const skill = (name: string): AgentSkill[] => {
+          const markdown = valid('skills', name) ? read('skills', name) : null;
+          return markdown?.trim() ? [{ name, description: frontmatterText(markdown, 'description'), markdown, own: profileSkill(name) }] : [];
         };
+        return { bases: names.flatMap(base), skills: names.flatMap(skill) };
       },
 
       tokens(): string {
@@ -1037,7 +1061,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return writeVersioned(root, file, content, origin, versioning, undefined, number);
     },
 
-    /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, tope de turnos y esfuerzo. */
+    /** Lo que fija el frontmatter del agente: herramientas permitidas, modelo, esfuerzo y topes. */
     agentSettings(agent: string): AgentSettings {
       const definition = NAME.test(agent) ? files(null).read('agents', `${agent}.md`) : null;
       return definition ? agentSettings(definition).settings : { tools: [] };

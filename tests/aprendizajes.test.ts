@@ -21,7 +21,7 @@ async function harness(learning = 'Evitar la palabra revolución.', scope = 'for
   const { ctx } = setup(async (input) => {
     inputs.push(input);
     if (input.agent === 'planner') return { items: [], research: '' };
-    return input.agent === 'revisor' ? { ...proposal, learning, learning_scope: scope } : structuredClone(proposal);
+    return 'learning' in (input.schema as { properties: object }).properties ? { ...proposal, learning, learning_scope: scope } : structuredClone(proposal);
   }, env);
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };

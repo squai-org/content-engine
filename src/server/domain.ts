@@ -175,8 +175,7 @@ export type Slide = {
   design?: string;
 };
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
-export const TEXT_TONES = ['claro', 'oscuro'] as const;
-export type TextTone = (typeof TEXT_TONES)[number];
+export type TextTone = 'claro' | 'oscuro';
 export type Word = { text: string; start: number; end: number };
 /** Un rectángulo libre en px del lienzo 1080×1920 donde la plantilla del reel grabado encaja un texto. */
 export type Box = { x: number; y: number; w: number; h: number };
@@ -515,10 +514,13 @@ export type Usage = {
 export class FinalError extends Error {}
 
 /**
- * El agente se cortó por un tope (turnos o presupuesto). La ejecución falla de una vez: reintentar
- * volvería a gastar hasta el mismo tope.
+ * El agente se cortó por uno de sus topes (turnos, tiempo o presupuesto). La cola no lo reintenta sola: volvería a gastar
+ * hasta el mismo tope. Lo hecho se conserva y la persona decide si continúa.
  */
 export class LimitReachedError extends FinalError {}
+
+/** La sesión que se quiso retomar ya no está o ya no cabe: el trabajo se reconstruye desde lo guardado. */
+export class SessionLostError extends Error {}
 
 /** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
 export class ProviderAuthError extends Error {}
@@ -935,7 +937,20 @@ export const SAFE_TOOLS = ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Ski
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 /** Lo que el frontmatter de un agente fija para su ejecución; lo inválido se omite. */
-export type AgentSettings = { tools: string[]; model?: string; maxTurns?: number; effort?: string };
+export type AgentSettings = {
+  tools: string[];
+  /** Los agentes a los que puede pedir ayuda. */
+  subagents?: string[];
+  model?: string;
+  maxTurns?: number;
+  effort?: string;
+  /** Lo que dura una ejecución, en minutos. */
+  maxMinutes?: number;
+  /** Lo que gasta una ejecución, en dólares. */
+  maxBudgetUsd?: number;
+  /** Solo lo leen los agentes que la app puede no llamar: hoy, la mirada nueva sobre la pieza terminada. */
+  enabled?: boolean;
+};
 
 export const LOG_LEVELS = ['info', 'warn', 'error'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -1592,7 +1607,8 @@ export function slideViolations(format: Format, slides: Slide[], rules: DesignRu
   return problems;
 }
 
-const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
+/** La única fuente de fotos que no sube la persona: su licencia permite publicarlas. */
+export const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
 const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
@@ -1625,7 +1641,7 @@ function highlightRule(rules: DesignRules): string {
 }
 
 /** El título de una lámina con foto lleva los resaltados del sistema de diseño, cada uno de las palabras que dice. */
-export function highlightViolations(title: string, rules: DesignRules): string[] {
+function highlightViolations(title: string, rules: DesignRules): string[] {
   const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
   if (highlights.length !== rules.highlights) {
     return [`El título lleva ${rules.highlights === 1 ? 'un solo resaltado' : `${rules.highlights} resaltados`}, escrito [[así]].`];
@@ -1786,8 +1802,9 @@ const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== '
 
 /**
  * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato, el resaltado del título con foto, cuántas piezas recientes no
- * repiten la palabra de CTA y el tamaño del texto de la story de foto. Los límites de cada red siguen en el código.
+ * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
+ * repiten la palabra de CTA. Los límites de cada red siguen en el código. Las medidas `story_foto.*` ya no se leen, porque el
+ * productor compone la story mirándola; se aceptan porque los documentos de antes las traen.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
@@ -1814,16 +1831,6 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
     }
     if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
       problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
-    }
-    for (const key of ['story_foto.texto_ancho_minimo', 'story_foto.texto_alto_minimo', 'story_foto.texto_alto_sin_ubicacion']) {
-      if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 1)) problems.push(`${key} es un entero positivo, en px.`);
-    }
-    if (
-      values.has('story_foto.texto_alto_minimo') &&
-      values.has('story_foto.texto_alto_sin_ubicacion') &&
-      values.number('story_foto.texto_alto_sin_ubicacion') < values.number('story_foto.texto_alto_minimo')
-    ) {
-      problems.push('story_foto.texto_alto_sin_ubicacion no es menor que story_foto.texto_alto_minimo.');
     }
     return problems;
   },
@@ -1918,59 +1925,6 @@ export function screenZone(values: Values): VideoZone {
  * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
  */
 export type Face = { box: Box; points: { x: number; y: number }[] };
-/** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
-const GUARDED_POINTS: [number[], string][] = [
-  [[0, 1], 'ojos'],
-  [[2], 'nariz'],
-  [[3], 'boca'],
-];
-
-/** Las partes protegidas de la cara (ojos, nariz, boca) que caen dentro del rectángulo. */
-function coveredParts(box: Box, face: Face): string[] {
-  const inside = (point: { x: number; y: number } | undefined) =>
-    !!point && point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
-  return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
-}
-
-/** Las partes en una frase: «a, b y c». */
-export function enumerated(parts: string[]): string {
-  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
-}
-
-/**
- * El rectángulo del texto de una story de foto según el sistema de diseño del perfil: su tamaño mínimo, para que
- * se lea, y el alto con que va arriba, en la zona segura, cuando no se pudo ubicar.
- */
-export type StoryTextRules = { min: { w: number; h: number }; fallbackHeight: number };
-
-export function storyTextRules(values: Values): StoryTextRules {
-  return {
-    min: { w: values.number('story_foto.texto_ancho_minimo'), h: values.number('story_foto.texto_alto_minimo') },
-    fallbackHeight: values.number('story_foto.texto_alto_sin_ubicacion'),
-  };
-}
-
-/**
- * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
- * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
- */
-export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: StoryTextRules['min'], faces: Face[] = []): string[] {
-  if (!box) return ['Falta el rectángulo del texto.'];
-  const problems: string[] = [];
-  const { x, y, w, h } = box;
-  if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
-    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
-  }
-  if (w < min.w || h < min.h) {
-    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
-  }
-  for (const face of faces) {
-    const parts = coveredParts(box, face);
-    if (parts.length) problems.push(`El rectángulo del texto tapa ${enumerated(parts)} de una cara de la foto.`);
-  }
-  return problems;
-}
-
 export function isVideo(asset: string): boolean {
   return /\.(mp4|mov)$/i.test(asset);
 }
@@ -2192,8 +2146,8 @@ export type Message = {
   reply_to: number | null;
   created_at: string;
 };
-/** La sesión del proveedor de un hilo y la huella del contexto con que se abrió. */
-export type ProviderSession = { id: string; context: string };
+/** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
+export type ProviderSession = { id: string; context: string; spent_usd: number };
 export type Conversation = {
   id: string;
   profile_id: string;

@@ -134,8 +134,8 @@ test('cambiar un agente no le da herramientas ni permisos, tampoco al restaurar'
     assert.match(results.at(-1) ?? '', /permisos/, name);
   }
   assert.equal(files.read('agents', 'revisor.md'), agent('tools: Read'));
-  await agree('Más esfuerzo', change({ archivo: AGENT, anterior: 'description: Corrige.', instruccion: 'description: Corrige.\neffort: low\nmaxTurns: 9' }));
-  assert.deepEqual(ctx.workspace.agentSettings('revisor'), { tools: ['Read'], effort: 'low', maxTurns: 9 });
+  await agree('Más esfuerzo', change({ archivo: AGENT, anterior: 'description: Corrige.', instruccion: 'description: Corrige.\neffort: low\nmaxTurns: 9\nmaxMinutes: 12\nmaxBudgetUsd: 1.5' }));
+  assert.deepEqual(ctx.workspace.agentSettings('revisor'), { tools: ['Read'], effort: 'low', maxTurns: 9, maxMinutes: 12, maxBudgetUsd: 1.5 });
 });
 
 test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior', async () => {
@@ -145,6 +145,7 @@ test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior'
   const manifest = files.read('manifiesto', 'manifiesto.md') ?? '';
   const refused: [Edit, RegExp][] = [
     [{ archivo: AGENT, anterior: 'effort: high', instruccion: 'effort: brutal' }, /effort debe ser/],
+    [{ archivo: AGENT, anterior: 'effort: high', instruccion: 'effort: high\nmaxBudgetUsd: gratis' }, /maxBudgetUsd debe ser/],
     [{ archivo: MANIFEST, anterior: '## productor', instruccion: '## productor nuevo' }, /sección de productor/],
     [{ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: skill-inventada' }, /skill-inventada.*no existe/],
     [{ archivo: 'bases/icp.md', anterior: (files.read('bases', 'icp.md') ?? '').replaceAll('\r\n', '\n').trim(), instruccion: '' }, /vacío/],
@@ -202,7 +203,7 @@ test('la tarjeta no calla nada: en qué sección se añade, qué rige ya para lo
   const { ctx, say, cards } = await scene();
   const detail = async (...edits: Edit[]) => (await cards(await say('Cambia esto', change(...edits))))[0].summary.detail;
   assert.match(await detail({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- story: icp.md' }), /Se añade en «revisor»: - story: icp\.md/);
-  assert.match(await detail({ archivo: AGENT, anterior: 'maxTurns: 20', instruccion: 'maxTurns: 40' }), /modelo, el esfuerzo y los turnos rigen también/);
+  assert.match(await detail({ archivo: AGENT, anterior: 'maxTurns: 20', instruccion: 'maxTurns: 40' }), /modelo, su esfuerzo y sus topes rigen también/);
   assert.doesNotMatch(await detail({ archivo: AGENT, anterior: RULE, instruccion: 'Editas.' }), /rigen también/);
   const files = ctx.workspace.profile('squai');
   files.write('bases', 'icp.md', 'Uno.\r\nDos.\r\n', 'archivos');
@@ -244,7 +245,7 @@ test('un cambio General rige desde el siguiente encargo: lo que está en marcha 
   general.write('skills', 'revision-ajustes', '---\ndescription: Ajustes\n---\n\nAjusta solo lo anotado.\n', 'archivos');
   /** Una corrección de la pieza por el revisor: qué instrucciones y qué reglas de la red recibe. */
   const revise = async (id: string) => {
-    lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
+    lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] });
     inputs.length = 0;
     await ctx.queue.work();
     const input = inputs.find(({ agent }) => agent === 'revisor') ?? assert.fail(ctx.store.getItem(id)?.error ?? 'Sin revisor');

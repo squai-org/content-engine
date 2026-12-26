@@ -37,7 +37,9 @@ test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y 
         corta: { accounts: [['200', 'squaieducacion']], scopes: ['instagram_basic'] },
       }),
     });
+    const compose = ctx.executor;
     ctx.executor = async (input) => {
+      if (input.writable) return compose(input);
       if (input.agent !== 'coordinador') return proposal;
       await useTool(input, 'mostrar_conexion', { red: 'instagram' });
       return { respuesta: 'La cuenta se autoriza en Instagram.', piezas: [] };

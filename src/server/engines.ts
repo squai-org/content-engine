@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { mp4Index } from './mp4.ts';
+import { videoFrames } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { fpsNumber, outputRate } from './video-output.ts';
 import {
@@ -258,6 +259,8 @@ export function mediaTools(config: Config): MediaTools {
       }
       return measure(config, target, 'audio', signal);
     },
+
+    glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
 
     async listen(path, signal) {
       const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);

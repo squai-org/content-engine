@@ -98,7 +98,7 @@ test('si el revisor cambia una lámina no anotada queda un aviso en el historial
   const warnings = (await read()).events?.filter((event) => event.kind === 'aviso') ?? [];
   assert.deepEqual(
     warnings.map((event) => event.detail),
-    ['El revisor cambió láminas sin anotación: 3.'],
+    ['Cambió el texto de láminas sin anotación: 3.'],
   );
 });
 

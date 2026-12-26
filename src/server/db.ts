@@ -44,6 +44,7 @@ import {
 import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
 import { ATTACHMENTS_SCHEMA, createAttachments } from './attachments-store.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
+import { createSessions, SESSIONS_SCHEMA } from './session-store.ts';
 import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
@@ -565,6 +566,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(SCHEMA);
   db.exec(RESOURCE_DESCRIPTIONS_SCHEMA);
   db.exec(CONVERSATIONS_SCHEMA);
+  db.exec(SESSIONS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
@@ -621,6 +623,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'skill_overrides', "TEXT NOT NULL DEFAULT '{}'");
   // Los insumos aprobados de la pieza: las piezas de antes no los tienen y siguen leyendo el perfil actual.
   addColumn(db, 'items', 'insumos', 'TEXT');
+  addColumn(db, 'conversations', 'session_spent_usd', 'REAL NOT NULL DEFAULT 0');
   // Las publicadas de antes terminan donde quedaron: su limpieza cuenta desde su última actualización.
   addColumn(db, 'items', 'finished_at', 'TEXT', () => db.exec("UPDATE items SET finished_at = updated_at WHERE status = 'publicada'"));
   addColumn(db, 'items', 'cleaned_at', 'TEXT');
@@ -886,6 +889,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       db.prepare('DELETE FROM item_events WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM publications WHERE item_id = ?').run(id);
       db.prepare('DELETE FROM copy_versions WHERE item_id = ?').run(id);
+      db.prepare('DELETE FROM piece_sessions WHERE item_id = ?').run(id);
       db.prepare(`UPDATE jobs SET status = 'cancelled', finished_at = ? WHERE item_id = ? AND status = 'queued'`).run(
         now(),
         id,
@@ -1548,6 +1552,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     resourceDescriptions: createResourceDescriptions(db, now),
     /** Los hilos del chat de cada perfil. */
     conversations: createConversations(db, now),
+    sessions: createSessions(db, now),
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),

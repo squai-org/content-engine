@@ -14,7 +14,7 @@ function frontmatter(agent: string): Record<string, string> {
   );
 }
 
-for (const agent of ['planner', 'productor', 'revisor', 'coordinador', 'bibliotecario', 'evaluador']) {
+for (const agent of ['planner', 'productor', 'revisor', 'explorador', 'critico', 'coordinador', 'bibliotecario', 'evaluador']) {
   test(`el ${agent} inicial declara tope de turnos, esfuerzo y modelo por ID`, () => {
     const fields = frontmatter(agent);
     assert.match(fields.maxTurns ?? '', /^[1-9]\d*$/);

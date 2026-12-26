@@ -2,6 +2,8 @@
 
 Decisión del [spec #175](https://github.com/squai-org/content-engine/issues/175), completada en el [#192](https://github.com/squai-org/content-engine/issues/192). Cambia para motion, reel y story de video lo que decidían los ADR [0001](0001-reglas-fuera-del-codigo-bloque-de-valores.md), [0002](0002-plan-y-biblioteca-de-componentes.md) y [0004](0004-skills-de-video-y-salidas-por-publicacion.md). Posts, carruseles, texto y stories de foto siguen igual.
 
+**Ampliado por el [ADR 0009](0009-laminas-compuestas-en-carpeta.md):** los posts, los carruseles y las stories de foto también se componen en carpeta.
+
 ## Contexto
 
 El motor decidía cada video con piezas propias: un guion en beats que validaba y cronometraba, un plan de gráficos en JSON, una biblioteca de componentes, un catálogo de opciones con adaptadores, un boceto, un paso de ubicación, una revisión automática y una mezcla fija. Cada idea nueva exigía otra capacidad en el código, y lo que la persona aprobaba era la hoja de escenas de un plan, no el video.

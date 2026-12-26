@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { claudeExecutor } from './claude.ts';
+import { installedVersion, versionNotice } from './claude-version.ts';
 import { createApp } from './app.ts';
 import { graphInstagram } from './instagram.ts';
 import { shareOnLinkedIn } from './linkedin.ts';
@@ -14,7 +15,7 @@ import { downloadPhoto, downloadSound, mediaTools, folderRenderer } from './engi
 import { mediaFolder } from './media.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
-import { chromiumRenderer } from './render.ts';
+import { chromiumRenderer, pageSettler, slidesRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
 import { applyWorkspaceUpdates } from './workspace-updates.ts';
 import { WORKSPACE_UPDATES } from './workspace-updates/index.ts';
@@ -37,6 +38,8 @@ const ctx = createContext({
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
   renderFolder: folderRenderer(config),
+  renderSlides: slidesRenderer(config.chromiumPath),
+  settlePages: pageSettler(config.chromiumPath),
   photos: downloadPhoto,
   soundSource: downloadSound,
   media: mediaTools(config),
@@ -53,3 +56,7 @@ migrateAll(ctx);
 startPipeline(ctx, () => Boolean(ctx.monitor.pausedReason()));
 serve({ fetch: createApp(ctx).fetch, port: config.port, hostname: config.host });
 console.log(`content-engine en ${config.publicUrl}`);
+void installedVersion(config.claudeBin).then((version) => {
+  const found = versionNotice(version);
+  if (found) log.warn('claude.version', found);
+});

@@ -141,10 +141,6 @@ fi
 install_caddy
 open_firewall
 
-if ! command -v claude >/dev/null; then
-  npm install -g @anthropic-ai/claude-code
-fi
-
 if ! id "$APP_USER" >/dev/null 2>&1; then
   useradd --system --home-dir "$DATA_DIR/home" --create-home --shell /usr/sbin/nologin "$APP_USER"
 fi
@@ -179,6 +175,12 @@ if [ ! -d "$APP_DIR/.git" ]; then
   if [ "${#CLONE_ARGS[@]}" -gt 0 ]; then
     runuser -u "$APP_USER" -- git -C "$APP_DIR" config core.sshCommand "$SSH_CMD"
   fi
+fi
+
+# La versión con que se comprobó la app, no la última: una nueva puede cambiar permisos, sesiones o skills sin avisar.
+claude_version="$(cat "$APP_DIR/deploy/claude-code.version")"
+if [ "$(claude --version 2>/dev/null | cut -d' ' -f1)" != "$claude_version" ]; then
+  npm install -g "@anthropic-ai/claude-code@$claude_version"
 fi
 
 if [ ! -f "$ENV_FILE" ]; then

@@ -181,6 +181,19 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
   return { hash: put(JSON.stringify(insumos)), missing };
 }
 
+/**
+ * Unos insumos con las instrucciones de ahora: los agentes, las skills y el manifiesto que dice quién recibe cuáles. La
+ * marca, las plantillas y los recursos siguen siendo los que se aprobaron.
+ */
+export function renewInstructions(ctx: CaptureContext, item: Item & { insumos: string }): string {
+  const folder = insumosFolder(ctx.config, item.id);
+  const insumos = readInsumos(folder, item.insumos);
+  const { files, profile_skills } = ctx.workspace.profile(item.profile_id).snapshot((content) => folder.put(content));
+  const instructs = ([file]: [string, string]) => /^(?:agents|skills|manifiesto)\//.test(file);
+  const kept = Object.entries(insumos.files).filter((entry) => !instructs(entry));
+  return folder.put(JSON.stringify({ ...insumos, files: Object.fromEntries([...kept, ...Object.entries(files).filter(instructs)]), profile_skills }));
+}
+
 /** Lo que alcanza para leer una pieza: el workspace y, si la pieza tiene insumos, la carpeta de datos con su almacén. */
 export type PiezaContext = { workspace: Workspace; config: { dataDir?: string } };
 

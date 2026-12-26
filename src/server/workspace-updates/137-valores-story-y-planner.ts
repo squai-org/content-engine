@@ -3,8 +3,8 @@ import { profileDir, SISTEMA_DE_DISENO } from '../domain.ts';
 import { addValues } from '../valores.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
-/** El tamaño del texto de la story de foto, uno por línea: perfiles existentes y nuevos. */
-export const STORY_TEXT_VALUES = assetText('137-valores-story-de-foto.md');
+/** El tamaño del texto de la story de foto, uno por línea. */
+const STORY_TEXT_VALUES = assetText('137-valores-story-de-foto.md');
 
 /**
  * Los números de diseño y del planner que seguían en el código. Los de la story de foto van al bloque de valores

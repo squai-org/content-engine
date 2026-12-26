@@ -62,6 +62,24 @@ Si se corta o se acaba el gasto, el mismo comando continúa donde quedó. Un rec
 
 Para evaluar otro cambio, prepararlo con otro nombre y reutilizar los casos: `evaluacion preparar v2-prueba <rama o SHA>`. Para borrar todo, eliminar `/var/lib/contenido-evaluacion`.
 
+## Medir el proceso creativo del #249
+
+Compara la app de antes con la de después de [#249](https://github.com/squai-org/content-engine/issues/249), con los mismos casos. Se puede hacer con el cambio ya desplegado: al trabajar con una versión anterior, la herramienta deshace en su copia las actualizaciones del workspace que esa versión no conocía, así que cada una usa sus instrucciones y sus skills.
+
+```sh
+evaluacion preparar v2 v2          # si ya estaba preparada de antes de este cambio, borrar todo y empezar de nuevo
+evaluacion preparar antes 42dad93
+evaluacion preparar despues v2
+evaluacion reunir antes
+evaluacion producir antes --gasto 5 --veces 1      # y lo mismo con despues, para ver el costo real
+```
+
+Después, tres veces cada una y `revisar`, `calificar` e `informe antes despues` como arriba. Mirar tres cosas: si las personas prefieren las nuevas, si se parecen menos entre sí y a las recientes, y cuánto cuesta cada pieza.
+
+Para saber si la mirada nueva ayuda, preparar una tercera copia (`evaluacion preparar mirada v2`), poner `enabled: true` en `resultados/datos/mirada/workspace/.claude/agents/critico.md` y compararla con `despues`. Encenderla en la app solo si gana.
+
+Lo mismo sirve al cambiar de modelo o al retirar un [límite](limites-de-los-agentes.md).
+
 ## En local
 
 `npm run evaluacion -- <comando>` hace lo mismo sobre `data/evaluacion`, o la carpeta que diga `EVALUACION_DIR`. La primera copia es `npm run evaluacion -- copiar v2 <carpeta de datos>`, y `--app <carpeta>` indica el código de la versión. Con `CI` definida se niega a gastar. Los casos y las piezas son contenido real y quedan fuera de git.

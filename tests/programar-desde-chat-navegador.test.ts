@@ -31,7 +31,9 @@ test('Pedirla en el chat, revisarla, elegir otra hora, confirmarla y verla en la
     clock = time;
     clock.set(NOW);
     await page.clock.setFixedTime(NOW);
+    const compose = ctx.executor;
     ctx.executor = async (input: ExecutorInput) => {
+      if (input.writable) return compose(input);
       if (input.agent !== 'coordinador') return structuredClone(proposal);
       const result = await useTool(input, turn.name, turn.args);
       return { respuesta: result.error ?? 'Queda por confirmar.', piezas: [] };

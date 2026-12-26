@@ -136,7 +136,7 @@ const PASSED = [
   'TRANSCRIBE_MODEL', 'TRANSCRIBE_LANGUAGE', 'FUENTES_DE_SONIDO', 'APRENDIZAJES_ACTIVOS',
 ];
 
-export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'photos' | 'soundSource' | 'media' | 'now'>>;
+export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderSlides' | 'settlePages' | 'photos' | 'soundSource' | 'media' | 'now'>>;
 
 /**
  * El servidor de `app` sobre `dataDir`, sin su reloj: no corre el programador ni las automatizaciones, y las redes
@@ -164,6 +164,9 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     executor,
     renderer: ports.renderer ?? app.render.chromiumRenderer(config.chromiumPath),
     renderFolder: ports.renderFolder ?? app.engines.folderRenderer(config),
+    // Una versión anterior a la composición de láminas en carpeta no lo tiene ni lo pide.
+    renderSlides: ports.renderSlides ?? app.render.slidesRenderer?.(config.chromiumPath),
+    settlePages: ports.settlePages ?? app.render.pageSettler?.(config.chromiumPath),
     photos: ports.photos ?? app.engines.downloadPhoto,
     soundSource: ports.soundSource ?? app.engines.downloadSound,
     media: ports.media ?? app.engines.mediaTools(config),
@@ -171,6 +174,11 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     monitor,
     log: app.logger.createLogger(store, () => {}),
   });
+  // Si los datos son más nuevos que el código, sus actualizaciones se deshacen en la copia: cada versión trabaja con las
+  // instrucciones y las skills que tenía, y no con las que llegaron después.
+  const known = new Set(app.updateList.WORKSPACE_UPDATES.map(({ number }) => number));
+  const later = store.listWorkspaceUpdates().filter(({ number, reverted }) => !reverted && !known.has(number)).map(({ number }) => number);
+  for (const number of later.sort((a, b) => b - a)) app.updates.revertWorkspaceUpdate(ctx, number);
   // Lo mismo que hace el arranque, por si el código es más nuevo que los datos.
   app.updates.applyWorkspaceUpdates(ctx, app.updateList.WORKSPACE_UPDATES);
   app.editorial?.migrateAll(ctx);

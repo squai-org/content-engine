@@ -119,7 +119,9 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
   assert.deepEqual(files, [
     '.claude/agents/bibliotecario.md',
     '.claude/agents/coordinador.md',
+    '.claude/agents/critico.md',
     '.claude/agents/evaluador.md',
+    '.claude/agents/explorador.md',
     '.claude/agents/planner.md',
     '.claude/agents/productor.md',
     '.claude/agents/revisor.md',
@@ -202,7 +204,7 @@ test('productor y revisor reciben del perfil squai las mismas bases, fichas, ski
   });
   const item = lifecycle.create(ctx, { title: 'Carrusel', format: 'carrusel', service: 'Grow' });
   await ctx.queue.work();
-  lifecycle.edit(ctx, item.id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
+  lifecycle.edit(ctx, item.id, { status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] });
   await ctx.queue.work();
 
   const [productor, revisor] = inputs;

@@ -57,11 +57,13 @@ const SPENT = 'Se agotó el gasto autorizado.';
 /** Llama a Claude sin pasarse de lo que queda autorizado y suma lo que costó. `failed` recibe un fallo de la llamada. */
 export function budgeted(budget: Budget, perCall: number, claude: (maxUsd: number) => Executor, failed: (error: unknown) => void = () => {}): Executor {
   return async (input) => {
-    const allowed = Math.min(perCall, budget.left);
+    const own = input.maxBudgetUsd ?? perCall;
+    const allowed = Math.min(own, budget.left);
     try {
       if (allowed <= 0) throw new BudgetSpent(SPENT);
       return await claude(allowed)({
         ...input,
+        maxBudgetUsd: allowed,
         onUsage: (usage) => {
           budget.spent += usage.cost_usd;
           input.onUsage?.(usage);
@@ -70,7 +72,7 @@ export function budgeted(budget: Budget, perCall: number, claude: (maxUsd: numbe
     } catch (error) {
       // Un tope propio del agente es un resultado de la app. El que puso la evaluación al quedarse sin gasto, no.
       const capped = (error as Error).constructor.name === 'LimitReachedError';
-      const reason = capped && allowed < perCall ? new BudgetSpent(SPENT) : error;
+      const reason = capped && allowed < own ? new BudgetSpent(SPENT) : error;
       if (!capped || reason !== error) failed(reason);
       throw reason;
     }

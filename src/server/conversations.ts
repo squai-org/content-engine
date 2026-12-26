@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS conversations (
   title TEXT NOT NULL,
   session_id TEXT,
   session_context TEXT,
+  session_spent_usd REAL NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -37,8 +38,8 @@ export type Question = { key: string; text: string; refs: Reference[]; attachmen
 
 type Row = Record<string, unknown>;
 
-function toConversation({ session_id, session_context, ...row }: Row): Conversation {
-  const session = session_id ? { id: String(session_id), context: String(session_context) } : null;
+function toConversation({ session_id, session_context, session_spent_usd, ...row }: Row): Conversation {
+  const session = session_id ? { id: String(session_id), context: String(session_context), spent_usd: Number(session_spent_usd) } : null;
   return { ...(row as unknown as Conversation), session };
 }
 
@@ -146,13 +147,19 @@ export function createConversations(db: DatabaseSync, now: () => string) {
           `INSERT INTO conversation_messages (conversation_id, author, text, refs, status, reply_to, created_at)
            VALUES (?, 'coordinador', ?, ?, 'respondido', ?, ?)`,
         ).run(message.conversation_id, text, JSON.stringify(refs), message.id, at);
-        db.prepare('UPDATE conversations SET session_id = ?, session_context = ?, updated_at = ? WHERE id = ?').run(
+        db.prepare('UPDATE conversations SET session_id = ?, session_context = ?, session_spent_usd = ?, updated_at = ? WHERE id = ?').run(
           session?.id ?? null,
           session?.context ?? null,
+          session?.spent_usd ?? 0,
           at,
           message.conversation_id,
         );
       });
+    },
+
+    /** Lo que lleva gastado la sesión del hilo, también si el turno no llega a responder. */
+    spent(id: string, usd: number): void {
+      db.prepare('UPDATE conversations SET session_spent_usd = ? WHERE id = ?').run(usd, id);
     },
 
     fail(messageId: number, error: string): void {

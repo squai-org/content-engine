@@ -9,15 +9,16 @@ import { before, test } from 'node:test';
 import { type App, CRITERIA_FILE, inCleanCopy, loadApp, type Ports, snapshot } from '../src/evaluation/app.ts';
 import { type Case, collectCases, estimateCost } from '../src/evaluation/cases.ts';
 import { agreement, type Criterion, judge, MIN_GRADES, parseCriteria, readCriteria } from '../src/evaluation/judge.ts';
-import { hashSimilarity, interval, pairedDifference, similarities, textSimilarity, videoFrames, visualHash } from '../src/evaluation/measures.ts';
+import { hashSimilarity, interval, pairedDifference, similarities, textSimilarity, visualHash } from '../src/evaluation/measures.ts';
 import type { Piece } from '../src/evaluation/piece.ts';
 import { renderEvaluation, type VersionResult } from '../src/evaluation/report.ts';
 import { createReview, type Grade, type Graded, openReview, type Review, reviewServer, reviewView, type Verdict } from '../src/evaluation/review.ts';
 import { Budget, readFailures, readTrials, recentPieces, runCases, type RunOptions, type Trial, withoutClaude } from '../src/evaluation/runs.ts';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { ProviderAuthError, SQUAI } from '../src/server/domain.ts';
+import { videoFrames } from '../src/server/video-frames.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
-import { copies, fixtureWorkspace, proposal, standardVideo } from './support.ts';
+import { copies, fixtureWorkspace, proposal, standardVideo, writeSlides } from './support.ts';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'ce-evaluacion-'));
 const ports: Ports = {
@@ -28,6 +29,13 @@ const ports: Ports = {
     }
   },
   renderFolder: async () => {},
+  renderSlides: async ({ entries, outputs }) => {
+    for (const path of outputs) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'jpg');
+    }
+    return { problems: [], texts: entries.map(() => proposal.slides.map((slide) => Object.values(slide).join(' ')).join(' ')) };
+  },
   photos: async () => 'data:image/jpeg;base64,QUJD',
   soundSource: async () => {
     throw new Error('Sin fuente de sonidos.');
@@ -39,6 +47,7 @@ const ports: Ports = {
     normalizeVoice: async () => 16,
     transcribe: async () => [],
     listen: async () => '',
+    glance: async () => [],
     frames: async () => [],
   },
 };
@@ -53,6 +62,7 @@ function fakeClaude(answer: (input: ExecutorInput) => unknown = () => proposal, 
     input.onUsage?.(usage(cost));
     const result = answer(input);
     if (result instanceof Error) throw result;
+    if (input.writable) writeSlides(input.writable, proposal.slides);
     const word = String.fromCharCode(...String(seen.length).padStart(3, '0').split('').map((digit) => 65 + Number(digit)));
     return result && typeof result === 'object' && 'cta_word' in result ? { ...result, cta_word: `LISTA${word}` } : result;
   };
@@ -136,6 +146,22 @@ test('la copia de los datos no trae con qué publicar ni toca los de origen', as
   assert.deepEqual(rows(live, 'SELECT token FROM channels'), [{ token: 'token-real' }]);
   assert.equal(rows(live, "SELECT id FROM jobs WHERE status = 'queued'").length, 1);
   await assert.rejects(snapshot(live, target), /Ya hay una copia/);
+});
+
+test('una versión anterior trabaja con las instrucciones de entonces, aunque los datos sean de después', async () => {
+  const [fresh, built, data] = [folder(), join(folder(), 'construida'), join(folder(), 'datos')];
+  fixtureWorkspace(join(fresh, 'workspace'));
+  app.db.createStore(join(fresh, 'content.db')).close();
+  const { claude } = fakeClaude();
+  await inCleanCopy(app, fresh, built, claude(3), ports, () => snapshot(built, data));
+  const before: App = { ...app, updateList: { WORKSPACE_UPDATES: app.updateList.WORKSPACE_UPDATES.filter(({ number }) => number !== 249) } };
+  const read = (version: App) => inCleanCopy(version, data, join(folder(), 'copia'), claude(3), ports, (ctx) => {
+    return { updated: ctx.store.listWorkspaceUpdates().some(({ number, reverted }) => number === 249 && !reverted), slides: existsSync(join(ctx.workspace.root, '.claude/skills/composicion-de-laminas/SKILL.md')) };
+  });
+  const now = await read(app);
+  assert.deepEqual([now.updated, now.slides], [true, true]);
+  const then = await read(before);
+  assert.deepEqual([then.updated, then.slides], [false, false]);
 });
 
 test('los casos son encargos que se produjeron, con lo que salió mal y lo que costó', async () => {
@@ -313,7 +339,7 @@ test('la diferencia entre versiones se compara caso a caso y con intervalo', () 
 
 const ffmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
 
-test('la huella visual distingue composiciones y un video se mira por fotogramas', { skip: ffmpeg ? false : 'falta FFmpeg' }, () => {
+test('la huella visual distingue composiciones y un video se mira por fotogramas', { skip: ffmpeg ? false : 'falta FFmpeg' }, async () => {
   const dir = folder();
   const draw = (name: string, ...args: string[]) => {
     const { status, stderr } = spawnSync('ffmpeg', ['-v', 'error', ...args, join(dir, name)], { encoding: 'utf8' });
@@ -329,7 +355,7 @@ test('la huella visual distingue composiciones y un video se mira por fotogramas
   const video = draw('v.mp4', '-f', 'lavfi', '-i', 'testsrc=s=180x320:d=12:r=10', '-pix_fmt', 'yuv420p');
   const frames = join(dir, 'cuadros');
   mkdirSync(frames);
-  assert.equal(videoFrames('ffmpeg', video, frames).length, 6);
+  assert.equal((await videoFrames('ffmpeg', video, frames)).length, 6);
 });
 
 const DOCUMENT = '---\nname: evaluador\nmodel: claude-opus-5-5\neffort: high\n---\n\nLo común.\n\n## Originalidad\n\nQue no se repita.\n\n## Utilidad\n\nQue sirva.\n';

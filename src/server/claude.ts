@@ -6,16 +6,19 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
-import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, type Usage } from './domain.ts';
-import { agentDefinition, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
+import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
+import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, memoryFolder } from './isolation.ts';
+import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
 import type { McpServer } from './mcp.ts';
 
-const TIMEOUT_MS = 20 * 60 * 1000;
+/** Lo que dura una ejecución si su agente no declara `maxMinutes`. */
+const DEFAULT_MINUTES = 20;
 const MAX_RESULT_CHARS = 6000;
 
 type Block = {
   type?: string;
+  id?: string;
   text?: string;
   thinking?: string;
   name?: string;
@@ -27,10 +30,14 @@ type StreamLine = {
   type?: string;
   subtype?: string;
   message?: { content?: Block[] | string };
+  /** En lo que hace un subagente: la llamada con que se le pidió ayuda. */
+  parent_tool_use_id?: string | null;
   /** En una línea `assistant`: por qué falló la llamada al modelo (`authentication_failed`, `rate_limit`...). */
   error?: string;
   is_error?: boolean;
   result?: string;
+  /** En una línea `result` con error: los mensajes del CLI. */
+  errors?: string[];
   structured_output?: unknown;
   total_cost_usd?: number;
   usage?: {
@@ -49,15 +56,17 @@ type StreamLine = {
 /**
  * Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. `limit` marca que
  * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar;
- * `auth`, que Claude no tiene la sesión iniciada en este servidor.
+ * `auth`, que Claude no tiene la sesión iniciada en este servidor; `lost`, que la sesión retomada ya no está o no cabe.
  */
-export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true } | null;
+export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true; lost?: true } | null;
 
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
   push(chunk: string): AgentEvent[];
   /** La carpeta de memoria con que arrancó Claude, `null` si está apagada; sin definir hasta leer la línea de arranque. */
   memory(): string | null | undefined;
+  /** El identificador de la sesión, desde la línea de arranque. */
+  session(): string | undefined;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
   end(): { events: AgentEvent[]; answer: Answer; usage: Usage | null };
 };
@@ -99,6 +108,9 @@ function extractJson(text: string): unknown {
   return JSON.parse(text.slice(start, end + 1));
 }
 
+/** Lo que dice Claude Code cuando la sesión que se retoma ya no existe, o cuando su historia ya no cabe en el modelo. */
+const LOST_SESSION = /No conversation found with session ID|Prompt is too long/i;
+
 /** La respuesta sale de structured_output, del JSON en result o del JSON del último texto. */
 function answerOf(result: StreamLine | null, lastText: string, unauthenticated: boolean): Answer {
   if (!result) return null;
@@ -109,7 +121,10 @@ function answerOf(result: StreamLine | null, lastText: string, unauthenticated: 
     const spent = (result.total_cost_usd ?? 0).toFixed(4);
     return { error: `El agente superó el presupuesto máximo de la ejecución sin terminar (gastó $${spent}).`, limit: true };
   }
-  if (result.is_error) return { error: result.result ?? 'Claude devolvió un error.', ...(unauthenticated ? { auth: true } : {}) };
+  if (result.is_error) {
+    const error = result.result ?? (result.errors?.join('\n') || 'Claude devolvió un error.');
+    return { error, ...(unauthenticated ? { auth: true } : {}), ...(LOST_SESSION.test(error) ? { lost: true } : {}) };
+  }
   if (result.structured_output !== undefined) return { output: result.structured_output };
   try {
     try {
@@ -142,6 +157,9 @@ export function claudeStream(): ClaudeStream {
   let result: StreamLine | null = null;
   let unauthenticated = false;
   let memory: string | null | undefined;
+  let session: string | undefined;
+  /** A quién se le pidió ayuda en cada llamada. */
+  const helpers = new Map<string, string>();
 
   function read(raw: string): AgentEvent[] {
     if (!raw.trim()) return [];
@@ -152,15 +170,26 @@ export function claudeStream(): ClaudeStream {
       return [];
     }
     if (line.type === 'result') result = line;
+    session ??= line.session_id;
     if (line.type === 'system' && line.subtype === 'init') memory = line.memory_paths?.auto?.replace(/[\\/]+$/, '') || null;
-    if (line.type === 'assistant') unauthenticated = line.error === 'authentication_failed';
+    if (line.type === 'assistant' && !line.parent_tool_use_id) unauthenticated = line.error === 'authentication_failed';
     const events = agentEvents(line);
+    if (Array.isArray(line.message?.content)) {
+      for (const { type, id, name, input } of line.message.content) {
+        if (type === 'tool_use' && id && name === 'Agent') helpers.set(id, String((input as { subagent_type?: unknown })?.subagent_type ?? 'subagente'));
+      }
+    }
+    if (line.parent_tool_use_id) {
+      const who = helpers.get(line.parent_tool_use_id) ?? 'subagente';
+      return events.map((event) => ({ ...event, name: event.name ? `${who} · ${event.name}` : who }));
+    }
     for (const event of events) if (event.kind === 'text') lastText = event.body;
     return events;
   }
 
   return {
     memory: () => memory,
+    session: () => session,
     push(chunk) {
       pending += chunk;
       const lines = pending.split('\n');
@@ -188,14 +217,14 @@ export const UNTRUSTED_READS = [
 /**
  * Los argumentos de `claude -p`. Modelo, tope de turnos y esfuerzo salen del frontmatter del agente
  * y van como flags explícitos: con `--agent`, la sesión principal no garantiza tomarlos del
- * frontmatter. El presupuesto es del server y vale igual para todos los agentes. Las herramientas
+ * frontmatter. El presupuesto del server es para el agente que no declara el suyo. Las herramientas
  * son las del frontmatter que están en SAFE_TOOLS (todas si no declara ninguna), y `--tools` deja disponibles solo esas.
  * `dirs` son carpetas fuera del cwd que puede leer, con `--add-dir`; `denied`, lo que no lee del workspace por ser de otro
  * perfil; `memory`, la carpeta de notas de Claude del perfil, si la tiene.
  */
 /** Las herramientas que escriben archivos: solo existen con carpeta de escritura, y solo para esa carpeta. */
 const WRITE_TOOLS = ['Write', 'Edit'];
-/** Las que salen a la red: nunca con carpeta de escritura (la composición no tiene red). */
+/** Las que salen a la red: nunca al componer, porque de esa carpeta sale la pieza. */
 const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
@@ -203,16 +232,18 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 /**
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
- * esa carpeta: Write y Edit solo ahí, sin red ni consola.
+ * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta aparte: como nada
+ * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo sus borradores.
  */
-function permissions(tools: string[], readable: string[], writable?: string): { available: string[]; rules: string[] } {
-  const available = tools.filter((tool) =>
+function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
+  const own = tools.filter((tool) =>
     writable ? (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool) : SAFE_TOOLS.includes(tool));
-  const folder = writable ? [absoluteRule(writable)] : [];
+  const available = drafts ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
+  const folder = [writable, drafts].flatMap((dir) => (dir ? [absoluteRule(dir)] : []));
   return {
     available,
     rules: [
-      ...(available.some((tool) => READ_TOOLS.includes(tool)) ? ['./**', ...folder, ...readable.map(absoluteRule)].map((path) => `Read(${path})`) : []),
+      ...(available.some((tool) => READ_TOOLS.includes(tool)) ? [...(closed ? [] : ['./**']), ...folder, ...readable.map(absoluteRule)].map((path) => `Read(${path})`) : []),
       ...(available.some((tool) => WRITE_TOOLS.includes(tool)) ? folder.map((path) => `Edit(${path})`) : []),
       ...available.filter((tool) => ![...READ_TOOLS, ...WRITE_TOOLS].includes(tool)),
     ],
@@ -221,18 +252,33 @@ function permissions(tools: string[], readable: string[], writable?: string): { 
 
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
- * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura o servidores propios se redefine con las de esta ejecución,
- * y también cuando la pieza conserva otras instrucciones.
+ * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura, borradores, ayudantes o servidores propios se redefine con las
+ * de esta ejecución, y también cuando la pieza conserva otras instrucciones.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
   return { [agent]: { description: description || agent, prompt, tools, ...(skills.length ? { skills } : {}) } };
 }
 
+/**
+ * Los agentes a los que este puede pedir ayuda: cada uno con las herramientas de su archivo que también tenga quien le
+ * pide, y sin escribir. Las reglas que niegan lecturas y el presupuesto son los de la ejecución, así que valen para todos.
+ */
+function helperOverrides(helpers: Record<string, string>, available: string[]) {
+  return Object.fromEntries(Object.entries(helpers).map(([name, markdown]) => {
+    const { model, maxTurns, effort, tools } = agentSettings(markdown).settings;
+    const { description, prompt } = agentDefinition(markdown);
+    const shared = available.filter((tool) => !WRITE_TOOLS.includes(tool) && (!tools.length || tools.includes(tool)));
+    return [name, { description: description || name, prompt, tools: shared, ...(model ? { model } : {}), ...(maxTurns ? { maxTurns } : {}), ...(effort ? { effort } : {}) }];
+  }));
+}
+
 /** `--mcp-config` en línea: cada servidor propio, por stdio con su comando fijo o por HTTP en esta máquina. */
 function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
+
+const TOOL_TIMEOUT_MS = 15 * 60_000;
 
 /** El mensaje que entra por stdin cuando el pedido trae adjuntos. */
 export function claudeInput(prompt: string, media: Media[]): string {
@@ -244,22 +290,30 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media'> &
-    AgentSettings & { definition?: string; denied?: string[]; memory?: string | null },
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
+    AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
-  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, dirs, writable);
+  const folders = [...dirs, ...(skills ? [skills.folder] : [])];
+  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, { writable, drafts, closed: noTools });
+  const written = [writable, drafts].filter((dir) => dir !== undefined);
   // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
   const mcp = servers;
-  const redefined = instructions ?? (writable || mcp.length ? definition : undefined);
-  const allowed = [...rules, ...mcp.map((server) => `mcp__${server.name}`)];
+  const help = noTools ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
+  const redefined = instructions ?? (writable || drafts || mcp.length || help.length ? definition : undefined);
+  const allowed = [...rules, ...help, ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
     ...(media ? ['--input-format', 'stream-json'] : [prompt]),
     '--agent',
     agent,
-    ...(redefined ? ['--agents', JSON.stringify(agentOverride(agent, redefined, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
+    ...(redefined
+      ? ['--agents', JSON.stringify({
+          ...agentOverride(agent, redefined, [...available, ...help, ...mcp.map((server) => `mcp__${server.name}`)]),
+          ...(help.length ? helperOverrides(helpers, available) : {}),
+        })]
+      : []),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -269,25 +323,35 @@ export function claudeArgs(
     // la guarda, y retoma únicamente su identificador: nunca la última de la carpeta, que comparten todos los perfiles.
     ...(session ? (session.resume ? ['--resume', session.resume] : []) : ['--no-session-persistence']),
     '--max-budget-usd',
-    String(maxBudgetUsd),
+    String(ownBudgetUsd ?? maxBudgetUsd),
     ...(model ? ['--model', model] : []),
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
-    // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
+    // Lo que el agente lee fuera del workspace: sus skills, el material y el render de su pieza.
     '--permission-mode',
     'dontAsk',
-    ...(writable || dirs.length ? ['--add-dir', ...(writable ? [writable] : []), ...dirs] : []),
+    ...(written.length || folders.length ? ['--add-dir', ...written, ...folders] : []),
     // La memoria de Claude es una por carpeta de trabajo, que es la misma para todos los perfiles: solo se enciende en la
     // del perfil (ADR-0007).
     '--settings',
-    JSON.stringify(memory ? { autoMemoryEnabled: true, autoMemoryDirectory: memory } : { autoMemoryEnabled: false }),
+    JSON.stringify({
+      ...(memory ? { autoMemoryEnabled: true, autoMemoryDirectory: memory } : { autoMemoryEnabled: false }),
+      // Las que trae Claude Code son para programar: ocuparían el contexto de un agente creativo.
+      disableBundledSkills: true,
+      // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
+      disableSkillShellExecution: true,
+      disableAllHooks: true,
+      ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
+    }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
     ...(mcp.length || noTools ? ['--strict-mcp-config'] : []),
     ...(mcp.length ? ['--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),
     '--tools',
-    available.join(','),
+    [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
+    // Claude Code deja leer toda su carpeta de trabajo: a quien solo escribe borradores se le niega entera.
+    ...(noTools && drafts && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
@@ -302,19 +366,32 @@ const real = (folder: string | null) => (folder && existsSync(folder) ? realpath
  * que Claude Code valide la respuesta y la devuelva en `structured_output`.
  */
 export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
-  return (input) =>
-    new Promise((resolve, reject) => {
+  return async (input) => {
+    const file = (agent: string) => join(input.cwd, '.claude', 'agents', `${agent}.md`);
+    const read = (agent: string) => (existsSync(file(agent)) ? readFileSync(file(agent), 'utf8') : undefined);
+    const asked = (input.subagents ?? []).flatMap((name) => { const markdown = read(name); return markdown ? [[name, markdown]] : []; });
+    const helpers = asked.length && (await installedVersion(bin)) === CHECKED_VERSION ? Object.fromEntries(asked) : {};
+    return new Promise((resolve, reject) => {
       const { cwd, signal, onEvent, onUsage } = input;
       if (signal?.aborted) {
         reject(new Error('Ejecución cancelada.'));
         return;
       }
-      const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
-      const definition = (input.writable || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
       const memory = memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, definition, denied: deniedReads(cwd, input.profile), memory }, maxBudgetUsd);
+      const args = claudeArgs({ ...input, definition, helpers, denied: deniedReads(cwd, input.profile), memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
-      const env = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: memory ? undefined : '1' };
+      const env = {
+        ...process.env,
+        CLAUDE_CODE_DISABLE_AUTO_MEMORY: memory ? undefined : '1',
+        // Quien pide ayuda espera la respuesta, y solo a los agentes que nombra su archivo: los de Claude Code no existen.
+        CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+        CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
+        // La versión la fija deploy/claude-code.version.
+        DISABLE_AUTOUPDATER: '1',
+        // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
+        MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
+      };
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.
       const pipePrompt = !input.media && args.join(' ').replace(/"/g, '\\"').length > 30000;
@@ -326,7 +403,13 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       });
       child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
       const stream = claudeStream();
+      let announced = false;
       const emit = (events: AgentEvent[]) => {
+        const session = stream.session();
+        if (session && !announced) {
+          announced = true;
+          input.onSession?.(session);
+        }
         // La línea de arranque llega antes que cualquier turno: con la memoria de otra carpeta no se sigue.
         const started = stream.memory();
         if (started !== undefined && real(started) !== real(memory) && !foreignMemory) {
@@ -335,6 +418,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         }
         if (!foreignMemory) events.forEach((event) => onEvent?.(event));
       };
+      const minutes = input.maxMinutes ?? DEFAULT_MINUTES;
       let stderr = '';
       let timedOut = false;
       let foreignMemory = false;
@@ -342,7 +426,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       const timer = setTimeout(() => {
         timedOut = true;
         stop();
-      }, TIMEOUT_MS);
+      }, minutes * 60_000);
       signal?.addEventListener('abort', stop, { once: true });
 
       child.stdout.setEncoding('utf8');
@@ -359,16 +443,18 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         signal?.removeEventListener('abort', stop);
         const { events, answer, usage } = stream.end();
         emit(events);
-        if (usage) onUsage?.(usage);
+        if (usage) onUsage?.({ ...usage, cost_usd: Math.max(0, usage.cost_usd - (input.session?.spentUsd ?? 0)) });
         if (signal?.aborted) return reject(new Error('Ejecución cancelada.'));
         if (foreignMemory) return reject(new FinalError('Claude arrancó con una memoria que no es la de este perfil. La ejecución se detuvo antes de empezar.'));
-        if (timedOut) return reject(new Error('El agente superó el tiempo máximo de 20 minutos.'));
+        if (timedOut) return reject(new LimitReachedError(`El agente alcanzó su tope de tiempo sin terminar (${String(minutes).replace('.', ',')} minutos).`));
         if (!answer) return reject(new Error(stderr.trim() || `Claude terminó con código ${code}.`));
         if ('error' in answer) {
           if (answer.auth) return reject(new ProviderAuthError(answer.error));
+          if (answer.lost && input.session?.resume) return reject(new SessionLostError(answer.error));
           return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
         }
         resolve(answer.output);
       });
     });
+  };
 }

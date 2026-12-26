@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, login, proposal, setup } from './support.ts';
+import { activate, login, proposal, setup, withOpenSkills } from './support.ts';
 
 const SECTIONS = [
   '## Qué es',
@@ -55,8 +55,9 @@ const SKILLS = WORKSPACE_UPDATES.filter((update) => update.number === 117);
 
 test('el productor y el revisor reciben solo la ficha del servicio de la pieza, con la fecha de hoy', async () => {
   const prompts: { agent: string; prompt: string }[] = [];
-  const { ctx, clock } = setup(async ({ agent, prompt }) => {
-    prompts.push({ agent, prompt });
+  const { ctx, clock } = setup(async (input) => {
+    const { agent } = input;
+    prompts.push({ agent, prompt: withOpenSkills(input) });
     return agent === 'revisor' ? { ...proposal, learning: '' } : structuredClone(proposal);
   });
   clock.set('2026-12-04T15:00:00Z');
@@ -74,7 +75,7 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ status: 'ajustes', notes: 'Más corto.' }),
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] }),
   });
   await ctx.queue.work();
 
@@ -94,9 +95,9 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
 
 test('el planner recibe todas las fichas y la fecha de hoy', async () => {
   const prompts: string[] = [];
-  const { ctx, clock } = setup(async ({ agent, prompt }) => {
-    prompts.push(prompt);
-    return agent === 'planner' ? { items: [], research: '' } : proposal;
+  const { ctx, clock } = setup(async (input) => {
+    prompts.push(withOpenSkills(input));
+    return input.agent === 'planner' ? { items: [], research: '' } : proposal;
   });
   clock.set('2026-12-04T15:00:00Z');
   applyWorkspaceUpdates(ctx, SKILLS);

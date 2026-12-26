@@ -175,7 +175,7 @@ function keptText(changes: Change[]): string {
   const kept = 'Las piezas en curso y las aprobadas conservan lo que tenían';
   const settings = (content: string) => JSON.stringify(agentSettings(content).settings);
   const live = changes.some(({ kind, before, after }) => kind === 'agents' && settings(before ?? '') !== settings(after));
-  return live ? `${kept}, salvo el agente: su modelo, el esfuerzo y los turnos rigen también para ellas.` : `${kept}.`;
+  return live ? `${kept}, salvo el agente: su modelo, su esfuerzo y sus topes rigen también para ellas.` : `${kept}.`;
 }
 
 const generalOf = (ctx: Context, profile: string, files: File[]) => files.filter(({ kind, name }) => filesOf(ctx, profile).scope(kind, name) === 'general');

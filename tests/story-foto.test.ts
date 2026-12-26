@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import type { ExecutorInput } from '../src/server/agents.ts';
+import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
 import { type Face, hasBackdrop, type Item, type ItemView, materialNeed, missingMaterial, SISTEMA_DE_DISENO, storyMaterial } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -36,28 +37,23 @@ const FACE: Face = {
   ],
 };
 
-const GOOD_BOX = { x: 100, y: 1100, w: 880, h: 400 };
-
-type Answer = (input: ExecutorInput) => object;
-
-/** Una story con su app: el productor responde la preproducción y, al ubicar el texto, `place`. */
-async function storyWorld(place: Answer = () => ({ seen: true, box: GOOD_BOX, tone: 'claro', problems: '' }), faces: Face[] = []) {
+/** Una story con su app: el productor responde la preproducción y compone sobre la foto. */
+async function storyWorld(faces: Face[] = []) {
   const placements: ExecutorInput[] = [];
   const prompts: ExecutorInput[] = [];
   const frames: MediaTools['frames'] = async (_video, instants, folder) =>
     instants.map((instant, index) => ({ ...instant, path: join(folder, `${index + 1}-${instant.element}.jpg`), faces }));
   const world = setup(
     async (input) => {
-      const properties = (input.schema as { properties?: object }).properties ?? {};
-      if ('box' in properties) {
+      if (input.writable) {
         placements.push(input);
-        return place(input);
+        return {};
       }
       prompts.push(input);
       return structuredClone(storyProposal);
     },
     {},
-    { frames },
+    { frames, composes: true },
   );
   const app = createApp(world.ctx);
   const headers = { cookie: await login(app) };
@@ -105,23 +101,18 @@ test('la story de foto se preproduce sin plantilla ni música, espera la foto y 
   assert.equal(produced.status, 'revision');
   assert.equal(produced.iteration, 1);
   assert.equal(produced.spec?.template, '');
-  assert.deepEqual(produced.spec?.slides[0].box, GOOD_BOX);
-  assert.equal(produced.spec?.slides[0].tone, 'claro');
   assert.equal(produced.assets.length, 1);
-  // Se mira la foto sola para ubicar el texto y luego se renderiza la story con el texto encima, a 1080×1920.
-  assert.equal(rendered.length, 2);
-  const photo = `data:image/png;base64,${PNG.toString('base64')}`;
-  assert.ok(rendered[0].html.includes(photo));
-  assert.doesNotMatch(rendered[0].html, /equipo/);
-  assert.ok(rendered[1].html.includes(photo));
-  assert.match(rendered[1].html, /<mark>equipo<\/mark>/);
-  assert.match(rendered[1].html, /left:100px;top:1100px;width:880px;height:400px/);
-  assert.deepEqual([rendered[1].width, rendered[1].height], [1080, 1920]);
-  // El productor recibe las zonas seguras del sistema de video del perfil.
+  // El productor compone sobre la foto de la persona, a 1080×1920, con el texto aprobado.
   assert.equal(placements.length, 1);
-  assert.match(placements[0].prompt, /x ≥ 65, x \+ w ≤ 1015, y ≥ 250, y \+ h ≤ 1580/);
-  assert.match(placements[0].prompt, /diseno-pieza/);
-  assert.ok(ctx.store.listEvents(story.id).some((event) => event.kind === 'ubicacion'));
+  assert.deepEqual(readFileSync(join(placements[0].writable as string, 'foto/persona.png')), PNG);
+  const last = rendered.at(-1);
+  assert.match(last?.html ?? '', /Así trabajamos en equipo/);
+  assert.deepEqual([last?.width, last?.height], [1080, 1920]);
+  // Sabe qué tapan los controles de la red, según el sistema de video del perfil, y mira la foto con una cuadrícula.
+  assert.match(placements[0].prompt, /entre x 65 y 1015 y entre y 250 y 1580/);
+  assert.match(placements[0].prompt, /\.capturas\/1-guia\.jpg/);
+  assert.match(placements[0].prompt, /Sin caras detectadas/);
+  assert.doesNotMatch(placements[0].prompt, /buscar_foto/);
 });
 
 test('con la foto ya subida, aprobar la story la produce sin esperar', async () => {
@@ -149,38 +140,28 @@ test('cambiar la foto de una story ya producida la recompone con el mismo texto 
   assert.equal(revised.status, 'revision');
   assert.equal(revised.iteration, 2);
   assert.equal(revised.spec?.slides[0].title, 'Así trabajamos en [[equipo]]');
-  assert.equal(placements.length, 2, 'el texto se ubica de nuevo sobre la foto nueva');
-  assert.match(rendered[rendered.length - 1].html, /<mark>equipo<\/mark>/);
+  assert.equal(placements.length, 2, 'se compone de nuevo sobre la foto nueva');
+  assert.match(placements[1].prompt, /La persona cambió la foto/);
+  assert.match(rendered[rendered.length - 1].html, /Así trabajamos en equipo/);
 });
 
-test('la ubicación que tapa un rostro o sale de la zona segura se pide de nuevo con los motivos', async () => {
-  const answers = [{ seen: true, box: { x: 100, y: 100, w: 880, h: 900 }, tone: 'oscuro', problems: '' }, { seen: true, box: GOOD_BOX, tone: 'oscuro', problems: '' }];
-  const { ctx, upload, placements, rendered } = await storyWorld(() => answers[Math.min(placements.length - 1, 1)], [FACE]);
+test('las caras de la foto llegan a quien compone, y sin la guía la story se produce igual', async () => {
+  const faces = await storyWorld([FACE]);
+  const story = await preproduced(faces.ctx);
+  lifecycle.approve(faces.ctx, story.id);
+  await faces.upload(story.id);
+  await faces.ctx.queue.work();
+  assert.match(faces.placements[0].prompt, /1 cara\(s\) detectada\(s\)/);
+
+  const { ctx, upload, placements } = await storyWorld();
+  ctx.media.frames = async () => { throw new Error('sin detector'); };
   const pre = await preproduced(ctx);
   lifecycle.approve(ctx, pre.id);
   await upload(pre.id);
   await ctx.queue.work();
-
-  assert.equal(placements.length, 2);
-  assert.match(placements[0].prompt, /1 cara/);
-  assert.match(placements[1].prompt, /sale de las zonas seguras de la story/);
-  assert.match(placements[1].prompt, /tapa ojos, nariz y boca de una cara/);
-  const produced = ctx.store.getItem(pre.id) as Item;
-  assert.deepEqual(produced.spec?.slides[0].box, GOOD_BOX);
-  assert.equal(produced.spec?.slides[0].tone, 'oscuro');
-  assert.match(rendered[1].html, /rgba\(255,255,255,0\.82\)/);
-});
-
-test('si el productor no ve la foto, el texto va arriba en la zona segura y queda el aviso', async () => {
-  const { ctx, upload } = await storyWorld(() => ({ seen: false, box: GOOD_BOX, tone: 'claro', problems: '' }));
-  const pre = await preproduced(ctx);
-  lifecycle.approve(ctx, pre.id);
-  await upload(pre.id);
-  await ctx.queue.work();
-  const produced = ctx.store.getItem(pre.id) as Item;
-  assert.equal(produced.status, 'revision');
-  assert.deepEqual(produced.spec?.slides[0].box, { x: 65, y: 250, w: 950, h: 420 });
-  assert.ok(ctx.store.listEvents(pre.id).some((event) => event.kind === 'aviso' && /Ubicación pendiente: el agente no pudo ver la foto/.test(event.detail)));
+  assert.equal(ctx.store.getItem(pre.id)?.status, 'revision');
+  assert.doesNotMatch(placements[0].prompt, /cara/);
+  assert.match(placements[0].prompt, /entre x 65 y 1015/);
 });
 
 test('la foto de fondo deja de ser exclusiva del post: la story de foto la acepta, el carrusel no', async () => {
@@ -232,25 +213,6 @@ test('la actualización 134 agrega el paso nuevo de diseno-pieza con la zona seg
   assert.equal(readFileSync(skill, 'utf8'), before);
 });
 
-test('el tamaño mínimo del texto y su alto sin ubicación salen del sistema de diseño del perfil', async () => {
-  const answers = [{ seen: true, box: GOOD_BOX, tone: 'claro', problems: '' }];
-  const { ctx, upload, placements } = await storyWorld(() => answers[0]);
-  const files = ctx.workspace.profile('squai');
-  const design = (files.read('bases', 'sistema-de-diseno.md') ?? '')
-    .replace(/^story_foto\.texto_ancho_minimo:.*$/m, 'story_foto.texto_ancho_minimo: 900')
-    .replace(/^story_foto\.texto_alto_sin_ubicacion:.*$/m, 'story_foto.texto_alto_sin_ubicacion: 500');
-  files.write('bases', 'sistema-de-diseno.md', design, 'archivos');
-  const pre = await preproduced(ctx);
-  lifecycle.approve(ctx, pre.id);
-  await upload(pre.id);
-  await ctx.queue.work();
-
-  assert.match(placements[0].prompt, /De al menos 900×160/);
-  assert.match(placements[1].prompt, /mide 880×400: el mínimo es 900×160/);
-  // Tras los reintentos sigue inválido: el texto va arriba con el alto del documento.
-  assert.deepEqual(ctx.store.getItem(pre.id)?.spec?.slides[0].box, { x: 65, y: 250, w: 950, h: 500 });
-});
-
 test('la actualización 137 agrega al sistema de diseño el tamaño del texto de la story de foto, y se revierte', () => {
   const { ctx } = setup(async () => null);
   const path = join(ctx.workspace.root, 'bases/perfiles/squai/sistema-de-diseno.md');
@@ -267,29 +229,50 @@ test('la actualización 137 agrega al sistema de diseño el tamaño del texto de
   assert.equal(readFileSync(path, 'utf8'), without);
 });
 
-test('reproducir una versión de la story de foto repite la caja y el tono del texto sin Claude aunque cambien la marca y la foto', async () => {
-  const { ctx, upload, rendered, placements, prompts } = await storyWorld(() => ({ seen: true, box: GOOD_BOX, tone: 'oscuro', problems: '' }));
+/** Produce una story y después cambia la marca del perfil y la foto de la pieza. */
+async function producedThenChanged() {
+  const world = await storyWorld();
+  const { ctx, upload } = world;
   const story = await preproduced(ctx);
   lifecycle.approve(ctx, story.id);
   await upload(story.id);
   await ctx.queue.work();
   const produced = ctx.store.getItem(story.id) as Item;
   assert.equal(produced.status, 'revision');
-  const final = rendered.at(-1)?.html ?? '';
-
-  // Después de producir cambian la marca y la foto de la pieza.
   const files = ctx.workspace.profile(story.profile_id);
   files.write('templates', 'tokens.css', `${files.read('templates', 'tokens.css')}\n:root { --color-marca: #123456; }\n`, 'archivos');
-  writeFileSync(join(ctx.config.dataDir, 'media', produced.footage), Buffer.concat([PNG, Buffer.from('otra')]));
+  return { ...world, produced, changePhoto: () => writeFileSync(join(ctx.config.dataDir, 'media', produced.footage), Buffer.concat([PNG, Buffer.from('otra')])) };
+}
+
+test('reproducir una versión de la story de foto dibuja lo que se entregó, sin Claude, aunque cambien la marca y la foto', async () => {
+  const { ctx, rendered, placements, prompts, produced, changePhoto } = await producedThenChanged();
+  const final = rendered.at(-1)?.html ?? '';
+  changePhoto();
   const calls = placements.length + prompts.length;
 
-  lifecycle.reproduceVersion(ctx, story.id, 1);
+  lifecycle.reproduceVersion(ctx, produced.id, 1);
   await ctx.queue.work();
-  const reproduced = ctx.store.getItem(story.id) as Item;
+  const reproduced = ctx.store.getItem(produced.id) as Item;
   assert.equal(reproduced.status, 'revision', reproduced.error ?? '');
   assert.equal(reproduced.iteration, 2);
   assert.equal(placements.length + prompts.length, calls, 'sin llamadas a Claude');
-  assert.equal(rendered.at(-1)?.html, final, 'la misma foto, el mismo texto, en la misma caja y con el mismo tono');
-  assert.deepEqual(reproduced.spec?.slides[0].box, GOOD_BOX);
-  assert.equal(reproduced.spec?.slides[0].tone, 'oscuro');
+  assert.equal(rendered.at(-1)?.html, final);
+  const photo = compositionFolder(ctx.config).deliveredFile(produced.id, 2, 'foto/persona.png') as string;
+  assert.deepEqual(readFileSync(photo), PNG, 'la foto de esa versión');
+});
+
+test('una story de antes, con el texto en una caja, se sigue reproduciendo igual', async () => {
+  const { ctx, rendered, produced } = await producedThenChanged();
+  const [version] = ctx.store.listItemVersions(produced.id);
+  const spec = { ...version.spec, slides: [{ ...version.spec.slides[0], box: { x: 100, y: 1100, w: 880, h: 400 }, tone: 'oscuro' as const }] };
+  ctx.store.addItemVersion(produced.id, { ...version, spec });
+  compositionFolder(ctx.config).remove(produced.id);
+
+  lifecycle.reproduceVersion(ctx, produced.id, 1);
+  await ctx.queue.work();
+  const html = rendered.at(-1)?.html ?? '';
+  assert.match(html, /left:100px;top:1100px;width:880px;height:400px/);
+  assert.match(html, /<mark>equipo<\/mark>/);
+  assert.match(html, /rgba\(255,255,255,0\.82\)/);
+  assert.ok(html.includes(`data:image/png;base64,${PNG.toString('base64')}`));
 });

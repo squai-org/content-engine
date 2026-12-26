@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { nextWeek, type ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -22,6 +22,8 @@ import {
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { tickWeekly } from '../src/server/automations.ts';
+import { compositionFolder } from '../src/server/composicion.ts';
+import type { Context } from '../src/server/context.ts';
 import { nextSlot } from '../src/server/pipeline.ts';
 import { addEgress, transmittedBytes } from '../src/server/monitor.ts';
 import { downloadPhoto, findHeadlessShell } from '../src/server/engines.ts';
@@ -191,10 +193,12 @@ test('el executor recibe el prompt completo, con el contrato del JSON Schema al 
   // Las bases del manifiesto abren el prompt, para aprovechar la caché.
   assert.ok(inputs[0].prompt.startsWith('Contexto del perfil.'));
   assert.ok(inputs[0].prompt.includes('\n\nCrea la propuesta de esta pieza: un visual y un copy por canal.'));
-  assert.ok(inputs[0].prompt.endsWith(`Devuelve solo el JSON pedido.\n\n${contract}`));
-  assert.ok(inputs[1].prompt.endsWith(`- El copy admite máximo un emoji.\n\n${contract}`));
+  assert.match(inputs[0].prompt, /Devuelve solo el JSON pedido\.\n\nTienes la carpeta [^\n]*borradores[^\n]*\n\nResponde únicamente/);
+  assert.ok(inputs[0].prompt.endsWith(contract));
+  assert.match(inputs[1].prompt, /- El copy admite máximo un emoji\.\n\n/);
+  assert.ok(inputs[1].prompt.endsWith(contract));
   const [logged] = ctx.store.listJobEvents(ctx.store.listJobs()[0].id).filter((event) => event.kind === 'prompt');
-  assert.ok(logged.body.endsWith('Devuelve solo el JSON pedido.'));
+  assert.ok(!logged.body.includes('JSON Schema'), 'el registro no repite el contrato');
 });
 
 test('planner crea ideas y encola producción', async () => {
@@ -859,10 +863,7 @@ const photoPost = {
   ],
 };
 
-/** El pase visual se reconoce por su esquema: pregunta si el agente vio el render. */
-const isVisualPass = (input: ExecutorInput) => 'seen' in ((input.schema as { properties?: object }).properties ?? {});
-
-test('post con foto: la lámina se renderiza con la plantilla con foto y la foto incrustada', async () => {
+test('post con foto: la foto se baja y queda en la carpeta donde se compone, con la plantilla como referencia', async () => {
   const fetched: string[] = [];
   const { ctx, rendered } = setup(async () => photoPost, {}, {
     photos: async (url) => {
@@ -876,17 +877,14 @@ test('post con foto: la lámina se renderiza con la plantilla con foto y la foto
   assert.equal(saved?.status, 'revision');
   assert.deepEqual(fetched, [PEXELS]);
   assert.equal(rendered.length, 1);
-  const [{ html, width, height }] = rendered;
-  assert.deepEqual([width, height], [1080, 1350]);
-  assert.match(html, /url\('data:image\/jpeg;base64,QUJD'\)/);
-  assert.match(html, /data-align="right"/);
-  assert.match(html, /background-position: 59% center/);
-  assert.match(html, /<html lang="es">/);
-  assert.match(html, /<mark>proceso<\/mark>/);
-  assert.doesNotMatch(html, /pexels|\{\{/);
+  assert.deepEqual([rendered[0].width, rendered[0].height], [1080, 1350]);
+  assert.equal(readFileSync(delivered(ctx, item.id, 1, 'foto/lamina-1.jpg'), 'utf8'), 'ABC');
+  assert.match(readFileSync(delivered(ctx, item.id, 1, 'plantillas/post-foto-squai.html'), 'utf8'), /\{\{title\}\}/);
   assert.equal(saved?.spec?.slides[0].photo, PEXELS);
-  assert.equal(saved?.spec?.slides[0].align, 'right');
 });
+
+/** Un archivo de la composición entregada de una versión. */
+const delivered = (ctx: Context, id: string, iteration: number, file: string) => compositionFolder(ctx.config).deliveredFile(id, iteration, file) as string;
 
 test('la plantilla con foto solo se ofrece al post y se reconoce por el placeholder de imagen', () => {
   const { ctx } = setup(async () => proposal);
@@ -925,8 +923,8 @@ const withSlide = (patch: Record<string, unknown>) => ({ ...photoPost, slides: [
 
 test('post con foto válido pasa sin reintento', async () => {
   let asks = 0;
-  const { ctx } = setup(async (input) => {
-    if (!isVisualPass(input)) asks++;
+  const { ctx } = setup(async () => {
+    asks++;
     return photoPost;
   });
   const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
@@ -970,7 +968,7 @@ for (const [name, patch, reason] of BROKEN_PHOTOS) {
 
 test('post con foto: la propuesta corregida en el reintento llega a revisión', async () => {
   let asks = 0;
-  const { ctx } = setup(async (input) => (isVisualPass(input) || ++asks > 1 ? photoPost : withSlide({ align: 'top' })));
+  const { ctx } = setup(async () => (++asks > 1 ? photoPost : withSlide({ align: 'top' })));
   const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
   await ctx.queue.work();
   assert.equal(asks, 2);
@@ -986,8 +984,8 @@ test('una plantilla sin foto no exige los campos de foto', async () => {
 
 test('post con foto subida: no exige la URL de Pexels', async () => {
   let asks = 0;
-  const { ctx, upload } = await photoApp(async (input) => {
-    if (!isVisualPass(input)) asks++;
+  const { ctx, upload } = await photoApp(async () => {
+    asks++;
     return withSlide({ photo: undefined });
   });
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
@@ -1131,11 +1129,7 @@ test('el workspace de ejemplo trae la skill post-foto-squai con sus referencias 
   assert.match(inputs[0].prompt, /Templates disponibles[^\n]*post-foto-squai\.html/);
   const saved = ctx.store.getItem(item.id);
   assert.equal(saved?.status, 'revision');
-  assert.equal(saved?.spec?.template, 'post-foto-squai.html');
-  assert.deepEqual(
-    [saved?.spec?.slides[0].photo, saved?.spec?.slides[0].align, saved?.spec?.slides[0].position],
-    [PEXELS, 'right', '59% center'],
-  );
+  assert.equal(saved?.spec?.slides[0].photo, PEXELS);
 });
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('imagen')]);
@@ -1218,13 +1212,11 @@ test('foto de fondo: responde 409 con una ejecución en curso o en cola sin canc
   }
 });
 
-test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpieza y solo se ofrecen plantillas con foto', async () => {
+test('foto de fondo subida: va a la carpeta donde se compone, sobrevive a la limpieza y solo se ofrecen plantillas con foto', async () => {
   const prompts: string[] = [];
   const fetched: string[] = [];
   const { ctx, rendered, upload } = await photoApp(
     async (input) => {
-      // El pase visual mira el render de la foto subida y deja la composición como está.
-      if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
       prompts.push(input.prompt);
       // El agente propone una plantilla sin foto: con la foto subida la pieza solo puede usar una con foto.
       return { ...withSlide({ photo: undefined }), template: 'editorial.html' };
@@ -1245,23 +1237,22 @@ test('foto de fondo subida: se incrusta desde el archivo, sobrevive a la limpiez
   await ctx.queue.work();
   const saved = ctx.store.getItem(item.id);
   assert.equal(saved?.status, 'revision');
-  assert.equal(saved?.spec?.template, 'post-foto-squai.html');
   assert.equal(saved?.footage, `${item.id}/material-foto.png`);
   assert.deepEqual(fetched, []);
   assert.equal(rendered.length, 1);
-  assert.ok(rendered[0].html.includes(`url('data:image/png;base64,${PNG.toString('base64')}')`));
+  assert.deepEqual(readFileSync(delivered(ctx, item.id, 1, 'foto/persona.png')), PNG);
   assert.match(prompts[0], /Templates disponibles en bases\/perfiles\/squai\/templates\/ para este formato: post-foto-squai\.html\./);
   assert.match(prompts[0], /foto de fondo subida/);
   assert.match(prompts[0], /no busques/i);
   assert.match(prompts[0], /material-foto\.png/);
   // La limpieza de versiones borra lo viejo pero conserva el material: la foto sigue ahí tras producir.
-  assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'media', item.id)), ['material-foto.png']);
+  assert.deepEqual(readdirSync(join(ctx.config.dataDir, 'media', item.id)).sort(), ['material-foto.png', 'v1-1.jpg']);
 
   lifecycle.edit(ctx, item.id, { annotations: [{ target: 'general', text: 'Más corto' }], status: 'ajustes' });
   await ctx.queue.work();
-  assert.match(prompts[1], /foto de fondo subida/);
-  assert.match(prompts[1], /Templates disponibles en bases\/perfiles\/squai\/templates\/ para este formato: post-foto-squai\.html\./);
-  assert.ok(rendered[1].html.includes(`base64,${PNG.toString('base64')}`));
+  assert.match(prompts[1], /foto\/persona\.png`: la foto que subió la persona/);
+  assert.match(prompts[1], /`plantillas\/post-foto-squai\.html`/);
+  assert.doesNotMatch(prompts[1], /`plantillas\/editorial\.html`/);
   assert.deepEqual(fetched, []);
 });
 
@@ -1277,7 +1268,7 @@ test('foto de fondo subida: sin plantilla con foto el formato queda sin plantill
 test('foto de fondo: cambiar el formato conserva el material y no confunde el video del reel con una foto ni al revés', async () => {
   const prompts: string[] = [];
   const { ctx, rendered, upload } = await photoApp(async (input) => {
-    if (!isVisualPass(input)) prompts.push(input.prompt);
+    prompts.push(input.prompt);
     return { ...photoPost, template: 'editorial.html' };
   });
   // Un reel con video grabado pasa a post: el video queda en disco y el post no lo trata como foto de fondo.
@@ -1295,11 +1286,10 @@ test('foto de fondo: cambiar el formato conserva el material y no confunde el vi
   await ctx.queue.work();
   const produced = ctx.store.getItem(post.id);
   assert.equal(produced?.status, 'revision');
-  // Sin foto subida se ofrecen todas las plantillas del post: el agente pudo elegir una sin foto.
-  assert.equal(produced?.spec?.template, 'editorial.html');
+  // Sin foto subida se ofrecen todas las plantillas del post.
   assert.match(prompts[0], /editorial\.html/);
   assert.doesNotMatch(prompts[0], /Esta pieza trae una foto de fondo subida/);
-  assert.doesNotMatch(rendered[0].html, /material\.mp4|data:video/);
+  assert.ok(!compositionFolder(ctx.config).delivery(post.id, 1)?.files.some((file) => file.startsWith('foto/persona')));
 
   // Un post con foto pasa a reel: la foto queda y el reel no la trata como video grabado.
   const item = ctx.store.createItem({ title: 'Post', format: 'post' });
@@ -1314,99 +1304,14 @@ test('foto de fondo: cambiar el formato conserva el material y no confunde el vi
   assert.equal(hasBackdrop({ format: 'post', footage: `${item.id}/material-foto.webp` }), true);
 });
 
-/** Un post con foto cuyo pase visual responde `look`; devuelve las preguntas del pase y los renders. */
-async function visualPass(look: (input: ExecutorInput) => object) {
-  const passes: ExecutorInput[] = [];
-  const { ctx, rendered } = setup(async (input) => {
-    if (!isVisualPass(input)) return photoPost;
-    passes.push(input);
-    return look(input);
-  });
-  const item = lifecycle.create(ctx, { title: 'Proceso', format: 'post' });
-  await ctx.queue.work();
-  return { ctx, item: ctx.store.getItem(item.id), passes, rendered };
-}
-
-test('pase visual: otra composición se renderiza exactamente una vez más y queda en la versión', async () => {
-  const { ctx, item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'left', position: '30% center', problems: 'El título tapa la cara.' }));
-  assert.equal(item?.status, 'revision');
-  assert.equal(passes.length, 1);
-  assert.equal(rendered.length, 2);
-  // El agente mira el JPG del primer render, que vive fuera del workspace: se le da esa carpeta.
-  const image = rendered[0].path;
-  assert.ok(passes[0].prompt.includes(image));
-  assert.match(passes[0].prompt, /right/);
-  assert.deepEqual(passes[0].dirs, [dirname(image)]);
-  assert.equal(rendered[1].path, image);
-  assert.match(rendered[1].html, /data-align="left"/);
-  assert.match(rendered[1].html, /background-position: 30% center/);
-  assert.deepEqual([item?.spec?.slides[0].align, item?.spec?.slides[0].position], ['left', '30% center']);
-  assert.equal(item?.spec?.slides[0].title, photoPost.slides[0].title);
-  assert.ok(!ctx.store.listEvents(item!.id).some((event) => /revisión visual/i.test(event.detail)));
-});
-
-test('pase visual: la misma composición no se vuelve a renderizar', async () => {
-  const { item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'right', position: '59% center', problems: '' }));
-  assert.equal(item?.status, 'revision');
-  assert.equal(passes.length, 1);
-  assert.equal(rendered.length, 1);
-});
-
-test('pase visual: si el agente no vio el render no se re-renderiza y queda aviso de revisión pendiente', async () => {
-  const { ctx, item, rendered } = await visualPass(() => ({ seen: false, align: 'left', position: 'center', problems: '' }));
-  assert.equal(item?.status, 'revision');
-  assert.equal(rendered.length, 1);
-  assert.deepEqual([item?.spec?.slides[0].align, item?.spec?.slides[0].position], ['right', '59% center']);
-  assert.ok(ctx.store.listEvents(item!.id).some((event) => event.kind === 'aviso' && /revisión visual pendiente/i.test(event.detail)));
-});
-
-test('pase visual: una composición inválida se reintenta con el motivo y, si persiste, queda el primer render', async () => {
-  const { ctx, item, passes, rendered } = await visualPass(() => ({ seen: true, align: 'top', position: '120% center', problems: '' }));
-  assert.equal(item?.status, 'revision');
-  assert.equal(passes.length, 2);
-  assert.match(passes[1].prompt, /alineación/);
-  assert.equal(rendered.length, 1);
-  assert.equal(item?.spec?.slides[0].align, 'right');
-  assert.ok(ctx.store.listEvents(item!.id).some((event) => event.kind === 'aviso' && /revisión visual pendiente/i.test(event.detail)));
-});
-
-test('pase visual: nunca más de dos renders por producción, y no corre en posts sin foto', async () => {
-  let looks = 0;
-  const { rendered } = await visualPass(() => ({ seen: true, align: ++looks % 2 ? 'left' : 'center', position: 'center', problems: '' }));
-  assert.equal(looks, 1);
-  assert.equal(rendered.length, 2);
-
-  const inputs: ExecutorInput[] = [];
-  const plain = setup(async (input) => {
-    inputs.push(input);
-    return { ...proposal, slides: proposal.slides.slice(0, 1) };
-  });
-  lifecycle.create(plain.ctx, { title: 'Sin foto', format: 'post' });
-  await plain.ctx.queue.work();
-  assert.equal(plain.rendered.length, 1);
-  assert.ok(!inputs.some(isVisualPass));
-});
-
-/** El revisor reescribe todo y propone otra composición: el servidor solo debe tomar alineación y posición. */
-const rewritten = {
-  ...photoPost,
-  copies: copies('Otro copy distinto'),
-  slides: [
-    { ...photoPost.slides[0], title: 'Otro [[título]]', body: 'Otro cuerpo.', note: 'otra nota', align: 'left', position: '30% center' },
-  ],
-  learning: 'Algo que no se aprendió',
-};
-
 async function recomposeApp() {
   const revisions: ExecutorInput[] = [];
   const made = await photoApp(async (input) => {
-    if (isVisualPass(input)) return { seen: true, align: input.prompt.includes('`left`') ? 'left' : 'right', position: '30% center', problems: '' };
-    if (input.prompt.includes('Aplica las anotaciones')) {
-      revisions.push(input);
-      return rewritten;
-    }
-    return photoPost;
-  });
+    if (!input.writable) return photoPost;
+    revisions.push(input);
+    // Aunque responda otros textos, con la foto nueva solo vuelve a componer.
+    return revisions.length > 1 ? { slides: [{ ...photoPost.slides[0], title: 'Otro' }], copies: copies('Otro copy'), learning: 'Algo' } : {};
+  }, { composes: true });
   return { ...made, revisions };
 }
 
@@ -1436,10 +1341,10 @@ test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompon
     assert.equal(after?.cta_word, before.cta_word);
     const [was, now] = [before.spec?.slides[0], after?.spec?.slides[0]];
     assert.deepEqual([now?.title, now?.body, now?.note], [was?.title, was?.body, was?.note]);
-    assert.deepEqual([now?.align, now?.position], ['left', '30% center']);
     assert.equal(after?.footage, `${item.id}/material-foto.png`);
-    assert.match(revisions[0].prompt, /Cambió la foto de fondo: recomponer/);
-    assert.match(revisions[0].prompt, /solo `align` y `position`/);
+    assert.match(revisions[1].prompt, /La persona cambió la foto/);
+    assert.deepEqual(Object.keys((revisions[1].schema as { properties: object }).properties), ['revision']);
+    assert.deepEqual(readFileSync(delivered(ctx, item.id, 2, 'foto/persona.png')), PNG);
     assert.ok(ctx.store.listEvents(item.id).some((event) => event.kind === 'ajustes' && /recomponer/.test(event.detail)));
     assert.deepEqual(ctx.store.listLearnings(), []);
   }
@@ -1455,39 +1360,9 @@ test('en idea la foto solo se guarda: ni anotación ni ejecución', async () => 
   assert.equal(ctx.store.latestJob(item.id), null);
 });
 
-test('el revisor atiende "texto a la derecha" y "cambia la foto" con la validación de la foto', async () => {
-  const OTHER = 'https://images.pexels.com/photos/1181675/pexels-photo-1181675.jpeg?auto=compress&cs=tinysrgb&w=1600';
-  for (const [text, patch, check] of [
-    ['texto a la derecha', { align: 'right', position: '20% center' }, ['right', '20% center', PEXELS]],
-    ['cambia la foto', { photo: OTHER, align: 'left', position: 'center' }, ['left', 'center', OTHER]],
-  ] as const) {
-    let broken = true;
-    const revisions: string[] = [];
-    const { ctx } = setup(async (input) => {
-      if (isVisualPass(input)) return { seen: true, align: check[0], position: check[1], problems: '' };
-      if (!input.prompt.includes('Aplica las anotaciones')) return photoPost;
-      revisions.push(input.prompt);
-      // Primero responde con una foto que no es de Pexels: la validación de la foto pide reintento.
-      const photo = broken ? 'https://example.com/foto.jpg' : 'photo' in patch ? patch.photo : PEXELS;
-      broken = false;
-      return withSlide({ ...patch, photo });
-    });
-    const item = await reach(ctx, 'revision', { title: 'Proceso', format: 'post' });
-    lifecycle.edit(ctx, item.id, { annotations: [{ target: 1, text }], status: 'ajustes' });
-    await ctx.queue.work();
-    const saved = ctx.store.getItem(item.id);
-    assert.equal(saved?.status, 'revision', text);
-    assert.equal(revisions.length, 2, text);
-    assert.match(revisions[1], /images\.pexels\.com/);
-    const slide = saved?.spec?.slides[0];
-    assert.deepEqual([slide?.align, slide?.position, slide?.photo], check);
-  }
-});
-
-test('foto de fondo subida: el productor y el revisor reciben la carpeta de la foto para mirarla con Read', async () => {
+test('foto de fondo subida: quien propone la mira con Read y quien compone la tiene en su carpeta', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx, upload } = await photoApp(async (input) => {
-    if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
     inputs.push(input);
     return withSlide({ photo: undefined });
   });
@@ -1500,7 +1375,8 @@ test('foto de fondo subida: el productor y el revisor reciben la carpeta de la f
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
   const folder = join(ctx.config.dataDir, 'media', item.id);
   assert.equal(inputs.length, 2);
-  for (const input of inputs) assert.deepEqual(input.dirs, [folder]);
+  assert.deepEqual(inputs[0].dirs, [folder]);
+  assert.deepEqual(readFileSync(join(inputs[1].writable as string, 'foto/persona.png')), PNG);
 });
 
 test('readBackdrop: al incrustar vuelve a exigir la imagen que dice ser y hasta 15 MB', () => {
@@ -1531,28 +1407,6 @@ test('con la foto cambiada la composición puede cambiar en todas las láminas, 
   assert.deepEqual(unrequestedSlideChanges(before, after, [{ target: 2, text: 'Otro título' }]), [1]);
   assert.equal(isRecompose(RECOMPOSE), true);
   assert.equal(isRecompose({ target: 'general', text: 'Más corto' }), false);
-});
-
-test('al recomponer el título queda tal cual; solo si su resaltado incumple la regla se toma el del revisor', async () => {
-  const moved = 'El problema no es el [[equipo]], es el proceso';
-  for (const [current, expected] of [
-    [photoPost.slides[0].title, photoPost.slides[0].title],
-    ['El problema no es el equipo, es el proceso', moved],
-  ]) {
-    const { ctx, upload } = await photoApp(async (input) => {
-      if (isVisualPass(input)) return { seen: true, align: 'left', position: '30% center', problems: '' };
-      if (input.prompt.includes('Aplica las anotaciones')) return withSlide({ title: moved, align: 'left', position: '30% center' });
-      return photoPost;
-    });
-    const item = await reach(ctx, 'revision', { title: 'Proceso', format: 'post' });
-    const spec = ctx.store.getItem(item.id)?.spec as NonNullable<typeof item.spec>;
-    ctx.store.updateItem(item.id, { spec: { ...spec, slides: [{ ...spec.slides[0], title: current }] } });
-    assert.equal((await upload(item.id, 'nueva.png')).status, 200);
-    await ctx.queue.work();
-    const saved = ctx.store.getItem(item.id);
-    assert.equal(saved?.status, 'revision', current);
-    assert.equal(saved?.spec?.slides[0].title, expected, current);
-  }
 });
 
 test('un productor.md sin herramientas web ni skill de foto igual produce el post con foto de Pexels', async () => {
@@ -1628,11 +1482,10 @@ test('qué no tapar: se guarda al crear la pieza por la API', async () => {
   assert.equal(ctx.store.getItem(id)?.keep_visible, 'la taza');
 });
 
-test('los prompts de la foto subida y del pase visual nombran la skill y la carpeta del perfil dueño, no las de squai', async () => {
+test('el prompt de la foto subida nombra la skill del perfil dueño, no la de squai', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx, upload } = await photoApp(async (input) => {
     inputs.push(input);
-    if (isVisualPass(input)) return { seen: true, align: 'right', position: '59% center', problems: '' };
     return {
       ...photoPost,
       copies: copies('Tesis directa.', 'acme/instagram'),
@@ -1650,11 +1503,8 @@ test('los prompts de la foto subida y del pase visual nombran la skill y la carp
   await ctx.queue.work();
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision');
 
-  const produce = inputs.find((input) => !isVisualPass(input)) as ExecutorInput;
+  const produce = inputs[0];
   // Las bases copiadas de squai pueden nombrar su plantilla; la instrucción de la foto nombra la del perfil dueño.
   assert.match(produce.prompt, /según la skill post-foto-acme\./);
   assert.doesNotMatch(produce.prompt, /según la skill post-foto-squai/);
-  const look = inputs.find(isVisualPass) as ExecutorInput;
-  assert.match(look.prompt, /bases\/perfiles\/acme\/skills\/post-foto-acme\/references\/composition-and-alignment\.md/);
-  assert.doesNotMatch(look.prompt, /squai/);
 });

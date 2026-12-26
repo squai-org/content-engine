@@ -231,7 +231,7 @@ test('las métricas y el permalink que Instagram niega quedan registrados, con l
 
 test('un fallo de render deja un error de la pieza', async () => {
   const { ctx } = setup(async () => proposal);
-  ctx.renderer = async () => {
+  ctx.renderSlides = async () => {
     throw new Error('chromium cerrado');
   };
   const item = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });

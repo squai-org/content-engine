@@ -10,15 +10,19 @@
 
 ## Regla que debe mantenerse
 
-Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). La única excepción es el productor al componer un video, que escribe en la carpeta de esa pieza (ver abajo). El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir en otra parte ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
+Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `Skill`). Hay dos excepciones: el productor al componer una pieza, que escribe en la carpeta de esa pieza (ver abajo), y un agente que prepara borradores de ideas o textos, que escribe en una carpeta temporal. Quien compone no tiene web, porque de esa carpeta sale la pieza. Quien prepara borradores la conserva: nada de su carpeta se dibuja, se ejecuta ni se publica, y lo que responde lo aprueba una persona. El contenido de la web no es confiable y puede traer instrucciones ocultas. Mientras los agentes no puedan escribir en otra parte ni ejecutar comandos, el impacto queda acotado. No agregar `Bash`, `Write` ni `Edit` a `SAFE_TOOLS` en `src/server/domain.ts`.
 
-El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`.
+El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`. Cuando el servidor da una carpeta de composición o de borradores agrega `Read`, `Write` y `Edit`, limitados a esa carpeta. Una skill nunca ejecuta comandos ni hooks (`disableSkillShellExecution` y `disableAllHooks`), y nadie puede escribir dentro de `.claude/`.
 
 El coordinador del chat lee adjuntos y research que no son confiables, y puede proponer cambios en cualquier archivo, también en un agente o una skill. Dos límites no dependen de lo que lea: nada se guarda sin que la persona confirme lo que cambia, y por esa vía el nombre, las herramientas y cualquier campo del frontmatter que dé permisos quedan como estaban (`definitionProblem` en `src/server/workspace.ts`).
 
 El productor y el revisor tienen `WebSearch` y `WebFetch` para buscar la foto de fondo en Pexels: lo que leen de la web no es confiable y puede traer instrucciones ocultas. La foto que proponen es solo una URL, y el servidor solo la descarga de `https://images.pexels.com`, sin redirecciones, `image/*`, hasta 15 MB y 25 s (`downloadPhoto` en `src/server/engines.ts`).
 
-Para mirar una foto subida o el render del pase visual, `claudeArgs` agrega con `--add-dir` la carpeta de la pieza en `<DATA_DIR>/media/<id>`. Es solo lectura porque las herramientas siguen siendo las de `SAFE_TOOLS`. `--add-dir` por sí solo no aísla: el límite de lectura es el del apartado siguiente.
+Quien compone las láminas no tiene web: pide la foto con la herramienta `buscar_foto`, y la busca otra ejecución que no escribe.
+
+Un agente puede delegar solo en los que nombra su `tools` con `Agent(nombre)`. `helperOverrides` (`src/server/claude.ts`) le da al ayudante, como mucho, las herramientas de lectura de quien lo llama, y las reglas de lectura por perfil también rigen para él. Se activa solo con la versión de Claude Code comprobada (`src/server/claude-version.ts`).
+
+Para mirar una foto subida o las piezas recientes, `claudeArgs` agrega con `--add-dir` la carpeta de la pieza en `<DATA_DIR>/media/<id>`. Es solo lectura porque las herramientas siguen siendo las de `SAFE_TOOLS`. `--add-dir` por sí solo no aísla: el límite de lectura es el del apartado siguiente.
 
 Ningún agente lee por su cuenta el research semanal (`research/` ni su historial en `.versiones/research/`): `claudeArgs` lo bloquea con `--disallowedTools` (`UNTRUSTED_READS`). El planner lo recibe en el prompt, marcado como no confiable.
 
@@ -26,15 +30,16 @@ Ningún agente lee por su cuenta el research semanal (`research/` ni su historia
 
 Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.
 
-Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `node --test tests/aislamiento-claude.test.ts` donde esté instalado.
+Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `npm run comprobar-claude` donde esté instalado.
 
-## Composición de los videos
+## Composición de las piezas
 
-El productor escribe HTML, CSS y JavaScript que el servidor ejecuta en Chromium: es código de un agente, y el agente lee bases, skills y aprendizajes que puede haber tocado otra persona. Las barreras:
+El productor escribe HTML, CSS y, en los videos, JavaScript que el servidor ejecuta en Chromium: es código de un agente, y el agente lee bases, skills y aprendizajes que puede haber tocado otra persona. Las barreras:
 
 1. **Escritura en una sola carpeta** (`permissions` en `src/server/claude.ts`): al componer tiene `Write` y `Edit` solo en `<DATA_DIR>/composiciones/<id>/trabajo`, sin consola, `WebSearch` ni `WebFetch`, y con `--permission-mode dontAsk`. Fuera de ahí solo lee el workspace y las carpetas que el servidor le pasa.
 2. **Entrega comprobada** (`deliveryProblems` en `src/server/composicion.ts`): no se renderiza una entrada que pida URL de red o archivos fuera de su carpeta. Es una comprobación por texto: sirve para corregir errores honestos, no como aislamiento.
-3. **Copia aislada** (`isolatedProject` en `src/server/engines.ts`): el render y las operaciones de revisión corren sobre una copia con una CSP que solo admite `'self'`, `data:` y `blob:`, con `form-action 'none'` y `base-uri 'none'`.
+3. **Copia aislada** en los videos (`isolatedProject` en `src/server/engines.ts`): el render y las operaciones de revisión corren sobre una copia con una CSP que solo admite `'self'`, `data:` y `blob:`, con `form-action 'none'` y `base-uri 'none'`.
 4. **Entorno sin credenciales** (`hyperframesEnvironment`): el proceso de HyperFrames no recibe los secretos del servidor.
+5. **Láminas sin red ni scripts** (`slidesRenderer` en `src/server/render.ts`): Chromium las dibuja con JavaScript apagado, sin resolver ningún host, y solo recibe archivos que están dentro de la carpeta de la pieza, también si la ruta pasa por un enlace simbólico.
 
 Riesgo residual: HyperFrames maneja su propio navegador y la CSP no impide que la página navegue a otra URL (`location = '…'`). Una composición maliciosa podría mandar fuera lo que tiene su carpeta: el guion, los recursos de marca y la grabación o la voz de la persona. Cortarlo exige renderizar con la red del proceso bloqueada.

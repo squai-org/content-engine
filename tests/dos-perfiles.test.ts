@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { ConversationView, ItemView } from '../src/server/domain.ts';
+import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { deniedReads } from '../src/server/isolation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
@@ -69,7 +70,7 @@ async function scene() {
     if ('idea' in asked) return { aclaracion: '', idea: { ...idea, title: `Idea del chat. ${said}` }, motivo: said, referencias: [] };
     if ('aclaracion' in asked) return { title: `Texto. ${said}`, copy: `Texto. ${said}`, first_comment: said, motivo: said, aclaracion: '' };
     if ('text' in asked) return { ...idea, title: `De la foto. ${said}`, format: 'story', kicker: '', text: 'Así [[trabajamos]]', body: said, cta_word: '', copies };
-    if ('box' in asked) return { seen: true, box: { x: 100, y: 1100, w: 880, h: 400 }, tone: 'claro', problems: '' };
+    if ('observaciones' in asked) return { observaciones: [said] };
     if ('propuesta' in asked) return { ...reelProposal, copies, cta_word: '' };
     // La búsqueda de sonidos y la escucha del MP4 toman la respuesta de siempre (support.ts).
     if ('imports' in asked || 'aprobado' in asked) return {};
@@ -81,6 +82,8 @@ async function scene() {
   }
 
   clock.set(NOW);
+  // Quien mira la pieza terminada viene apagado. Quien ayuda corre dentro de Claude Code: lo cubre claude-comprobado.test.ts.
+  ctx.workspace.files(null).write('agents', 'critico.md', INITIAL_FILES['.claude/agents/critico.md'].replace('enabled: false', 'enabled: true'), 'archivos');
   instagram.stats = { ...insights, media: [] };
   // Ana es una empresa y Bruno una persona: lo de Ana puede salir también en las cuentas de Bruno, y no al revés.
   for (const [name, type] of [['Ana', 'empresa'], ['Bruno', 'persona']]) {
@@ -170,7 +173,7 @@ test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ning�
 
   const runs = seen.filter(({ profile }) => profile !== null);
   const label = ({ agent, profile }: (typeof seen)[number]) => `${agent} de ${profile}`;
-  assert.deepEqual([...new Set(runs.map(label))].sort(), ['coordinador', 'planner', 'productor', 'revisor'].flatMap((agent) => [`${agent} de ana`, `${agent} de bruno`]).sort());
+  assert.deepEqual([...new Set(runs.map(label))].sort(), ['coordinador', 'critico', 'planner', 'productor', 'revisor'].flatMap((agent) => [`${agent} de ana`, `${agent} de bruno`]).sort());
   for (const entry of runs) {
     const own = [DECOYS[entry.profile as string]];
     assert.deepEqual(entry.prompt.filter((word) => !own.includes(word)), [], `prompt del ${label(entry)}`);

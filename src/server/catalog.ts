@@ -4,11 +4,15 @@
  * decide el agente. El perfil lo pone el servidor, nunca un argumento de la herramienta.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import type { Context } from './context.ts';
 import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
+import { BACKDROP_TYPES } from './media.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
-import { resourcePreview } from './resource-tools.ts';
+import { finalImage } from './recientes.ts';
+import { imageContent, resourcePreview } from './resource-tools.ts';
 import { entries, fileTitle } from './routes/library.ts';
 import { existingProfile } from './routes/request.ts';
 import { type File, fileKey, type Kind, KINDS, savedText } from './workspace.ts';
@@ -24,7 +28,7 @@ const SYSTEM = 'sistema';
 /** Cuántas versiones guardadas de un archivo se ofrecen al abrirlo. */
 const HISTORY = 10;
 
-type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; file?: File };
+type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; image?: string; file?: File };
 export type Opened = Pick<Entry, 'id' | 'title'> & { version: string };
 /** De quién es la consulta y lo que ha abierto en esta ejecución. */
 export type Reader = {
@@ -42,6 +46,7 @@ function pieceEntry(ctx: Context, item: Item): Entry {
   const { title, message, format, pillar, service, status, scheduled_at, spec } = item;
   return {
     id: `piezas:${item.id}`,
+    image: finalImage(ctx, item) ?? undefined,
     section: 'piezas',
     title,
     detail: `${format} · ${status}`,
@@ -177,7 +182,7 @@ function historyOf(ctx: Context, profile: string, { kind, name }: File) {
   });
 }
 
-function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>) {
+function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object {
   const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
@@ -188,7 +193,7 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
   if (entry.resource) return openResource(ctx, profile, entry.resource);
   const content = saved ?? entry.content;
   const end = from + OPEN_CHARS;
-  return {
+  const page = {
     id: entry.id,
     titulo: entry.title,
     version,
@@ -197,6 +202,8 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
     siguiente: content.length > end ? end : null,
     ...(editor && entry.file ? { historial: historyOf(ctx, profile, entry.file) } : {}),
   };
+  const image = entry.image && !from ? imageContent(readFileSync(entry.image), BACKDROP_TYPES[extname(entry.image).toLowerCase()].mime) : null;
+  return image ? { content: [{ type: 'text', text: JSON.stringify(page) }, image], isError: false } : page;
 }
 
 /** Las herramientas de consulta, para el coordinador y para cualquier especialista. */
@@ -219,7 +226,7 @@ export function readTools(reader: Reader): Tool[] {
     },
     {
       name: 'abrir',
-      description: `Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen. Si es largo llega por partes: \`siguiente\` es el valor de \`desde\` para continuar.${reader.editor ? ' De un archivo llegan también en \`historial\` sus versiones guardadas.' : ''}`,
+      description: `Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen, y de una pieza, además, cómo quedó. Si es largo llega por partes: \`siguiente\` es el valor de \`desde\` para continuar.${reader.editor ? ' De un archivo llegan también en \`historial\` sus versiones guardadas.' : ''}`,
       inputSchema: {
         type: 'object',
         properties: {

@@ -1,8 +1,10 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
+import { NOT_COMPOSITION } from './composicion.ts';
+import type { Size, SlidesRenderer } from './laminas.ts';
 import type { VideoInfo } from './video-output.ts';
 import { type Face, type FrameInstant, type Slide, slidePosition, type VideoZone } from './domain.ts';
 
@@ -28,6 +30,8 @@ export type MediaTools = {
   transcribe: (path: string, signal?: AbortSignal) => Promise<{ text: string; start: number; end: number }[]>;
   /** La medición del audio de un video, en texto: el nivel por tramos cortos, para que el productor la compruebe. */
   listen: (path: string, signal?: AbortSignal) => Promise<string>;
+  /** Unos fotogramas repartidos por el video, como imágenes en `folder`: para mirarlo de un vistazo. */
+  glance: (video: string, folder: string) => Promise<string[]>;
   /** Extrae y marca un frame del video por instante, en `folder`, en el mismo orden, con la zona segura y la franja de `zone`. */
   frames: (video: string, instants: FrameInstant[], folder: string, zone: VideoZone, signal?: AbortSignal) => Promise<MarkedFrame[]>;
 };
@@ -162,11 +166,13 @@ export async function withBrowser<T>(
   executablePath: string | undefined,
   work: (browser: Browser) => Promise<T>,
   budgetMs?: number,
+  args: string[] = [],
 ): Promise<T> {
   const start = Date.now();
   const browser = await chromium.launch({
     executablePath,
-    ...(budgetMs !== undefined && { timeout: Math.max(1, budgetMs), env: renderEnvironment(), args: ['--js-flags=--max-old-space-size=192'] }),
+    args,
+    ...(budgetMs !== undefined && { timeout: Math.max(1, budgetMs), env: renderEnvironment(), args: ['--js-flags=--max-old-space-size=192', ...args] }),
   });
   let timer: NodeJS.Timeout | undefined;
   try {
@@ -337,4 +343,91 @@ export function chromiumRenderer(executablePath: string | undefined): Renderer {
         await page.close();
       }
     });
+}
+
+/** Deja páginas completas como quedan después de correr su código, que ya no va en ellas. */
+export type PageSettler = (pages: string[], size: Size) => Promise<string[]>;
+
+/** Las plantillas de antes ajustaban títulos y colores con un script: en la carpeta, donde no corre ninguno, van ya resueltos. */
+export function pageSettler(executablePath: string | undefined): PageSettler {
+  return (pages, { width, height }) =>
+    withBrowser(executablePath, async (browser) => {
+      const settled: string[] = [];
+      for (const html of pages) {
+        const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+        await load(page, html);
+        settled.push(await page.evaluate(() => {
+          for (const script of document.querySelectorAll('script')) script.remove();
+          return `<!doctype html>\n${document.documentElement.outerHTML}`;
+        }));
+        await page.close();
+      }
+      return settled;
+    });
+}
+
+/** El origen ficticio desde donde se abren las láminas de una carpeta: detrás no hay ningún servidor. */
+const SLIDES_ORIGIN = 'http://pieza.local';
+const SLIDE_TIMEOUT_MS = 20_000;
+/** Ningún nombre ni dirección resuelve: lo único que llega a la página es lo que se sirve de la carpeta. */
+const NO_NETWORK = ['--host-resolver-rules=MAP * ~NOTFOUND'];
+const SLIDE_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf',
+};
+
+/** Lo que se sirve a la página que pide `url`, o por qué no: solo archivos de la carpeta, sin seguir enlaces que salgan de ella. */
+export function slideFileAt(dir: string, url: string): { path: string; type: string } | { problem: string } {
+  const asked = new URL(url);
+  if (asked.origin !== SLIDES_ORIGIN) return { problem: `pide ${asked.host || asked.protocol} y al dibujar no hay red` };
+  let name: string;
+  try {
+    name = decodeURIComponent(asked.pathname).slice(1);
+  } catch {
+    return { problem: `pide ${asked.pathname}, que no es una ruta válida` };
+  }
+  const path = join(dir, name);
+  const type = SLIDE_TYPES[extname(path).toLowerCase()];
+  if (!existsSync(path) || !statSync(path).isFile()) return { problem: `pide ${name}, que no está en la carpeta` };
+  if (NOT_COMPOSITION.some((kept) => name === kept || name.startsWith(`${kept}/`))) return { problem: `pide ${name}, que no se entrega: cópialo a otra parte de la carpeta` };
+  if (!realpathSync(path).startsWith(realpathSync(dir) + sep) || !type) return { problem: `pide ${name}, que no se puede usar en una lámina` };
+  return { path, type };
+}
+
+/**
+ * Dibuja las láminas de una carpeta como páginas, no como una animación. Corren sin red ni scripts: las escribió un agente
+ * y una imagen quieta no necesita ejecutar nada.
+ */
+export function slidesRenderer(executablePath: string | undefined): SlidesRenderer {
+  return ({ dir, entries, outputs, width, height, signal }) =>
+    withBrowser(executablePath, async (browser) => {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, javaScriptEnabled: false, offline: true, serviceWorkers: 'block' });
+      const problems = new Set<string>();
+      const texts: string[] = [];
+      for (const [index, entry] of entries.entries()) {
+        signal?.throwIfAborted();
+        const page = await context.newPage();
+        await page.route('**/*', (route) => {
+          const url = route.request().url();
+          if (url === `${SLIDES_ORIGIN}/favicon.ico`) return route.abort();
+          const file = slideFileAt(dir, url);
+          if ('path' in file) return route.fulfill({ body: readFileSync(file.path), contentType: file.type });
+          problems.add(`${entry} ${file.problem}.`);
+          return route.abort();
+        });
+        try {
+          await page.goto(`${SLIDES_ORIGIN}/${entry}`, { waitUntil: 'load', timeout: SLIDE_TIMEOUT_MS });
+          mkdirSync(dirname(outputs[index]), { recursive: true });
+          await page.screenshot({ path: outputs[index], type: 'jpeg', quality: 92, timeout: SLIDE_TIMEOUT_MS });
+          texts.push(await page.evaluate(() => [document.body?.innerText ?? '', ...[...document.querySelectorAll('svg text')].map((node) => node.textContent ?? '')].join(' ')));
+        } catch (error) {
+          signal?.throwIfAborted();
+          texts.push('');
+          problems.add(`${entry} no se pudo dibujar: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}`);
+        } finally {
+          await page.close();
+        }
+      }
+      return { problems: [...problems], texts };
+    }, undefined, NO_NETWORK);
 }

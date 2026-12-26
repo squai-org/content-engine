@@ -2,6 +2,8 @@
 
 Estado: aceptado (2026-12-23)
 
+**Precisado por el [ADR 0009](0009-laminas-compuestas-en-carpeta.md):** el productor sí usa un subagente de Claude Code para explorar. Un encargo del coordinador sigue siendo una ejecución del servidor.
+
 ## Contexto
 
 Desde el chat se van a pedir ideas, producción, perfiles, rutinas y publicaciones ([spec #194](https://github.com/squai-org/content-engine/issues/194)). Cada capacidad necesita lo mismo: contexto solo del perfil, una ejecución que sobreviva a un reinicio, ninguna repetición por un reintento y una confirmación ligada a lo que la persona vio. Si cada una lo resuelve por su lado, falla distinto en cada una.
