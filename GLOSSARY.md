@@ -30,7 +30,7 @@ _Avoid_: pase visual, plantilla llena
 
 **Sesión de la pieza**:
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
-_Avoid_: memoria, hilo (que es lo que ve la persona)
+_Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
 **Skill necesaria**:
 La skill sin la que un video no se puede hacer: `propuesta-de-composicion` para preproducirlo, `composicion-hyperframes` y `audio-de-la-pieza` para componerlo y, si lleva grabación, `edicion-hyperframes`. Si falta una, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla desde Biblioteca; no hay otra vía que la sustituya. Al recuperarla se vuelve a intentar.
@@ -293,6 +293,14 @@ _Avoid_: lista de bases, contexto (a secas), config de agentes
 **Informe semanal**:
 Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último del perfil elegido y deja abrir los anteriores. Sin cuentas conectadas se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
+
+**Memoria del perfil**:
+Las notas que Claude lleva de un perfil, una por tema, y su índice, que recibe cada ejecución de ese perfil. Salen de **hechos** que anota el servidor (qué corrigió, aprobó o descartó la persona y qué midieron sus publicaciones), cada uno con su pieza; el agente `memoria` los ordena sin pedir aprobación: une notas, retira las que no aplican, y ese **orden** se puede deshacer. Orientan y no mandan: una regla que debe cumplirse va en la marca. Se ven en Memoria, en la Biblioteca, y se corrigen o borran en el chat; lo que la persona quita no vuelve. Cada perfil tiene la suya y ningún otro la lee. Ver [ADR 0010](docs/adr/0010-memoria-por-perfil.md).
+_Avoid_: aprendizaje (lo aprueba la persona y se inyecta entero), sesión, historial
+
+**Hipótesis**:
+Una nota de la **memoria del perfil** sobre qué pudo influir en un resultado, con la fecha de la lectura y su muestra (cuántas publicaciones). Se muestra siempre como sospecha sin confirmar, y cualquier resultado con cifras tiene que ser una.
+_Avoid_: aprendizaje, conclusión
 
 **Aprendizaje**:
 Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.

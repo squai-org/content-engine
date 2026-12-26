@@ -40,6 +40,11 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
 | Los subagentes solo con la versión comprobada de Claude Code | `src/server/claude-version.ts` · `CHECKED_VERSION` | Seguridad: su herencia de permisos se probó en esa |
 | Una sesión no pasa a otra pieza, perfil ni agente | `src/server/session-store.ts` · `piece_sessions` | Seguridad |
+| Ninguna ejecución escribe en la memoria del perfil: la guarda el servidor | `src/server/isolation.ts` · `deniedWrites` | Seguridad: quien lee la web dejaría instrucciones para las piezas siguientes |
+| Quien ordena la memoria solo ve los hechos y una copia de las notas | `src/server/memory.ts` · `withoutMemory` | Seguridad |
+| Una nota dice de qué pieza del perfil sale y no lleva enlaces ni etiquetas | `src/server/memory-notes.ts` · `noteProblem` | Seguridad |
+| Un resultado con cifras se anota como hipótesis, con fecha y muestra | `src/server/memory-notes.ts` · `RESULT` | Permiso: qué es un hecho lo decide la persona |
+| Lo que la persona quitó de la memoria no vuelve | `src/server/memory-notes.ts` · `returning` | Permiso |
 | Aprobar, publicar y cambiar la marca | `src/server/proposals.ts` · `confirm` | Permiso |
 | Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
 
@@ -72,7 +77,12 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
 | Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
-| Una pieza a la vez, tres respuestas del chat y dos encargos | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |
+| Una pieza a la vez, tres respuestas del chat, dos encargos y un orden de la memoria | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |
+| 60 notas por perfil, con 200 caracteres de descripción (`MAX_DESCRIPTION`) | `src/server/memory-notes.ts` · `MAX_NOTES` | Técnico: Claude Code lee hasta 200 líneas o 25 KB del índice |
+| 4.000 caracteres por nota | `src/server/memory-notes.ts` · `MAX_NOTE` | Costo: cada tema en la suya |
+| La memoria de un perfil se ordena con 10 minutos de quietud y una vez por hora; tras un fallo, al día siguiente | `src/server/memory.ts` · `REST_MS` | Costo: una ejecución por corrección sería demasiado |
+| 40 hechos por orden, y los 60 últimos textos que quitó la persona | `src/server/memory.ts` · `MAX_FACTS` | Costo: los demás hechos van en el siguiente |
+| Las métricas se comparan una vez por semana, con 30 publicaciones | `src/server/memory-facts.ts` · `MEASURED_EVERY_MS` | Costo |
 | Tres intentos de una ejecución que falló, con 10 minutos de espera | `src/server/queue.ts` · `RETRY_MINUTES` | Costo |
 | 4.000 caracteres y 10 referencias por encargo | `src/server/assignments.ts` · `MAX_BRIEF` | Costo: lo demás se busca |
 | 8.000 caracteres y 10 referencias por mensaje; 100 piezas, 20 publicadas y 20 trabajos del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |

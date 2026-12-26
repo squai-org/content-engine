@@ -22,6 +22,6 @@ El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspe
 
 ## Consecuencias
 
-- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Borrar un archivo, tampoco. Los sonidos y los recursos que ya están en la Biblioteca se siguen gestionando ahí: por chat solo se guarda uno nuevo.
+- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Borrar un archivo, tampoco, salvo una nota de la memoria ([ADR 0010](0010-memoria-por-perfil.md)). Los sonidos y los recursos que ya están en la Biblioteca se siguen gestionando ahí: por chat solo se guarda uno nuevo.
 - Si un cambio deja al coordinador sin poder responder, el chat no sirve para deshacerlo. Mientras exista, se restaura en Mantenimiento; [#230](https://github.com/squai-org/content-engine/issues/230) necesita otra salida antes de retirarlo.
 - Las propuestas de marca que quedaron por confirmar en la versión anterior caducan: se piden otra vez.

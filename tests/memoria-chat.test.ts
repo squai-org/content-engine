@@ -125,3 +125,25 @@ test('una nota se corrige solo en el chat', async () => {
     assert.equal(status, 403, `${method} ${path}`);
   }
 });
+
+test('el hilo que recibió una nota borrada no retoma su sesión', async () => {
+  const { ctx, call } = await scene();
+  let resumed: string | null | undefined;
+  ctx.executor = async ({ session, onUsage }) => {
+    resumed = session?.resume;
+    onUsage?.({ cost_usd: 0, input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 'sesion' });
+    return { respuesta: 'Listo.', piezas: [] };
+  };
+  seed(ctx, { 'cierres.md': CLOSINGS });
+  let path = '/profiles/squai/conversations';
+  const again = async () => {
+    const { body } = await call('POST', path, { key: crypto.randomUUID(), text: 'Sigue', refs: [] });
+    path = `/profiles/squai/conversations/${body.id}/messages`;
+    await ctx.queue.work('chat');
+    return resumed;
+  };
+  assert.equal(await again(), null);
+  assert.equal(await again(), 'sesion');
+  memory.saveByPerson(ctx, 'squai', [{ name: 'cierres.md', before: CLOSINGS, after: null }], 'chat');
+  assert.equal(await again(), null);
+});

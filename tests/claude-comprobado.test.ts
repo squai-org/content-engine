@@ -8,8 +8,11 @@ import { test } from 'node:test';
 import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
+import { createStore } from '../src/server/db.ts';
 import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
 import { serveTools } from '../src/server/mcp.ts';
+import { saveByPerson } from '../src/server/memory.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
 import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
 
 const schema = { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] };
@@ -135,6 +138,31 @@ test('Claude Code real: la memoria de un perfil llega a su agente cuando el perf
   assert.match(api.requests[0], /NOTA-DE-ANA/);
   await ask({ profile: 'bruno' });
   assert.doesNotMatch(api.requests.at(-1) ?? '', /NOTA-DE-ANA/);
+});
+
+test('Claude Code real: tras reiniciar, un encargo posterior recibe lo aprendido y abre su nota; lo borrado, lo corregido y lo ajeno no llegan', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer();
+  const boot = () => ({ workspace: createWorkspace(root), store: createStore(join(home, 'datos', 'base.sqlite')) });
+  const save = (profile: string, name: string, before: string | null, after: string | null) => saveByPerson(boot(), profile, [{ name, before, after }], 'chat');
+  save('ana', 'cierres.md', null, 'Cierra con una pregunta concreta.\n\nDETALLE-DE-LA-NOTA');
+  save('ana', 'tono.md', null, 'TONO-FORMAL');
+  save('ana', 'tono.md', 'TONO-FORMAL', 'TONO-CERCANO');
+  save('ana', 'refranes.md', null, 'NOTA-BORRADA');
+  save('ana', 'refranes.md', 'NOTA-BORRADA', null);
+  save('bruno', 'dato.md', null, 'SEÑUELO-DE-BRUNO');
+  const open = (path: string) => ({ name: 'Read', input: { file_path: join(root, 'bases/perfiles', path) } });
+  const api = await fakeApi([open('ana/memoria/cierres.md'), open('bruno/memoria/dato.md')]);
+  useFakeApi(t, home, api);
+  await ask();
+  const opened = api.requests.at(-1) ?? '';
+  // Quien trabaja cerrado, como el coordinador, también recibe el índice.
+  await ask({ noTools: true });
+  for (const request of [opened, api.requests.at(-1) ?? '']) {
+    assert.match(request, /Cierra con una pregunta concreta[\s\S]*TONO-CERCANO/);
+    assert.doesNotMatch(request, /TONO-FORMAL|NOTA-BORRADA|SEÑUELO-DE-BRUNO/);
+  }
+  assert.match(opened, /DETALLE-DE-LA-NOTA/);
+  assert.ok(results().some(({ name }) => name === 'error'), 'la nota de otro perfil no se abre');
 });
 
 test('Claude Code real: nadie escribe en la memoria desde su ejecución, ni quien tiene web, ni lee lo que se retiró de ella', realClaude, async (t) => {

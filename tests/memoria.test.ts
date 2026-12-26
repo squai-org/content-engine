@@ -340,3 +340,23 @@ test('dos perfiles con su señuelo, una nota corregida y una borrada: tras reini
   assert.deepEqual(base.notes(), ['dato.md', 'largo.md', 'tono.md']);
   assert.match(base.index(), /Prefiere piezas cortas/);
 });
+
+test('una conversación que recibió algo ya quitado de la memoria no se retoma; si solo se sumó una nota, sí', async () => {
+  const { ctx, piece, correct, others } = scene();
+  const rest = ctx.executor;
+  ctx.executor = async (input) => {
+    input.onSession?.(`sesion-${others.length}`);
+    return rest(input);
+  };
+  const { id } = await piece('Una pieza');
+  const resumed = async (text: string) => {
+    const from = others.length;
+    await correct(id, text);
+    return others.slice(from).some(({ session }) => session?.resume);
+  };
+  assert.ok(await resumed('Más corto') || await resumed('Todavía más'), 'la segunda corrección sigue la conversación de la primera');
+  memory.saveByPerson(ctx, 'squai', [{ name: 'tono.md', before: null, after: 'El tono es formal' }], 'chat');
+  assert.ok(await resumed('Con menos texto'));
+  memory.saveByPerson(ctx, 'squai', [{ name: 'tono.md', before: 'El tono es formal', after: null }], 'chat');
+  assert.ok(!await resumed('Con más aire'));
+});
