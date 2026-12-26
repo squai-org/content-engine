@@ -143,7 +143,7 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     proposals: (conversation: string): ActionProposal[] => proposals('conversation_id = ?', conversation),
     /** Cuándo se confirmó lo siguiente que se pidió sobre la misma pieza, o null. */
     nextConfirmed({ item_id, confirmed_at }: ActionProposal): string | null {
-      const row = db.prepare('SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ?').get(item_id, confirmed_at) as { at: string | null };
+      const row = db.prepare("SELECT MIN(confirmed_at) AS at FROM action_proposals WHERE item_id = ? AND confirmed_at > ? AND status IN ('confirmando', 'confirmada', 'fallida')").get(item_id, confirmed_at) as { at: string | null };
       return row.at;
     },
 

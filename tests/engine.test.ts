@@ -848,16 +848,12 @@ test('api: la pieza guarda y edita su gancho y su situación dentro de la taxono
 const PEXELS = 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg?auto=compress&cs=tinysrgb&w=1600';
 const photoPost = {
   ...proposal,
-  template: 'post-foto-squai.html',
   slides: [
     {
       kicker: '',
       title: 'El problema no es el equipo, es el [[proceso]]',
       body: 'Ordénalo primero.',
       note: 'sin prisa',
-      photo: PEXELS,
-      align: 'right',
-      position: '59% center',
     },
   ],
 };
@@ -898,13 +894,12 @@ test('api: la vista previa de la plantilla con foto muestra una lámina de muest
   assert.doesNotMatch(body.slides[0], /\{\{/);
 });
 
-const withSlide = (patch: Record<string, unknown>) => ({ ...photoPost, slides: [{ ...photoPost.slides[0], ...patch }] });
 
 test('post con foto subida: se produce al primer intento, con los textos solos', async () => {
   let asks = 0;
   const { ctx, upload } = await photoApp(async () => {
     asks++;
-    return withSlide({ photo: undefined });
+    return photoPost;
   });
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
   assert.equal((await upload(item.id, 'fondo.jpg', JPG)).status, 200);
@@ -1107,7 +1102,7 @@ test('foto de fondo subida: va a la carpeta donde se compone, sobrevive a la lim
   const { ctx, rendered, upload } = await photoApp(
     async (input) => {
       prompts.push(input.prompt);
-      return withSlide({ photo: undefined });
+      return photoPost;
     },
     {
       photos: async (url) => {
@@ -1236,7 +1231,7 @@ test('foto de fondo subida: quien propone la mira con Read y quien compone la ti
   const inputs: ExecutorInput[] = [];
   const { ctx, upload } = await photoApp(async (input) => {
     inputs.push(input);
-    return withSlide({ photo: undefined });
+    return photoPost;
   });
   const item = ctx.store.createItem({ title: 'Proceso', format: 'post' });
   assert.equal((await upload(item.id, 'fondo.png', PNG)).status, 200);

@@ -870,7 +870,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return meta ? { name, ...meta } : null;
     }
 
-    /** Solo post y carrusel eligen diseño. Una foto de fondo requiere una plantilla con foto. */
+    /** Las plantillas de un post o un carrusel, los únicos formatos que las tienen. Con `backdrop`, solo las que llevan foto. */
     function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
       if (format !== 'post' && format !== 'carrusel') return [];
       return list('templates')

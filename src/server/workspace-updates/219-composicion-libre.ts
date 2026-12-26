@@ -17,6 +17,13 @@ La propuesta lleva solo los textos. La foto y el diseño se deciden después, al
 
 La foto es la que subió la persona o la que consigue \`buscar_foto\`. Las medidas, los márgenes y la capa oscura son las de la plantilla: puedes partir de ellas y cambiarlas si la pieza lo pide.`;
 
+/** Lo que las referencias de esa guía daban por fijo. */
+const FIXED: [string, string][] = [
+  ['Todo lo de esta página es fijo: solo se ajustan `align`, `position` y, con criterio, las opacidades del scrim (ver `composition-and-alignment.md`).', 'Así es la plantilla. Es un punto de partida: cambia lo que la pieza pida.'],
+  ['Solo `align` y `position`. El servidor no acepta cambios al scrim, los márgenes, el logo, el handle, las tipografías ni los colores: siguen `template-rules.md`.', 'Cambia lo que la pieza pida. El logo, las tipografías y los colores son de la marca: siguen sus documentos.'],
+];
+const PHOTO_REFERENCES = /\/skills\/post-foto-[^/]+\/references\/[^/]+\.md$/;
+
 const COORDINATOR = '.claude/agents/coordinador.md';
 const HEADING = '## Lo que se ve en una pieza';
 const SECTION = `${HEADING}
@@ -31,6 +38,8 @@ En lo que el hilo ya hizo, \`avisos\` dice qué no se pudo cumplir de un pedido 
 
 const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
+const replaced = (text: string, changes: [string, string][]) => changes.reduce((current, [before, after]) => current.replace(before, after), text);
+
 /** La guía de foto con la aclaración después de su título. */
 function withPhotoNote(text: string): string {
   if (!OLD_FIELDS.test(text) || text.includes(PHOTO_HEADING)) return text;
@@ -44,11 +53,11 @@ export const composicionLibre: WorkspaceUpdate = {
   title: 'La plantilla es un punto de partida; desde el chat se cambia y se recupera lo que se ve en una pieza',
   apply({ read, write, list }) {
     const design = read(DESIGN_SKILL);
-    const freed = design && TEMPLATE_FIRST.reduce((text, [before, after]) => text.replace(before, after), design);
+    const freed = design && replaced(design, TEMPLATE_FIRST);
     if (freed && freed !== design) write(DESIGN_SKILL, freed);
     for (const path of [...list('.claude/skills'), ...list('bases/perfiles')]) {
-      const before = PHOTO_SKILL.test(path) ? read(path) : null;
-      const after = before && withPhotoNote(before);
+      const before = PHOTO_SKILL.test(path) || PHOTO_REFERENCES.test(path) ? read(path) : null;
+      const after = before && (PHOTO_SKILL.test(path) ? withPhotoNote(before) : replaced(before, FIXED));
       if (after && after !== before) write(path, after);
     }
     const coordinator = read(COORDINATOR);

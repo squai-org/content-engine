@@ -1334,7 +1334,7 @@ type Rewrite = (current: ChannelCopy) => boolean;
 /** Solo el que falta: el que escribió la persona, o el de una versión anterior, se conserva. */
 const missingCopy: Rewrite = ({ copy }) => !copy.trim();
 /** Los que pide una anotación de la persona, y el que falta. En un video la general es del montaje; la del guion sí cambia el copy. */
-const askedCopy = (item: Item, wide: 'general' | 'guion' = 'general'): Rewrite => (current) =>
+const askedCopy = (item: Item, wide: 'general' | 'guion' | 'copy' = 'general'): Rewrite => (current) =>
   missingCopy(current) || item.annotations.some(({ target }) => target === wide || target === 'copy' || target === current.channel);
 
 const GUEST_SCHEMA = {
@@ -2029,7 +2029,7 @@ const CHANGE_BRIEF = [
   'Distingue qué te pide. Si es el texto, conserva la composición y ajústala solo en lo que el texto nuevo obligue. Si es la composición (el diseño, la estructura, el fondo), conserva el mensaje palabra por palabra y cambia lo visual hasta donde haga falta, aunque ya no se parezca a la plantilla de la que salió.',
   'Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.',
 ].join(' ');
-type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: string } & ProposedLearning;
+type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: 'texto' | 'composicion' | 'todo' } & ProposedLearning;
 
 /** Lo que falta para cumplir un pedido se dice: la persona no debe descubrirlo mirando la pieza. */
 const UNDONE_BRIEF = 'Si algo de lo que se pidió no se puede hacer aquí, resuelve lo demás y cuéntalo en `no_se_pudo`, para la persona: qué falta, por qué y qué otra salida tiene. Si no hay nada, vacío.';
@@ -2039,12 +2039,14 @@ type SlidesTask = {
   request: string[];
   schema: object;
   version: (answer: SlidesAnswer) => Proposal;
-  /** Las reglas de los textos que escribe; sin ellas, ya los aprobó la persona. */
-  review?: Review<Proposal>;
+  /** Las reglas de los textos que escribió; sin ellas, ya los aprobó la persona. */
+  review?: (answer: SlidesAnswer) => Review<Proposal> | null;
   /** La única lámina que cambia. */
   only?: number;
-  rewrite: Rewrite;
+  /** Qué copies de otras cuentas se escriben de nuevo. */
+  rewrite: (answer: SlidesAnswer) => Rewrite;
 };
+const always = <T>(value: T) => () => value;
 
 /** El encargo que también escribe los textos. `scope` recorta la respuesta a lo que se guarda. */
 function newVersion(ctx: PromptContext, item: Item, recent: string[], scope = (output: Proposal) => output, target: RegenerationTarget | null = null): Pick<SlidesTask, 'schema' | 'version' | 'review'> {
@@ -2057,7 +2059,7 @@ function newVersion(ctx: PromptContext, item: Item, recent: string[], scope = (o
       const slides = slidesOf(answer as Proposal).map((slide, index) => ({ ...before[index], ...slideTexts(slide) }));
       return scope(copies({ ...answer, copies: answer.copies ?? [], rules: answer.rules ?? [], cta_word: answer.cta_word ?? '', script: item.spec?.script ?? '', slides }));
     },
-    review: proposalReview<Proposal>(ctx, item, recent, (output) => output, target),
+    review: always(proposalReview<Proposal>(ctx, item, recent, (output) => output, target)),
   };
 }
 
@@ -2076,7 +2078,7 @@ const newPhotoRequest = (ctx: PromptContext, item: Item, { slides }: Proposal): 
 
 /** Lo que puede medir la pieza: una story, su pantalla; las demás, lo que diga su composición. */
 const measureOf = (ctx: Context, item: Item): Measure => ({
-  usual: composesOnPhoto(item) ? CANVAS : sizeOf(owner(ctx, item).templatesFor(templateNeed(item))),
+  usual: composesOnPhoto(item) ? CANVAS : sizeOf([templateNeed(item), { format: producedAs(item) }].flatMap(owner(ctx, item).templatesFor)),
   fixed: composesOnPhoto(item),
   instagram: ctx.store.listPublications(item.id).some(({ network }) => network === 'instagram'),
 });
@@ -2116,7 +2118,7 @@ async function stagePhotos(run: Run, item: Item, dir: string): Promise<string[]>
     const name = `lamina-${index + 1}`;
     // Corregir no vuelve a bajar la foto.
     const path = (item.iteration > 0 && stagedPhoto(dir, name)) || stagePhoto(dir, name, { data: await ctx.photos(photo) });
-    lines.push(`\`${path}\`: la foto propuesta para la lámina ${index + 1}.`);
+    lines.push(`\`${path}\`: la foto con que se aprobó la lámina ${index + 1}.`);
   }
   return lines;
 }
@@ -2285,13 +2287,14 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
       const answer = (await session<SlidesAnswer | null>({ request, news }, task.schema, {
         tools: FOLDER_TOOLS, writable: dir, servers: [server], dirs: recentPieces(ctx, item.profile_id, { except: item.id }).dirs,
       })) ?? {};
-      if (!task.review) return answer;
+      const review = task.review?.(answer);
+      if (!review) return answer;
       const version = task.version(answer);
-      const problems = problemsOf(task.review)(version);
+      const problems = problemsOf(review)(version);
       if (!problems.length) return answer;
       log(run, 'step', BROKEN_PROPOSAL, problems.join('\n'));
       if (attempt === MAX_ATTEMPTS) {
-        requireRules(BROKEN_PROPOSAL, task.review, version);
+        requireRules(BROKEN_PROPOSAL, review, version);
         return answer;
       }
       news = breakingRules(problems).trim();
@@ -2350,7 +2353,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
       version = task.version(answer);
       saved.cta_word = wordFor(ctx, item, version);
       saved.spec = { template: '', slides: version.slides, script: version.script ?? '', rules: appliedRules(version.rules) };
-      saved.copies.push(...version.copies, ...(await guestCopies(run, { ...stored, cta_word: saved.cta_word }, saved.spec, version.copies, task.rewrite)));
+      saved.copies.push(...version.copies, ...(await guestCopies(run, { ...stored, cta_word: saved.cta_word }, saved.spec, version.copies, task.rewrite(answer))));
       return assets;
     },
   };
@@ -2362,7 +2365,8 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     close();
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: unusedDrawings(dir) });
-  if (task.review) noteFigures(run, item, task.review, version);
+  const review = task.review?.(answer);
+  if (review) noteFigures(run, item, review, version);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', missing.join(' '));
   const undone = String(answer.no_se_pudo ?? '').trim();
   if (undone) ctx.store.addEvent(item.id, 'aviso', undone);
@@ -2397,8 +2401,8 @@ async function produce(run: PieceRun): Promise<void> {
   const recent = recentCtaWords(ctx, item);
   const { updated } = isVisual(item.format)
     ? await produceSlides(run, item, approved
-      ? { request: approvedSlidesRequest(ctx, item, approved), schema: DELIVERED_SCHEMA, version: () => approved, rewrite }
-      : { ...newVersion(ctx, item, recent), request: produceRequest(ctx, item, recent, []), rewrite })
+      ? { request: approvedSlidesRequest(ctx, item, approved), schema: DELIVERED_SCHEMA, version: () => approved, rewrite: always(rewrite) }
+      : { ...newVersion(ctx, item, recent), request: produceRequest(ctx, item, recent, []), rewrite: always(rewrite) })
     : { updated: await saveTexts(run, item, approved ?? await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recent), PROPOSAL_SCHEMA), rewrite) };
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -2438,7 +2442,7 @@ async function regenerate(run: PieceRun, item: Item, target: RegenerationTarget)
     await saveTexts(run, item, proposal, () => target === 'copy');
   } else {
     const recent = recentCtaWords(ctx, item);
-    await produceSlides(run, item, { ...newVersion(ctx, item, recent, scope, target), request: regenerateRequest(ctx, item, target), only: target, rewrite: () => false });
+    await produceSlides(run, item, { ...newVersion(ctx, item, recent, scope, target), request: regenerateRequest(ctx, item, target), only: target, rewrite: always(() => false) });
   }
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
@@ -2491,20 +2495,23 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
   }
   if (onlyRecompose(piece.annotations)) {
     // Con la foto cambiada los textos quedan igual y no hay nada que aprender de la corrección.
-    const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite });
+    const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite: always(rewrite) });
     return { updated, answer: {}, version };
   }
   const task = newVersion(ctx, piece, recent, (output) => channelScoped(piece, own, output));
+  // Con otra composición no cambia lo que dice la pieza: solo el copy que se anotó aparte.
+  const onlyLook = ({ cambia }: SlidesAnswer) => cambia === 'composicion';
+  const asksCopy = piece.annotations.some(isCopyAnnotation);
   return produceSlides(run, item, {
     ...task,
     version: (answer) => {
       const output = task.version(answer);
-      if (answer.cambia !== 'composicion') return output;
-      return { ...output, slides: current.slides, cta_word: current.cta_word, copies: piece.annotations.some(isCopyAnnotation) ? output.copies : own };
+      return onlyLook(answer) ? { ...output, slides: current.slides, cta_word: current.cta_word, copies: asksCopy ? output.copies : own } : output;
     },
+    review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, recent, (output) => output, 'copy') : null),
     request: [...reviseRequest(ctx, piece, recent, []), CHANGE_BRIEF],
     schema: SLIDES_CORRECTION_SCHEMA,
-    rewrite,
+    rewrite: (answer) => (onlyLook(answer) ? askedCopy(item, 'copy') : rewrite),
   });
 }
 

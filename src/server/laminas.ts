@@ -1,7 +1,7 @@
 /**
  * Las láminas de un post, un carrusel o una story de foto, compuestas en la carpeta de su pieza (composicion.ts): el
  * productor escribe un HTML por lámina, las mira como van a salir, corrige y entrega. El servidor deja a mano el material
- * y comprueba solo lo técnico: que estén todas, que no pidan nada de fuera y que midan lo que pide el formato.
+ * y comprueba solo lo técnico: que estén todas, que no pidan nada de fuera y que su medida se pueda dibujar y publicar.
  */
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -91,17 +91,16 @@ type Material = {
   cited: string[];
 };
 
-/** Los recursos del perfil y los que nombró la persona, aunque sean una versión que ya no está en la Biblioteca. */
-function withCited({ resources }: ProfileFiles, cited: string[]): VisualResource[] {
-  const listed = resources.list();
-  const keys = new Set(listed.map(resourceKey));
-  return [...listed, ...cited.filter((key) => !keys.has(key)).flatMap((key) => {
+/** Los que nombró la persona y no están entre los vigentes: una versión anterior, o un recurso retirado. */
+function citedElsewhere({ resources }: ProfileFiles, cited: string[]): VisualResource[] {
+  const listed = new Set(resources.list().map(resourceKey));
+  return cited.filter((key) => !listed.has(key)).flatMap((key) => {
     try {
       return [resources.read(key).resource];
     } catch {
-      return []; // Ya no existe: la pieza lo avisa al fijar sus insumos.
+      return []; // Ya no existe: la pieza lo avisó al fijar sus insumos.
     }
-  })];
+  });
 }
 
 /** Deja en `dir` lo que puede usar el productor y devuelve cada cosa en una línea, para contárselo. */
@@ -110,15 +109,25 @@ export function stageSlides(dir: string, { workspace, profile, templates, cited 
   const tokens = offline(profile.tokens());
   offer(join(dir, 'marca/tokens.css'), () => tokens);
 
+  const { resources } = profile;
+  const isCited = (resource: VisualResource) => (cited.includes(resourceKey(resource)) ? ` Es \`recurso:${resourceKey(resource)}\`, que nombra la persona.` : '');
   const names = new Set<string>();
-  for (const resource of withCited(profile, cited)) {
+  for (const resource of resources.list()) {
     const extension = EXTENSION[resource.mime];
     if (!extension) continue;
     let name = slug(resource.name) || resource.kind;
     for (let copy = 2; names.has(name); copy += 1) name = `${slug(resource.name) || resource.kind}-${copy}`;
     names.add(name);
     offer(join(dir, 'marca', `${name}${extension}`), () => profile.resources.read(resourceKey(resource)).bytes);
-    lines.push(`\`marca/${name}${extension}\`: ${resource.kind} «${resource.name}».${cited.includes(resourceKey(resource)) ? ` Es \`recurso:${resourceKey(resource)}\`, que nombra la persona.` : ''}`);
+    lines.push(`\`marca/${name}${extension}\`: ${resource.kind} «${resource.name}».${isCited(resource)}`);
+  }
+  for (const resource of citedElsewhere(profile, cited)) {
+    const extension = EXTENSION[resource.mime];
+    if (!extension) continue;
+    // Con su versión en el nombre: otra corrección puede pedir otra.
+    const path = `marca/pedidos/${resourceKey(resource)}${extension}`;
+    offer(join(dir, path), () => resources.read(resourceKey(resource)).bytes);
+    lines.push(`\`${path}\`: ${resource.kind} «${resource.name}», versión ${resource.version}.${isCited(resource)}`);
   }
 
   const common = profile.commonResources();

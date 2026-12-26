@@ -184,7 +184,7 @@ Una pieza del perfil que espera algo de la persona: resolver un error, revisar u
 _Avoid_: tarea, notificación
 
 **Perfil dueño**:
-El perfil cuya estrategia, taxonomía y templates rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
+El perfil cuya marca, estrategia y taxonomía rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
 _Avoid_: dueño de la cuenta, autor
 
 **Amplificación**:
@@ -256,7 +256,7 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Hoy se abre desde un texto; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Se abre desde un texto o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
 
 **Versión de un archivo**:

@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
@@ -666,6 +666,19 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
   const job = queueRun(ctx, 'revise', item, target);
   if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
   return job;
+}
+
+/** Las versiones guardadas que todavía se pueden volver a dibujar, de la primera a la última. */
+export function redrawable(ctx: Context, item: Item): number[] {
+  if (item.cleaned_at) return [];
+  const folder = compositionFolder(ctx.config);
+  const media = mediaFolder(ctx.config);
+  return ctx.store.listItemVersions(item.id).filter(({ iteration, insumos, spec }) => {
+    if (!insumos) return false;
+    if (durationKey(item) !== null) return folder.deliveredVideo(item.id, iteration) !== null || existsSync(media.path(media.version(item.id, iteration).video));
+    // Las de antes de componer en carpeta se dibujan con su plantilla o con la caja de su texto.
+    return folder.delivery(item.id, iteration) !== null || !!spec.template || !!spec.slides[0]?.box;
+  }).map(({ iteration }) => iteration);
 }
 
 /** Si la pieza puede volver ahora a una versión guardada. */

@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
+import { api, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
@@ -97,7 +97,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
 }
 
 /** Las etapas que se dicen sin «en»: «Pieza programada». */
-const PLAIN_STAGES = ['esperando-material', 'produciendo', 'aprobada', 'publicando', 'publicada'];
+const PLAIN_STAGES: Status[] = ['esperando-material', 'produciendo', 'aprobada', 'publicando', 'publicada'];
 /** En qué va la pieza, como «Pieza en revisión». */
 const stage = ({ status }: NonNullable<Card['piece']>) =>
   `Pieza ${PLAIN_STAGES.includes(status) ? '' : 'en '}${STATUS_LABEL[status].toLowerCase().replace(/^en /, '')}`;

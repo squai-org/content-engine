@@ -8,7 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
-import { type Annotation, type Card, type ConversationView, type Item, type ItemView, resourceKey } from '../src/server/domain.ts';
+import { type Annotation, type Card, type ConversationView, type Item, type ItemView, RECOMPOSE, resourceKey } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import * as profiles from '../src/server/profiles.ts';
@@ -337,10 +337,144 @@ test('la actualización 219 quita la plantilla como primer paso, aclara la guía
   assert.equal(read(design).split('\n').length, before[0].split('\n').length, 'los demás pasos quedan igual');
   assert.match(read(photo), /^# .+\r?\n\r?\n## Cómo se usa esta guía/m);
   assert.ok(read(photo).includes(before[1].split(/^# .+$/m)[1]), 'la guía sigue entera');
+  for (const reference of ['template-rules', 'composition-and-alignment']) {
+    assert.doesNotMatch(read(`bases/perfiles/squai/skills/post-foto-squai/references/${reference}.md`), /es fijo|El servidor no acepta/, reference);
+  }
   assert.match(read('.claude/agents/coordinador.md'), /proponer_version_visual/);
   const applied = [read(design), read(photo)];
   applyWorkspaceUpdates(ctx, update);
   assert.deepEqual([read(design), read(photo)], applied, 'aplicarla otra vez no repite nada');
   revertWorkspaceUpdate(ctx, 219);
   assert.deepEqual([read(design), read(photo)], before);
+});
+
+/** Una pieza de Squai que también sale en el LinkedIn de Acme, cuyo copy escribe otro encargo. */
+async function shared(compose?: (turn: Turn) => object | void) {
+  const env = world(compose);
+  const { ctx } = env;
+  let guest = 0;
+  const produce = ctx.executor;
+  ctx.executor = async (input) => ('slides' in (input.schema as { properties: object }).properties || input.writable
+    ? produce(input) : { copies: copies(`Copy de Acme ${++guest}`, 'acme/linkedin'), learning: '', learning_scope: 'global' });
+  profiles.create(ctx, { name: 'Acme', type: 'empresa' });
+  const { id } = lifecycle.create(ctx, { title: 'Delegar', format: 'post' }, [{ profile_id: 'squai', network: 'instagram' }, { profile_id: 'acme', network: 'linkedin' }]);
+  await env.work();
+  const copyOf = (profile: string) => ctx.store.listPublications(id).find(({ profile_id }) => profile_id === profile)?.copy;
+  return { ...env, id, copyOf };
+}
+
+test('cambiar la composición tampoco reescribe el copy de la cuenta de otro perfil; cambiar el texto sí', async () => {
+  const changes = ['composicion', 'texto'];
+  const { id, get, correct, copyOf } = await shared(({ dir, turn }) => {
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS)));
+    if (turn > 1) return { cambia: changes[turn - 2] };
+  });
+  assert.equal(get(id).status, 'revision', get(id).error ?? '');
+  assert.deepEqual([copyOf('squai'), copyOf('acme')], [COPY, 'Copy de Acme 1']);
+  await correct(id, { target: 'general', text: 'Otro fondo' });
+  assert.deepEqual([copyOf('squai'), copyOf('acme')], [COPY, 'Copy de Acme 1']);
+  await correct(id, { target: 'general', text: 'Otro enfoque del texto' });
+  assert.equal(copyOf('acme'), 'Copy de Acme 2');
+});
+
+test('un texto que la persona escribió fuera de las reglas no impide cambiar la composición', async () => {
+  const { ctx, make, correct, composing } = world(({ dir, turn }) => {
+    writeFileSync(join(dir, 'lamina-1.html'), page('Hola 🚀 Pide el resultado, no los pasos.', `body{order:${turn}}`));
+    if (turn > 1) return { cambia: 'composicion' };
+  });
+  const { id, spec } = await make();
+  ctx.store.updateItem(id, { spec: { ...spec!, slides: [{ ...TEXTS, title: 'Hola 🚀' }] } });
+  const before = composing.length;
+  const item = await correct(id, { target: 'general', text: 'Otro fondo' });
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.equal(composing.length, before + 1);
+  assert.equal(item.spec?.slides[0].title, 'Hola 🚀');
+});
+
+test('un recurso citado al pedir la pieza llega a quien compone, y si no existe se avisa', async () => {
+  const { ctx, make, composing } = world();
+  const { resources } = ctx.workspace.profile('squai');
+  const [first] = resources.save([upload('Sello.svg', SVG('red'))] as never);
+  resources.save([upload('Sello.svg', SVG('blue'))] as never, first.id);
+  const gone = '00000000-0000-4000-8000-000000000000-v1';
+  const item = await make({ message: `Con recurso:${resourceKey(first)} y recurso:${gone}` });
+  assert.match(composing[0].prompt, new RegExp(`Es \`recurso:${resourceKey(first)}\``));
+  assert.ok(ctx.store.listEvents(item.id).some(({ kind, detail }) => kind === 'aviso' && detail.includes(gone)));
+});
+
+test('cada versión citada de un recurso tiene su archivo, aunque se pidan en correcciones distintas', async () => {
+  const { ctx, make, work, composing } = world();
+  const { resources } = ctx.workspace.profile('squai');
+  const [first] = resources.save([upload('Sello.svg', SVG('red'))] as never);
+  const [second] = resources.save([upload('Sello.svg', SVG('blue'))] as never, first.id);
+  resources.save([upload('Sello.svg', SVG('green'))] as never, first.id);
+  const item = await make();
+  for (const [resource, color] of [[first, 'red'], [second, 'blue']] as const) {
+    lifecycle.edit(ctx, item.id, { status: 'ajustes', annotations: [{ target: 'general', text: `Usa recurso:${resourceKey(resource)}` }] });
+    lifecycle.keepCited(ctx, item.id);
+    await work();
+    const { prompt, writable } = composing.at(-1) as ExecutorInput;
+    const path = new RegExp(`^- \`([^\`]+)\`.*Es \`recurso:${resourceKey(resource)}\``, 'm').exec(prompt)?.[1];
+    assert.match(readFileSync(join(writable as string, path as string), 'utf8'), new RegExp(color));
+  }
+});
+
+test('la imagen anterior también es la de antes de cambiar la foto', async () => {
+  const { ctx, make, ask, work, get, answers } = await thread();
+  const { id } = await make();
+  mkdirSync(mediaFolder(ctx.config).root, { recursive: true });
+  for (const [name, bytes] of [['a.jpg', 'una'], ['b.jpg', 'otra']]) {
+    writeFileSync(mediaFolder(ctx.config).path(name), bytes);
+    ctx.store.updateItem(id, { footage: name });
+    lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [RECOMPOSE] });
+    await work();
+  }
+  assert.equal(get(id).iteration, 3);
+  const card = await ask('Vuelve a la anterior', 'proponer_version_visual', { pieza: id, version: 0 });
+  assert.match(card?.summary.title ?? answers.at(-1) ?? '', /versión 2/);
+});
+
+test('desde el hilo solo se ofrece volver a lo que se puede dibujar', async () => {
+  const { ctx, make, correct, ask, answers } = await thread();
+  const text = ctx.store.createItem({ title: 'Un texto', format: 'texto' });
+  assert.equal(await ask('Vuelve atrás', 'proponer_version_visual', { pieza: text.id, version: 1 }), null);
+  assert.match(answers.at(-1) ?? '', /solo lleva texto/);
+  const { id } = await make();
+  await correct(id, { target: 'general', text: 'Otra' });
+  compositionFolder(ctx.config).remove(id);
+  assert.equal(await ask('Vuelve a la primera', 'proponer_version_visual', { pieza: id, version: 1 }), null);
+  assert.match(answers.at(-1) ?? '', /no guarda versiones/);
+});
+
+test('una corrección que falló se deja atrás desde el hilo volviendo a la versión que estaba en pantalla', async () => {
+  const { make, correct, ask, work, get, delivered, failSlides } = await thread(({ dir, turn }) =>
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS), turn > 1 ? 'body{color:ROTO}' : '')));
+  failSlides((html) => (html.includes('ROTO') ? 'no se dibuja' : null));
+  const { id } = await make();
+  assert.equal((await correct(id, { target: 'general', text: 'Otra' })).status, 'error');
+  await ask('Vuelve a como estaba', 'proponer_version_visual', { pieza: id, version: 0 });
+  await work();
+  assert.equal(get(id).status, 'revision', get(id).error ?? '');
+  assert.equal(delivered(id, 'lamina-1.html'), delivered(id, 'lamina-1.html', 1));
+});
+
+test('la tarjeta de antes conserva lo suyo mientras corre un pedido nuevo, y la de una idea dice que quedó guardado', async () => {
+  const why = 'Falta el código QR.';
+  const { ctx, clock, make, ask, cards, work } = await thread(({ dir, turn }) => {
+    writeFileSync(join(dir, 'lamina-1.html'), page(textOf(TEXTS)));
+    if (turn === 2) return { no_se_pudo: why };
+  });
+  const { id } = await make();
+  await ask('Con un QR', 'proponer_ajuste', { pieza: id, indicacion: 'Con un QR' });
+  await work();
+  clock.advance(60_000);
+  await ask('Otro fondo', 'proponer_ajuste', { pieza: id, indicacion: 'Otro fondo' });
+  const [before, now] = await cards();
+  assert.deepEqual([before.work, now.work?.busy], [{ busy: false, error: null, notices: [why] }, true]);
+  await work();
+
+  const idea = ctx.store.createItem({ title: 'Una idea', format: 'post' });
+  const saved = await ask('Que hable de equipos', 'proponer_ajuste', { pieza: idea.id, indicacion: 'Que hable de equipos' });
+  assert.equal(saved?.work, null, 'nadie trabaja en ella');
+  assert.match(saved?.outcome ?? '', /se usará al producirla/);
 });

@@ -343,10 +343,13 @@ export function compositionFolder(config: { dataDir: string }) {
       };
     },
 
-    /** La huella de cómo se ve una versión de láminas, o null si no se compuso en una carpeta. */
-    look(id: string, iteration: number): string | null {
-      const slides = this.delivery(id, iteration)?.files.filter((file) => /^(?:lamina-\d+\.html|.+\.css)$/.test(file));
-      return slides?.length ? createHash('sha256').update(slides.map((file) => readFileSync(join(snapshot(id, iteration), file))).join('\n')).digest('hex') : null;
+    /** La huella de cómo se ve una versión de láminas, con sus estilos y sus fotos, o null si no se compuso en una carpeta. */
+    visualPrint(id: string, iteration: number): string | null {
+      const files = this.delivery(id, iteration)?.files.filter((file) => /^lamina-\d+\.html$|\.css$|^foto\/.+\.(?:jpe?g|png|webp)$/.test(file));
+      if (!files?.length) return null;
+      const print = createHash('sha256');
+      for (const file of files) print.update(file).update(readFileSync(join(snapshot(id, iteration), file)));
+      return print.digest('hex');
     },
 
     /** El MP4 guardado de la versión, o null si no lo tiene. */

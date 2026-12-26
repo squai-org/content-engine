@@ -22,12 +22,12 @@ export type Format = (typeof FORMATS)[number];
 /** El formato sale como video: el reel grabado y el motion. */
 export const isVideoFormat = (format: Format): boolean => format === 'reel' || format === 'motion';
 
-/** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
+/** El formato lleva una pieza visual: todos menos el texto, que es solo copy. */
 export const isVisual = (format: Format): boolean => format !== 'texto';
 
 /**
- * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (el reel); con
- * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
+ * Qué plantillas se buscan: las de un formato; con `footage`, las de video grabado; con `backdrop`, las que llevan foto de
+ * fondo. Ninguna pieza nueva la necesita: con ella se redibujan las que se hicieron con plantilla.
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
 
@@ -448,7 +448,7 @@ export const preproductionRequired = (item: MaterialOf): boolean =>
   materialNeed(item) !== null || carriesMusic(item);
 
 /**
- * Criterios del diseño para post o carrusel. Los demás formatos se componen sin elegir plantilla.
+ * La plantilla con que se dibujaba una pieza antes de componerse en su carpeta.
  */
 export const templateNeed = (item: MaterialOf): TemplateNeed => ({
   format: producedAs(item),
@@ -1748,9 +1748,9 @@ const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== '
 
 /**
  * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
- * repiten la palabra de CTA. Los límites de cada red siguen en el código. Las medidas `story_foto.*` ya no se leen, porque el
- * productor compone la story mirándola; se aceptan porque los documentos de antes las traen.
+ * la pieza visual, las láminas de cada formato y cuántas piezas recientes no
+ * repiten la palabra de CTA. Los límites de cada red siguen en el código. `titulo_con_foto.*` y `story_foto.*` ya no se
+ * leen, porque el productor compone mirando la pieza; se aceptan porque los documentos de antes las traen.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
@@ -1772,11 +1772,8 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
         problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
       }
     }
-    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados', 'cta.piezas_sin_repetir_palabra']) {
+    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'cta.piezas_sin_repetir_palabra']) {
       if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
-    }
-    if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
-      problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
     }
     return problems;
   },
