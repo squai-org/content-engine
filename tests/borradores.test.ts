@@ -7,6 +7,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import * as assignments from '../src/server/assignments.ts';
 import * as chat from '../src/server/chat.ts';
 import { claudeArgs } from '../src/server/claude.ts';
+import { LimitReachedError } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { proposal, setup } from './support.ts';
 
@@ -66,4 +67,28 @@ test('argumentos de claude: los borradores se escriben solo en su carpeta, sin q
   assert.equal(writer.tools, 'Read,Write,Edit');
   assert.ok(!writer.allowed.includes('Read(./**)'));
   if (process.platform !== 'win32') assert.ok(writer.denied.includes('Read(//data/workspace/**)'), 'lo del perfil lo sigue abriendo con sus herramientas');
+});
+
+test('si la propuesta de una pieza llega a un tope, reintentar sigue la misma conversación con sus borradores', async () => {
+  const seen: ExecutorInput[] = [];
+  const { ctx } = setup(async (input) => {
+    seen.push(input);
+    const draft = join(input.drafts as string, 'idea.md');
+    if (seen.length === 1) {
+      input.onSession?.('textos-1');
+      writeFileSync(draft, 'Una dirección');
+      throw new LimitReachedError('tope');
+    }
+    assert.equal(readFileSync(draft, 'utf8'), 'Una dirección');
+    return structuredClone(proposal);
+  });
+  const { id } = lifecycle.create(ctx, { title: 'Una idea', format: 'carrusel' });
+  await ctx.queue.work();
+  assert.equal(ctx.store.getItem(id)?.status, 'error');
+  lifecycle.requestRun(ctx, 'produce', id);
+  await ctx.queue.work();
+  assert.equal(seen[1].session?.resume, 'textos-1');
+  assert.ok(!existsSync(seen[1].drafts as string), 'al responder ya no hacen falta');
+  // Componer es otra conversación: la de los textos pudo leer la web.
+  assert.equal(ctx.store.sessions.get({ item_id: id, profile_id: 'squai', agent: 'productor' })?.id ?? null, null);
 });
