@@ -2234,13 +2234,16 @@ export type ActionProposal = {
   confirmed_at: string | null;
   created_at: string;
 };
-type CardPiece = { id: string; title: string; status: Status };
+export type CardPiece = { id: string; title: string; status: Status };
+export const cardPiece = ({ id, title, status }: Item): CardPiece => ({ id, title, status });
 /** Una investigación o un plan como lo muestra el hilo, con la agenda y las piezas de ahora. */
 export type PlanView = Pick<Plan, 'hypotheses'> & {
   /** Los días que cubre, como los lee una persona; vacío en una investigación. */
   period: string;
   /** Los horarios preferidos del perfil que siguen libres en esos días. */
   free: string[];
+  /** Si una pieza nueva empieza a producirse sola, según las automatizaciones. */
+  produces: boolean;
   ideas: {
     number: number;
     title: string;
@@ -2248,8 +2251,10 @@ export type PlanView = Pick<Plan, 'hypotheses'> & {
     format: Format;
     when: string;
     reason: string;
-    /** Lo que ya tiene fecha ese día. */
+    /** Lo que ya tiene fecha ese día y las ideas del plan a la misma hora. */
     clashes: string[];
+    /** Lo que hoy impide producirla; vacío si nada. */
+    missing: string;
     piece: CardPiece | null;
   }[];
 };

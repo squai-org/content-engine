@@ -19,6 +19,7 @@ const MAX_RESULT_CHARS = 6000;
 type Block = {
   type?: string;
   id?: string;
+  tool_use_id?: string;
   text?: string;
   thinking?: string;
   name?: string;
@@ -89,12 +90,13 @@ export function agentEvents(line: StreamLine): AgentEvent[] {
     } else if (line.type === 'assistant' && block.type === 'thinking' && block.thinking?.trim()) {
       events.push({ kind: 'thinking', name: '', body: block.thinking });
     } else if (line.type === 'assistant' && block.type === 'tool_use') {
-      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}) });
+      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}), ...(block.id ? { call: block.id } : {}) });
     } else if (line.type === 'user' && block.type === 'tool_result') {
       events.push({
         kind: 'tool_result',
         name: block.is_error ? 'error' : '',
         body: blockText(block.content).slice(0, MAX_RESULT_CHARS),
+        ...(block.tool_use_id ? { call: block.tool_use_id } : {}),
       });
     }
   }

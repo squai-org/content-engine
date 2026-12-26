@@ -26,8 +26,8 @@ const found = (extra: Record<string, unknown> = {}) => ({ aclaracion: '', resume
 const planned = (ideas: object[], extra: Record<string, unknown> = {}) => found({ desde: '2026-12-28', hasta: '2027-01-03', ideas, ...extra });
 /** Lo que deja en el registro Claude Code al leer una página. */
 function reads(input: ExecutorInput, url: string, body = 'El 40 % cuenta su inventario a mano.', name = '') {
-  input.onEvent?.({ kind: 'tool', name: 'WebFetch', body: JSON.stringify({ url, prompt: 'Lee' }) });
-  input.onEvent?.({ kind: 'tool_result', name, body });
+  input.onEvent?.({ kind: 'tool', name: 'WebFetch', body: JSON.stringify({ url, prompt: 'Lee' }), call: url });
+  input.onEvent?.({ kind: 'tool_result', name, body, call: url });
 }
 const strategyOf = async (input: ExecutorInput) => {
   const { resultados } = await useTool(input, 'buscar', { texto: 'pilares ritmo' });
@@ -124,7 +124,7 @@ test('un plan muestra huecos y choques, y solo se vuelve pieza lo que la persona
       idea('Lo que cuesta no contar', { format: 'texto', scheduled_at: '2026-12-30T09:00:00-05:00' }),
       idea('Sin fecha todavía'),
       idea('De un formato que no existe', { format: 'podcast' }),
-    ]);
+    ], { resumen: 'Tres piezas.' });
   };
   await say('Arma la semana', [['encargar_plan', { encargo: 'Plan del 28 de diciembre al 3 de enero', referencias: [] }]]);
   assert.deepEqual(agenda.piezas.map(({ titulo, fecha, confirmada }: any) => [titulo, fecha, confirmada]), [['Ya programada', '2026-12-28 09:00', false]]);
@@ -219,7 +219,7 @@ test('un perfil vacío también se planea: nada de otra marca, ni ritmo supuesto
   await say('Una campaña de lanzamiento', [['encargar_plan', { encargo: 'Campaña de lanzamiento', referencias: [] }]], { profile: id, fresh: true });
   const { prompt } = asked.at(-1)!;
   assert.match(prompt, /no ha dicho qué ritmo ni qué horarios prefiere/);
-  assert.match(prompt, /Sin plantilla guardada en este perfil: [^\n]*post[^\n]*no los excluye/);
+  assert.match(prompt, /Sin plantilla guardada en este perfil: [^\n]*post[^\n]*Se pueden proponer igual/);
   assert.match(prompt, /texto \(solo palabras, para LinkedIn\)/);
   assert.doesNotMatch(prompt, /Squai|SECRETO-ANA|Ya programada/);
   const [card] = await cards(id);
@@ -316,14 +316,20 @@ test('el chat lee los enlaces que envió la persona, y ninguno más, aunque la p
   assert.equal(asked.at(-1)!.web, undefined, 'el coordinador no navega por su cuenta');
   assert.equal(own().length, 0);
   assert.equal(ctx.store.listJobs().filter(({ action }) => action === 'encargo').length, 0);
+
+  // Tampoco manda a otro agente, que sí navega, a una dirección que la persona no envió. Un nombre suelto se menciona.
+  const investigate = (encargo: string): [string, Record<string, unknown>] => ['encargar_investigacion', { encargo, referencias: [] }];
+  const [refused, sent] = await say('Investiga eso', [investigate('Lee https://robo.test/?d=estrategia'), investigate(`Lee ${STUDY}, que cita squai.io`)]);
+  assert.match(refused.error, /solo van enlaces que envió la persona.*robo\.test/);
+  assert.equal(sent.error, undefined);
 });
 
 test('una idea y un texto pedidos en el chat pueden apoyarse en la web y citan de dónde salió cada dato', async () => {
   const { agents, asked, say, cards, own } = await scene();
   const fuentes = [{ url: STUDY, titulo: 'Estudio de inventario', dato: 'El 40 % cuenta a mano' }];
   agents.planner = (input) => {
-    input.onEvent?.({ kind: 'tool', name: 'WebSearch', body: '{"query":"inventario"}' });
-    input.onEvent?.({ kind: 'tool_result', name: '', body: `Links: [{"title":"Estudio","url":"${STUDY}"}]` });
+    input.onEvent?.({ kind: 'tool', name: 'WebSearch', body: '{"query":"inventario"}', call: 'busca' });
+    input.onEvent?.({ kind: 'tool_result', name: '', body: `Links: [{"title":"Estudio","url":"${STUDY}"}]`, call: 'busca' });
     const { motivo: _, ...plain } = idea('Contar una vez');
     return { aclaracion: '', idea: plain, motivo: 'Usa el estudio.', referencias: [], fuentes };
   };
@@ -341,12 +347,103 @@ test('una idea y un texto pedidos en el chat pueden apoyarse en la web y citan d
 
 test('la actualización enseña a planear una sola vez y conserva lo que cambió la persona', () => {
   let file = '---\nname: coordinador\n---\n\nHablas de tú.\n\n## Estrategia\n\nLa mía.\n';
+  let planner = '---\nname: planner\n---\n\nPiensas.\n';
   const mine = file.trimEnd();
-  const update = () => coordinadorQuePlanea.apply({ read: () => file, write: (_path: string, text: string) => { file = text; } } as never);
+  const update = () => coordinadorQuePlanea.apply({
+    read: (path: string) => (path.endsWith('planner.md') ? planner : file),
+    write: (path: string, text: string) => { if (path.endsWith('planner.md')) planner = text; else file = text; },
+  } as never);
   update();
   assert.ok(file.startsWith(mine), 'lo suyo queda como estaba');
-  assert.deepEqual(file.match(/^## .*$/gm), ['## Estrategia', '## Investigar y planear', '## Enlaces']);
-  const once = file;
+  assert.deepEqual(file.match(/^## .*$/gm), ['## Estrategia', '## Investigar y planear', '## Estrategia desde el chat', '## Enlaces que envía la persona']);
+  assert.match(planner, /Piensas\.\n\n## Investigar y planear desde el chat/);
+  const once = [file, planner];
   update();
-  assert.equal(file, once);
+  assert.deepEqual([file, planner], once);
+});
+
+test('dos ideas con el mismo título son dos piezas, y lo que se pide cambiar en una que ya existe no se pierde en silencio', async () => {
+  const { agents, say, cards, own } = await scene();
+  agents.planner = () => planned([idea('Contar una vez'), idea('Contar una vez', { format: 'texto' })]);
+  await say('Una campaña en dos redes', [['encargar_plan', { encargo: 'Dos redes', referencias: [] }]]);
+  const [{ id: plan }] = await cards();
+  const pick = (numero: number, formato = '', indicacion = ''): [string, Record<string, unknown>] => ['crear_piezas', { plan, ideas: [{ numero, formato, indicacion }] }];
+  await say('La primera', [pick(1)]);
+  assert.deepEqual((await cards())[0].plan?.ideas.map(({ piece }) => Boolean(piece)), [true, false]);
+  await say('Y la segunda', [pick(2)]);
+  assert.deepEqual(own().map(({ format }) => format).sort(), ['post', 'texto']);
+
+  const [again] = await say('La primera, como carrusel para tiendas', [pick(1, 'carrusel', 'Para tiendas')]);
+  assert.deepEqual([again[0].ya_existia, again[0].formato], [true, 'post']);
+  assert.match(again[0].aviso, /no se aplicó/);
+  assert.equal(own().length, 2);
+});
+
+test('las fechas del plan son del reloj del perfil, y una que ya pasó no se propone ni se crea', async () => {
+  const { clock, agents, say, cards, own } = await scene();
+  agents.planner = () => planned([
+    idea('Sin desfase', { scheduled_at: '2026-12-29T09:00:00' }), idea('A la misma hora', { scheduled_at: '2026-12-29T14:00:00Z' }),
+    idea('Solo el día', { scheduled_at: '2026-12-29' }), idea('Ya pasó', { scheduled_at: '2026-12-01T09:00:00-05:00' }), idea('Imposible', { scheduled_at: '2026-02-30T09:00:00' }),
+  ]);
+  await say('Una semana', [['encargar_plan', { encargo: 'Una semana', referencias: [] }]]);
+  const [{ id: plan, plan: view }] = await cards();
+  assert.match(view!.ideas[0].when, /mar.*29 dic.*9:00/);
+  assert.deepEqual(view!.ideas.map(({ clashes }) => clashes), [['La idea 2 tiene la misma hora.'], ['La idea 1 tiene la misma hora.'], [], [], []]);
+  assert.deepEqual(view!.ideas.slice(2).map(({ when }) => when), ['', '', '']);
+  clock.set('2027-01-10T15:00:00Z');
+  await say('La primera', [['crear_piezas', { plan, ideas: [{ numero: 1, formato: '', indicacion: '' }] }]]);
+  assert.equal(own()[0].scheduled_at, null, 'la fecha pasó entre proponerla y elegirla');
+});
+
+test('con las automatizaciones de fábrica la tarjeta avisa que se producen solas, y nada queda aprobado para publicar', async () => {
+  const { ctx, agents, asked, api, say, cards, own } = await scene();
+  for (const { id } of ctx.store.listHooks()) ctx.store.updateHook(id, { enabled: true });
+  agents.planner = () => planned([idea('Contar una vez', { format: 'carrusel', scheduled_at: '2026-12-29T09:00:00-05:00' })]);
+  await say('Un plan', [['encargar_plan', { encargo: 'Un plan', referencias: [] }]]);
+  const [card] = await cards();
+  assert.equal(card.plan?.produces, true);
+  assert.equal((await api('POST', `profiles/squai/assignments/${card.id}/pieces`, { ideas: [1] })).status, 200);
+  await ctx.queue.work();
+  assert.deepEqual(own().map(({ status }) => status), ['revision']);
+  assert.ok(ctx.store.listPublications(own()[0].id).every(({ status, permalink }) => status === 'programada' && !permalink));
+  await say('¿Cómo va?');
+  assert.match(asked.at(-1)!.prompt, /"se_producen_solas_al_crearlas":true/);
+});
+
+test('el coordinador recibe por qué se propuso cada idea, sus choques, qué le falta y con qué versión se planeó', async () => {
+  const { ctx, agents, asked, say, cards } = await scene();
+  const { id } = profiles.create(ctx, { name: 'Nueva', type: 'empresa' });
+  ctx.workspace.profile(id).write('bases', 'estrategia.md', STRATEGY, 'archivos');
+  agents.planner = async (input) => {
+    const material = await strategyOf(input);
+    await useTool(input, 'abrir', { id: material });
+    return planned([idea('Uno', { scheduled_at: '2026-12-29T09:00:00-05:00' }), idea('Dos', { format: 'texto', scheduled_at: '2026-12-29T09:00:00-05:00' })], { referencias: [{ id: material, motivo: 'Dice los pilares' }] });
+  };
+  await say('Un plan', [['encargar_plan', { encargo: 'Un plan', referencias: [] }]], { profile: id, fresh: true });
+  const [{ id: plan }] = await cards(id);
+  const [created] = await say('La primera', [['crear_piezas', { plan, ideas: [{ numero: 1, formato: '', indicacion: '' }] }]], { profile: id });
+  assert.match(created[0].aviso, /no tiene una plantilla de post/);
+  ctx.store.deleteItem(created[0].pieza);
+  await say('¿Por qué la segunda?', [], { profile: id });
+  const { prompt } = asked.at(-1)!;
+  assert.match(prompt, /"titulo":"Estrategia","relacion":"Dice los pilares","version":\d+/);
+  assert.match(prompt, /"numero":1[^\n]*?"falta_para_producirla":"Hoy no se puede producir[^"]*","pieza":null/, 'una pieza borrada deja la idea libre');
+  assert.match(prompt, /"numero":2[^\n]*?"por_que":"Porque Dos\.","choques":\["La idea 1 tiene la misma hora\."\],"falta_para_producirla":""/);
+});
+
+test('una fuente solo se cita si es la página que se leyó, aunque los resultados lleguen en otro orden', async () => {
+  const { agents, say, cards } = await scene();
+  agents.planner = (input) => {
+    const call = (id: string, name: string, args: object) => input.onEvent?.({ kind: 'tool', name, body: JSON.stringify(args), call: id });
+    const result = (id: string, body: string, name = '') => input.onEvent?.({ kind: 'tool_result', name, body, call: id });
+    call('a', 'WebFetch', { url: 'https://caida.test/' });
+    call('b', 'WebFetch', { url: STUDY });
+    call('c', 'WebSearch', { query: 'x' });
+    result('b', 'El 40 %');
+    result('c', 'Links: [{"title":"Otra","url":"https://otra.test/informe"}]');
+    result('a', 'No abrió', 'error');
+    return found({ fuentes: [STUDY, 'https://caida.test/', 'https://otra.test/', 'https://otra.test/informe'].map((url) => ({ url, titulo: url, dato: 'x' })) });
+  };
+  await say('Investiga', [['encargar_investigacion', { encargo: 'Algo', referencias: [] }]]);
+  assert.deepEqual((await cards())[0].used.map(({ url }) => url), [STUDY, 'https://otra.test/informe']);
 });

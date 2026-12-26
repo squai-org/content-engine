@@ -115,7 +115,7 @@ Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa 
 Los documentos que dicen cómo se ve y cómo habla un perfil: `ficha.md`, `voz-y-tono.md`, `sistema-de-diseno.md`, `tokens.css`, `DESIGN.md` (la **marca de video**), `sistema-de-video.md` y `personajes.md`, más sus logos. Biblioteca → Marca los reúne en dos skills de solo lectura, «Identidad visual» y «Voz y tono», que muestran los valores vigentes sin guardar otra copia. Solo cambia con una propuesta confirmada en el chat y rige para las piezas nuevas: las que ya empezaron conservan la marca con la que empezaron. Una preferencia de la marca admite excepciones; una excepción se queda en su pieza y no cambia la marca.
 
 **Formato sin plantilla**:
-Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. La parrilla semanal no lo propone; un **plan** o una idea del chat sí puede, y dice que hoy no se puede producir.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
@@ -176,7 +176,7 @@ El **encargo** que busca en los materiales del perfil y en la web, y devuelve ha
 _Avoid_: research semanal (ese lo escribe una rutina)
 
 **Plan**:
-El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite, y elegirla no la aprueba ni la programa. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
+El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite. La pieza sigue el camino de cualquier idea nueva, con sus automatizaciones: puede empezar a producirse sola, y publicarla sigue esperando a la persona. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
 _Avoid_: parrilla (esa la escribe la rutina semanal y sí crea piezas), campaña (para la lista de ideas)
 
 **Propuesta de acción**:

@@ -119,6 +119,8 @@ export type AgentEvent = {
   kind: 'prompt' | 'text' | 'thinking' | 'tool' | 'tool_result' | 'step' | 'error';
   name: string;
   body: string;
+  /** El id de la llamada, en una herramienta y en su resultado: con varias a la vez, los resultados llegan en cualquier orden. */
+  call?: string;
 };
 /**
  * Seam del agente: en producción el adapter de Claude Code (claude.ts), en tests un executor falso.
@@ -874,7 +876,11 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 
 export type Execution = { ctx: Context; job: Job; signal?: AbortSignal };
 /** Una ejecución y el perfil para el que trabaja su agente: de los demás no recibe ni lee nada (ADR-0007). `null`, solo lo General. */
-export type Run = Execution & { profile: string | null };
+export type Run = Execution & {
+  profile: string | null;
+  /** Lo que hizo el agente, si la ejecución usa la web: con esto se comprueban las fuentes que cita. */
+  seen?: AgentEvent[];
+};
 /** La ejecución de una pieza: trabaja para su perfil dueño. */
 type PieceRun = Run & { profile: string };
 
@@ -979,7 +985,10 @@ export async function ask<T>(
     ...(media?.length ? { media } : {}),
     ...(onSession ? { onSession } : {}),
     signal,
-    onEvent: (event) => log(run, event.kind, event.name, event.body),
+    onEvent: (event) => {
+      log(run, event.kind, event.name, event.body);
+      if (web) (run.seen ??= []).push(event);
+    },
     onUsage: (usage) => {
       run.ctx.store.addJobUsage(run.job.id, usage);
       onUsage?.(usage);

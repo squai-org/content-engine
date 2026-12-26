@@ -10,7 +10,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** Las que la persona ya aprobó para su fecha. En las demás, la fecha todavía es una intención. */
 const CONFIRMED: Status[] = ['aprobada', 'publicando', 'publicada'];
 
-export const isDay = (value: unknown): value is string => typeof value === 'string' && DAY.test(value) && !Number.isNaN(Date.parse(value));
+export const isDay = (value: unknown): value is string => typeof value === 'string' && DAY.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 
 /** Lo que el perfil tiene con fecha entre esos días, incluidos, y sus horarios preferidos libres. */
 export function agendaOf(ctx: Context, profile: string, from: string, to: string): { scheduled: Item[]; free: string[] } {

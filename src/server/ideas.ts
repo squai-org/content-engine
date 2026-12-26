@@ -21,9 +21,13 @@ import { catalogSize, identify, type Opened } from './catalog.ts';
 import { type Assignment, FORMATS, InputError, type Item, localClock, type UsedReference } from './domain.ts';
 import type { ProfileFiles } from './insumos.ts';
 import { recentPieces } from './recientes.ts';
-import { type CitedSource, SOURCES_SCHEMA, WEB_BRIEF, webSources } from './web-sources.ts';
+import { answersOnly, type CitedSource, SOURCES_SCHEMA, WEB_BRIEF, webSources } from './web-sources.ts';
 
 const RECENT_TITLES = 15;
+
+/** Un objeto con todos sus campos obligatorios, como los pide el contrato de un encargo. */
+export const schemaOf = (properties: object) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+export const section = (title: string, text: string) => (text ? `## ${title}\n\n${text}` : '');
 
 const PLANNED = PLAN_SCHEMA.properties.items.items;
 /** Una idea como la guarda la app. Quien la produce no ve lo que se investigó: lo que haga falta va en su mensaje. */
@@ -44,28 +48,21 @@ export const REFERENCES_SCHEMA = {
     additionalProperties: false,
   },
 };
-const IDEA_SCHEMA = {
-  type: 'object',
-  properties: {
-    aclaracion: { type: 'string', description: 'Una pregunta concreta si el encargo no alcanza para proponer la idea; si alcanza, cadena vacía.' },
-    idea: { anyOf: [IDEA, { type: 'null' }], description: 'La idea; null si hay aclaracion. scheduled_at vacío si el encargo no pide fecha.' },
-    motivo: { type: 'string', description: 'En una o dos frases, para la persona: cómo responde la idea a lo que pidió.' },
-    referencias: REFERENCES_SCHEMA,
-    fuentes: SOURCES_SCHEMA,
-  },
-  required: ['aclaracion', 'idea', 'motivo', 'referencias', 'fuentes'],
-  additionalProperties: false,
-};
+const IDEA_SCHEMA = schemaOf({
+  aclaracion: { type: 'string', description: 'Una pregunta concreta si el encargo no alcanza para proponer la idea; si alcanza, cadena vacía.' },
+  idea: { anyOf: [IDEA, { type: 'null' }], description: 'La idea; null si hay aclaracion. scheduled_at vacío si el encargo no pide fecha.' },
+  motivo: { type: 'string', description: 'En una o dos frases, para la persona: cómo responde la idea a lo que pidió.' },
+  referencias: REFERENCES_SCHEMA,
+  fuentes: SOURCES_SCHEMA,
+});
 type Answer = Cited & { aclaracion?: string; idea?: Record<string, unknown> | null; motivo?: string };
-
-const section = (title: string, text: string) => (text ? `## ${title}\n\n${text}` : '');
 
 /** Los formatos que admite una pieza y lo que cada uno necesita de verdad. Tener o no una plantilla no es un límite. */
 function limitsBrief(files: ProfileFiles): string {
   const missing = [...new Set(files.missingTemplates().map(({ format }) => format))];
   return [
     `Formatos: ${formatsBrief([...FORMATS])}. La nota de cada uno es lo que exige producirlo o la red donde sale.`,
-    missing.length ? `Sin plantilla guardada en este perfil: ${missing.join(', ')}. Eso no los excluye: la composición se decide en la pieza y se puede proponer una nueva en \`message\`.` : '',
+    missing.length ? `Sin plantilla guardada en este perfil: ${missing.join(', ')}. Se pueden proponer igual, con una composición nueva descrita en \`message\`. Hoy esa pieza queda como idea hasta que haya una plantilla: es un límite de producción y no una decisión de diseño.` : '',
     'Si el encargo pide un texto o nombra un formato, respétalo: no lo cambies por otro.',
   ].filter(Boolean).join('\n');
 }
@@ -95,7 +92,8 @@ export function planningBrief(run: Run, { profile_id, brief, refs }: Assignment,
   ].filter(Boolean);
 }
 
-type Cited = { referencias?: { id: string; motivo: string }[]; fuentes?: CitedSource[] };
+/** Lo que cita una respuesta del planner. */
+export type Cited = { referencias?: { id: string; motivo: string }[]; fuentes?: CitedSource[] };
 
 /** Los materiales citados que de verdad se abrieron, con la versión que se leyó, y las páginas que de verdad se vieron. */
 export function usedOf(run: Run, { referencias = [], fuentes }: Cited, opened: Map<string, Opened>): UsedReference[] {
@@ -115,7 +113,7 @@ export const idea: AssignmentKind = {
     const target = planTarget(ctx, profile_id);
     if (!target) throw new InputError('El perfil ya no existe.', 404);
     const prompt = [`Propón una idea de contenido para ${target.profile.name}, según este encargo del coordinador.`, ...planningBrief(run, assignment, target)].join('\n\n');
-    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, { noTools: true, web: true, servers: [server], drafts: true });
+    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, answersOnly(server));
     const question = answer?.aclaracion?.trim();
     if (question) return { question };
     if (!answer?.idea) throw new Error('El planner no devolvió una idea ni una pregunta.');

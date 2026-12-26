@@ -17,7 +17,7 @@ type Props = {
 
 /** Una idea del plan: se marca para crearla o, si ya es una pieza, se abre. */
 function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: boolean; onCheck: (checked: boolean) => void; onOpen: Props['onOpen'] }) {
-  const { number, title, message, format, when, reason, clashes, piece } = idea;
+  const { number, title, message, format, when, reason, clashes, missing, piece } = idea;
   const name = <strong>{`${number}. ${title}`}</strong>;
   return (
     <li className={piece ? 'sq-plan-idea' : 'sq-plan-idea sq-plan-idea-con-casilla'}>
@@ -31,7 +31,7 @@ function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: bo
       <p className="nota">{[FORMAT_LABEL[format], when].filter(Boolean).join(' · ')}</p>
       {message && <p className="cuerpo">{message}</p>}
       {reason && <p className="nota">{reason}</p>}
-      {clashes.map((clash) => (
+      {[...clashes, missing].filter(Boolean).map((clash) => (
         <p key={clash} className="sq-plan-choque nota">
           {clash}
         </p>
@@ -49,7 +49,7 @@ function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: bo
 }
 
 /** Lo que devolvió una investigación o un plan. Ninguna idea es una pieza hasta que la persona la elige. */
-export function Plan({ plan: { period, free, hypotheses, ideas }, summary, chosen, onChoose, onOpen }: Props) {
+export function Plan({ plan: { period, free, produces, hypotheses, ideas }, summary, chosen, onChoose, onOpen }: Props) {
   return (
     <>
       {period && <p className="nota">{period}</p>}
@@ -70,6 +70,7 @@ export function Plan({ plan: { period, free, hypotheses, ideas }, summary, chose
         </ul>
       )}
       {free.length > 0 && <p className="nota">Horarios preferidos que siguen libres: {free.join('; ')}.</p>}
+      {produces && ideas.some(({ piece }) => !piece) && <p className="nota">Las piezas que crees se empiezan a producir solas, según tus automatizaciones. Nada sale sin tu aprobación.</p>}
       {hypotheses.length > 0 && (
         <section className="sq-plan-supuestos cuerpo">
           <p className="etiqueta">Hipótesis sin fuente</p>

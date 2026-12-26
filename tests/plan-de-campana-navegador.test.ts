@@ -50,8 +50,8 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
 
   await page.goto(`${url}/?vista=chat&perfil=squai`);
   await say('Solo investiga cómo cuentan inventario', 'encargar_investigacion', { encargo: 'Cómo cuentan inventario', referencias: [] }, async (input) => {
-    input.onEvent?.({ kind: 'tool', name: 'WebFetch', body: JSON.stringify({ url: STUDY }) });
-    input.onEvent?.({ kind: 'tool_result', name: '', body: 'El 40 % cuenta a mano.' });
+    input.onEvent?.({ kind: 'tool', name: 'WebFetch', body: JSON.stringify({ url: STUDY }), call: 'lee' });
+    input.onEvent?.({ kind: 'tool_result', name: '', body: 'El 40 % cuenta a mano.', call: 'lee' });
     return { aclaracion: '', resumen: 'Cuatro de cada diez **cuentan a mano**.', hipotesis: ['Quizá sea menos en ciudades grandes.'], referencias: [], fuentes: [{ url: STUDY, titulo: 'Estudio de inventario', dato: 'El 40 % cuenta a mano' }] };
   });
   await step(
@@ -130,7 +130,7 @@ test('Investigar, planear, elegir ideas y cambiar la estrategia desde el chat', 
 
   await open().click();
   await page.getByText('Origen de la idea').click();
-  await step('la pieza dice por qué se propuso', true, () => page.getByText('Es lo que más preguntan.').last().isVisible());
+  await step('la pieza dice por qué se propuso', true, () => page.getByRole('dialog').getByText('Es lo que más preguntan.').isVisible());
   await page.keyboard.press('Escape');
 
   // La estrategia: un pilar por otro. La persona ve el cambio y confirma.

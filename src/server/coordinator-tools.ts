@@ -10,7 +10,7 @@ import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
-import { type Page, sentLink } from './links.ts';
+import { checkLinks, type Page, sentLink } from './links.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { createPieces } from './plans.ts';
@@ -53,6 +53,12 @@ function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
   return { propuesta: id, estado: status, titulo: summary.title };
 }
 
+/** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
+function checkBrief({ run: { ctx }, message: { conversation_id } }: Turn, brief: unknown) {
+  const sources = ctx.store.coordination.assignments(conversation_id).flatMap(({ used }) => used.flatMap(({ url }) => url ?? []));
+  checkLinks(ctx.store.conversations.messages(conversation_id), sources, String(brief));
+}
+
 /** Encarga un trabajo una sola vez por mensaje, con las piezas que citó la persona entre las referencias. */
 function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, target?: Assignment['target']) {
   const { ctx } = turn.run;
@@ -61,6 +67,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   if (ctx.store.coordination.assignments(turn.message.conversation_id).filter(({ message_id }) => message_id === turn.message.id).length >= MAX_ASSIGNMENTS) {
     throw new InputError(`Un mensaje admite hasta ${MAX_ASSIGNMENTS} encargos.`);
   }
+  checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
   const refs = [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
@@ -123,7 +130,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   ),
   {
     name: 'crear_piezas',
-    description: 'Crea las piezas de las ideas que la persona eligió de un plan de este hilo. Solo las que nombró. Quedan como ideas: no las aprueba, programa ni publica. Repetirla no las duplica.',
+    description: 'Crea las piezas de las ideas que la persona eligió de un plan de este hilo. Solo las que nombró. Siguen el camino de cualquier idea nueva y nada se aprueba, programa ni publica. Repetirla no las duplica.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -147,12 +154,12 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run({ run: { ctx }, profile, message }, { plan, ideas }) {
       if (ctx.store.coordination.assignment(profile, String(plan))?.conversation_id !== message.conversation_id) throw new InputError('No existe ese plan en este hilo.', 404);
-      return createPieces(ctx, profile, String(plan), ideas).map(({ id, title, format, status }) => ({ pieza: id, titulo: title, formato: format, estado: status }));
+      return createPieces(ctx, profile, String(plan), ideas).map(({ piece: { id, title, format, status }, before, note }) => ({ pieza: id, titulo: title, formato: format, estado: status, ya_existia: before, ...(note ? { aviso: note } : {}) }));
     },
   },
   {
     name: 'abrir_enlace',
-    description: 'Lee la página de un enlace que la persona envió en este hilo. Solo abre esos, tal como los envió. Si es larga llega por partes: `siguiente` es el valor de `desde` para continuar.',
+    description: 'Lee la página de un enlace que la persona envió en este hilo. Solo abre esos. Si es larga llega por partes: `siguiente` es el valor de `desde` para continuar.',
     inputSchema: {
       type: 'object',
       properties: { url: string, desde: { type: 'integer', minimum: 0 } },
@@ -198,7 +205,9 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       required: ['encargo', 'aclaracion'],
       additionalProperties: false,
     },
-    run({ run: { ctx }, profile, message }, { encargo, aclaracion }) {
+    run(turn, { encargo, aclaracion }) {
+      const { run: { ctx }, profile, message } = turn;
+      checkBrief(turn, aclaracion);
       const found = ctx.store.coordination.assignment(profile, String(encargo));
       if (found?.conversation_id !== message.conversation_id) throw new InputError('No existe ese encargo en este hilo.', 404);
       const { id, status } = resume(ctx, found, typeof aclaracion === 'string' ? aclaracion.trim() : '');

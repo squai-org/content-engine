@@ -64,7 +64,8 @@ export function pageText(html: string): Pick<Page, 'title' | 'text'> {
   const title = /<title[^<>]*>([^<]*)/i.exec(html)?.[1] ?? '';
   const body = html
     .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
-    .replace(/<(script|style|noscript|template|svg|head|iframe)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    // Sin quitar `head` entero: su cierre es opcional y se llevaría la página.
+    .replace(/<(script|style|noscript|template|svg|title|iframe)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/<\/?(?:p|div|section|article|main|header|footer|nav|aside|h[1-6]|ul|ol|li|table|tr|blockquote|pre|figure|figcaption|br|hr|dl|dt|dd|form)\b[^<>]*>/gi, '\n')
     .replace(/<\/?t[dh]\b[^<>]*>/gi, ' ')
@@ -157,28 +158,45 @@ function decoder(charset: string): TextDecoder {
   }
 }
 
-/** Una dirección en el texto de un mensaje, con o sin `https://`. La de un correo no cuenta. */
-const LINK = /(?<![\w@./-])(?:https?:\/\/[^\s<>"'`]+|(?:[a-z\d-]+\.)+[a-z]{2,}(?:\/[^\s<>"'`]*)?)/gi;
+/** Una dirección escrita en un texto, con o sin `https://`. La de un correo no cuenta. */
+const LINK = /(?:(?<![a-z\d])https?:\/\/[^\s<>"'`“”‘’«»—]+|(?<![\w@./-])(?:[a-z\d-]+\.)+[a-z]{2,}(?![\w-]*@)(?:\/[^\s<>"'`“”‘’«»—]*)?)/gi;
+/** Lo que suele quedar pegado al final: puntuación y las marcas de Markdown. */
+const TRAILING = /[.,;:!?)\]}…*_–]+$/;
 
-function canonical(raw: string): string | null {
-  const address = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  if (!URL.canParse(address)) return null;
-  const url = new URL(address);
-  url.hash = '';
-  return url.href;
+const whole = (raw: string) => (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+
+/** Con qué se comparan dos direcciones: la página es la misma con `http` o `https`, con barra final o sin ella, y en cualquier sección. */
+export function linkKey(raw: string): string {
+  if (!URL.canParse(whole(raw))) return '';
+  const { host, pathname, search } = new URL(whole(raw));
+  return `${host}${pathname.replace(/\/$/, '')}${search}`;
 }
 
-/** Las direcciones que la persona envió en el hilo, adjuntas o escritas. */
-function sentLinks(messages: Message[]): Set<string> {
+/** Las direcciones que hay en un texto. De una que termina en puntuación van las dos lecturas: el signo puede ser suyo. */
+export const linksIn = (text: string): string[] =>
+  (text.match(LINK) ?? []).flatMap((raw) => raw.split(/,(?=https?:\/\/)/i)).flatMap((raw) => [...new Set([raw, raw.replace(TRAILING, '')])]);
+
+/** Las direcciones que la persona envió en el hilo, adjuntas o escritas, por su clave. */
+function sentLinks(messages: Message[]): Map<string, string> {
   const own = messages.filter(({ author }) => author === 'persona');
-  const written = own.flatMap(({ text }) => (text.match(LINK) ?? []).flatMap((raw) => [raw, raw.replace(/[.,;:!?)\]}»…]+$/, '')]));
   const attached = own.flatMap(({ attachments }) => attachments.filter(({ kind }) => kind === 'enlace').map(({ name }) => name));
-  return new Set([...written, ...attached].flatMap((raw) => canonical(raw) ?? []));
+  return new Map([...own.flatMap(({ text }) => linksIn(text)), ...attached].filter((raw) => linkKey(raw)).map((raw) => [linkKey(raw), new URL(whole(raw)).href]));
 }
 
 /** La dirección, si la envió la persona en estos mensajes; si no, falla. */
 export function sentLink(messages: Message[], asked: unknown): string {
-  const url = typeof asked === 'string' ? canonical(asked.trim()) : null;
-  if (!url || !sentLinks(messages).has(url)) throw new InputError('Solo se abren los enlaces que la persona envió en este hilo, tal como los envió.', 403);
+  const url = typeof asked === 'string' ? sentLinks(messages).get(linkKey(asked.trim())) : undefined;
+  if (!url) throw new InputError('Solo se abren los enlaces que la persona envió en este hilo.', 403);
   return url;
+}
+
+/**
+ * Comprueba que un encargo solo lleve enlaces que envió la persona o que ya son fuente en el hilo (`known`). Quien lo recibe
+ * navega: sin esto, una página que leyó el coordinador podría mandarlo a otra con datos del perfil en la dirección.
+ */
+export function checkLinks(messages: Message[], known: string[], text: string): void {
+  const allowed = new Set([...sentLinks(messages).keys(), ...known.map(linkKey)]);
+  // Un nombre suelto como «squai.io» se menciona sin querer abrirlo.
+  const strange = linksIn(text).filter((raw) => /^https?:|\//i.test(raw)).filter((raw) => !allowed.has(linkKey(raw)) && !allowed.has(linkKey(raw.replace(TRAILING, ''))));
+  if (strange.length) throw new InputError(`En un encargo solo van enlaces que envió la persona o que ya son fuente en este hilo. Quita ${strange[0]}: si está en un documento del perfil, nombra el documento.`);
 }

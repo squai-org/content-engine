@@ -7,7 +7,7 @@ import { type Execution, log, type Run } from './agents.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
-import { type Assignment, type Card, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
+import { type Assignment, type Card, cardPiece, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
 import { agendaTool } from './agenda.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
@@ -132,8 +132,6 @@ export function usedNow(ctx: Context, { profile_id, used }: Assignment) {
   return used.map((reference) => ({ ...reference, changed: !reference.url && now.get(reference.id) !== reference.version }));
 }
 
-const cardPiece = ({ id, title, status }: Item) => ({ id, title, status });
-
 export function pieceOf(ctx: Context, profile: string, id: string | null) {
   const item: Item | null = id ? ctx.store.getItem(id) : null;
   return item?.profile_id === profile ? cardPiece(item) : null;
@@ -143,14 +141,13 @@ export function card(ctx: Context, assignment: Assignment): Card {
   const { id, kind, brief, status, question, note, error, job_id, item_id, profile_id } = assignment;
   const piece = pieceOf(ctx, profile_id, item_id);
   const written = piece && ctx.store.copies.ofAssignment(id);
-  const planned = assignment.plan && planView(ctx, assignment, assignment.plan);
   return {
     type: 'encargo',
     id, kind, brief, status, question, note, error,
     running: status === 'pendiente' && ctx.store.getJob(job_id)?.status === 'running',
     piece,
     copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
-    plan: planned && { ...planned, ideas: planned.ideas.map((idea) => ({ ...idea, piece: idea.piece && cardPiece(idea.piece) })) },
+    plan: assignment.plan && planView(ctx, assignment, assignment.plan),
     used: usedNow(ctx, assignment),
   };
 }

@@ -5,7 +5,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { pageReader, pageText, publicAddress } from '../src/server/links.ts';
+import type { Message } from '../src/server/domain.ts';
+import { pageReader, pageText, publicAddress, sentLink } from '../src/server/links.ts';
 
 async function site(t: TestContext, answer: (request: IncomingMessage, response: ServerResponse) => void) {
   const server = createServer(answer);
@@ -72,4 +73,18 @@ test('una página hecha para trabar el servidor se procesa igual de rápido', ()
   const started = performance.now();
   for (const piece of ['<', '<title', '<p', '<script', '<!--', '&', '</td']) pageText(piece.repeat(Math.floor((3 * 1024 * 1024) / piece.length)));
   assert.ok(performance.now() - started < 5_000);
+});
+
+test('una página que no cierra su cabecera también se lee', () => {
+  assert.deepEqual(pageText('<!doctype html><head><title>Título</title><style>p{}</style><body><p>Hola</p>'), { title: 'Título', text: 'Hola' });
+});
+
+test('se reconoce el enlace como lo escribió la persona, con lo que lo rodea', () => {
+  const url = 'https://x.test/a';
+  const sent = (text: string, asked = url) => sentLink([{ author: 'persona', text, attachments: [] }] as unknown as Message[], asked);
+  for (const text of [`“${url}”`, `‘${url}’`, `**${url}**`, `_${url}_`, `(${url}).`, `${url}—dijo`, `${url},https://x.test/b`, `[mira](${url})`, 'x.test/a', `${url}/`]) {
+    assert.match(sent(text), /^https:\/\/x\.test\/a\/?$/, text);
+  }
+  assert.equal(sent('http://x.test/a', url), 'http://x.test/a', 'se abre como la envió');
+  for (const text of ['juan.perez@x.test/a', 'https://x.test/a/b', 'https://x.test/a?b=1']) assert.throws(() => sent(text), /Solo se abren/, text);
 });

@@ -21,7 +21,7 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
 };
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
 const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
-/** Un plan es lo único que se nombra en masculino. */
+/** Un plan no es una pieza: su estado va en masculino. */
 const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   propuesta: ['Por confirmar', 'advertencia'],

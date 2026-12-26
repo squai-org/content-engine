@@ -13,6 +13,7 @@ import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
 import type { Question } from './conversations.ts';
 import {
+  type Assignment,
   type Card,
   type Conversation,
   type ConversationView,
@@ -25,7 +26,6 @@ import {
   localClock,
   type Message,
   type Pending,
-  type Plan,
   ProviderAuthError,
   type ProviderSession,
   type Reference,
@@ -33,6 +33,7 @@ import {
 import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
+import { planView } from './plans.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
 
@@ -264,20 +265,31 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
   return [...(missing ? [`Faltan ${missing} mensajes anteriores.`] : []), ...kept].join('\n');
 }
 
-/** Las ideas de un plan con su número, que es como las nombra la persona, y lo que se supuso sin fuente. */
-const plannedText = (ctx: Context, { from, to, hypotheses, ideas }: Plan) => ({
-  hipotesis: hypotheses,
-  ...(ideas.length ? { periodo: `${from} a ${to}`, ideas: ideas.map(({ idea, item_id }, index) => ({ numero: index + 1, titulo: idea.title, formato: idea.format, fecha: idea.scheduled_at && localTime(ctx, new Date(String(idea.scheduled_at))), pieza: item_id })) } : {}),
-});
+/** Un plan como lo ve la persona en su tarjeta, con el número con que nombra cada idea. */
+function plannedText(ctx: Context, assignment: Assignment): object {
+  if (!assignment.plan) return {};
+  const { period, free, produces, hypotheses, ideas } = planView(ctx, assignment, assignment.plan);
+  if (!ideas.length) return { hipotesis: hypotheses };
+  return {
+    hipotesis: hypotheses,
+    periodo: period,
+    horarios_preferidos_libres: free,
+    se_producen_solas_al_crearlas: produces,
+    ideas: ideas.map(({ number, title, message, format, when, reason, clashes, missing, piece }) => ({
+      numero: number, titulo: title, de_que_trata: message, formato: format, fecha: when, por_que: reason, choques: clashes, falta_para_producirla: missing, pieza: piece?.id ?? null,
+    })),
+  };
+}
 
 /** Cómo va lo que el hilo encargó y propuso, con lo que se usó y por qué: el coordinador responde desde aquí. */
 function workText(ctx: Context, profile: string, id: string): string {
   const { coordination } = ctx.store;
   const work = [
-    ...coordination.assignments(id).map(({ id, kind, brief, status, question, item_id, note, used, plan, error, created_at }) => {
+    ...coordination.assignments(id).map((assignment) => {
+      const { id, kind, brief, status, question, item_id, note, used, error, created_at } = assignment;
       const piece = assignments.pieceOf(ctx, profile, item_id);
       // Lo que salió de una pieza que el perfil ya no tiene no vuelve al proveedor.
-      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, url }) => ({ titulo: title, relacion: reason, enlace: url })), ...(plan && plannedText(ctx, plan)) };
+      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
     ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
