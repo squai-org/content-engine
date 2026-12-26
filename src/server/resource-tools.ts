@@ -50,14 +50,18 @@ const TOOLS = [
   },
 ];
 
+/** Una imagen que ve un agente; null si pesa más de lo que admite la respuesta de una herramienta. */
+export function imageContent(bytes: Buffer, mimeType: string): McpContent | null {
+  return bytes.length > MAX_IMAGE_BYTES ? null : { type: 'image', data: bytes.toString('base64'), mimeType };
+}
+
 /** Lo que un agente ve de una versión: la imagen o, de un SVG, su código. */
 export function resourcePreview(shelf: Shelf, found: Pick<ResourceDetail, 'id' | 'version' | 'mime'>): McpContent {
   const text = (value: string): McpContent => ({ type: 'text', text: value });
   const { bytes } = shelf.library.read(resourceKey(found));
   if (found.mime === 'image/svg+xml') return text(bytes.toString('utf8').slice(0, MAX_SVG_CHARS));
   if (!found.mime.startsWith('image/')) return text('Este recurso no tiene vista previa: consulta su descripción.');
-  if (bytes.length > MAX_IMAGE_BYTES) return text('La imagen es demasiado grande para mostrarla aquí: consulta su descripción.');
-  return { type: 'image', data: bytes.toString('base64'), mimeType: found.mime };
+  return imageContent(bytes, found.mime) ?? text('La imagen es demasiado grande para mostrarla aquí: consulta su descripción.');
 }
 
 function run(shelf: Shelf, tool: string, args: Record<string, unknown>): McpResult {

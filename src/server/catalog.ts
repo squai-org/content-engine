@@ -4,11 +4,15 @@
  * decide el agente. El perfil lo pone el servidor, nunca un argumento de la herramienta.
  */
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import type { Context } from './context.ts';
 import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
+import { BACKDROP_TYPES } from './media.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
-import { resourcePreview } from './resource-tools.ts';
+import { finalImage } from './recientes.ts';
+import { imageContent, resourcePreview } from './resource-tools.ts';
 import { entries } from './routes/library.ts';
 import { existingProfile } from './routes/request.ts';
 import type { Kind } from './workspace.ts';
@@ -20,7 +24,7 @@ const DETAIL_CHARS = 160;
 const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
 const SECTIONS = [...LIBRARY_SECTIONS.filter((section) => section !== 'rutinas'), 'piezas'] as const;
 
-type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string };
+type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; image?: string };
 export type Opened = Pick<Entry, 'id' | 'title'> & { version: string };
 /** De quién es la consulta y lo que ha abierto en esta ejecución. */
 export type Reader = { ctx: Context; profile: string; opened: Map<string, Opened> };
@@ -32,6 +36,7 @@ function pieceEntry(ctx: Context, item: Item): Entry {
   const { title, message, format, pillar, service, status, scheduled_at, spec } = item;
   return {
     id: `piezas:${item.id}`,
+    image: finalImage(ctx, item) ?? undefined,
     section: 'piezas',
     title,
     detail: `${format} · ${status}`,
@@ -139,7 +144,7 @@ function openResource(ctx: Context, profile: string, id: string): McpResult {
   };
 }
 
-function open({ ctx, profile, opened }: Reader, { id, desde }: Record<string, unknown>) {
+function open({ ctx, profile, opened }: Reader, { id, desde }: Record<string, unknown>): object {
   const entry = catalog(ctx, profile).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
@@ -147,7 +152,7 @@ function open({ ctx, profile, opened }: Reader, { id, desde }: Record<string, un
   opened.set(entry.id, { id: entry.id, title: entry.title, version });
   if (entry.resource) return openResource(ctx, profile, entry.resource);
   const end = from + OPEN_CHARS;
-  return {
+  const page = {
     id: entry.id,
     titulo: entry.title,
     version,
@@ -155,6 +160,8 @@ function open({ ctx, profile, opened }: Reader, { id, desde }: Record<string, un
     contenido: entry.content.slice(from, end),
     siguiente: entry.content.length > end ? end : null,
   };
+  const image = entry.image && !from ? imageContent(readFileSync(entry.image), BACKDROP_TYPES[extname(entry.image).toLowerCase()].mime) : null;
+  return image ? { content: [{ type: 'text', text: JSON.stringify(page) }, image], isError: false } : page;
 }
 
 /** Las herramientas de consulta, para el coordinador y para cualquier especialista. */
@@ -177,7 +184,7 @@ export function readTools(reader: Reader): Tool[] {
     },
     {
       name: 'abrir',
-      description: 'Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen. Si es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
+      description: 'Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen, y de una pieza, además, cómo quedó. Si es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
       inputSchema: {
         type: 'object',
         properties: { id: { type: 'string' }, desde: { type: 'integer', minimum: 0 } },

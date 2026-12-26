@@ -11,6 +11,7 @@ import type { CopyText } from './copy-store.ts';
 import { type Assignment, type ChannelKey, channelId, type CopyRef, InputError, isNetwork, NETWORK_LABEL, textProblems } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import type { HttpServer } from './mcp.ts';
+import { recentPieces } from './recientes.ts';
 
 const string = { type: 'string' };
 const ANSWER = {
@@ -61,6 +62,7 @@ export const texto: AssignmentKind = {
     const written = await write(run, profile_id, refs, server, TEXT_SCHEMA, contextBrief(ctx, this.agent, null, profile_id, 'texto', 'abrir'), [
       `Escribe un texto de LinkedIn para ${profile.name}, según este encargo del coordinador.`,
       section('Encargo', brief),
+      recentPieces(ctx, profile_id, { open: 'abrir' }).text,
     ]);
     if ('question' in written) return written;
     const { text, title, note } = written;

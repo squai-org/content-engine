@@ -113,6 +113,7 @@ import { weeklyReport } from './reports.ts';
 import { type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
 import type { AgentSkill, TemplateInfo } from './workspace.ts';
+import { recentPieces } from './recientes.ts';
 import { offerSkills, type SkillFolder } from './skills-encargo.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
@@ -579,8 +580,9 @@ function backdropBrief(ctx: PromptContext, item: Item): string {
 function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
   return [
     contextBrief(ctx, agent, item),
-    'Crea la propuesta de esta pieza: un visual y un copy por canal. Aplica tus skills y las de este mensaje.',
+    'Crea la propuesta de esta pieza: un visual y un copy por canal.',
     `Pieza:\n${itemBrief(item)}`,
+    recentPieces(ctx, item.profile_id, { except: item.id }).text,
     sheetBrief(ctx, [item.service], owner(ctx, item)),
     channelsBrief(ctx, item),
     templatesBrief(ctx, item, templateNeed(item)),
@@ -838,6 +840,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     plannableChannelsBrief(target),
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
     performance,
+    recentPieces(ctx, profile.id).text,
     `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(profile.id, planning.recent_titles).join('\n') || 'ninguno'}`,
     `En research escribe, en Markdown, lo que investigaste para esta semana de ${profile.name}${strategy ? `, guiado por ${strategy}` : ''}: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.`,
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
@@ -1282,7 +1285,7 @@ async function propose<T extends Proposal>(
     schema,
     failure: 'La propuesta incumple reglas',
     review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scoped, run.job.target),
-    dirs: backdropDirs(run.ctx, item),
+    dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs],
     tools: photoSearchTools(run, item),
   });
   const output = scoped(answer);
@@ -1699,6 +1702,7 @@ function videoPreproductionPrompt(ctx: Context, agent: string, item: Item, mater
     proposalInstructions(files),
     `Pieza:\n${itemBrief(item)}`,
     material,
+    recentPieces(ctx, item.profile_id, { except: item.id }).text,
     item.target_seconds ? `Duración objetivo: ${item.target_seconds} s.` : range ? `Duración del formato: de ${range.min} a ${range.max} s.` : '',
     current ? `Preproducción actual, con lo que corrigió la persona. Parte de ella:\n${current}` : '',
     sheetBrief(ctx, [item.service], files),
@@ -1718,6 +1722,7 @@ async function preproduceProposal(run: Run, item: Item): Promise<Item> {
   const { answers, problems } = await askChecked<VideoPreproduction>(run, {
     prompt: videoPreproductionPrompt(ctx, job.agent, item, await proposalMaterial(run, item)),
     schema: VIDEO_PREPRODUCTION_SCHEMA,
+    dirs: recentPieces(ctx, item.profile_id, { except: item.id }).dirs,
     failure: 'La preproducción quedó incompleta',
     check: (output) => [
       ...(String(output?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
@@ -2391,6 +2396,7 @@ async function planProfile(run: Run, target: PlanTarget, from: string, to: strin
   const { answers } = await askChecked<Plan>(run, {
     prompt,
     schema: PLAN_SCHEMA,
+    dirs: recentPieces(ctx, profile.id).dirs,
     failure: 'El planner no propuso ideas',
     check: (output) =>
       Array.isArray(output.items) && output.items.length
