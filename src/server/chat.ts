@@ -273,9 +273,13 @@ function workText(ctx: Context, profile: string, id: string): string {
       const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason }) => ({ titulo: title, relacion: reason })) };
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
-    ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
-      item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error, pieza: item_id } }],
-    ),
+    ...coordination.proposals(id).flatMap((proposal) => {
+      const { id, kind, summary, status, error, item_id, created_at } = proposal;
+      const item = item_id === null ? null : ownPiece(ctx, profile, item_id);
+      if (item_id && !item) return [];
+      const avisos = item ? proposals.workOf(ctx, proposal, item)?.notices : undefined;
+      return [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined } }];
+    }),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.
   const suggested = coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : []));

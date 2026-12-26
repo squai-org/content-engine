@@ -280,7 +280,7 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 }
 
 /** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
-function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
+export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
   const { status, kind, confirmed_at } = proposal;
   if (status !== 'confirmada' || !confirmed_at || !ACTION_KINDS[kind]?.works) return null;
   if (lifecycle.busy(ctx, item.id)) return { busy: true, error: null, notices: [] };

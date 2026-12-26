@@ -12,6 +12,8 @@ import { type Annotation, type Card, type ConversationView, type Item, type Item
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import * as profiles from '../src/server/profiles.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { activate, copies, login, setup, useTool } from './support.ts';
 
 const TEXTS = { kicker: '', title: 'Delegar no es soltar', body: 'Pide el resultado, no los pasos.' };
@@ -319,4 +321,26 @@ test('la anterior es la que se veía distinta: un cambio de copy no cuenta', asy
   await ask('Vuelve a la imagen anterior', 'proponer_version_visual', { pieza: id, version: 0 });
   await work();
   assert.equal(delivered(id, 'lamina-1.html'), delivered(id, 'lamina-1.html', 1));
+});
+
+test('la actualización 219 quita la plantilla como primer paso, aclara la guía de foto y enseña al coordinador, sin tocar lo demás', () => {
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 219);
+  const { ctx } = setup(async () => null, {}, { updates: [201] });
+  const at = (path: string) => join(ctx.workspace.root, path);
+  const read = (path: string) => readFileSync(at(path), 'utf8');
+  const design = '.claude/skills/diseno-pieza/SKILL.md';
+  const photo = 'bases/perfiles/squai/skills/post-foto-squai/SKILL.md';
+  const before = [read(design), read(photo)];
+  applyWorkspaceUpdates(ctx, update);
+  assert.doesNotMatch(read(design), /Elige el template|revisa los templates/);
+  assert.match(read(design), /si ninguna sirve, compón sin ella/);
+  assert.equal(read(design).split('\n').length, before[0].split('\n').length, 'los demás pasos quedan igual');
+  assert.match(read(photo), /^# .+\r?\n\r?\n## Cómo se usa esta guía/m);
+  assert.ok(read(photo).includes(before[1].split(/^# .+$/m)[1]), 'la guía sigue entera');
+  assert.match(read('.claude/agents/coordinador.md'), /proponer_version_visual/);
+  const applied = [read(design), read(photo)];
+  applyWorkspaceUpdates(ctx, update);
+  assert.deepEqual([read(design), read(photo)], applied, 'aplicarla otra vez no repite nada');
+  revertWorkspaceUpdate(ctx, 219);
+  assert.deepEqual([read(design), read(photo)], before);
 });
