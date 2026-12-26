@@ -17,7 +17,7 @@ import { Budget, readFailures, readTrials, recentPieces, runCases, type RunOptio
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { ProviderAuthError, SQUAI } from '../src/server/domain.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
-import { copies, fixtureWorkspace, proposal, standardVideo } from './support.ts';
+import { copies, fixtureWorkspace, proposal, standardVideo, writeSlides } from './support.ts';
 
 const folder = () => mkdtempSync(join(tmpdir(), 'ce-evaluacion-'));
 const ports: Ports = {
@@ -28,6 +28,13 @@ const ports: Ports = {
     }
   },
   renderFolder: async () => {},
+  renderSlides: async ({ entries, outputs }) => {
+    for (const path of outputs) {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'jpg');
+    }
+    return { problems: [], texts: entries.map(() => proposal.slides.map((slide) => Object.values(slide).join(' ')).join(' ')) };
+  },
   photos: async () => 'data:image/jpeg;base64,QUJD',
   soundSource: async () => {
     throw new Error('Sin fuente de sonidos.');
@@ -53,6 +60,7 @@ function fakeClaude(answer: (input: ExecutorInput) => unknown = () => proposal, 
     input.onUsage?.(usage(cost));
     const result = answer(input);
     if (result instanceof Error) throw result;
+    if (input.writable) writeSlides(input.writable, proposal.slides);
     const word = String.fromCharCode(...String(seen.length).padStart(3, '0').split('').map((digit) => 65 + Number(digit)));
     return result && typeof result === 'object' && 'cta_word' in result ? { ...result, cta_word: `LISTA${word}` } : result;
   };

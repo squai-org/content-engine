@@ -7,6 +7,7 @@ import type { Monitor } from './monitor.ts';
 import type { NetworkClient } from './networks.ts';
 import type { Queue } from './queue.ts';
 import type { FolderRenderer } from './composicion.ts';
+import type { SlidesRenderer } from './laminas.ts';
 import type { SoundSource } from './domain.ts';
 import type { MediaTools, Photos, Renderer } from './render.ts';
 import type { Workspace } from './workspace.ts';
@@ -22,6 +23,8 @@ export type Context = {
   renderer: Renderer;
   /** Renderiza la carpeta autónoma que compuso el productor (composicion.ts): sin red, con el audio que dispuso. */
   renderFolder: FolderRenderer;
+  /** Dibuja las láminas que compuso el productor en la carpeta de la pieza (laminas.ts): sin red. */
+  renderSlides: SlidesRenderer;
   photos: Photos;
   /** Baja el audio de una fuente de sonidos autorizada; quien llama ya comprobó el host. */
   soundSource: SoundSource;

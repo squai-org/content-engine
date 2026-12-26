@@ -1,5 +1,7 @@
 /**
- * Composición nativa de HyperFrames: el productor escribe una carpeta autónoma por pieza y el servidor la renderiza.
+ * La composición en carpeta: el productor escribe una carpeta autónoma por pieza y el servidor la renderiza. Un video es una
+ * composición de HyperFrames, como se cuenta abajo; las láminas de un post, un carrusel o una story de foto son un HTML
+ * por lámina (laminas.ts). La carpeta, sus versiones y el ciclo de componer y corregir son los mismos.
  *
  * Este módulo es el contrato entre las dos mitades, y lo único que conoce la disposición en disco:
  *
@@ -40,6 +42,8 @@ const DIAGNOSTIC = '.diagnostico-render.txt';
 const REVIEW = '.revision.md';
 /** Donde las operaciones de revisión dejan capturas y el borrador de audio: el productor las abre, no se entregan. */
 export const CAPTURES = '.capturas';
+/** Donde el productor prueba direcciones antes de decidir: se queda en su carpeta de trabajo. */
+export const DRAFTS = 'borradores';
 /** Las notas de búsqueda de audio, junto a la carpeta de trabajo y no dentro: no viajan al render ni a la entrega. */
 const SEARCH_NOTES = 'busqueda-de-audio.txt';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
@@ -52,7 +56,7 @@ const VIDEO = '.video.mp4';
  * Lo que vive en la carpeta sin ser parte de la composición: lo que el servidor guarda junto a la entrega y lo que
  * dejan las operaciones de revisión. Ni se renderiza ni se entrega como parte de la carpeta del productor.
  */
-export const NOT_COMPOSITION = [DIAGNOSTIC, REVIEW, TEXTS, VIDEO, CAPTURES, '.hyperframes'];
+export const NOT_COMPOSITION = [DIAGNOSTIC, REVIEW, TEXTS, VIDEO, CAPTURES, DRAFTS, '.hyperframes'];
 const META = new Set(NOT_COMPOSITION);
 
 /** Un render de la carpeta de una pieza. `onProgress` informa porcentaje y etapa mientras avanza. */
@@ -120,12 +124,14 @@ export type Delivered = {
   video: string | null;
   /** La versión cuya composición se conserva tal cual (una corrección solo de copy); si no, la carpeta de trabajo. */
   from?: number;
+  /** Lo que se ofreció y no se usó, con su ruta en la carpeta: no hace falta guardarlo en cada versión. */
+  without?: string[];
 };
 
 const slug = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tema';
 
-function filesUnder(dir: string, base = dir): string[] {
+export function filesUnder(dir: string, base = dir): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -135,7 +141,7 @@ function filesUnder(dir: string, base = dir): string[] {
 }
 
 /** La ruta `rel` dentro de `dir`, o null si sale de ella. */
-function inside(dir: string, rel: string): string | null {
+export function inside(dir: string, rel: string): string | null {
   const path = resolve(dir, rel);
   const back = relative(resolve(dir), path);
   return !back || back.startsWith('..') || resolve(back) === back ? null : path;
@@ -272,7 +278,8 @@ export function compositionFolder(config: { dataDir: string }) {
       const target = snapshot(id, iteration);
       const source = delivered.from === undefined ? work(id) : snapshot(id, delivered.from);
       rmSync(target, { recursive: true, force: true });
-      cpSync(source, target, { recursive: true, filter: (from) => !META.has(basename(from)) });
+      const unused = new Set((delivered.without ?? []).map((path) => join(source, path)));
+      cpSync(source, target, { recursive: true, filter: (from) => !META.has(basename(from)) && !unused.has(from) });
       writeFileSync(join(target, REVIEW), delivered.review);
       writeFileSync(join(target, TEXTS), JSON.stringify(delivered.copies));
       if (delivered.video && existsSync(delivered.video)) copyFileSync(delivered.video, join(target, VIDEO));
@@ -281,7 +288,7 @@ export function compositionFolder(config: { dataDir: string }) {
     /** La entrega de la versión `iteration`, o null si esa versión no se compuso en una carpeta. */
     delivery(id: string, iteration: number): Delivery | null {
       const dir = snapshot(id, iteration);
-      if (!existsSync(join(dir, ENTRY))) return null;
+      if (!existsSync(join(dir, REVIEW))) return null;
       const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
       return {
         iteration,
@@ -308,6 +315,16 @@ export function compositionFolder(config: { dataDir: string }) {
       cpSync(snapshot(id, iteration), dir, { recursive: true, filter: (from) => !META.has(basename(from)) });
     },
 
+    /** Devuelve al trabajo cada archivo de la versión `iteration` como se entregó, menos `keep`. Los nuevos se quedan. */
+    restoreExcept(id: string, iteration: number, keep: string): void {
+      for (const file of filesUnder(snapshot(id, iteration))) {
+        if (file === keep || META.has(basename(file))) continue;
+        const target = join(work(id), file);
+        mkdirSync(join(target, '..'), { recursive: true });
+        copyFileSync(join(snapshot(id, iteration), file), target);
+      }
+    },
+
     /** Un archivo de la entrega de la versión, solo si está dentro de su carpeta. */
     deliveredFile(id: string, iteration: number, rel: string): string | null {
       const path = inside(snapshot(id, iteration), rel);
@@ -326,12 +343,14 @@ export type CompositionFolder = ReturnType<typeof compositionFolder>;
 const REMOTE = /(?:src|href|url\(|import|fetch\()\s*=?\s*["'(]?\s*((?:https?:)?\/\/[^"')\s>]+)/gi;
 
 /**
- * Contratos técnicos de la entrega, nunca estéticos: la entrada existe y no pide recursos de red ni fuera de la
+ * Contratos técnicos de la entrega, nunca estéticos: cada entrada existe y no pide recursos de red ni fuera de la
  * carpeta. Cada problema es una frase para el productor.
  */
-export function deliveryProblems(dir: string): string[] {
-  const path = join(dir, ENTRY);
-  if (!existsSync(path)) return [`Falta ${ENTRY} en la carpeta de la pieza.`];
+export const deliveryProblems = (dir: string, entries: string[] = [ENTRY]): string[] => [...new Set(entries.flatMap((entry) => entryProblems(dir, entry)))];
+
+function entryProblems(dir: string, entry: string): string[] {
+  const path = join(dir, entry);
+  if (!existsSync(path)) return [`Falta ${entry} en la carpeta de la pieza.`];
   const html = readFileSync(path, 'utf8');
   const problems: string[] = [];
   const remote = [...new Set([...html.matchAll(REMOTE)].map((match) => match[1]))];
@@ -358,17 +377,19 @@ export async function composeAndRender<T>(options: {
   item: Pick<Item, 'id'>;
   attempts: number;
   compose: (diagnostic: string | null) => Promise<ProducerTurn<T>>;
-  render: (dir: string) => Promise<void>;
+  render: (dir: string, answer: T) => Promise<void>;
+  /** Los archivos que se renderizan, si no es la entrada de un video. */
+  entries?: (answer: T) => string[];
 }): Promise<ProducerTurn<T>> {
-  const { folder, item, attempts, compose, render } = options;
+  const { folder, item, attempts, compose, render, entries } = options;
   const dir = folder.work(item.id);
   let diagnostic = folder.diagnostic(item.id);
   for (let attempt = 1; ; attempt++) {
     const turn = await compose(diagnostic);
-    const problems = deliveryProblems(dir);
+    const problems = deliveryProblems(dir, entries?.(turn.answer));
     try {
       if (problems.length) throw new RenderFailure(problems.join(' '));
-      await render(dir);
+      await render(dir, turn.answer);
       folder.keepDiagnostic(item.id, null);
       return turn;
     } catch (error) {

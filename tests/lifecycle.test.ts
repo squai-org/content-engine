@@ -370,9 +370,10 @@ test('reemplazar el video durante una ejecución en curso la cancela y produce d
 test('una ejecución cancelada no guarda contenido', async () => {
   let cancel: () => void = () => {};
   const { ctx, rendered } = setup(async () => structuredClone(proposal));
-  ctx.renderer = async (jobs) => {
-    rendered.push(...jobs);
+  const { renderSlides } = ctx;
+  ctx.renderSlides = async (job) => {
     cancel();
+    return renderSlides(job);
   };
   const pieza = lifecycle.create(ctx, { title: 'x', format: 'carrusel' });
   const [job] = ctx.store.listJobs();

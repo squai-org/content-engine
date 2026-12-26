@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -40,7 +42,6 @@ const pieza = (scheduled_at: string) => ({
   copies: copies('Copy que propone el planner desde la foto.'),
 });
 
-const GOOD_BOX = { x: 100, y: 1100, w: 880, h: 400 };
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);
 
 // Domingo 15 de noviembre de 2026, 18:30 en Bogotá. Los horarios del perfil: lunes y miércoles a las 09:00.
@@ -58,9 +59,9 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown = 
       return answers(input, planner.length);
     }
     others.push(input);
-    // El productor solo ubica el texto sobre la foto: el texto ya lo aprobó la persona.
-    return { seen: true, box: GOOD_BOX, tone: 'claro', problems: '' };
-  });
+    // El productor solo compone sobre la foto: el texto ya lo aprobó la persona.
+    return {};
+  }, {}, { composes: true });
   result.clock.set(NOW);
   activate(result.ctx);
   const app = createApp(result.ctx);
@@ -134,10 +135,10 @@ test('producir la imagen: aprobar encola la producción con la foto como materia
   assert.equal(producida.status, 'revision');
   assert.equal(producida.iteration, 1);
   assert.equal(producida.assets.length, 1);
-  assert.equal(others.length, 1, 'el productor solo ubica el texto sobre la foto');
+  assert.equal(others.length, 1, 'el productor solo compone sobre la foto');
   const last = rendered[rendered.length - 1];
-  assert.match(last.html, /data:image\/png;base64,/);
   assert.match(last.html, /Así trabajamos en/);
+  assert.deepEqual(readFileSync(join(others[0].writable as string, 'foto/persona.png')), PNG);
   assert.equal(ctx.store.listPublications(pieza.id)[0].copy, 'Copy que propone el planner desde la foto.');
 });
 

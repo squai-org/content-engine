@@ -80,7 +80,7 @@ test('el revisor y el planner reciben las bases de su manifiesto; el research se
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ status: 'ajustes', notes: 'Más corto.' }),
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] }),
   });
   await ctx.queue.work();
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });
@@ -123,7 +123,7 @@ test('ningún prompt ni definición de agente dice "lee todo bases/"', async () 
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ status: 'ajustes', notes: 'Más corto.' }),
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] }),
   });
   await ctx.queue.work();
   await app.request('/api/hooks/parrilla-semanal/fire', { method: 'POST', headers });

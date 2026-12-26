@@ -14,7 +14,7 @@ import { downloadPhoto, downloadSound, mediaTools, folderRenderer } from './engi
 import { mediaFolder } from './media.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
-import { chromiumRenderer } from './render.ts';
+import { chromiumRenderer, slidesRenderer } from './render.ts';
 import { createWorkspace } from './workspace.ts';
 import { applyWorkspaceUpdates } from './workspace-updates.ts';
 import { WORKSPACE_UPDATES } from './workspace-updates/index.ts';
@@ -37,6 +37,7 @@ const ctx = createContext({
   executor: claudeExecutor(config.claudeBin, config.agentMaxBudgetUsd),
   renderer: chromiumRenderer(config.chromiumPath),
   renderFolder: folderRenderer(config),
+  renderSlides: slidesRenderer(config.chromiumPath),
   photos: downloadPhoto,
   soundSource: downloadSound,
   media: mediaTools(config),

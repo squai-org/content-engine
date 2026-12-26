@@ -1137,7 +1137,7 @@ export function purgeFinished(ctx: Context, items = ctx.store.listItems({ status
 
 /**
  * Borra los insumos, las hojas de escenas y los medios de la pieza salvo lo que recibió cada destino y lo que usa otra
- * pieza. De un video borra además sus versiones y sus composiciones. Los registros van antes que los archivos: si se
+ * pieza, con sus composiciones. De un video borra además sus versiones. Los registros van antes que los archivos: si se
  * corta, la pieza no ofrece versiones vacías ni busca insumos que ya no están.
  */
 function clean(ctx: Context, item: Item, video: boolean): void {
@@ -1151,7 +1151,7 @@ function clean(ctx: Context, item: Item, video: boolean): void {
   if (video) ctx.store.deleteItemVersions(item.id);
   borrarInsumos(ctx, item);
   discardSketches(ctx, item.id);
-  if (video) compositionFolder(ctx.config).remove(item.id);
+  compositionFolder(ctx.config).remove(item.id);
   ctx.store.sessions.forgetPiece(item.id);
   media.keepOnly(item.id, [...assets, ...received, ...ctx.store.mediaSharedWithOthers(item.id)]);
   ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString() });

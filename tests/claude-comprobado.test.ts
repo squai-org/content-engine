@@ -9,6 +9,7 @@ import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { CHECKED_VERSION, installedVersion } from '../src/server/claude-version.ts';
 import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
+import { serveTools } from '../src/server/mcp.ts';
 import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
 
 const schema = { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] };
@@ -106,4 +107,14 @@ test('Claude Code real: la memoria de un perfil llega a su agente cuando el perf
   assert.match(api.requests[0], /NOTA-DE-ANA/);
   await ask({ profile: 'bruno' });
   assert.doesNotMatch(api.requests.at(-1) ?? '', /NOTA-DE-ANA/);
+});
+
+test('Claude Code real: espera una herramienta de la app que tarda más de un minuto, como dibujar o buscar una foto', realClaude, async (t) => {
+  const { home, ask, results } = producer();
+  const slow = { name: 'ver', description: 'Mira.', inputSchema: { type: 'object', properties: {} }, run: () => new Promise((done) => setTimeout(() => done('LISTO-LENTO'), 62_000)) };
+  const { server, close } = await serveTools('laminas', [slow], String);
+  t.after(close);
+  useFakeApi(t, home, await fakeApi([{ name: 'mcp__laminas__ver', input: {} }]));
+  await ask({ servers: [server] });
+  assert.match(results()[0].body, /LISTO-LENTO/);
 });

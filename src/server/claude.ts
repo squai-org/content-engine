@@ -277,6 +277,8 @@ function mcpConfig(servers: McpServer[]) {
   return { mcpServers: Object.fromEntries(servers.map(({ name, ...server }) => [name, { type: 'url' in server ? 'http' : 'stdio', ...server }])) };
 }
 
+const TOOL_TIMEOUT_MS = 15 * 60_000;
+
 /** El mensaje que entra por stdin cuando el pedido trae adjuntos. */
 export function claudeInput(prompt: string, media: Media[]): string {
   const content = media.flatMap(({ label, mime, data }) => [
@@ -380,6 +382,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         // Quien pide ayuda espera la respuesta, y solo a los agentes que nombra su archivo: los de Claude Code no existen.
         CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
         CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS: '1',
+        // Sin esto corta a los 60 s una herramienta de la app, como dibujar un video o buscar una foto. Manda el tope del agente.
+        MCP_TOOL_TIMEOUT: String(TOOL_TIMEOUT_MS),
       };
       // Windows limita la línea de comandos a 32767 caracteres, incluidas las comillas escapadas.
       // Con contratos grandes dejamos el esquema en --json-schema y enviamos el pedido por stdin.

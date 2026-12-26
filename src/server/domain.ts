@@ -1576,7 +1576,8 @@ export function slideViolations(format: Format, slides: Slide[], rules: DesignRu
   return problems;
 }
 
-const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
+/** La única fuente de fotos que no sube la persona: su licencia permite publicarlas. */
+export const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
 const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
@@ -1771,7 +1772,8 @@ const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== '
 /**
  * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
  * la pieza visual, las láminas de cada formato, el resaltado del título con foto, cuántas piezas recientes no
- * repiten la palabra de CTA y el tamaño del texto de la story de foto. Los límites de cada red siguen en el código.
+ * repiten la palabra de CTA. Los límites de cada red siguen en el código. Las medidas `story_foto.*` ya no se leen, porque el
+ * productor compone la story mirándola; se aceptan porque los documentos de antes las traen.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
@@ -1902,57 +1904,9 @@ export function screenZone(values: Values): VideoZone {
  * (ojo derecho, ojo izquierdo, nariz, boca, oreja derecha, oreja izquierda).
  */
 export type Face = { box: Box; points: { x: number; y: number }[] };
-/** Los puntos de la cara que ningún rectángulo puede contener (por índice) y su nombre en el motivo. */
-const GUARDED_POINTS: [number[], string][] = [
-  [[0, 1], 'ojos'],
-  [[2], 'nariz'],
-  [[3], 'boca'],
-];
-
-/** Las partes protegidas de la cara (ojos, nariz, boca) que caen dentro del rectángulo. */
-function coveredParts(box: Box, face: Face): string[] {
-  const inside = (point: { x: number; y: number } | undefined) =>
-    !!point && point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
-  return GUARDED_POINTS.filter(([indexes]) => indexes.some((index) => inside(face.points[index]))).map(([, name]) => name);
-}
-
 /** Las partes en una frase: «a, b y c». */
 export function enumerated(parts: string[]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts[parts.length - 1]}` : (parts[0] ?? '');
-}
-
-/**
- * El rectángulo del texto de una story de foto según el sistema de diseño del perfil: su tamaño mínimo, para que
- * se lea, y el alto con que va arriba, en la zona segura, cuando no se pudo ubicar.
- */
-export type StoryTextRules = { min: { w: number; h: number }; fallbackHeight: number };
-
-export function storyTextRules(values: Values): StoryTextRules {
-  return {
-    min: { w: values.number('story_foto.texto_ancho_minimo'), h: values.number('story_foto.texto_alto_minimo') },
-    fallbackHeight: values.number('story_foto.texto_alto_sin_ubicacion'),
-  };
-}
-
-/**
- * Lo que incumple el rectángulo del texto de una story de foto: fuera del lienzo o de las zonas seguras de la
- * story, más chico que el mínimo o encima de ojos, nariz o boca de una cara de la foto; vacío si sirve.
- */
-export function photoTextViolations(box: Box | undefined, safe: SafeZone, min: StoryTextRules['min'], faces: Face[] = []): string[] {
-  if (!box) return ['Falta el rectángulo del texto.'];
-  const problems: string[] = [];
-  const { x, y, w, h } = box;
-  if (x < safe.left || x + w > safe.right || y < safe.top || y + h > safe.bottom) {
-    problems.push(`El rectángulo del texto sale de las zonas seguras de la story: x entre ${safe.left} y ${safe.right}, y entre ${safe.top} y ${safe.bottom}.`);
-  }
-  if (w < min.w || h < min.h) {
-    problems.push(`El rectángulo del texto mide ${w}×${h}: el mínimo es ${min.w}×${min.h}.`);
-  }
-  for (const face of faces) {
-    const parts = coveredParts(box, face);
-    if (parts.length) problems.push(`El rectángulo del texto tapa ${enumerated(parts)} de una cara de la foto.`);
-  }
-  return problems;
 }
 
 export function isVideo(asset: string): boolean {

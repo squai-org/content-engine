@@ -75,7 +75,7 @@ test('el productor y el revisor reciben solo la ficha del servicio de la pieza, 
   await app.request(`/api/items/${id}`, {
     method: 'PATCH',
     headers,
-    body: JSON.stringify({ status: 'ajustes', notes: 'Más corto.' }),
+    body: JSON.stringify({ status: 'ajustes', annotations: [{ target: 'copy', text: 'Más corto.' }] }),
   });
   await ctx.queue.work();
 

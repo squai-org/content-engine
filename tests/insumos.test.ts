@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
+import { compositionFolder } from '../src/server/composicion.ts';
 import type { Context } from '../src/server/context.ts';
 import { type Item, type ItemView, resourceKey } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -59,6 +60,8 @@ test('aprobada la preproducción, cambiar marca y plantilla no altera la producc
     assert.ok(html.includes(ORIGINAL), 'la lámina usa la marca aprobada');
     assert.ok(!html.includes('#ff0000') && !html.includes('NUEVO'), 'la lámina no usa lo cambiado después de aprobar');
   }
+  const offered = compositionFolder(ctx.config).deliveredFile(item.id, 1, 'plantillas/editorial.html') as string;
+  assert.doesNotMatch(readFileSync(offered, 'utf8'), /NUEVO|#ff0000/);
   const app = createApp(ctx);
   const view = (await (await app.request(`/api/items/${item.id}`, { headers: { cookie: await login(app) } })).json()) as ItemView;
   assert.deepEqual(view.versions.map((version) => version.iteration), [1]);

@@ -61,6 +61,10 @@ function embeddedPhotos(engines: Engines, template: Template, { backdrop, slides
   return Promise.all(slides.map((slide) => (slide.photo ? engines.photos(slide.photo) : '')));
 }
 
+/** Las láminas de una versión hecha con plantilla, como páginas completas: de ellas parte su siguiente corrección. */
+export const templatePages = async (engines: Engines, template: Template, content: Content, files: Files): Promise<string[]> =>
+  pagesOf(engines.workspace, template, content, await embeddedPhotos(engines, template, content, files));
+
 /** Pinta `content` con la plantilla en `files`; devuelve los assets escritos. */
 export async function render(
   engines: Engines,
@@ -70,7 +74,7 @@ export async function render(
   { signal, onStep }: RenderOptions = {},
 ): Promise<Rendered> {
   signal?.throwIfAborted();
-  const pages = pagesOf(engines.workspace, template, content, await embeddedPhotos(engines, template, content, files));
+  const pages = await templatePages(engines, template, content, files);
   onStep?.('Renderizando láminas', `${pages.length} · ${template.name}`);
   const assets = files.images(pages.length);
   await engines.renderer(

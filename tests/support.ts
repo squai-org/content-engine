@@ -1,6 +1,6 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import { createApp } from '../src/server/app.ts';
@@ -14,6 +14,7 @@ import {
   type Insights,
   isConnected,
   type Item,
+  type Slide,
   SISTEMA_DE_DISENO,
   designRules,
   SQUAI,
@@ -184,6 +185,8 @@ export function setup(
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
     listen?: MediaTools['listen'];
+    /** Si el executor de la prueba atiende también la composición de los textos aprobados de un post, un carrusel o una story. */
+    composes?: boolean;
     /** Las actualizaciones de las skills de video que trae el workspace de prueba; vacío, uno sin ellas. */
     updates?: number[];
   } = {},
@@ -194,6 +197,7 @@ export function setup(
   /** Cada render de la carpeta de un productor, con el HTML de entrada tal como lo entregó. */
   const folderRenders: (FolderRender & { html: string })[] = [];
   let renderFailure: (html: string) => string | null = () => null;
+  let slideFailure: (html: string) => string | null = () => null;
   const config = loadConfig({
     ADMIN_PASSWORD: 'clave',
     SESSION_SECRET: 'secreto',
@@ -223,13 +227,28 @@ export function setup(
     store,
     workspace,
     executor: async (input) => {
-      const result = videoAnswer(store, dataDir, input, await executor(input));
+      // Componer los textos ya aprobados sale bien por defecto: solo llega al executor de la prueba que lo pide con `composes`.
+      const answer = !ports.composes && composesApproved(input) ? {} : await executor(input);
+      const result = composedSlides(store, input, answer) ?? videoAnswer(store, dataDir, input, answer);
       // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
       const word = (result as { cta_word?: string } | null)?.cta_word;
       return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
     },
     renderer: async (jobs) => {
       rendered.push(...jobs);
+    },
+    // Cada lámina de la carpeta se dibuja con el HTML que dejó el productor; `failSlides` decide un problema a partir de él.
+    renderSlides: async ({ dir, entries, outputs, width, height }) => {
+      const pages = entries.map((entry) => readFileSync(join(dir, entry), 'utf8'));
+      pages.forEach((html, index) => {
+        rendered.push({ html, width, height, path: outputs[index] });
+        mkdirSync(dirname(outputs[index]), { recursive: true });
+        writeFileSync(outputs[index], `jpg:${html}`);
+      });
+      return {
+        problems: pages.flatMap((html, index) => (slideFailure(html) ? [`${entries[index]} ${slideFailure(html)}.`] : [])),
+        texts: pages.map((html) => html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ')),
+      };
     },
     // Por defecto la carpeta se renderiza bien; `failRender` decide un diagnóstico a partir del HTML entregado.
     renderFolder: async (job) => {
@@ -272,7 +291,10 @@ export function setup(
   const failRender = (decide: (html: string) => string | null) => {
     renderFailure = decide;
   };
-  return { ctx, clock, output, rendered, published: instagram.published, instagram, linkedin, folderRenders, failRender };
+  const failSlides = (decide: (html: string) => string | null) => {
+    slideFailure = decide;
+  };
+  return { ctx, clock, output, rendered, failSlides, published: instagram.published, instagram, linkedin, folderRenders, failRender };
 }
 
 /** Llama a una herramienta como lo hace el agente: por el servidor MCP que recibió esa ejecución. */
@@ -353,6 +375,36 @@ export const reelProposal = {
 
 /** Las actualizaciones que instalan las skills con que se produce un video. */
 export const VIDEO_UPDATES = [144, 145, 146, 148];
+
+const composesSlides = ({ writable, servers }: ExecutorInput) => Boolean(writable && servers?.some(({ name }) => name === 'laminas'));
+const composesApproved = (input: ExecutorInput) => composesSlides(input) && !('slides' in (input.schema as { properties: object }).properties);
+
+/**
+ * Lo que entrega por defecto quien compone láminas: una página por cada una, con su texto, si la prueba no las escribió.
+ * `null` si no es un encargo de láminas.
+ */
+function composedSlides(store: Store, input: ExecutorInput, answer: unknown): unknown {
+  if (!composesSlides(input)) return null;
+  const item = store.getItem(basename(dirname(input.writable as string))) as Item;
+  const given = (answer ?? {}) as { slides?: Slide[]; revision?: string };
+  const slides = given.slides ?? item.spec?.slides ?? [];
+  writeSlides(input.writable as string, slides);
+  const { copies, rules, cta_word } = { ...proposal, rules: [] };
+  const written = composesApproved(input) ? {} : { copies, rules, cta_word, slides };
+  return { ...written, revision: 'Revisado.', ...given };
+}
+const DEFAULT_SLIDE = '<!-- de la prueba -->';
+
+/** Una página por lámina con la marca que se dejó en la carpeta y su texto. No toca las que escribió la prueba. */
+export function writeSlides(writable: string, slides: Slide[]): void {
+  const own = readdirSync(writable).some((name) => name.startsWith('lamina-') && !readFileSync(join(writable, name), 'utf8').startsWith(DEFAULT_SLIDE));
+  const tokens = readFileSync(join(writable, 'marca/tokens.css'), 'utf8');
+  if (!own) slides.forEach(({ kicker, title, body, note, source }, index) => {
+    const path = join(writable, `lamina-${index + 1}.html`);
+    const text = [kicker, title, body, note, source].filter(Boolean).join(' · ').replace(/\[\[|\]\]/g, '');
+    writeFileSync(path, `${DEFAULT_SLIDE}<html><head><style>${tokens}</style></head><body>${text}</body></html>`);
+  });
+}
 
 /** Lo que entrega por defecto quien compone un video: una carpeta que se renderiza. */
 export const VIDEO_HTML = '<!doctype html><html><body><div data-composition-id="root"></div></body></html>';
