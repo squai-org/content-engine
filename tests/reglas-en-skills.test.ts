@@ -6,7 +6,7 @@ import { createApp } from '../src/server/app.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, login, produceNew, proposal, reelProposal, setup } from './support.ts';
+import { activate, login, produceNew, proposal, reelProposal, setup, withOpenSkills } from './support.ts';
 
 const RULES = WORKSPACE_UPDATES.find((update) => update.number === 117);
 const MANIFEST = 'contexto/manifiesto.md';
@@ -14,8 +14,9 @@ const MANIFEST = 'contexto/manifiesto.md';
 /** Un contexto de pruebas con la actualización 117 aplicada y la API con sesión. */
 async function withRules(answer: (agent: string) => unknown = () => structuredClone(proposal)) {
   const prompts: { agent: string; prompt: string }[] = [];
-  const made = setup(async ({ agent, prompt }) => {
-    prompts.push({ agent, prompt });
+  const made = setup(async (input) => {
+    const { agent } = input;
+    prompts.push({ agent, prompt: withOpenSkills(input) });
     return answer(agent);
   });
   assert.ok(RULES, 'la actualización 117 está registrada');
@@ -48,7 +49,7 @@ test('las reglas de ficha llegan por la skill del manifiesto y editarla cambia e
   });
   assert.equal(saved.status, 200);
   const second = await produce();
-  assert.match(second, /<skill nombre="fichas-de-servicio">\n# Fichas\n\nUsa solo los precios con vigencia\.\n<\/skill>/);
+  assert.match(second, /# Fichas\n\nUsa solo los precios con vigencia\./);
   assert.doesNotMatch(second, /vigencia ya venció/);
 });
 

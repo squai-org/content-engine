@@ -67,7 +67,7 @@ const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 const PROFILE = profileDir(SQUAI.id);
 /** Las skills de los templates del perfil; las genéricas de formato siguen en `.claude/skills`. */
 const PROFILE_SKILLS = `${PROFILE}/skills`;
-const SKILLS = '.claude/skills';
+export const SKILLS = '.claude/skills';
 /** Lo que un perfil nuevo puede copiar de otro para no nacer bloqueado: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
 /** Los personajes de marca del perfil: los arma el motion con las partes de Open Peeps. */
 const BRAND_CHARACTERS_FILE = 'personajes.md';
@@ -179,6 +179,13 @@ function frontmatterList(markdown: string, field: string): string[] {
   return value.split(',').map((name) => name.trim()).filter(Boolean);
 }
 
+/** Un campo de texto del frontmatter, también si sigue en las líneas de abajo (`>-` o `|`). */
+export function frontmatterText(markdown: string, field: string): string {
+  const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
+  const found = new RegExp(`^${field}:[ \\t]*(?:[>|][+-]?[ \\t]*)?(.*(?:\\r?\\n[ \\t]+.*)*)$`, 'm').exec(front)?.[1] ?? '';
+  return found.replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2');
+}
+
 /** La definición de un agente sin lo que limita sus herramientas: descripción, persona y skills precargadas. */
 export function agentDefinition(markdown: string): { description: string; prompt: string; skills: string[] } {
   const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
@@ -259,6 +266,8 @@ export function serviceSheetName(service: string): string | null {
 }
 
 export type Named = { name: string; text: string };
+/** Una skill que el manifiesto le da a un agente, con el archivo tal cual. `own`: es del perfil y no una general. */
+export type AgentSkill = { name: string; description: string; markdown: string; own: boolean };
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
@@ -873,27 +882,29 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
        * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
        * agente sin sección en el manifiesto recibe la inicial.
        * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
+       * De cada base va su texto; de cada skill, además, la descripción con la que se ofrece.
        */
-      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: Named[] } {
+      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
         const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
         // Claude Code precarga las skills del frontmatter desde `.claude/skills`: las de los templates
         // del perfil ya no están ahí, así que llegan en el mensaje.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
         const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
-        const load = (kind: Kind, name: string): Named[] => {
-          if (kind === 'bases' && name === LEARNINGS) {
+        const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
+        const base = (name: string): Named[] => {
+          if (name === LEARNINGS) {
             const list = learnings.map((text) => `- ${text}`).join('\n');
             return list ? [{ name, text: `# Aprendizajes\n\nReglas aprobadas por una persona a partir de sus correcciones.\n\n${list}` }] : [];
           }
-          if (!NAME.test(name) || (kind === 'skills') === name.endsWith('.md')) return [];
-          const text = read(kind, name);
+          const text = valid('bases', name) ? read('bases', name) : null;
           return text?.trim() ? [{ name, text: body(text) }] : [];
         };
-        return {
-          bases: names.flatMap((name) => load('bases', name)),
-          skills: names.flatMap((name) => load('skills', name)),
+        const skill = (name: string): AgentSkill[] => {
+          const markdown = valid('skills', name) ? read('skills', name) : null;
+          return markdown?.trim() ? [{ name, description: frontmatterText(markdown, 'description'), markdown, own: profileSkill(name) }] : [];
         };
+        return { bases: names.flatMap(base), skills: names.flatMap(skill) };
       },
 
       tokens(): string {

@@ -112,7 +112,8 @@ import { composeAndRender, compositionFolder, RenderFailure, type StagedResource
 import { weeklyReport } from './reports.ts';
 import { type MarkedFrame, storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template } from './rendering.ts';
-import type { TemplateInfo } from './workspace.ts';
+import type { AgentSkill, TemplateInfo } from './workspace.ts';
+import { offerSkills, type SkillFolder } from './skills-encargo.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
 
 /** Un adjunto que el agente ve como contenido del mensaje: una imagen o un PDF en base64, con la etiqueta que lo antecede. */
@@ -141,6 +142,8 @@ export type ExecutorInput = AgentSettings & {
    * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
    */
   writable?: string;
+  /** Las skills del encargo que no están entre las generales del workspace. */
+  skills?: SkillFolder;
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
@@ -345,21 +348,41 @@ export type PromptContext = Pick<Context, 'workspace'> & {
  * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza (el planner, que planea
  * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. Con la pieza y otro
  * `profile` en cuya cuenta sale, los documentos y aprendizajes de ese perfil. `key` pide otra clave
- * del manifiesto. Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
+ * del manifiesto. Las bases van completas; de cada skill, su descripción y cómo abrirla: con su ruta o, para quien no lee
+ * archivos, con `abrir`. Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-export function contextBrief(ctx: PromptContext, agent: string, item: Item | null, profile = item?.profile_id, key = item ? contextKey(item) : ''): string {
+export function contextBrief(ctx: PromptContext, agent: string, item: Item | null, profile = item?.profile_id, key = item ? contextKey(item) : '', open: 'ruta' | 'abrir' = 'ruta'): string {
   if (!profile) throw new Error('Falta el perfil del que sale el contexto.');
   // Una pieza que sale en la cuenta de otro perfil: su formato elige las skills, y todo lo demás es de ese perfil.
   const own = item?.profile_id === profile ? item : null;
   const approved = ctx.store ? learnings.forTarget(ctx.store, own ?? { profile_id: profile, ...(item && { format: item.format }) }) : [];
   const files = own ? owner(ctx, own) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, key, approved);
-  if (!bases.length && !skills.length) return '';
   return [
-    'Contexto del perfil. Estas bases y skills ya están en este mensaje: no las vuelvas a leer.',
+    ...(bases.length ? ['Contexto del perfil. Estas bases ya están completas en este mensaje: no las vuelvas a leer.'] : []),
     ...bases.map((base) => `<base nombre="${base.name}">\n${base.text}\n</base>`),
-    ...skills.map((skill) => `<skill nombre="${skill.name}">\n${skill.text}\n</skill>`),
-  ].filter(Boolean).join('\n\n');
+    ...skillsBrief(ctx, profile, skills, open),
+  ].join('\n\n');
+}
+
+/** Las skills que se ofrecen a un agente: de qué trata cada una y cómo abrirla. */
+export function skillsBrief(ctx: PromptContext, profile: string, skills: AgentSkill[], open: 'ruta' | 'abrir'): string[] {
+  if (!skills.length) return [];
+  const listed = open === 'abrir'
+    ? skills.map(({ name, description }) => ({ name, description, where: `Para abrirla: skills:skills/${name}` }))
+    : offerSkills(ctx, profile, skills).offered.map(({ name, description, path }) => ({ name, description, where: `Ruta: ${path}` }));
+  return [
+    `Skills para este encargo. Aquí va solo de qué trata cada una: abre ${open === 'abrir' ? 'con `abrir`' : 'con `Skill`, o con `Read` en su ruta,'} las que te sirvan, cuando las necesites.`,
+    ...listed.map(({ name, description, where }) => `<skill nombre="${name}">\n${[description, where].filter(Boolean).join('\n')}\n</skill>`),
+  ];
+}
+
+/** La carpeta con las skills de un encargo: las mismas que nombra `contextBrief`. */
+function skillFolder({ ctx, job, profile }: Run, agent: string, key?: string): SkillFolder | null {
+  if (!profile) return null;
+  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
+  const files = item?.profile_id === profile ? owner(ctx, item) : ctx.workspace.profile(profile);
+  return offerSkills(ctx, profile, files.agentContext(agent, key ?? (item ? contextKey(item) : '')).skills).folder;
 }
 
 /**
@@ -933,17 +956,19 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
-type AskOptions = { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage'>;
+/** `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. */
+type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage'>;
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage, skillsKey }: AskOptions = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
+  const skills = noTools ? null : skillFolder(run, agent, skillsKey);
   return run.ctx.executor({
     agent,
     prompt: withContract(prompt, schema),
@@ -954,6 +979,7 @@ export function ask<T>(
     profile: run.profile,
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
+    ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
     ...(session ? { session } : {}),
@@ -1025,6 +1051,7 @@ type Question<T> = {
   tools?: string[];
   /** El agente que responde, si no es el de la ejecución. */
   agent?: string;
+  skillsKey?: string;
 };
 
 const breakingRules = (problems: string[]) =>
@@ -1036,12 +1063,12 @@ const breakingRules = (problems: string[]) =>
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools, agent } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools, agent, skillsKey } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema, { agent, dirs, tools });
+    const output = await ask<T>(run, prompt + suffix, schema, { agent, dirs, tools, skillsKey });
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
@@ -1172,7 +1199,7 @@ function proposalReview<T extends Proposal>(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[]; agent?: string },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[]; agent?: string; skillsKey?: string },
 ): Promise<T> {
   const { review, ...asked } = question;
   const { failure } = asked;
@@ -1364,10 +1391,13 @@ export function finishedPieceBrief(item: Item, spec: Spec | null, copies: Channe
   ].filter(Boolean).join('\n\n');
 }
 
+/** Un texto de LinkedIn tiene sus propias skills, sea cual sea el formato de la pieza. */
+const guestKey = (channel: string) => (channel.endsWith('/linkedin') ? 'texto' : undefined);
+
 function guestPrompt(ctx: Context, agent: string, item: Item, spec: Spec, own: ChannelCopy[], current: ChannelCopy, profile: Profile): string {
   const notes = item.annotations.filter(({ target }) => target === 'general' || target === 'guion' || target === 'copy' || target === current.channel);
   return [
-    contextBrief(ctx, agent, item, profile.id, current.channel.endsWith('/linkedin') ? 'texto' : undefined),
+    contextBrief(ctx, agent, item, profile.id, guestKey(current.channel)),
     todayBrief(ctx),
     `Escribe el copy con que esta pieza ya terminada sale en la cuenta de ${profile.name}. Es suya la voz: aplica sus bases y las skills de este mensaje. La pieza no cambia.`,
     finishedPieceBrief(item, spec, own),
@@ -1407,6 +1437,7 @@ async function guestCopy(run: Run, item: Item, spec: Spec, own: ChannelCopy[], c
       failure: `El copy de ${where} incumple reglas`,
       review,
       agent,
+      skillsKey: guestKey(current.channel),
       tools: ['Read', 'Glob', 'Grep', 'Skill'],
     });
     log(run, 'step', `Copy de ${where}`, written(output).copy);

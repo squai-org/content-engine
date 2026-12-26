@@ -4,7 +4,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { claudeArgs } from '../src/server/claude.ts';
 import { valueBlock } from '../src/server/valores.ts';
-import { activate, login, produceNew, proposal, reelProposal, setup } from './support.ts';
+import { activate, login, produceNew, proposal, reelProposal, setup, offeredSkill } from './support.ts';
 
 const BASES = [
   'aprendizajes.md',
@@ -108,7 +108,7 @@ test('editar el manifiesto desde Archivos cambia el prompt sin deploy', async ()
   await produce('post');
   const [carrusel, post] = inputs;
   assert.deepEqual(received(carrusel.prompt), ['icp.md', 'research.md']);
-  assert.match(carrusel.prompt, /<skill nombre="carrusel-squai">\n# Copy del carrusel Squai/);
+  assert.match(offeredSkill(carrusel, 'carrusel-squai') ?? '', /# Copy del carrusel Squai/);
   assert.doesNotMatch(carrusel.prompt, /<skill nombre="diseno-pieza">/);
   assert.deepEqual(received(post.prompt), ['icp.md']);
   // Las bases van al principio del prompt, antes de la pieza.

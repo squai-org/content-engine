@@ -257,12 +257,13 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media'> &
+  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null, skills }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media' | 'skills'> &
     AgentSettings & { definition?: string; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
-  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, dirs, writable);
+  const folders = [...dirs, ...(skills ? [skills.folder] : [])];
+  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, writable);
   // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
   const mcp = servers;
   const allowed = [...rules, ...mcp.map((server) => `mcp__${server.name}`)];
@@ -285,14 +286,19 @@ export function claudeArgs(
     ...(model ? ['--model', model] : []),
     ...(maxTurns ? ['--max-turns', String(maxTurns)] : []),
     ...(effort ? ['--effort', effort] : []),
-    // Lo que el agente lee fuera del workspace (el render del pase visual vive en <dataDir>/media).
+    // Lo que el agente lee fuera del workspace: sus skills, el material y el render de su pieza.
     '--permission-mode',
     'dontAsk',
-    ...(writable || dirs.length ? ['--add-dir', ...(writable ? [writable] : []), ...dirs] : []),
+    ...(writable || folders.length ? ['--add-dir', ...(writable ? [writable] : []), ...folders] : []),
     // La memoria de Claude es una por carpeta de trabajo, que es la misma para todos los perfiles: solo se enciende en la
     // del perfil (ADR-0007).
     '--settings',
-    JSON.stringify(memory ? { autoMemoryEnabled: true, autoMemoryDirectory: memory } : { autoMemoryEnabled: false }),
+    JSON.stringify({
+      ...(memory ? { autoMemoryEnabled: true, autoMemoryDirectory: memory } : { autoMemoryEnabled: false }),
+      // Las que trae Claude Code son para programar: ocuparían el contexto de un agente creativo.
+      disableBundledSkills: true,
+      ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
+    }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
     ...(mcp.length || noTools ? ['--strict-mcp-config'] : []),
     ...(mcp.length ? ['--mcp-config', JSON.stringify(mcpConfig(mcp))] : []),

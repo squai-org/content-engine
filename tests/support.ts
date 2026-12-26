@@ -289,6 +289,18 @@ export async function useTool(input: ExecutorInput, name: string, args: Record<s
   return result.isError ? { error: text } : JSON.parse(text);
 }
 
+/** El texto de una skill que el mensaje ofrece, leído de la ruta que da: null si no la ofrece. */
+export function offeredSkill({ prompt, cwd }: Pick<ExecutorInput, 'prompt' | 'cwd'>, name: string): string | null {
+  const path = new RegExp(`<skill nombre="${name}">\\n[^<]*?Ruta: (.+)\\n</skill>`).exec(prompt)?.[1];
+  return path ? readFileSync(resolve(cwd, path), 'utf8') : null;
+}
+
+/** Lo que alcanza a leer un agente que abre todas las skills que se le ofrecen: su mensaje y el texto de cada una. */
+export function withOpenSkills(input: Pick<ExecutorInput, 'prompt' | 'cwd'>): string {
+  const names = [...input.prompt.matchAll(/<skill nombre="([^"]+)">/g)].map((match) => match[1]);
+  return [input.prompt, ...names.map((name) => offeredSkill(input, name))].join('\n\n');
+}
+
 export async function login(app: ReturnType<typeof createApp>): Promise<string> {
   const response = await app.request('/api/login', {
     method: 'POST',
