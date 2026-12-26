@@ -114,7 +114,7 @@ function publicationOf(fixture: Fixture): Publication {
     permalink: null,
     error: null,
     attempts: 0,
-    assets: null, copy_version: null, withdrawn: false,
+    assets: null, copy_version: null, withdrawn: false, approved_account: null,
     created_at: AT,
     updated_at: AT,
   };

@@ -113,13 +113,14 @@ test('publicar deja la pieza publicada o en error, y bloquea la fecha', async ()
   const failed = ctx.store.getItem(failing.id) as Item;
   assert.equal(failed.status, 'error');
   assert.equal(failed.error, 'Instagram: token vencido');
-  assert.equal(lifecycle.edit(ctx, failing.id, { status: 'aprobada' }).status, 'aprobada');
+  assert.equal(lifecycle.edit(ctx, failing.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() }).status, 'aprobada');
 });
 
 test('una pieza vencida hace más de un día pasa a error sin publicarse', async () => {
-  const { ctx, published, instagram } = setup(async () => structuredClone(proposal));
+  const { ctx, clock, published, instagram } = setup(async () => structuredClone(proposal));
   instagram.connected = true;
-  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
+  const item = await reach(ctx, 'aprobada');
+  clock.advance(3 * 86400000);
   await lifecycle.publishDue(ctx);
   assert.equal(published.length, 0);
   const failed = ctx.store.getItem(item.id) as Item;
@@ -145,7 +146,7 @@ test('al arrancar, una pieza cortada a mitad de publicar pasa a error para revis
   assert.ok(
     ctx.store.listEvents(pieza.id).some((event) => event.kind === 'error' && /Revisa en Instagram/.test(event.detail)),
   );
-  assert.equal(lifecycle.edit(ctx, pieza.id, { status: 'aprobada' }).status, 'aprobada');
+  assert.equal(lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() }).status, 'aprobada');
   assert.equal(ctx.store.getItem(idea.id)?.status, 'preproduccion');
 });
 
@@ -460,7 +461,8 @@ test('ningún camino de la API publica una pieza que no está aprobada', async (
   // La aprobación de una persona es lo único que la habilita.
   const reviewed = (await reach(ctx, 'revision')).id;
   assert.equal((await patch(reviewed, { scheduled_at: dueAt })).status, 200);
-  assert.equal((await patch(reviewed, { status: 'aprobada' })).status, 200);
+  assert.equal((await patch(reviewed, { status: 'aprobada' })).status, 409, 'con la fecha vencida no se aprueba');
+  assert.equal((await patch(reviewed, { status: 'aprobada', scheduled_at: ctx.now().toISOString() })).status, 200);
   await lifecycle.publishDue(ctx);
   assert.equal(instagram.published.length, 1);
   assert.equal(ctx.store.getItem(reviewed)?.status, 'publicada');

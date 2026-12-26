@@ -44,6 +44,7 @@ import {
 import { createResourceDescriptions, RESOURCE_DESCRIPTIONS_SCHEMA } from './resource-descriptions.ts';
 import { ATTACHMENTS_SCHEMA, createAttachments } from './attachments-store.ts';
 import { CONVERSATIONS_SCHEMA, createConversations } from './conversations.ts';
+import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { type Lane, laneActions } from './queue.ts';
@@ -380,7 +381,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -566,6 +567,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(CONVERSATIONS_SCHEMA);
   db.exec(ATTACHMENTS_SCHEMA);
   db.exec(COORDINATION_SCHEMA);
+  db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
@@ -577,6 +579,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     ) WHERE network = 'linkedin' AND permalink IS NOT NULL`);
   });
   addColumn(db, 'publications', 'published_at', 'TEXT');
+  addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
   addColumn(db, 'visual_templates', 'origin', 'TEXT');
@@ -640,6 +643,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'assets', 'TEXT');
   // El texto que ya tenía cada canal es su primera versión, y lo aprobado sigue aprobado.
   addColumn(db, 'publications', 'withdrawn', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'publications', 'approved_account', 'TEXT');
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
   addColumn(db, 'assignments', 'target', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -699,6 +703,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       avatar: String(row.avatar),
       token: String(row.token),
       expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+      ...(row.scopes ? { scopes: JSON.parse(String(row.scopes)) as string[] } : {}),
     }));
   }
 
@@ -926,6 +931,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT COUNT(*) AS total FROM publications WHERE profile_id = ? AND network = ? AND status = ?')
         .get(profile, network, status) as { total: number };
       return row.total;
+    },
+
+    /** Las publicaciones de piezas aprobadas que esperan salir en el canal, con la cuenta aprobada. Las de antes de `since` ya no: el programador las da por vencidas. */
+    outgoingPublications(profile: string, network: Network, since: string): Pick<Publication, 'approved_account'>[] {
+      return db.prepare(
+        `SELECT p.approved_account FROM publications p JOIN items i ON i.id = p.item_id
+         WHERE p.profile_id = ? AND p.network = ? AND p.withdrawn = 0 AND i.scheduled_at >= ? AND i.status IN ('aprobada', 'publicando')
+           AND p.status IN ('programada', 'esperando-reconexion')`,
+      ).all(profile, network, since) as Pick<Publication, 'approved_account'>[];
     },
 
     /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */
@@ -1472,20 +1486,32 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return listChannels(profile).find((channel) => channel.network === network) ?? null;
     },
 
-    /** Guarda la cuenta que se conectó como el canal del perfil en esa red; reconectar la reemplaza. */
+    /**
+     * Guarda la cuenta que se conectó como el canal del perfil en esa red; reconectar la reemplaza. Lo que salió en
+     * Instagram antes de anotar la cuenta se le atribuye a la del canal (`channelPosts`): se anota antes de cambiarla.
+     */
     saveChannel(profile: string, network: Network, account: Account): Channel {
+      if (network === 'instagram') {
+        db.prepare(
+          `UPDATE publications SET published_account = (SELECT account_id FROM channels WHERE profile_id = :profile AND network = :network)
+           WHERE profile_id = :profile AND network = :network AND published_account IS NULL AND permalink IS NOT NULL`,
+        ).run({ profile, network });
+      }
       db.prepare(
-        `INSERT INTO channels (profile_id, network, account_id, username, avatar, token, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO channels (profile_id, network, account_id, username, avatar, token, expires_at, scopes, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (profile_id, network) DO UPDATE SET account_id = excluded.account_id, username = excluded.username,
-           avatar = excluded.avatar, token = excluded.token, expires_at = excluded.expires_at`,
-      ).run(profile, network, account.accountId, account.username, account.avatar, account.token, account.expiresAt, now());
+           avatar = excluded.avatar, token = excluded.token, expires_at = excluded.expires_at, scopes = excluded.scopes`,
+      ).run(profile, network, account.accountId, account.username, account.avatar, account.token, account.expiresAt, account.scopes ? JSON.stringify(account.scopes) : null, now());
       return listChannels(profile).find((channel) => channel.network === network) as Channel;
     },
 
-    /** El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. */
-    disconnectChannel(profile: string, network: Network): void {
-      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
+    /**
+     * El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. Con `token`, solo si
+     * todavía es ese: la persona pudo cambiar la cuenta mientras la red lo rechazaba.
+     */
+    disconnectChannel(profile: string, network: Network, token: string | null = null): void {
+      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ? AND token = COALESCE(?, token)").run(profile, network, token);
     },
 
     /**
@@ -1525,6 +1551,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     attachments: createAttachments(db, now),
     /** Lo que el coordinador delega y propone en esos hilos. */
     coordination: createCoordination(db, now),
+    /** Las cuentas que se conectan desde esos hilos. */
+    connections: createConnections(db, now),
     /** Las versiones del texto de cada canal de una pieza. */
     copies: createCopies(db, now),
 

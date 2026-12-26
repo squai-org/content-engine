@@ -13,6 +13,7 @@ import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
+import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
@@ -174,7 +175,7 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -232,5 +233,7 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 }
 
 export function card(ctx: Context, { id, kind, summary, status, error, outcome, profile_id, item_id }: ActionProposal): Card {
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id) };
+  const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
+  const copy = text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy };
 }

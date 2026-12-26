@@ -104,14 +104,15 @@ test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a
     ctx.store.listPublications(id)[0].copy,
     ctx.store.copies.ofItem(id).length,
   ]);
-  await step('sin fecha no se puede aprobar, y se dice por qué', [true, true], async () => [
-    await panel.getByRole('button', { name: 'Aprobar pieza' }).isDisabled(),
-    await panel.getByText('elige fecha y hora').isVisible(),
-  ]);
+  // Se aprueba y se programa en el mismo diálogo; el recorrido completo está en `programar-desde-chat-navegador.test.ts`.
+  const approve = async () => {
+    await panel.getByRole('button', { name: 'Programar…' }).click();
+    await page.getByRole('dialog', { name: 'Aprobar y programar' }).getByRole('button', { name: 'Programar', exact: true }).click();
+  };
 
   // Aprobada, un cambio pide aprobarla otra vez.
   ctx.store.updateItem(id, { scheduled_at: new Date(ctx.now().getTime() + 86_400_000).toISOString() });
-  await panel.getByRole('button', { name: 'Aprobar pieza' }).click();
+  await approve();
   await panel.getByText('Programada', { exact: true }).waitFor();
   await choose('Versión', /^Versión 2/);
   await panel.getByRole('button', { name: 'Usar esta versión' }).click();
@@ -120,7 +121,7 @@ test('Pedir un texto de LinkedIn, revisarlo junto al chat, corregirlo y volver a
     await panel.getByText('Por aprobar', { exact: true }).isVisible(),
   ]);
 
-  await panel.getByRole('button', { name: 'Aprobar pieza' }).click();
+  await approve();
   await step('se aprueba otra vez desde el visor, y el foco sigue en él', ['aprobada', false, true], async () => [
     ctx.store.getItem(id)!.status,
     ctx.store.listPublications(id)[0].withdrawn,

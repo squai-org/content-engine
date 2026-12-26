@@ -6,6 +6,7 @@
 import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
+import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
@@ -174,6 +175,23 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
   },
   {
+    name: 'proponer_publicacion',
+    description:
+      'Prepara la aprobación de una pieza terminada para que salga ahora o en una fecha, y se la muestra a la persona para que la confirme. No la aprueba, programa ni publica.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        cuando: { ...string, description: '«ahora», o la fecha y la hora locales que dijo la persona, como AAAA-MM-DD HH:MM. Vacío para la fecha que la pieza ya tiene.' },
+      },
+      required: ['pieza', 'cuando'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'publicar', args);
+    },
+  },
+  {
     name: 'proponer_ajuste',
     description: 'Prepara un cambio solo para una pieza y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
     inputSchema: {
@@ -266,6 +284,21 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'crear_perfil', args);
+    },
+  },
+  {
+    name: 'mostrar_conexion',
+    description:
+      'Muestra en el hilo el canal de este perfil en una red: qué cuenta tiene, si sigue conectada y el botón para conectarla o reconectarla. La persona autoriza en la red y confirma la cuenta en esa tarjeta: aquí no llegan contraseñas ni claves.',
+    inputSchema: {
+      type: 'object',
+      properties: { red: { ...string, enum: ['instagram'] } },
+      required: ['red'],
+      additionalProperties: false,
+    },
+    run: (turn, { red }) => {
+      if (red !== 'instagram') throw new InputError('Desde el chat solo se conecta Instagram.');
+      return connections.show(turn.run.ctx, originOf(turn), red);
     },
   },
   {

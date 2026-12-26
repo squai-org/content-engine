@@ -1000,12 +1000,23 @@ export type ServerSnapshot = {
 export const NETWORKS = ['instagram', 'linkedin'] as const;
 export type Network = (typeof NETWORKS)[number];
 export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
+/** Cómo se nombra una cuenta. La que viene de las variables del servidor no trae nombre. */
+export const accountName = ({ network, username }: { network: Network; username: string | null }): string =>
+  !username ? 'Cuenta conectada' : network === 'instagram' ? `@${username}` : username;
 export function isNetwork(value: string): value is Network {
   return (NETWORKS as readonly string[]).includes(value);
 }
 
 /** Una cuenta de una red tal como la entrega su conexión: con qué token se publica y hasta cuándo. */
-export type Account = { accountId: string; username: string; avatar: string; token: string; expiresAt: number | null };
+export type Account = {
+  accountId: string;
+  username: string;
+  avatar: string;
+  token: string;
+  expiresAt: number | null;
+  /** Los permisos que dio la persona, como los nombra la red; ausente si la red no los informa o la cuenta es de antes de guardarlos. */
+  scopes?: string[];
+};
 /** Qué canal: el perfil y la red. La misma forma en canales, publicaciones y lo que llega por la API. */
 export type ChannelKey = { profile_id: string; network: Network };
 /** Un canal: un perfil en una red, es decir, una cuenta conectada. Desconectado queda sin token. */
@@ -1044,8 +1055,10 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
-  /** Su texto cambió después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
+  /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
   withdrawn: boolean;
+  /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
+  approved_account: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1068,6 +1081,23 @@ export type CopyVersion = {
 };
 /** Una versión concreta del texto de un canal: de dónde parte una corrección o qué abre el visor. */
 export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
+/** Lo que se lee de una publicación en su red. */
+export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
+
+/** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean };
+/** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
+export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
+  /** El perfil dueño. */
+  owner: string;
+  destinations: OutputDestination[];
+  /** La zona en que se lee la hora. */
+  timezone: string;
+  /** Cambia con cualquier dato de los de arriba. Quien confirma dice cuál vio. */
+  seen: string;
+  /** Por qué no se puede confirmar ahora, o null. */
+  blocked: string | null;
+};
 
 /** Dónde quedó publicada una pieza en un canal. */
 export type PublishedLink = { item_id: string; permalink: string };
@@ -1401,6 +1431,11 @@ export function toZonedInput(iso: string | null, timezone: string): string {
   if (!iso) return '';
   const clock = localClock(new Date(iso), timezone);
   return `${clock.date}T${clock.time}`;
+}
+
+/** Un instante como lo lee una persona en `timezone`: «lunes, 29 de marzo de 2027, 9:00». */
+export function spokenDate(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat('es', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
 }
 
 /** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
@@ -2218,8 +2253,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. */
-  summary: { title: string; detail: string; confirm: string };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró. */
+  summary: { title: string; detail: string; confirm: string; output?: Output };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2230,6 +2265,42 @@ export type ActionProposal = {
   created_at: string;
 };
 type CardPiece = { id: string; title: string; status: Status };
+/** Una conexión mostrada en un hilo: desde qué mensaje se pidió y qué se autorizó. */
+export type Connection = {
+  id: string;
+  profile_id: string;
+  conversation_id: string;
+  message_id: number;
+  network: Network;
+  /** Las cuentas que autorizó la persona, con sus tokens, mientras no confirma una. Nunca sale del servidor. */
+  pending: Account[] | null;
+  /** Con qué `state` vuelve la persona y hasta cuándo sirve; 0 si ya se usó. */
+  state: string | null;
+  state_until: number;
+  /** Por qué no terminó el último intento. */
+  error: string | null;
+};
+/** La conexión de un perfil con una red como está ahora. No lleva tokens. */
+export type ConnectionCard = {
+  type: 'conexion';
+  piece?: undefined;
+  id: string;
+  network: Network;
+  title: string;
+  status: 'sin-conectar' | 'conectada' | 'por-reconectar' | 'por-confirmar';
+  /** La cuenta del canal, también si se desconectó o venció. */
+  account: { id: string; name: string; expiresAt: number | null } | null;
+  /** Las cuentas autorizadas entre las que la persona confirma una. `held`: lo aprobado para otra cuenta, que en esta no sale sin confirmarlo. */
+  choices: { id: string; name: string; outgoing: number; held: number }[];
+  /** Qué permitió la persona en la cuenta por confirmar o, si no hay, en la del canal; `granted` es null si la red no lo informó. */
+  grants: { name: string; granted: boolean | null }[];
+  /** Publicaciones de piezas aprobadas que van a salir en la cuenta del canal. */
+  outgoing: number;
+  /** Qué falta en el servidor para poder conectar; vacío si nada. */
+  setup: string;
+  /** Por qué no terminó el último intento. La cuenta sigue como estaba. */
+  error: string | null;
+};
 /** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
 export type Card =
   | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
@@ -2243,7 +2314,13 @@ export type Card =
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })
-  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null })
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
+      type: 'propuesta';
+      piece: CardPiece | null;
+      /** El texto de su salida, para revisarla en el visor. */
+      copy: CopyRef | null;
+    })
+  | ConnectionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
   | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };
 

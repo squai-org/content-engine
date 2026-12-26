@@ -7,6 +7,13 @@ import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Publ
 /** Qué falta para conectar cuentas mientras el servidor no tenga la app de la red. */
 const SETUP = 'Define IG_APP_ID, IG_APP_SECRET e IG_CONFIG_ID en el servidor y reinícialo para conectar Instagram.';
 
+/** Sin los permisos de lo primero la cuenta no sirve de canal; lo demás es opcional. */
+const PUBLISH = { name: 'publicar piezas', needs: ['instagram_basic', 'instagram_content_publish'] };
+const GRANTS = [
+  PUBLISH,
+  { name: 'leer métricas', needs: ['instagram_manage_insights'] },
+  { name: 'escribir el primer comentario', needs: ['instagram_manage_comments'] },
+];
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 const MEDIA_LIMIT = 12;
@@ -177,6 +184,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
   return {
     configured: appConfigured,
     setup: SETUP,
+    grants: GRANTS,
     redirectUri: callbackUrl,
 
     authorizeUrl(state) {
@@ -192,7 +200,7 @@ export function graphInstagram(deps: Deps): NetworkClient {
       return `${config.igAuthUrl}?${query}`;
     },
 
-    async connect(code): Promise<Account> {
+    async connect(code): Promise<Account[]> {
       const exchange = await graph('oauth/access_token', {
         client_id: config.igAppId,
         client_secret: config.igAppSecret,
@@ -205,24 +213,29 @@ export function graphInstagram(deps: Deps): NetworkClient {
         input_token: token,
         access_token: `${config.igAppId}|${config.igAppSecret}`,
       });
-      const expiresAt = Number((debug.data as Payload | undefined)?.expires_at ?? 0);
+      const { expires_at, scopes } = (debug.data ?? {}) as { expires_at?: number; scopes?: string[] };
+      const expiresAt = Number(expires_at ?? 0);
+      if (scopes && !PUBLISH.needs.every((scope) => scopes.includes(scope))) {
+        throw new Error('Instagram no dio permiso para publicar piezas. Vuelve a conectar y acepta todos los permisos.');
+      }
       const accounts = await graph('me/assigned_instagram_accounts', {
         fields: 'id,username,profile_picture_url',
         access_token: token,
       });
-      const [assigned] = (accounts.data as Payload[] | undefined) ?? [];
-      if (!assigned?.id) {
+      const assigned = ((accounts.data as Payload[] | undefined) ?? []).filter(({ id }) => id);
+      if (!assigned.length) {
         throw new Error(
           'Meta no asignó ninguna cuenta de Instagram. Agrega business_management a la configuración de Facebook Login for Business y vuelve a conectar.',
         );
       }
-      return {
-        accountId: String(assigned.id),
-        username: String(assigned.username ?? ''),
-        avatar: String(assigned.profile_picture_url ?? ''),
+      return assigned.map(({ id, username, profile_picture_url }) => ({
+        accountId: String(id),
+        username: String(username ?? ''),
+        avatar: String(profile_picture_url ?? ''),
         token,
         expiresAt: expiresAt > 0 ? expiresAt * 1000 : null,
-      };
+        ...(scopes && { scopes }),
+      }));
     },
 
     publish,

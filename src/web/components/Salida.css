@@ -1,0 +1,42 @@
+.sq-salida {
+  display: grid;
+  /* Una columna que encoge: las láminas se desplazan dentro, no ensanchan el diálogo ni la tarjeta. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--espacio-12);
+  color: var(--texto-2);
+}
+
+.sq-salida :is(p, h3, h4, ul) {
+  margin: 0;
+}
+
+.sq-salida :is(.assets img, .assets video) {
+  height: 160px;
+  border-radius: var(--radio-12);
+  box-shadow: none;
+}
+
+.sq-salida ul {
+  display: grid;
+  gap: var(--espacio-16);
+  padding: 0;
+  list-style: none;
+}
+
+.sq-salida li {
+  display: grid;
+  gap: var(--espacio-4);
+  overflow-wrap: anywhere;
+}
+
+.sq-salida h3 {
+  color: var(--texto-1);
+}
+
+.sq-salida li > .cuerpo {
+  white-space: pre-wrap;
+}
+
+.sq-salida .sq-salida-aviso {
+  color: var(--advertencia);
+}

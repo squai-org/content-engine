@@ -49,9 +49,10 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Pending } from '../server/domain.ts';
+export type { AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Output, Pending } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
+  accountName,
   RESOURCE_KINDS,
   resourceKey,
   canActivate,
@@ -69,6 +70,7 @@ export {
   hasVoice,
   PROPUESTA_LABEL,
   readSchedule,
+  spokenDate,
   recordsVideo,
   STORY_MATERIALS,
   takesBackdrop,
