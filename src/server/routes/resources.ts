@@ -1,7 +1,7 @@
 import type { Context as Request, Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import type { Context } from '../context.ts';
-import { InputError, resourceKey, type VisualResource } from '../domain.ts';
+import { BRAND_IN_CHAT, InputError, resourceKey, type VisualResource } from '../domain.ts';
 import { queueReading } from '../resource-reading.ts';
 import { descriptionKey, resourceDetail, searchResources, type Shelf } from '../resource-search.ts';
 import { citesResource, validateResources } from '../resources.ts';
@@ -11,7 +11,8 @@ type Scoped = { shelf: Shelf; common: () => string[]; asset: (path: string) => B
 
 /**
  * Las rutas de una biblioteca de recursos visuales: la General (`/api/resources`) y la de cada perfil. Cada una
- * sustituye, retira y recupera solo lo suyo; la del perfil también busca y lee lo general, marcado con su ámbito.
+ * sustituye, retira y recupera solo lo suyo; la del perfil también busca y lee lo general, marcado con su ámbito. El
+ * logo de un perfil es parte de su marca: aquí se consulta y cambia solo con la propuesta que se confirma en el chat.
  */
 export function register(app: Hono, ctx: Context): void {
   const { workspace, store, config } = ctx;
@@ -26,6 +27,13 @@ export function register(app: Hono, ctx: Context): void {
       return [...workspace.profile(profile).resourceReferences(id), ...items.map((item) => `Pieza · ${item.title}`)].map((use) => label + use);
     });
   }
+
+  function editable({ profile }: Shelf, kind: unknown) {
+    if (profile && kind === 'logo') throw new InputError(BRAND_IN_CHAT, 403);
+  }
+  /** El tipo de un recurso propio del ámbito, vigente o retirado. */
+  const kindOf = ({ library }: Shelf, id: string) =>
+    [...library.list(), ...library.retired()].find((row) => row.id === id && row.scope !== 'general')?.kind;
 
   function routes(library: string, scoped: (c: Request) => Scoped) {
     app.get(library, (c) => {
@@ -66,6 +74,7 @@ export function register(app: Hono, ctx: Context): void {
         form.set('kind', common.startsWith('fonts/') ? 'fuente' : common.startsWith('icons/') ? 'icono' : 'ilustracion');
         origin = { type: 'comun', path: common };
       }
+      editable(shelf, form.get('kind'));
       const uploads = await validateResources(form, config.chromiumPath);
       // Validar tarda: quien cancela mientras tanto no debe encontrar el archivo guardado.
       if (c.req.raw.signal.aborted) throw new InputError('La subida se canceló.');
@@ -76,6 +85,7 @@ export function register(app: Hono, ctx: Context): void {
     app.get(`${library}/:resource/references`, (c) => c.json(scoped(c).references(c.req.param('resource'))));
     app.post(`${library}/:resource/restore`, async (c) => {
       const { shelf } = scoped(c);
+      editable(shelf, kindOf(shelf, c.req.param('resource')));
       const { version } = (await c.req.json().catch(() => ({}))) as { version?: unknown };
       if (version !== undefined && !Number.isInteger(version)) throw new InputError('Versión inválida.');
       const restored = shelf.library.restore(c.req.param('resource'), version as number | undefined);
@@ -97,6 +107,7 @@ export function register(app: Hono, ctx: Context): void {
     app.delete(`${library}/:resource`, (c) => {
       const { shelf, references } = scoped(c);
       const id = c.req.param('resource');
+      editable(shelf, kindOf(shelf, id));
       if (references(id).length && c.req.query('confirm') !== 'true') throw new InputError('Revisa las referencias antes de retirar el recurso.', 409);
       shelf.library.retire(id);
       return c.json({ ok: true });
