@@ -13,7 +13,8 @@
     "test": "node --test \"tests/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "workspace:revert": "node --env-file-if-exists=.env scripts/revert-workspace.ts",
-    "regresion": "node --env-file-if-exists=.env scripts/regresion.ts"
+    "regresion": "node --env-file-if-exists=.env scripts/regresion.ts",
+    "evaluacion": "node --env-file-if-exists=.env scripts/evaluacion.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",

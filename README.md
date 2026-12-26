@@ -186,6 +186,10 @@ Cada corrida deja `regression/runs/<etiqueta>.md` (para la revisión humana ráp
 
 Cada fixture mide al productor, salvo las que dicen `"agent": "revisor"`: esas traen la propuesta actual (`proposal`) y las anotaciones (`annotations`) y miden al revisor con sus topes y su esfuerzo. Si existe `$DATA_DIR/content.db`, los prompts llevan los aprendizajes aprobados que aplican a cada pieza, como en producción; sin esa base van sin aprendizajes. Abrir la base aplica sus migraciones: usa una copia local, no la de producción.
 
+## Evaluación creativa
+
+Compara dos versiones de la app con los mismos encargos reales: cuánto se repiten las piezas, cuál prefiere una persona sin saber de dónde sale cada una y qué criterios cumplen. Se lanza a mano, estima el costo antes de gastar y nunca publica. Ver [docs/evaluacion-creativa.md](docs/evaluacion-creativa.md).
+
 ## Pruebas
 
 ```bash
