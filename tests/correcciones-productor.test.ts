@@ -7,6 +7,7 @@ import { createApp } from '../src/server/app.ts';
 import type { Item, Spec } from '../src/server/domain.ts';
 import { compositionFolder } from '../src/server/composicion.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as profiles from '../src/server/profiles.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
@@ -22,15 +23,21 @@ type Answer = { copies: { channel: string; copy: string; first_comment: string }
 /** Un perfil con la composición nativa y un productor falso: `write` decide qué escribe y qué responde en cada turno. */
 function producerSetup(write: (input: ExecutorInput, turn: number) => Answer) {
   const productor: ExecutorInput[] = [];
+  /** Los encargos del copy para la cuenta de otro perfil. */
+  const guests: ExecutorInput[] = [];
   const env = setup(async (input) => {
     // El productor es quien entrega `revision` sin escuchar el MP4; lo demás recibe la respuesta de siempre.
+    if (input.profile !== 'squai') {
+      guests.push(input);
+      return { copies: [{ channel: 'ana/linkedin', copy: `Ana v${guests.length}`, first_comment: '' }] };
+    }
     const asked = (input.schema as { properties?: object }).properties ?? {};
     if ('aprobado' in asked || !('revision' in asked)) return 'propuesta' in asked ? reelProposal : {};
     productor.push(input);
     return write(input, productor.length);
   });
   applyWorkspaceUpdates(env.ctx, WORKSPACE_UPDATES.filter((update) => update.number === 144));
-  return { ...env, productor };
+  return { ...env, productor, guests };
 }
 
 const compose = (input: ExecutorInput, scene: string) => {
@@ -98,23 +105,25 @@ test('una corrección solo del copy de un destino conserva el MP4 y el copy de l
     compose(input, `Escena ${turn}`);
     return { copies: bothChannels(`v${turn}`), revision: 'ok' };
   });
-  env.ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  profiles.create(env.ctx, { name: 'Ana', type: 'persona' });
   env.ctx.store.saveChannel('ana', 'linkedin', ANA);
   const { app, cookie, item } = await inReview(env);
   lifecycle.activateChannel(env.ctx, item.id, 'ana', 'linkedin');
   // La primera versión todavía no tenía el canal de Ana: se lo pide como corrección de su copy.
   const renders = env.folderRenders.length;
+  const composed = env.productor.length;
   const revised = await askChanges(env, app, cookie, item.id, [{ target: 'ana/linkedin', text: 'Más corto' }]);
   assert.equal(revised.status, 'revision', revised.error ?? '');
   assert.equal(revised.iteration, 2);
   // Ni composición ni render: el MP4 de la versión anterior sigue siendo el de la pieza.
   assert.equal(env.folderRenders.length, renders);
   assert.deepEqual(revised.assets, item.assets);
-  assert.equal(env.productor.at(-1)?.writable, undefined);
-  assert.equal(env.productor.at(-1)?.agent, env.productor[0].agent);
+  // Es la cuenta de Ana: lo escribe el mismo productor, con los documentos de Ana y sin tocar la composición.
+  assert.equal(env.productor.length, composed);
+  assert.deepEqual(env.guests.map(({ agent, profile, writable }) => [agent, profile, writable]), [[env.productor[0].agent, 'ana', undefined]]);
   const copyOf = (network: string) => env.ctx.store.listPublications(item.id).find((entry) => entry.network === network)?.copy;
   assert.equal(copyOf('instagram'), 'Instagram v1');
-  assert.equal(copyOf('linkedin'), 'LinkedIn v2');
+  assert.equal(copyOf('linkedin'), 'Ana v1');
 });
 
 const GUION = 'Un agente no es un chat';
@@ -204,7 +213,7 @@ test('una corrección no altera lo ya publicado en otro destino: su copy y su MP
     compose(input, `Escena ${turn}`);
     return { copies: bothChannels(`v${turn}`), revision: 'ok' };
   });
-  env.ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  profiles.create(env.ctx, { name: 'Ana', type: 'persona' });
   env.ctx.store.saveChannel('ana', 'linkedin', ANA);
   const { app, cookie, item } = await inReview(env);
   lifecycle.activateChannel(env.ctx, item.id, 'ana', 'linkedin');
@@ -216,7 +225,7 @@ test('una corrección no altera lo ya publicado en otro destino: su copy y su MP
   assert.equal(published?.copy, 'Instagram v1');
   assert.deepEqual(published?.assets, item.assets);
   assert.ok(existsSync(mediaFolder(env.ctx.config).path(item.assets[0])));
-  assert.equal(env.ctx.store.listPublications(item.id).find((entry) => entry.network === 'linkedin')?.copy, 'LinkedIn v2');
+  assert.equal(env.ctx.store.listPublications(item.id).find((entry) => entry.network === 'linkedin')?.copy, 'Ana v1');
 });
 
 const LESSON = 'Deja más aire alrededor del texto del cierre';

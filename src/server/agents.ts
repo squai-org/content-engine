@@ -41,6 +41,7 @@ import {
   durationKey,
   type Insights,
   type Item,
+  type Network,
   isConnected,
   type Job,
   localClock,
@@ -337,12 +338,16 @@ export type PromptContext = Pick<Context, 'workspace'> & {
 /**
  * Las bases y skills que el manifiesto de contexto le da al agente para la pieza (por su formato o
  * `reel-grabado`), con los aprendizajes aprobados que le aplican; sin pieza (el planner, que planea
- * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. `key` pide otra clave
+ * para un perfil), solo lo de `todos` en la carpeta de `profile` y sus aprendizajes globales. Con la pieza y otro
+ * `profile` en cuya cuenta sale, los documentos y aprendizajes de ese perfil. `key` pide otra clave
  * del manifiesto. Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-export function contextBrief(ctx: PromptContext, agent: string, item: Item | null = null, profile = SQUAI.id, key = item ? contextKey(item) : ''): string {
-  const approved = ctx.store ? learnings.forTarget(ctx.store, item ?? { profile_id: profile }) : [];
-  const files = item ? owner(ctx, item) : ctx.workspace.profile(profile);
+export function contextBrief(ctx: PromptContext, agent: string, item: Item | null, profile = item?.profile_id, key = item ? contextKey(item) : ''): string {
+  if (!profile) throw new Error('Falta el perfil del que sale el contexto.');
+  // Una pieza que sale en la cuenta de otro perfil: su formato elige las skills, y todo lo demás es de ese perfil.
+  const own = item?.profile_id === profile ? item : null;
+  const approved = ctx.store ? learnings.forTarget(ctx.store, own ?? { profile_id: profile, ...(item && { format: item.format }) }) : [];
+  const files = own ? owner(ctx, own) : ctx.workspace.profile(profile);
   const { bases, skills } = files.agentContext(agent, key, approved);
   if (!bases.length && !skills.length) return '';
   return [
@@ -392,6 +397,17 @@ function channelsOf(ctx: PromptContext, item: Item): ChannelCopy[] {
   return publications.map((publication) => ({ channel: channelId(publication), copy: publication.copy, first_comment: publication.first_comment }));
 }
 
+const isOwn = (item: Item, channel: string) => channel.startsWith(`${item.profile_id}/`);
+
+/** Los canales de la pieza en las cuentas de su dueño: los únicos cuyo copy escribe quien la produce o la corrige. */
+const ownChannels = (ctx: PromptContext, item: Item) => channelsOf(ctx, item).filter(({ channel }) => isOwn(item, channel));
+
+/** La pieza con solo las anotaciones que le tocan a quien la produce: las de la cuenta de otro perfil van en su encargo. */
+const forOwner = (item: Item): Item => ({
+  ...item,
+  annotations: item.annotations.filter(({ target }) => typeof target !== 'string' || !target.includes('/') || isOwn(item, target)),
+});
+
 /**
  * Los copies de la respuesta, uno por canal activo y en su orden: el que falta queda vacío (y lo rechaza
  * la regla del copy). Un primer comentario vacío conserva el actual: el agente no borra el de una persona.
@@ -406,37 +422,35 @@ function copiesFor(channels: ChannelCopy[], answer: unknown): ChannelCopy[] {
 }
 
 /**
- * Por cada canal activo, la ficha del perfil del canal, y las reglas de cada red, una vez: el productor
- * escribe cada copy en la voz de ese perfil.
+ * Los canales cuyo copy se pide, todos del mismo perfil (`files`): por cada uno, su ficha y el primer comentario actual, y
+ * las reglas de cada red una vez.
  */
-function channelsBrief(ctx: PromptContext, item: Item): string {
-  const channels = channelsOf(ctx, item);
+function channelsBrief(ctx: PromptContext, item: Item, channels = ownChannels(ctx, item), files = owner(ctx, item)): string {
+  if (!channels.length) return 'La pieza no sale en ninguna cuenta de su perfil: deja copies vacío.';
   const blocks = channels.map(({ channel, first_comment }) => {
-    const [profile] = channel.split('/');
-    // La ficha del perfil dueño es de los insumos de la pieza; la de otro perfil, la suya actual: nunca se mezclan.
-    const sheet = (profile === item.profile_id ? owner(ctx, item) : ctx.workspace.profile(profile)).read('bases', 'ficha.md');
+    const sheet = files.read('bases', 'ficha.md');
     return [
       `<canal id="${channel}">`,
-      sheet?.trim() ? `<base nombre="${profileDir(profile)}/ficha.md">\n${sheet.trim()}\n</base>` : '',
+      sheet?.trim() ? `<base nombre="${profileDir(channel.split('/')[0])}/ficha.md">\n${sheet.trim()}\n</base>` : '',
       first_comment ? `Primer comentario actual: ${first_comment}` : '',
       '</canal>',
     ].filter(Boolean).join('\n');
   });
   const networks = [...new Set(channels.map(({ channel }) => channel.split('/')[1]))].map((network) => {
-    const rules = owner(ctx, item).read('redes', `${network}.md`);
+    const rules = files.read('redes', `${network}.md`);
     return rules?.trim() ? `<red nombre="redes/${network}.md">\n${rules.trim()}\n</red>` : '';
   });
   return [
-    `Canales activos: ${channels.map(({ channel }) => channel).join(', ')}. En copies va un copy y un primer comentario por canal, con su id en channel: cada copy en la voz del perfil de ese canal (su ficha) y con las reglas de su red. El primer comentario es opcional; si el canal ya tiene uno, consérvalo salvo que lo mejores.`,
+    `Canales activos: ${channels.map(({ channel }) => channel).join(', ')}. En copies va un copy y un primer comentario por canal, con su id en channel: cada copy en la voz del perfil (su ficha) y con las reglas de su red. El primer comentario es opcional; si el canal ya tiene uno, consérvalo salvo que lo mejores.`,
     ...blocks,
     ...networks,
   ].filter(Boolean).join('\n\n');
 }
 
-/** Cómo informar las reglas aplicadas: cada base por su ruta en el perfil que corresponde (dueño o perfil del canal). */
+/** Cómo informar las reglas aplicadas: cada base por su ruta en el perfil. */
 function rulesBrief(item: Item): string {
   const dir = profileDir(item.profile_id);
-  return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil del canal, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, bases/perfiles/<perfil>/ficha.md (el perfil del canal) o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
+  return `Reglas aplicadas:\n- rules: lista breve de las reglas y bases que aplicaste (voz, ICP, formato, ficha de servicio, ficha del perfil, reglas de la red). Cada una lleva base, la ruta del archivo como ${dir}/voz-y-tono.md, ${dir}/servicios/<servicio>.md, ${dir}/ficha.md o redes/<red>.md, y rule, la regla en una frase. Quien revisa corrige la base con esta lista.`;
 }
 
 function wordFor(ctx: PromptContext, item: Item, proposal: { cta_word: string }): string {
@@ -550,13 +564,13 @@ function producePrompt(ctx: PromptContext, agent: string, item: Item, recent: st
 }
 
 const ONLY_ANNOTATED = [
-  'Cambia solo los destinos anotados: el copy de todos los canales (Copy) o el de uno (Copy de perfil/red), las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
+  'Cambia solo los destinos anotados: el copy de todos sus canales (Copy) o el de uno (Copy de perfil/red), las láminas por su número o el guion. Lo que no tiene anotación queda igual, palabra por palabra. Una anotación general puede tocar cualquier parte.',
   'En learning, el aprendizaje de esta corrección o vacío si no hay; en learning_scope, a qué piezas aplica: global, formato o servicio.',
 ].join(' ');
 
 /** La propuesta actual que ve el revisor. */
 function currentProposal(ctx: PromptContext, item: Item): string {
-  return JSON.stringify({ copies: channelsOf(ctx, item), ...item.spec }, null, 2);
+  return JSON.stringify({ copies: ownChannels(ctx, item), ...item.spec }, null, 2);
 }
 
 function revisePrompt(ctx: PromptContext, agent: string, item: Item, recent: string[]): string {
@@ -1010,7 +1024,7 @@ function copiesProblems(copies: ChannelCopy[], design: DesignRules): string[] {
 
 /** La respuesta con un copy por canal activo de la pieza, en su orden. */
 function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, item: Item): (output: T) => T {
-  const channels = channelsOf(ctx, item);
+  const channels = ownChannels(ctx, item);
   return (output) => ({ ...output, copies: copiesFor(channels, output.copies) });
 }
 
@@ -1103,10 +1117,11 @@ function proposalReview<T extends Proposal>(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[] },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[]; agent?: string },
 ): Promise<T> {
-  const { prompt, schema, failure, review, dirs, tools } = question;
-  const { answers } = await askChecked<T>(run, { prompt, schema, failure, check: problemsOf(review), dirs, tools });
+  const { review, ...asked } = question;
+  const { failure } = asked;
+  const { answers } = await askChecked<T>(run, { ...asked, check: problemsOf(review) });
   const output = answers[answers.length - 1];
   const broken = review.rules(output);
   if (broken.length) throw new Error(`${failure}: ${broken.join(' ')}`);
@@ -1236,7 +1251,7 @@ function rendered(run: Run, item: Item, template: Template, content: Content): (
     );
 }
 
-async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender = true): Promise<Item> {
+async function applyProposal(run: Run, item: Item, proposal: Proposal, rewrite: Rewrite, rerender = true): Promise<Item> {
   const { ctx } = run;
   const template = !composesOnPhoto(item) && proposal.slides.length
     ? withHtml(owner(ctx, item), owner(ctx, item).pickTemplate(proposal.template, templateNeed(item)))
@@ -1253,7 +1268,111 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rerender 
     : composesOnPhoto(item) && rerender && spec.slides.length
       ? photoTextRender(run, item, spec.slides)
       : undefined;
-  return lifecycle.recordVersion(ctx, item, { copies: proposal.copies, cta_word: wordFor(ctx, item, proposal), spec, render: draw }, run.signal);
+  // El copy para la cuenta de otro perfil se escribe con la pieza ya terminada; recordVersion lo guarda después.
+  const copies = [...proposal.copies];
+  const addGuests = async () => void copies.push(...(await guestCopies(run, item, spec, proposal.copies, rewrite)));
+  if (!draw) await addGuests();
+  const render = draw && (async (files: Files) => {
+    const assets = await draw(files);
+    await addGuests();
+    return assets;
+  });
+  return lifecycle.recordVersion(ctx, item, { copies, cta_word: wordFor(ctx, item, proposal), spec, render }, run.signal);
+}
+
+/** Si el encargo de otra cuenta escribe de nuevo el copy de ese canal. */
+type Rewrite = (current: ChannelCopy) => boolean;
+/** Solo el que falta: el que escribió la persona, o el de una versión anterior, se conserva. */
+const missingCopy: Rewrite = ({ copy }) => !copy.trim();
+/** Los que pide una anotación de la persona, y el que falta. En un video la general es del montaje; la del guion sí cambia el copy. */
+const askedCopy = (item: Item, wide: 'general' | 'guion' = 'general'): Rewrite => (current) =>
+  missingCopy(current) || item.annotations.some(({ target }) => target === wide || target === 'copy' || target === current.channel);
+
+const GUEST_SCHEMA = {
+  type: 'object',
+  properties: { copies: COPIES_SCHEMA, learning: { type: 'string' }, learning_scope: { type: 'string', enum: ['global', 'formato'] } },
+  required: ['copies', 'learning', 'learning_scope'],
+  additionalProperties: false,
+};
+type GuestAnswer = { copies: ChannelCopy[] } & ProposedLearning;
+
+/** La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño. */
+export function finishedPieceBrief(item: Item, spec: Spec | null, copies: ChannelCopy[]): string {
+  const { slides = [], script = '' } = spec ?? {};
+  const visible = slides.map(({ kicker, title, body, note, source }) => ({ kicker, title, body, note, source }));
+  return [
+    `Pieza terminada:\n${itemBrief(item)}`,
+    visible.length ? `Sus láminas:\n${JSON.stringify(visible, null, 2)}` : '',
+    script.trim() ? `Su guion:\n${script.trim()}` : '',
+    ...copies.filter(({ copy }) => copy.trim()).map(({ channel, copy }) => `Texto con que sale en ${channel}:\n${copy}`),
+  ].filter(Boolean).join('\n\n');
+}
+
+function guestPrompt(ctx: Context, agent: string, item: Item, spec: Spec, own: ChannelCopy[], current: ChannelCopy, profile: Profile): string {
+  const notes = item.annotations.filter(({ target }) => target === 'general' || target === 'guion' || target === 'copy' || target === current.channel);
+  return [
+    contextBrief(ctx, agent, item, profile.id, current.channel.endsWith('/linkedin') ? 'texto' : undefined),
+    todayBrief(ctx),
+    `Escribe el copy con que esta pieza ya terminada sale en la cuenta de ${profile.name}. Es suya la voz: aplica sus bases y las skills de este mensaje. La pieza no cambia.`,
+    finishedPieceBrief(item, spec, own),
+    channelsBrief(ctx, item, [current], ctx.workspace.profile(profile.id)),
+    current.copy.trim() ? `Copy actual de este canal:\n${current.copy}` : '',
+    notes.length ? `Anotaciones de la persona:\n${annotationList(notes, annotationUnit(item))}` : '',
+    item.cta_word ? `La palabra de CTA de la pieza es ${item.cta_word}: si el copy pide escribir una palabra, es esa.` : 'La pieza no lleva palabra de CTA: no pidas ninguna.',
+    notes.length ? 'En learning, el aprendizaje de esta corrección para los textos de este perfil, o vacío si no hay; en learning_scope, a qué piezas suyas aplica.' : 'Deja learning vacío.',
+    'Devuelve solo el JSON pedido.',
+  ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * El encargo aparte que escribe el copy de una cuenta de otro perfil: corre con los documentos y los permisos de ese
+ * perfil. Si no lo logra, la pieza sigue sin ese copy y queda el aviso; no se aprueba hasta que lo tenga.
+ */
+async function guestCopy(run: Run, item: Item, spec: Spec, own: ChannelCopy[], current: ChannelCopy): Promise<ChannelCopy> {
+  const { ctx } = run;
+  const [id, network] = current.channel.split('/') as [string, Network];
+  const profile = ctx.store.getProfile(id);
+  const where = `${profile?.name ?? id} en ${NETWORK_LABEL[network]}`;
+  try {
+    if (!profile) throw new Error('El perfil ya no existe.');
+    const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
+    const files = ctx.workspace.profile(id);
+    const design = designRules(files.values(SISTEMA_DE_DISENO));
+    // La pieza ya pasó su revisión: sus cifras la respaldan. Las demás, solo las bases de este perfil.
+    const backing = [finishedPieceBrief(item, spec, own), ...files.humanBases()];
+    const written = (output: GuestAnswer) => copiesFor([current], output.copies)[0];
+    const review: Review<GuestAnswer> = {
+      rules: (output) => copyViolations(written(output).copy, design),
+      figures: (output) => unsupportedFigures([written(output).copy], backing),
+    };
+    const output = await askVersion<GuestAnswer>({ ...run, profile: id }, item, {
+      prompt: guestPrompt(ctx, agent, item, spec, own, current, profile),
+      schema: GUEST_SCHEMA,
+      failure: `El copy de ${where} incumple reglas`,
+      review,
+      agent,
+      tools: ['Read', 'Glob', 'Grep', 'Skill'],
+    });
+    log(run, 'step', `Copy de ${where}`, written(output).copy);
+    proposeLearning(run, { ...item, profile_id: id }, output);
+    return written(output);
+  } catch (error) {
+    if (run.signal?.aborted) throw error;
+    ctx.log.error('copy.otra-cuenta', `No se escribió el copy de ${where}: ${message(error)}`, { job_id: run.job.id, item_id: item.id });
+    pending(run, item, `Copy de ${where} pendiente`, message(error));
+    return current;
+  }
+}
+
+/** Los copies de la pieza en las cuentas de otros perfiles: los que `rewrite` pide, de nuevo; los demás y lo ya publicado, como estaban. */
+async function guestCopies(run: Run, item: Item, spec: Spec, own: ChannelCopy[], rewrite: Rewrite): Promise<ChannelCopy[]> {
+  const sent = run.ctx.store.listPublications(item.id).filter(({ status }) => status === 'publicada' || status === 'publicando').map(channelId);
+  const copies: ChannelCopy[] = [];
+  for (const current of channelsOf(run.ctx, item).filter(({ channel }) => !isOwn(item, channel))) {
+    const keep = sent.some((channel) => channel === current.channel) || !rewrite(current);
+    copies.push(keep ? current : await guestCopy(run, item, spec, own, current));
+  }
+  return copies;
 }
 
 /** Lo que responde el productor al ubicar el texto de una story de foto: si vio la foto, el rectángulo, el tono y qué dificultó. */
@@ -1510,7 +1629,7 @@ async function preproduceProposal(run: Run, item: Item): Promise<Item> {
     propuesta: normalizeProposal(output.propuesta),
     rules: appliedRules(output.rules),
   };
-  const copies = copiesFor(channelsOf(ctx, item), output.copies);
+  const copies = copiesFor(ownChannels(ctx, item), output.copies);
   return lifecycle.recordPreproduction(ctx, job, item, { copies, cta_word: wordFor(ctx, item, output), spec }, run.signal);
 }
 
@@ -1526,7 +1645,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
 /** Lo que aprobó la persona en la preproducción, como propuesta para producir la primera versión. */
 function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal {
   return {
-    copies: channelsOf(ctx, item),
+    copies: ownChannels(ctx, item),
     rules: spec.rules ?? [],
     cta_word: item.cta_word,
     template: spec.template,
@@ -1830,7 +1949,7 @@ const NATIVE_LEARNING =
   'En `learning`, lo generalizable de esta corrección que convendría aplicar en otros encargos, o vacío si no hay; en `learning_scope`, a qué piezas aplicaría: global, formato o servicio. Queda pendiente hasta que la persona lo apruebe.';
 
 function currentCopiesBrief(ctx: Context, item: Item, title = 'Copy actual de cada canal. El de un canal sin anotación de copy se conserva tal cual:'): string {
-  const lines = channelsOf(ctx, item).map(({ channel, copy }) => `<copy canal="${channel}">\n${copy}\n</copy>`);
+  const lines = ownChannels(ctx, item).map(({ channel, copy }) => `<copy canal="${channel}">\n${copy}\n</copy>`);
   return `${title}\n${lines.join('\n')}`;
 }
 
@@ -1859,25 +1978,32 @@ function correctedCopies(item: Item, current: ChannelCopy[], answered: ChannelCo
 const videoOf = (item: Item): string | undefined => item.assets.find((asset) => asset.endsWith('.mp4'));
 
 /** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
-async function correctCopy(run: Run, item: Item, scope = correctedCopies): Promise<void> {
+async function correctCopy(run: Run, item: Item, regenerating = false): Promise<void> {
   const { ctx } = run;
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
-  const current = channelsOf(ctx, item);
-  const answer = await ask<NativeAnswer>(run, nativeCopyPrompt(ctx, agent, item), NATIVE_REVISION_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'] });
-  const copies = scope(item, current, copiesFor(current, answer.copies));
+  const piece = forOwner(item);
+  const spec = item.spec as Spec;
+  const current = ownChannels(ctx, item);
+  // Lo que solo toca la cuenta de otro perfil no pasa por el productor de la pieza.
+  const answer = current.length && (regenerating || piece.annotations.length)
+    ? await ask<NativeAnswer>(run, nativeCopyPrompt(ctx, agent, piece), NATIVE_REVISION_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'] })
+    : null;
+  const answered = answer ? copiesFor(current, answer.copies) : current;
+  const own = regenerating ? answered : correctedCopies(piece, current, answered);
+  const copies = [...own, ...(await guestCopies(run, item, spec, own, regenerating ? () => true : askedCopy(item)))];
   const previous = folder.delivery(item.id, item.iteration);
-  const updated = await lifecycle.recordVersion(ctx, item, { copies, cta_word: item.cta_word, spec: item.spec as Spec }, run.signal);
+  const updated = await lifecycle.recordVersion(ctx, item, { copies, cta_word: item.cta_word, spec }, run.signal);
   const video = videoOf(updated);
   // Una pieza de antes no tiene composición en carpeta que conservar: solo cambia su copy.
-  if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
-  if (item.annotations.length) proposeLearning(run, item, answer);
+  if (previous) folder.deliver(item.id, updated.iteration, { review: String(answer?.revision ?? ''), copies, video: video ? mediaFolder(ctx.config).path(video) : null, from: item.iteration });
+  if (answer && piece.annotations.length) proposeLearning(run, item, answer);
   log(run, 'step', 'Copy corregido', `Versión ${updated.iteration}: composición y MP4 de la versión ${item.iteration}`);
 }
 
 /** Otra versión del copy de un video, con la anotación del copy si la hay; las demás anotaciones quedan para los ajustes. */
 const regenerateCopy = (run: Run, item: Item): Promise<void> =>
-  correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, (_item, _current, answered) => answered);
+  correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, true);
 
 /** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
 function progressLog(run: Run): (percent: number, stage: string) => void {
@@ -1895,14 +2021,16 @@ function progressLog(run: Run): (percent: number, stage: string) => void {
  * versión con el MP4, el copy por canal y la carpeta entregada. Un render que no se corrige deja la pieza en error
  * con el diagnóstico; la carpeta queda para que el reintento parta de ella.
  */
-async function produceInFolder(run: Run, piece: Item): Promise<Item> {
+async function produceInFolder(run: Run, stored: Item): Promise<Item> {
   const { ctx } = run;
+  const piece = forOwner(stored);
   // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
   let item = piece;
   const correcting = item.status === 'ajustes' && item.annotations.length > 0;
-  const current = channelsOf(ctx, item);
+  const current = ownChannels(ctx, item);
+  const rewrite: Rewrite = correcting ? askedCopy(stored, 'guion') : item.iteration === 0 ? missingCopy : () => true;
   const schema = correcting ? NATIVE_REVISION_SCHEMA : NATIVE_SCHEMA;
   const dir = folder.work(item.id);
   const material: Pick<Staging, 'voice' | 'recording'> = {};
@@ -1910,7 +2038,7 @@ async function produceInFolder(run: Run, piece: Item): Promise<Item> {
   if (hasRecordedVideo(item)) {
     // La grabación se normaliza y se transcribe en local una sola vez; la pieza queda apuntando al video normalizado.
     const { video, transcript } = await prepareFootage(run, item);
-    item = ctx.store.getItem(item.id) ?? item;
+    item = forOwner(ctx.store.getItem(item.id) ?? item);
     material.recording = { video: mediaFolder(ctx.config).path(video), transcript };
   } else if (takesVoice(item)) {
     // Con voz en off, la voz nivelada y su transcripción local van a la carpeta; el productor decide tiempos y mezcla.
@@ -1953,7 +2081,8 @@ async function produceInFolder(run: Run, piece: Item): Promise<Item> {
         });
         delivered = turn.answer;
         const answered = copiesFor(current, turn.answer.copies);
-        copies.push(...(correcting ? correctedCopies(item, current, answered) : answered));
+        const own = correcting ? correctedCopies(item, current, answered) : answered;
+        copies.push(...own, ...(await guestCopies(run, stored, item.spec as Spec, own, rewrite)));
       } catch (error) {
         if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
         throw error;
@@ -2006,6 +2135,7 @@ async function produce(run: Run): Promise<void> {
     approved
       ? approvedProposal(ctx, item, approved)
       : await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA),
+    approved ? missingCopy : () => true,
   );
   log(run, 'step', 'Propuesta lista', `Versión ${updated.iteration}`);
 }
@@ -2023,16 +2153,20 @@ function mergedRules(previous: unknown, added: unknown): AppliedRule[] {
   return rules.filter((rule, index) => rules.findIndex((other) => other.base === rule.base && other.rule === rule.rule) === index);
 }
 
+/** La propuesta con que está hecha la pieza hoy. */
+const currentVersion = (ctx: PromptContext, item: Item): Proposal => ({
+  copies: ownChannels(ctx, item),
+  rules: item.spec?.rules ?? [],
+  cta_word: item.cta_word,
+  template: item.spec?.template ?? '',
+  slides: item.spec?.slides ?? [],
+  script: item.spec?.script ?? '',
+});
+
 async function regenerate(run: Run, item: Item, target: RegenerationTarget): Promise<void> {
-  const current: Proposal = {
-    copies: channelsOf(run.ctx, item),
-    rules: item.spec?.rules ?? [],
-    cta_word: item.cta_word,
-    template: item.spec?.template ?? '',
-    slides: item.spec?.slides ?? [],
-    script: item.spec?.script ?? '',
-  };
-  const proposal = await propose<Proposal>(
+  const current = currentVersion(run.ctx, item);
+  // El copy de una pieza que solo sale en cuentas de otros perfiles no es de quien la produce.
+  const proposal = target === 'copy' && !current.copies.length ? current : await propose<Proposal>(
     run,
     item,
     regeneratePrompt(run.ctx, run.job.agent, item, target),
@@ -2044,7 +2178,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
   );
   // Las láminas se renderizan de nuevo solo si cambió una.
   const changed = !item.assets.length || JSON.stringify(proposal.slides) !== JSON.stringify(current.slides);
-  await applyProposal(run, item, proposal, changed);
+  await applyProposal(run, item, proposal, () => target === 'copy', changed);
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
 
@@ -2063,15 +2197,21 @@ async function revise(run: Run): Promise<void> {
   if (job.target !== null) return regenerate(run, item, job.target);
   // Si solo cambió la foto, se revisa y se guarda la propuesta actual con la composición nueva: el copy no cambia.
   // El copy de un canal cambia solo si una anotación lo pide.
-  const current = channelsOf(ctx, item);
+  const piece = forOwner(item);
+  if (!piece.annotations.length) {
+    // Lo anotado es solo para la cuenta de otro perfil: lo escribe su encargo y lo demás queda como está.
+    await applyProposal(run, item, currentVersion(ctx, item), askedCopy(item), false);
+    return log(run, 'step', 'Ajustes aplicados');
+  }
+  const current = ownChannels(ctx, item);
   const revision = await propose<Revision>(
     run,
-    item,
-    revisePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)),
+    piece,
+    revisePrompt(ctx, job.agent, piece, recentCtaWords(ctx, item)),
     REVISION_SCHEMA,
-    (output) => channelScoped(item, current, onlyRecompose(item.annotations) ? recomposed(item, current, output, designRulesOf(ctx, item)) : output),
+    (output) => channelScoped(piece, current, onlyRecompose(item.annotations) ? recomposed(item, current, output, designRulesOf(ctx, item)) : output),
   );
-  await applyProposal(run, item, revision);
+  await applyProposal(run, item, revision, askedCopy(item));
   const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], revision.slides, item.annotations);
   if (unrequested.length) {
     ctx.store.addEvent(item.id, 'aviso', `El revisor cambió láminas sin anotación: ${unrequested.join(', ')}.`);
@@ -2305,7 +2445,7 @@ function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }
     if (ctx.workspace.requiresCtaWord({ profile_id: item.profile_id, cta: input.item.cta ?? '' }) && !normalizeCtaWord(String(output.cta_word ?? ''))) {
       problems.push('La CTA pide palabra: falta cta_word.');
     }
-    problems.push(...copiesProblems(copiesFor(channelsOf(ctx, item), output.copies), design));
+    problems.push(...copiesProblems(copiesFor(ownChannels(ctx, item), output.copies), design));
     return problems;
   };
 }
@@ -2360,7 +2500,7 @@ async function planPiece(run: Run): Promise<void> {
   lifecycle.recordPiecePlan(
     ctx,
     item,
-    { fields, spec: plannedSpec(output, material.need), cta_word: wordFor(ctx, planned, { cta_word: String(output.cta_word ?? '') }), copies: copiesFor(channelsOf(ctx, item), output.copies) },
+    { fields, spec: plannedSpec(output, material.need), cta_word: wordFor(ctx, planned, { cta_word: String(output.cta_word ?? '') }), copies: copiesFor(ownChannels(ctx, item), output.copies) },
     run.signal,
   );
   log(run, 'step', 'Pieza completada', `${fields.format} · ${fields.title} · ${fields.scheduled_at}`);
