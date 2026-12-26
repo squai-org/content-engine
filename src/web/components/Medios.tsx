@@ -7,12 +7,12 @@ export function Medios({ assets, video }: { assets: string[]; video?: Ref<HTMLVi
   return (
     <>
       <div className="assets">
-        {assets.map((asset) =>
+        {assets.map((asset, index) =>
           isVideo(asset) ? (
             <video key={asset} ref={video} src={`${appBase}media/${asset}`} controls playsInline />
           ) : (
             <a key={asset} href={`${appBase}media/${asset}`} target="_blank" rel="noreferrer">
-              <img src={`${appBase}media/${asset}`} alt="" />
+              <img src={`${appBase}media/${asset}`} alt={`Lámina ${index + 1}`} />
             </a>
           ),
         )}
