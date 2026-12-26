@@ -15,7 +15,6 @@ import {
   NETWORK_LABEL,
   NETWORKS,
   type ProfileIdentity,
-  SQUAI,
 } from './domain.ts';
 
 const INSIGHTS_TTL_MS = 15 * 60 * 1000;
@@ -74,11 +73,6 @@ export function refusal(
   return connected(ctx, profile_id, network) ? null : NOT_CONNECTED;
 }
 
-/** El Instagram de squai: de donde sale la analítica y lo que la barra lateral muestra como conectado. */
-export function squaiInstagram(ctx: Deps): Channel | null {
-  return connected(ctx, SQUAI.id, 'instagram');
-}
-
 /** La URL de la red para conectar el canal del perfil; falla si el canal espera la aprobación de la red. */
 export function authorizeUrl(ctx: Deps, profile: string, network: Network, state: string): string {
   const owner = ctx.store.getProfile(profile);
@@ -110,15 +104,16 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   return fresh;
 }
 
+/** El rendimiento del perfil en su cuenta: lo de otro perfil que salió en ella no cuenta. */
 export function performance(ctx: Deps, channel: Channel, insights: Insights) {
   const links = ctx.store.channelPosts(channel);
   const ids = new Set(links.map(link => link.item_id));
-  return performanceOf(ctx.store.listItems().filter(item => ids.has(item.id)), links, insights.media,
+  return performanceOf(ctx.store.listItems().filter(item => item.profile_id === channel.profile_id && ids.has(item.id)), links, insights.media,
     ctx.now(), ctx.store.getPlanning(channel.profile_id));
 }
 
 /** Consultar los aprendizajes no consume llamadas de las redes. */
-export function savedMetrics(ctx: Deps, profile?: string) {
+export function savedMetrics(ctx: Deps, profile: string) {
   const byItem = new Map<string, Record<string, MediaInsight>>();
   for (const channel of ctx.store.listChannels(profile)) {
     const cached = ctx.store.getSetting<Insights | null>(insightsKey(channel), null);

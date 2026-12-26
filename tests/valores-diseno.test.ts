@@ -108,7 +108,7 @@ test('cuántas piezas recientes no repiten la palabra de CTA sale del sistema de
       prompts.push(prompt);
       return { ...proposal, cta_word: 'Agente' };
     });
-    ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
+    ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
     if (window) setValue(ctx, 'cta.piezas_sin_repetir_palabra', window);
     const older = ctx.store.createItem({ title: 'Más antigua' });
     ctx.store.updateItem(older.id, { cta_word: 'AGENTE', scheduled_at: new Date(ctx.now().getTime() - 86400000).toISOString() });

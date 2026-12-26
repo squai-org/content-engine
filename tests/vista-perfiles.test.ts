@@ -56,9 +56,9 @@ test('crear un perfil por la API crea su carpeta solo con los archivos mínimos 
 
 test('copiar la configuración de otro perfil deja copias independientes, cada una con su versión de origen', async () => {
   const { call } = await client();
-  await call('/files/templates/editorial.html', 'PUT', { content: '<html>editorial v1</html>' });
-  await call('/files/templates/editorial.html', 'PUT', { content: '<html>editorial v2</html>' });
-  const [original] = (await call<FileVersion[]>('/files/templates/editorial.html/versions')).data;
+  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v1</html>' });
+  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v2</html>' });
+  const [original] = (await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=squai')).data;
 
   const created = await call<Profile>('/profiles', 'POST', { name: 'Otra Empresa', type: 'empresa', copyFrom: 'squai' });
   assert.equal(created.status, 201);
@@ -80,9 +80,9 @@ test('copiar la configuración de otro perfil deja copias independientes, cada u
   await call('/files/templates/editorial.html?profile=otra-empresa', 'PUT', { content: '<html>de otra</html>' });
   await call('/files/skills/carrusel-squai?profile=otra-empresa', 'PUT', { content: '# Carrusel de otra\n' });
   const content = async (path: string) => (await call<{ content: string }>(path)).data.content;
-  assert.equal(await content('/files/templates/editorial.html'), '<html>editorial v2</html>');
-  assert.doesNotMatch(await content('/files/skills/carrusel-squai'), /de otra/);
-  await call('/files/templates/editorial.html', 'PUT', { content: '<html>editorial v3</html>' });
+  assert.equal(await content('/files/templates/editorial.html?profile=squai'), '<html>editorial v2</html>');
+  assert.doesNotMatch(await content('/files/skills/carrusel-squai?profile=squai'), /de otra/);
+  await call('/files/templates/editorial.html?profile=squai', 'PUT', { content: '<html>editorial v3</html>' });
   assert.equal(await content('/files/templates/editorial.html?profile=otra-empresa'), '<html>de otra</html>');
   assert.equal((await call<FileVersion[]>('/files/templates/editorial.html/versions?profile=otra-empresa')).data.length, 2);
 });

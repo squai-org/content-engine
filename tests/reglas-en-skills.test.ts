@@ -62,7 +62,7 @@ test('la actualización 117 agrega las skills al manifiesto sin tocar lo demás 
     assert.match(text, new RegExp(`^---\\r?\\nname: ${skill}\\r?\\n`));
   }
   const context = (agent: string, key: string) =>
-    ctx.workspace.agentContext(agent, key).skills.map((skill) => skill.name);
+    ctx.workspace.profile('squai').agentContext(agent, key).skills.map((skill) => skill.name);
   assert.deepEqual(context('planner', 'post'), ['fichas-de-servicio', 'rendimiento']);
   assert.deepEqual(context('productor', 'post').slice(0, 2), ['fichas-de-servicio', 'palabra-de-cta']);
   assert.ok(context('productor', 'reel-grabado').includes('pase-visual'));

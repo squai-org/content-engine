@@ -20,28 +20,28 @@ test('las fichas de servicio del workspace se editan desde Archivos', async () =
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
 
-  const names = (await (await app.request('/api/files/servicios', { headers })).json()) as string[];
+  const names = (await (await app.request('/api/files/servicios?profile=squai', { headers })).json()) as string[];
   assert.deepEqual(names, ['grow.md', 'learn.md', 'one.md']);
   for (const name of names) {
-    const { content } = (await (await app.request(`/api/files/servicios/${name}`, { headers })).json()) as {
+    const { content } = (await (await app.request(`/api/files/servicios/${name}?profile=squai`, { headers })).json()) as {
       content: string;
     };
     for (const section of SECTIONS) assert.ok(content.includes(section), `${name} sin ${section}`);
   }
-  const one = ((await (await app.request('/api/files/servicios/one.md', { headers })).json()) as { content: string })
+  const one = ((await (await app.request('/api/files/servicios/one.md?profile=squai', { headers })).json()) as { content: string })
     .content;
   assert.match(one, /vigente hasta 2026-12-31/);
   assert.doesNotMatch(one, /https?:\/\//);
 
-  const saved = await app.request('/api/files/servicios/one.md', {
+  const saved = await app.request('/api/files/servicios/one.md?profile=squai', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ content: '# One editada' }),
   });
   assert.equal(saved.status, 200);
-  const edited = (await (await app.request('/api/files/servicios/one.md', { headers })).json()) as { content: string };
+  const edited = (await (await app.request('/api/files/servicios/one.md?profile=squai', { headers })).json()) as { content: string };
   assert.equal(edited.content, '# One editada');
-  const bases = (await (await app.request('/api/files/bases', { headers })).json()) as string[];
+  const bases = (await (await app.request('/api/files/bases?profile=squai', { headers })).json()) as string[];
   assert.ok(!bases.some((name) => name.includes('servicios')));
 });
 
@@ -119,7 +119,7 @@ test('una pieza sin servicio o de un servicio sin ficha se produce igual, y un s
   clock.set('2026-12-04T15:00:00Z');
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  await app.request('/api/taxonomy', {
+  await app.request('/api/profiles/squai/taxonomy', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ pillars: ['Anti-humo'], services: ['One', 'Grow', 'Learn', 'Squai Pro', 'Élite'], funnel: [], ctas: [] }),
@@ -144,12 +144,12 @@ test('una pieza sin servicio o de un servicio sin ficha se produce igual, y un s
     assert.match(prompt, TODAY);
   }
 
-  await app.request('/api/files/servicios/squai-pro.md', {
+  await app.request('/api/files/servicios/squai-pro.md?profile=squai', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ content: '# Squai Pro\n\nFicha de Pro: cupo de 10.' }),
   });
-  await app.request('/api/files/servicios/elite.md', {
+  await app.request('/api/files/servicios/elite.md?profile=squai', {
     method: 'PUT',
     headers,
     body: JSON.stringify({ content: '# Élite\n\nFicha de Élite.' }),

@@ -40,9 +40,9 @@ async function runReport(ctx: ReturnType<typeof setup>['ctx'], clock: ReturnType
 async function readReport(ctx: ReturnType<typeof setup>['ctx'], name: string) {
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
-  const file = (await (await app.request(`/api/files/informes/${name}`, { headers })).json()) as { content?: string };
-  const versions = (await (await app.request(`/api/files/informes/${name}/versions`, { headers })).json()) as FileVersion[];
-  const list = (await (await app.request('/api/files/informes', { headers })).json()) as string[];
+  const file = (await (await app.request(`/api/files/informes/${name}?profile=squai`, { headers })).json()) as { content?: string };
+  const versions = (await (await app.request(`/api/files/informes/${name}/versions?profile=squai`, { headers })).json()) as FileVersion[];
+  const list = (await (await app.request('/api/files/informes?profile=squai', { headers })).json()) as string[];
   return { report: file.content ?? '', versions, list };
 }
 
@@ -127,7 +127,7 @@ test('los informes se listan y se leen por la API de archivos', async () => {
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   await runReport(ctx, clock);
-  assert.deepEqual(await (await app.request('/api/files/informes', { headers })).json(), ['2026-11-30.md']);
-  const opened = await app.request('/api/files/informes/2026-11-30.md', { headers });
+  assert.deepEqual(await (await app.request('/api/files/informes?profile=squai', { headers })).json(), ['2026-11-30.md']);
+  const opened = await app.request('/api/files/informes/2026-11-30.md?profile=squai', { headers });
   assert.match(((await opened.json()) as { content: string }).content, /^# Informe semanal/);
 });

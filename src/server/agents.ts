@@ -366,7 +366,7 @@ function todayBrief(ctx: PromptContext): string {
 }
 
 /** La fecha de hoy y las fichas de esos servicios que existan; cómo usarlas lo dicen las skills del agente. */
-function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles = ctx.workspace): string {
+function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles): string {
   const sheets = services.map((service) => {
     const sheet = service ? profile.serviceSheet(service) : null;
     return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
@@ -376,7 +376,7 @@ function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFile
 
 /** Las palabras de CTA de las últimas piezas con fecha, sin contar la de `item`. */
 function recentCtaWords(ctx: Pick<Context, 'store' | 'workspace' | 'config'>, item: Item): string[] {
-  return ctx.store.recentCtaWords(item.id, designRulesOf(ctx, item).ctaWordWindow);
+  return ctx.store.recentCtaWords(item.profile_id, item.id, designRulesOf(ctx, item).ctaWordWindow);
 }
 
 /**
@@ -794,7 +794,7 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     plannableChannelsBrief(target),
     `Ya programado en ese rango:\n${scheduled.join('\n') || 'nada'}`,
     performance,
-    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(planning.recent_titles).join('\n') || 'ninguno'}`,
+    `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(profile.id, planning.recent_titles).join('\n') || 'ninguno'}`,
     `En research escribe, en Markdown, lo que investigaste para esta semana de ${profile.name}${strategy ? `, guiado por ${strategy}` : ''}: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.`,
     'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',

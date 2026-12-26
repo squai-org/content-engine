@@ -12,7 +12,6 @@ import {
   resourceKey,
   type VisualResource,
 } from '../domain.ts';
-import { reaches } from '../learnings.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -32,7 +31,7 @@ const BASES: Record<string, [LibrarySection, string]> = {
 const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
   ['servicios', 'Ficha de servicio', 'perfil'],
   ['research', 'Research semanal', 'perfil'],
-  ['informes', 'Informe', 'todos'],
+  ['informes', 'Informe', 'perfil'],
   ['redes', 'Reglas de la red', 'todos'],
   ['componentes', 'Componente', 'todos'],
 ];
@@ -101,8 +100,8 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
   }
 
   for (const learning of store.listLearnings('aprobado')) {
-    if (profile ? !reaches(learning, profile.id) : learning.profiles.length) continue;
-    add('memoria', `learning/${learning.id}`, learning.text, learning.profiles.length ? 'perfil' : 'general', { type: 'text', text: learning.text });
+    if (learning.profile_id !== profile?.id) continue;
+    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: learning.text });
   }
   for (const hook of store.listHooks()) {
     add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });

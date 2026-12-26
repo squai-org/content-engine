@@ -21,7 +21,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => {
     const executor: Executor = (input) => (['coordinador', 'planner'].includes(input.agent) ? answer(input) : Promise.resolve(proposal));
     ctx.executor = executor;
-    ctx.workspace.write('bases', 'estrategia.md', '# Estrategia\n\nHablar de inventario.', 'archivos');
+    ctx.workspace.profile('squai').write('bases', 'estrategia.md', '# Estrategia\n\nHablar de inventario.', 'archivos');
   });
   const runs = async () => {
     await ctx.queue.work('chat');

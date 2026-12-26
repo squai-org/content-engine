@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import type { AppStatus, Planning, Taxonomy } from '../src/server/domain.ts';
+import type { Planning, Taxonomy } from '../src/server/domain.ts';
 import { INITIAL_PLANNING } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import { activate, login, proposal, reach, setup } from './support.ts';
 
@@ -23,12 +23,9 @@ async function api(ctx: ReturnType<typeof setup>['ctx']) {
 test('perfiles: la taxonomía y la planificación de siempre son las de squai, sin cambios', async () => {
   const { ctx } = setup(async () => proposal);
   const { get } = await api(ctx);
-  const status = await get<AppStatus>('/status');
   const taxonomy = await get<Taxonomy>('/profiles/squai/taxonomy');
-  assert.deepEqual(taxonomy, status.taxonomy);
   assert.deepEqual(taxonomy.services, ['One', 'Grow', 'Learn']);
   assert.ok(taxonomy.hooks.includes('Creencia corregida'));
-  assert.deepEqual(await get<Planning>('/profiles/squai/planning'), status.planning);
   assert.equal((await get<Planning>('/profiles/squai/planning')).pieces, 4);
 });
 
@@ -52,11 +49,8 @@ test('perfiles: un perfil nuevo define su taxonomía y su planificación sin toc
   assert.deepEqual(await get<Planning>('/profiles/acme/planning'), planning);
   assert.deepEqual(await get<Taxonomy>('/profiles/squai/taxonomy'), squai.taxonomy);
   assert.deepEqual(await get<Planning>('/profiles/squai/planning'), squai.planning);
-  const status = await get<AppStatus>('/status');
-  assert.deepEqual([status.taxonomy, status.planning], [squai.taxonomy, squai.planning]);
 
-  // Las rutas de antes siguen escribiendo las de squai.
-  await call('/planning', 'PUT', { pieces: 6, slots: [] });
+  await call('/profiles/squai/planning', 'PUT', { pieces: 6, slots: [] });
   assert.equal((await get<Planning>('/profiles/squai/planning')).pieces, 6);
   assert.equal((await get<Planning>('/profiles/acme/planning')).pieces, 2);
 });
@@ -148,7 +142,6 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
   const { get } = await api({ ...ctx, store });
   // Con los números que no guardaba, los iniciales.
   assert.deepEqual(await get<Planning>('/profiles/squai/planning'), { ...INITIAL_PLANNING, ...saved });
-  assert.deepEqual((await get<AppStatus>('/status')).planning, { ...INITIAL_PLANNING, ...saved });
   // Ya migrada, la planificación de antes no queda copiada en la base.
   assert.equal(store.getSetting('planning', null), null);
 });

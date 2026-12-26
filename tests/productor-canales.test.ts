@@ -114,7 +114,7 @@ test('las cifras se validan contra las bases del perfil dueño y la ficha del se
     answer({ [MARCA]: calls === 1 ? 'Somos 12 personas.' : 'Somos un equipo.', [JOSE]: 'Llevo 9 años en esto. Grupos de hasta 15 personas.' }),
   );
   ctx.workspace.files('jose-rico').write('bases', 'ficha.md', '# Ficha\n\nFicha de José: llevo 9 años en esto.\n', 'archivos');
-  ctx.workspace.write('bases', 'icp.md', '# ICP\n\nGrupos de hasta 15 personas.\n', 'archivos');
+  ctx.workspace.profile('squai').write('bases', 'icp.md', '# ICP\n\nGrupos de hasta 15 personas.\n', 'archivos');
   const item = lifecycle.create(ctx, {
     title: 'Amplificada',
     format: 'carrusel',

@@ -39,10 +39,10 @@ async function harness() {
     return block === null ? '' : `---\n${block}\n---\n\n`;
   };
   // Directo al workspace: la API no deja escribir los documentos de la marca, que solo cambian desde el chat.
-  for (const base of BASES) ctx.workspace.write('bases', base, `${blockOf(base)}# ${base}\n\n${marker(base)}\n`, 'archivos');
+  for (const base of BASES) ctx.workspace.profile('squai').write('bases', base, `${blockOf(base)}# ${base}\n\n${marker(base)}\n`, 'archivos');
   // aprendizajes.md no se lee del archivo: en su lugar van los aprendizajes aprobados.
   await put('bases', 'aprendizajes.md', '# Aprendizajes\n\n- Regla vieja sin aprobar.\n');
-  ctx.store.addLearning({ text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });
+  ctx.store.addLearning({ profile_id: 'squai', text: marker('aprendizajes.md'), scope: { kind: 'global', value: '' }, status: 'aprobado', item_id: null });
   const produce = async (format: string) => {
     activate(ctx);
     const created = await app.request('/api/items', {
@@ -130,8 +130,8 @@ test('ningún prompt ni definición de agente dice "lee todo bases/"', async () 
   await ctx.queue.work();
   assert.deepEqual([...new Set(inputs.map((input) => input.agent))], ['productor', 'revisor', 'planner']);
   for (const input of inputs) assert.doesNotMatch(input.prompt, READ_ALL, input.agent);
-  for (const agent of ctx.workspace.list('agents')) {
-    assert.doesNotMatch(ctx.workspace.read('agents', agent) ?? '', READ_ALL, agent);
+  for (const agent of ctx.workspace.profile('squai').list('agents')) {
+    assert.doesNotMatch(ctx.workspace.profile('squai').read('agents', agent) ?? '', READ_ALL, agent);
   }
 });
 
@@ -156,7 +156,7 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
   assert.deepEqual(tools('planner'), ['Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch', 'Skill']);
   assert.deepEqual(tools('productor'), ['Read', 'Glob', 'Grep', 'Skill', 'WebSearch', 'WebFetch']);
 
-  const productor = ctx.workspace.read('agents', 'productor.md') ?? '';
+  const productor = ctx.workspace.profile('squai').read('agents', 'productor.md') ?? '';
   await put('agents', 'productor.md', productor.replace(/^tools:.*$/m, 'tools: Read, Skill'));
   inputs.length = 0;
   await produce('carrusel');
@@ -174,7 +174,7 @@ test('las herramientas que recibe el adaptador son las del frontmatter de cada a
 
 test('guardar un agente con herramientas que escriben o ejecutan se rechaza', async () => {
   const { app, headers, ctx } = await harness();
-  const productor = ctx.workspace.read('agents', 'productor.md') ?? '';
+  const productor = ctx.workspace.profile('squai').read('agents', 'productor.md') ?? '';
   const save = (content: string) =>
     app.request('/api/files/agents/productor.md', { method: 'PUT', headers, body: JSON.stringify({ content }) });
   const unsafe = await save(productor.replace(/^tools:.*$/m, 'tools: Read, Bash, Write'));
@@ -196,21 +196,21 @@ test('el manifiesto no se borra por la API y los informes son de solo lectura; e
   const { app, headers, ctx } = await harness();
   const removed = await app.request('/api/files/manifiesto/manifiesto.md', { method: 'DELETE', headers });
   assert.equal(removed.status, 400);
-  assert.ok(ctx.workspace.read('manifiesto', 'manifiesto.md'));
+  assert.ok(ctx.workspace.profile('squai').read('manifiesto', 'manifiesto.md'));
 
-  ctx.workspace.write('informes', '2026-11-30.md', '# Informe semanal\n', 'informe');
+  ctx.workspace.profile('squai').write('informes', '2026-11-30.md', '# Informe semanal\n', 'informe');
   const body = JSON.stringify({ content: 'cambiado' });
   for (const [method, path] of [
-    ['PUT', '/api/files/informes/2026-11-30.md'],
-    ['DELETE', '/api/files/informes/2026-11-30.md'],
-    ['POST', '/api/files/informes/2026-11-30.md/versions/1/restore'],
+    ['PUT', '/api/files/informes/2026-11-30.md?profile=squai'],
+    ['DELETE', '/api/files/informes/2026-11-30.md?profile=squai'],
+    ['POST', '/api/files/informes/2026-11-30.md/versions/1/restore?profile=squai'],
   ]) {
     const response = await app.request(path, { method, headers, body: method === 'PUT' ? body : undefined });
     assert.equal(response.status, 400, `${method} ${path}`);
   }
-  const report = await app.request('/api/files/informes/2026-11-30.md', { headers });
+  const report = await app.request('/api/files/informes/2026-11-30.md?profile=squai', { headers });
   assert.equal(((await report.json()) as { content: string }).content, '# Informe semanal\n');
 
-  const research = await app.request('/api/files/research/2026-11-23.md', { method: 'PUT', headers, body });
+  const research = await app.request('/api/files/research/2026-11-23.md?profile=squai', { method: 'PUT', headers, body });
   assert.equal(research.status, 200);
 });

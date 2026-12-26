@@ -66,7 +66,7 @@ export function loadFixtures(dir = FIXTURES_DIR): Fixture[] {
 
 /** La pieza con la taxonomía de squai, la misma que usa la ejecución real. */
 function itemOf(fixture: Fixture, workspace: Workspace): Item {
-  const input = normalizeNewItem(fixture, workspace.taxonomy());
+  const input = normalizeNewItem(fixture, workspace.taxonomy(SQUAI));
   if (!input.ok) throw new Error(`Fixture ${fixture.id}: ${input.error}`);
   const revising = fixture.agent === 'revisor';
   if (revising && (!fixture.proposal || !fixture.annotations?.length)) {

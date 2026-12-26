@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
-import type { EditorialBalance, LibraryEntry, ProfileIdentity, Taxonomy } from '../src/server/domain.ts';
+import { type EditorialBalance, type LibraryEntry, type ProfileIdentity, SQUAI, type Taxonomy } from '../src/server/domain.ts';
 import * as editorial from '../src/server/editorial.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, produceNew, proposal, setup } from './support.ts';
@@ -72,7 +72,7 @@ test('lo propio pasa a la estrategia como ejemplos opcionales, con sus preferenc
 
 test('el ejemplo de Squai no se vuelve instrucción de otra marca, ni de Squai si nadie lo confirmó', () => {
   const { ctx } = setup(async () => proposal);
-  const factory = ctx.workspace.taxonomy();
+  const factory = ctx.workspace.taxonomy(SQUAI);
   const before = strategy(ctx, 'squai');
   brand(ctx, ACME, { ...EMPTY, pillars: [factory.pillars[0], 'Obra limpia'] });
   editorial.migrateAll(ctx);
@@ -88,8 +88,8 @@ test('el ejemplo de Squai no se vuelve instrucción de otra marca, ni de Squai s
 
 test('lo que Squai guardó a mano cuenta como propio aunque coincida con la fábrica', () => {
   const { ctx } = setup(async () => proposal);
-  const factory = ctx.workspace.taxonomy();
-  ctx.workspace.setTaxonomy({ ...factory, situations: [...factory.situations, 'Acaba de mudarse'] }, 'archivos');
+  const factory = ctx.workspace.taxonomy(SQUAI);
+  ctx.workspace.setTaxonomy({ ...factory, situations: [...factory.situations, 'Acaba de mudarse'] }, 'archivos', SQUAI);
   editorial.migrateAll(ctx);
   const balance = editorial.balance(ctx, 'squai');
   assert.equal(stateOf(balance, factory.situations[0]), 'migrado');

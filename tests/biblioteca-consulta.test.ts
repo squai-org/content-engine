@@ -87,17 +87,17 @@ test('Recursos y Skills distinguen lo General de lo del perfil y no cruzan perfi
 
 test('Memoria trae los aprendizajes vigentes que llegan al perfil y Rutinas las automatizaciones', async (t) => {
   const { ctx, list } = await library(t);
-  const learn = (text: string, profiles: string[], status: 'aprobado' | 'pendiente' = 'aprobado') =>
-    ctx.store.addLearning({ text, profiles, status, scope: { kind: 'global', value: '' }, item_id: null });
-  learn('Sin promesas.', []);
-  learn('Lago usa frases cortas.', ['lago']);
-  learn('Aún sin revisar.', ['lago'], 'pendiente');
+  const learn = (text: string, profile_id: string, status: 'aprobado' | 'pendiente' = 'aprobado') =>
+    ctx.store.addLearning({ text, profile_id, status, scope: { kind: 'global', value: '' }, item_id: null });
+  learn('Sin promesas.', 'squai');
+  learn('Lago usa frases cortas.', 'lago');
+  learn('Aún sin revisar.', 'lago', 'pendiente');
 
   const memory = async (scope: string) =>
     (await list(scope)).filter((entry) => entry.section === 'memoria').map((entry) => `${entry.owner}: ${entry.title}`).sort();
-  assert.deepEqual(await memory('lago'), ['general: Sin promesas.', 'perfil: Lago usa frases cortas.']);
-  assert.deepEqual(await memory('general'), ['general: Sin promesas.']);
-  assert.ok((await memory('squai')).every((line) => !line.includes('Lago') && !line.includes('sin revisar')));
+  assert.deepEqual(await memory('lago'), ['perfil: Lago usa frases cortas.']);
+  assert.deepEqual(await memory('general'), []);
+  assert.deepEqual(await memory('squai'), ['perfil: Sin promesas.']);
 
   const routines = (await list('lago')).filter((entry) => entry.section === 'rutinas');
   assert.equal(routines.length, ctx.store.listHooks().length);

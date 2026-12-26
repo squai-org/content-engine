@@ -40,7 +40,7 @@ test('una pieza nueva se preproduce sin render y se detiene a aprobar cuando la 
 test('preproducción descarta la palabra propuesta si la CTA del perfil no la pide', async () => {
   const { ctx } = setup(async () => ({ ...proposal, cta_word: 'MAPA' }));
   stopAtPreproduction(ctx);
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: [] }, 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctasWithWord: [] }, 'archivos', SQUAI);
   const pieza = lifecycle.create(ctx, { title: 'Mito', format: 'carrusel', cta: 'Diagnóstico' });
   await ctx.queue.work();
   const saved = ctx.store.getItem(pieza.id);

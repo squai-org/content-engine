@@ -246,10 +246,10 @@ test('el productor propone un aprendizaje al corregir: pendiente no llega a otro
   assert.ok(env.productor.at(-1)?.prompt.includes(LESSON));
   assert.notEqual(other.item.id, item.id);
 
-  // Promovido a un documento, deja de inyectarse aparte y queda en el documento.
-  const promoted = await api(app, cookie, 'POST', `/api/aprendizajes/${proposed.id}/promover`, { kind: 'skills', name: 'composicion-hyperframes' });
+  // Promovido a un documento, deja de inyectarse aparte y queda en el documento del perfil.
+  const promoted = await api(app, cookie, 'POST', `/api/aprendizajes/${proposed.id}/promover`, { kind: 'bases', name: 'sistema-de-video.md' });
   assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
-  assert.match(env.ctx.workspace.profile('squai').read('skills', 'composicion-hyperframes') ?? '', new RegExp(LESSON));
+  assert.match(env.ctx.workspace.profile('squai').read('bases', 'sistema-de-video.md') ?? '', new RegExp(LESSON));
 });
 
 test('un aprendizaje descartado no llega a ningún encargo', async () => {
@@ -260,7 +260,7 @@ test('un aprendizaje descartado no llega a ningún encargo', async () => {
   });
   const { app, cookie, item } = await inReview(env);
   await askChanges(env, app, cookie, item.id, [{ target: 'general', text: 'El cierre se ve apretado' }]);
-  const listed = (await api(app, cookie, 'GET', '/api/aprendizajes')).body as { learnings: { id: number; text: string }[] };
+  const listed = (await api(app, cookie, 'GET', '/api/aprendizajes?profile=squai')).body as { learnings: { id: number; text: string }[] };
   const proposed = listed.learnings.find((learning) => learning.text === LESSON);
   assert.ok(proposed);
   assert.equal((await api(app, cookie, 'POST', `/api/aprendizajes/${proposed.id}/descartar`)).status, 200);

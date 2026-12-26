@@ -34,7 +34,7 @@ function graph(fetchImpl: typeof fetch, env: Record<string, string> = ENV) {
   const { ctx, clock } = setup(async () => proposal, env);
   const instagram = graphInstagram({ ...ctx, fetch: fetchImpl });
   ctx.networks.instagram = instagram;
-  return { ctx, clock, instagram, channel: () => channels.squaiInstagram(ctx) as Channel };
+  return { ctx, clock, instagram, channel: () => channels.connected(ctx, 'squai', 'instagram') as Channel };
 }
 
 test('Instagram publica tanto el motion como el reel en Reels con su video y copy', async () => {
@@ -177,7 +177,7 @@ test('la analítica se guarda 15 minutos, se refresca a pedido y se olvida al de
   const app = createApp(ctx);
   const headers = { cookie: await login(app) };
   await app.request('/api/profiles/squai/channels/instagram', { method: 'DELETE', headers });
-  assert.equal((await app.request('/api/insights', { headers })).status, 409);
+  assert.equal((await app.request('/api/insights?profile=squai', { headers })).status, 409);
   ctx.store.saveChannel('squai', 'instagram', { accountId: '99', username: '', avatar: '', token: 'tok', expiresAt: null });
   await channels.insights(ctx, channel());
   assert.equal(calls.length, perFetch * 4);
@@ -312,17 +312,17 @@ test('la conexión guardada manda sobre el servidor y vence con el reloj', async
   }) as typeof fetch;
   const restarted = createContext({ ...parts, store, networks: { ...ctx.networks, instagram: graphInstagram({ ...ctx, store, fetch: fetchImpl }) } });
 
-  const channel = channels.squaiInstagram(restarted) as Channel;
+  const channel = channels.connected(restarted, 'squai', 'instagram') as Channel;
   await restarted.networks.instagram.publish(channel, { format: 'post', caption: 'Hola', mediaUrls: ['https://a/1.jpg'], files: [] });
   assert.match(posts[0], /^https:\/\/graph\.test\/178\/media .*access_token=sistema/);
   assert.equal(channel.expiresAt, expiresAt);
   // Ya migrada, la conexión de antes no queda copiada en la base.
   assert.equal(store.getSetting('instagram', null), null);
   clock.advance(60_000);
-  assert.equal(channels.squaiInstagram(restarted), null);
+  assert.equal(channels.connected(restarted, 'squai', 'instagram'), null);
 });
 
 test('sin conexión ni credenciales del servidor no hay canal de instagram', () => {
   const { ctx } = graph(offline, {});
-  assert.equal(channels.squaiInstagram(ctx), null);
+  assert.equal(channels.connected(ctx, 'squai', 'instagram'), null);
 });

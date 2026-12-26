@@ -917,10 +917,9 @@ export const PLANNING_NUMBERS = [
 
 /** Lo que devuelve GET /api/status. Las fechas de las piezas se leen y se escriben en `timezone`. */
 export type AppStatus = {
-  instagram: boolean;
+  /** Cuántas cuentas hay conectadas entre todos los perfiles. */
+  accounts: number;
   timezone: string;
-  taxonomy: Taxonomy;
-  planning: Planning;
   paused: string;
 };
 
@@ -1144,8 +1143,10 @@ export type Learning = {
   id: number;
   text: string;
   scope: LearningScope;
-  /** Los perfiles a cuyas piezas llega; vacío, a las de todos. */
-  profiles: string[];
+  /** El perfil a cuyas piezas llega: uno solo. */
+  profile_id: string;
+  /** El aprendizaje del que se copió, si antes valía para varios perfiles (#245). */
+  copied_from: number | null;
   status: LearningStatus;
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;

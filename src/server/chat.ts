@@ -301,7 +301,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
-  const instructions = ctx.workspace.read('agents', `${COORDINATOR}.md`) ?? '';
+  const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
   const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import * as automations from '../src/server/automations.ts';
 import { createStore } from '../src/server/db.ts';
-import type { InsightsView, MediaInsight, Planning } from '../src/server/domain.ts';
+import { type InsightsView, type MediaInsight, type Planning, SQUAI } from '../src/server/domain.ts';
 import { login, proposal, setup } from './support.ts';
 
 const NOW = '2026-11-30T13:00:00Z';
@@ -103,7 +103,7 @@ test('el rendimiento usa la ventana, el ranking y la muestra configurados en el 
   assert.doesNotMatch(prompt, /· vieja/);
   assert.match(prompt, /Títulos recientes que no se repiten:\n(reciente|otra|vieja)\n\n/);
 
-  const app = await call('/insights?refresh=1');
+  const app = await call('/insights?refresh=1&profile=squai');
   const { performance } = app.body as InsightsView;
   assert.equal(performance.days, 7);
   assert.equal(performance.pieces, 2);
@@ -116,7 +116,7 @@ test('el informe mira los días configurados en el perfil de squai', async () =>
   clock.set(NOW);
   assert.deepEqual(automations.tickWeekly(ctx).map((hook) => hook.id), ['informe-semanal']);
   await ctx.queue.work();
-  const report = (await call('/files/informes/2026-11-30.md')).body.content as string;
+  const report = (await call('/files/informes/2026-11-30.md?profile=squai')).body.content as string;
   assert.match(report, /Semana del 2026-11-27 al 2026-11-30\./);
 });
 
@@ -136,7 +136,7 @@ test('squai conserva su planificación y un perfil nuevo nace con la inicial, si
   assert.deepEqual(acme.slots, []);
   assert.equal(acme.max_pieces, 21);
   assert.deepEqual((await call('/profiles/acme/taxonomy')).body.pillars, []);
-  assert.ok(ctx.workspace.taxonomy().pillars.includes('Anti-humo'));
+  assert.ok(ctx.workspace.taxonomy(SQUAI).pillars.includes('Anti-humo'));
 });
 
 test('la migración solo agrega: un perfil de antes sin planificación guardada conserva la de squai', () => {

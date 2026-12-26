@@ -26,7 +26,7 @@ test('el motion se produce completo sin material: aprobada la propuesta, se comp
     prompts[input.agent] ??= input.prompt;
     return structuredClone(reelProposal);
   });
-  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.remove('templates', name);
+  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.profile('squai').remove('templates', name);
   const motion = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'motion', service: 'One' });
   assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion');
   await ctx.queue.work();
@@ -102,7 +102,7 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
     return {};
   });
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter((update) => update.number === 120));
-  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.remove('templates', name);
+  for (const name of ['componentes.html', 'video-hyperframes.html']) ctx.workspace.profile('squai').remove('templates', name);
   const reel = lifecycle.create(ctx, { title: 'Qué es un agente', format: 'reel', service: 'One' });
   // Sin video, crear el reel no encola nada: la automatización de producir no se dispara.
   assert.equal(ctx.store.getItem(reel.id)?.status, 'idea');
@@ -194,8 +194,8 @@ test('la migración solo agrega: los reels animados de antes quedan como motion,
   before.updateItem(grabado.id, { footage: `${grabado.id}/material.mp4` });
   const conFoto = before.createItem({ title: 'Con foto', format: 'reel' });
   before.updateItem(conFoto.id, { footage: `${conFoto.id}/material-foto.png` });
-  const aprendido = before.addLearning({ text: 'Nada se encima.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: animado.id });
-  const delGrabado = before.addLearning({ text: 'Subtítulos grandes.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: grabado.id });
+  const aprendido = before.addLearning({ profile_id: 'squai', text: 'Nada se encima.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: animado.id });
+  const delGrabado = before.addLearning({ profile_id: 'squai', text: 'Subtítulos grandes.', scope: { kind: 'formato', value: 'reel' }, status: 'aprobado', item_id: grabado.id });
   // Una base de antes de #100 no tiene la marca de la migración.
   before.deleteSetting(MOTION_MIGRATION);
   before.close();

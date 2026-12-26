@@ -24,7 +24,7 @@ export type Config = {
   versionsKept: number;
   /** Las fuentes autorizadas para importar sonidos: el host y la licencia con la que publica. */
   soundSources: Record<string, string>;
-  /** Tope de aprendizajes aprobados a la vez: al llegar, hay que promover o archivar uno para aprobar otro. */
+  /** Tope de aprendizajes aprobados a la vez en cada perfil: al llegar, hay que promover o archivar uno para aprobar otro. */
   learningsLimit: number;
   igUserId: string;
   igAccessToken: string;

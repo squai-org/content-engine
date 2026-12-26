@@ -160,7 +160,7 @@ test('cada destino conserva el MP4 que recibió, con sus textos, enlaces, costes
   const corrected = ctx.store.getItem(item.id) as Item;
   assert.equal(corrected.status, 'revision', corrected.error ?? '');
   assert.notDeepEqual(corrected.assets, item.assets);
-  const learning = ctx.store.addLearning({ text: 'Música más calmada', item_id: item.id, scope: { kind: 'global', value: '' }, status: 'pendiente' });
+  const learning = ctx.store.addLearning({ profile_id: 'squai', text: 'Música más calmada', item_id: item.id, scope: { kind: 'global', value: '' }, status: 'pendiente' });
   const cost = ctx.store.itemUsage(item.id);
   const jobs = ctx.store.listItemJobs(item.id).length;
   delete linkedin.failures.ana;

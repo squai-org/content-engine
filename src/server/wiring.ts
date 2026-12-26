@@ -66,9 +66,9 @@ function migrateTaxonomy({ store, workspace }: Pick<Context, 'store' | 'workspac
   // Migrada a la estrategia (#234), la taxonomía de fábrica no vuelve a crearse.
   if (isMigrated({ store }, SQUAI.id)) return;
   const legacy = store.getSetting<Partial<Taxonomy> | null>(LEGACY_TAXONOMY_KEY, null);
-  const stored = workspace.storedTaxonomy();
+  const stored = workspace.storedTaxonomy(SQUAI.id);
   if (!stored || Object.keys(SQUAI_TAXONOMY).some((key) => !(key in stored))) {
-    workspace.setTaxonomy({ ...SQUAI_TAXONOMY, ...legacy, ...stored }, 'migracion');
+    workspace.setTaxonomy({ ...SQUAI_TAXONOMY, ...legacy, ...stored }, 'migracion', SQUAI);
   }
   if (legacy) store.deleteSetting(LEGACY_TAXONOMY_KEY);
 }

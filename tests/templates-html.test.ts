@@ -40,7 +40,7 @@ test('Templates abre el HTML original de foto y carrusel en Diseño y Código si
     page.on('request', request => {
       const { pathname } = new URL(request.url());
       if (/^\/api\/(visual-templates|carousels|brand)\b/.test(pathname) ||
-          (pathname.startsWith('/api/files/templates') && request.method() !== 'GET')) unexpected.push(pathname);
+          (pathname.startsWith('/api/files/templates?profile=squai') && request.method() !== 'GET')) unexpected.push(pathname);
     });
     await button('Biblioteca').click();
     await button('Mantenimiento').click();

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Executor } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { currentFigures, type ItemView, type Slide, withRegenerated } from '../src/server/domain.ts';
+import { currentFigures, type ItemView, type Slide, SQUAI, withRegenerated } from '../src/server/domain.ts';
 import { activate, copies, login, proposal, setup, slide } from './support.ts';
 
 const fourSlides = {
@@ -87,7 +87,7 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
 
 test('regenerar una lámina respeta el borrado manual y el copy sin palabra no la recupera', async () => {
   const { ctx, patch, regenerate, read } = await inReview(producedThen(() => ({ ...rewriteAll(), cta_word: 'GUIA' })));
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctasWithWord: ['Diagnóstico'] }, 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
   await patch({ cta: 'Diagnóstico', cta_word: 'guía' });
   assert.equal((await read()).cta_word, 'GUIA');
   await patch({ cta_word: '' });
@@ -112,7 +112,7 @@ test('al regenerar el cierre con CTA sin palabra el revisor recibe la restricci�
     prompts.push(prompt);
     return rewriteAll();
   }));
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(), ctas: ['Guardar'], ctasWithWord: [] }, 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Guardar'], ctasWithWord: [] }, 'archivos', SQUAI);
   await patch({ cta: 'Guardar' });
   await regenerate({ target: 4 });
   await ctx.queue.work();

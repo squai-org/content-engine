@@ -86,7 +86,7 @@ test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomí
   activate(ctx);
   const ana = activeProfile(ctx, 'Ana', 'persona', 'squai');
   const request = await api(ctx);
-  await request('/api/planning', 'PUT', { pieces: 5, slots: [{ weekday: 1, time: '09:00' }] });
+  await request('/api/profiles/squai/planning', 'PUT', { pieces: 5, slots: [{ weekday: 1, time: '09:00' }] });
   await request(`/api/profiles/${ana}/planning`, 'PUT', { pieces: 2, slots: [{ weekday: 4, time: '18:30' }] });
   await request(`/api/profiles/${ana}/taxonomy`, 'PUT', { pillars: ['Carrera de Ana'] });
   await request('/api/planner', 'PUT', { profiles: ['squai', ana] });
