@@ -5,6 +5,8 @@ import {
   BRAND_SKILLS,
   BRAND_SOURCES,
   type BrandSkill,
+  type BrandSource,
+  isBrandFile,
   type LibraryEntry,
   type LibraryScope,
   type LibrarySection,
@@ -35,6 +37,19 @@ const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
   ['redes', 'Reglas de la red', 'todos'],
   ['componentes', 'Componente', 'todos'],
 ];
+
+/** Cómo se llama un archivo de cada tipo en una frase; uno sin nombre propio usa el de su carpeta. */
+const KIND_LABEL: Partial<Record<Kind, string>> = {
+  ...Object.fromEntries(DOCUMENTS),
+  bases: 'Documento', templates: 'Plantilla', skills: 'Skill', agents: 'Agente',
+};
+
+/** El nombre de un archivo para la persona: «Guía de voz y tono», «Ficha de servicio squai-pro». */
+export function fileTitle(kind: Kind, name: string): string {
+  if (kind === 'manifiesto') return 'Manifiesto de contexto';
+  if (isBrandFile(kind, name)) return BRAND_SOURCES[name as BrandSource].title;
+  return (kind === 'bases' && BASES[name]?.[1]) || `${KIND_LABEL[kind] ?? kind} ${bare(name)}`;
+}
 
 const description = (content: string) => /^description:\s*(.+)$/m.exec(content)?.[1].trim() ?? '';
 const bare = (name: string) => name.replace(/\.(md|html)$/, '');

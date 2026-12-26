@@ -103,12 +103,6 @@ export const BRAND_SOURCES = {
 export type BrandSource = keyof typeof BRAND_SOURCES;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
 export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
-/** Lo que se puede cambiar de la marca, como se nombra al proponerlo. */
-export const BRAND_FIELDS = {
-  identidad: 'la identidad', voz: 'la voz', tono: 'el tono', logo: 'el logo', paleta: 'la paleta',
-  tipografia: 'la tipografía', composicion: 'la composición', movimiento: 'el movimiento',
-} as const;
-export type BrandField = keyof typeof BRAND_FIELDS;
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
   logos: { name: string; url: string }[];
@@ -1077,8 +1071,10 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
-  /** Su texto cambió después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
+  /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
   withdrawn: boolean;
+  /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
+  approved_account: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1101,6 +1097,23 @@ export type CopyVersion = {
 };
 /** Una versión concreta del texto de un canal: de dónde parte una corrección o qué abre el visor. */
 export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
+/** Lo que se lee de una publicación en su red. */
+export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
+
+/** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean };
+/** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
+export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
+  /** El perfil dueño. */
+  owner: string;
+  destinations: OutputDestination[];
+  /** La zona en que se lee la hora. */
+  timezone: string;
+  /** Cambia con cualquier dato de los de arriba. Quien confirma dice cuál vio. */
+  seen: string;
+  /** Por qué no se puede confirmar ahora, o null. */
+  blocked: string | null;
+};
 
 /** Dónde quedó publicada una pieza en un canal. */
 export type PublishedLink = { item_id: string; permalink: string };
@@ -1206,7 +1219,8 @@ export type VersionOrigin =
   | 'copia'
   | 'plantilla'
   | 'skills'
-  | 'marca';
+  | 'marca'
+  | 'chat';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
@@ -1433,6 +1447,11 @@ export function toZonedInput(iso: string | null, timezone: string): string {
   if (!iso) return '';
   const clock = localClock(new Date(iso), timezone);
   return `${clock.date}T${clock.time}`;
+}
+
+/** Un instante como lo lee una persona en `timezone`: «lunes, 29 de marzo de 2027, 9:00». */
+export function spokenDate(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat('es', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
 }
 
 /** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
@@ -2204,8 +2223,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. */
-  summary: { title: string; detail: string; confirm: string };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró. */
+  summary: { title: string; detail: string; confirm: string; output?: Output };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2241,11 +2260,11 @@ export type ConnectionCard = {
   status: 'sin-conectar' | 'conectada' | 'por-reconectar' | 'por-confirmar';
   /** La cuenta del canal, también si se desconectó o venció. */
   account: { id: string; name: string; expiresAt: number | null } | null;
-  /** Las cuentas autorizadas entre las que la persona confirma una. */
-  choices: { id: string; name: string }[];
+  /** Las cuentas autorizadas entre las que la persona confirma una. `held`: lo aprobado para otra cuenta, que en esta no sale sin confirmarlo. */
+  choices: { id: string; name: string; outgoing: number; held: number }[];
   /** Qué permitió la persona en la cuenta por confirmar o, si no hay, en la del canal; `granted` es null si la red no lo informó. */
   grants: { name: string; granted: boolean | null }[];
-  /** Publicaciones de piezas aprobadas que van a salir en el canal. */
+  /** Publicaciones de piezas aprobadas que van a salir en la cuenta del canal. */
   outgoing: number;
   /** Qué falta en el servidor para poder conectar; vacío si nada. */
   setup: string;
@@ -2265,7 +2284,12 @@ export type Card =
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })
-  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null })
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
+      type: 'propuesta';
+      piece: CardPiece | null;
+      /** El texto de su salida, para revisarla en el visor. */
+      copy: CopyRef | null;
+    })
   | ConnectionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
   | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };

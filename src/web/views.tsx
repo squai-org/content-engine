@@ -79,10 +79,11 @@ export const VIEWS: Record<View, ViewSpec> = {
     label: 'Chat',
     icon: 'home',
     tone: 'indigo',
-    render: ({ profile: active, place: { profile = active, thread, message, piece }, go, adjust, openItem }) => (
+    render: ({ profile: active, status, place: { profile = active, thread, message, piece }, go, adjust, openItem }) => (
       <Chat
         key={`${profile}/${thread ?? ''}`}
         profile={profile}
+        timezone={status.timezone}
         thread={thread}
         message={message}
         piece={piece}

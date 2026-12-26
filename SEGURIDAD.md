@@ -14,6 +14,8 @@ Los agentes solo tienen herramientas de lectura y búsqueda web (`Read`, `Glob`,
 
 El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede ampliar ese conjunto: guardar un agente con una herramienta fuera de `SAFE_TOOLS` devuelve 400, y `claudeArgs` (`src/server/claude.ts`) pasa en `--tools` y `--allowedTools` solo las del frontmatter que están en `SAFE_TOOLS`.
 
+El coordinador del chat lee adjuntos y research que no son confiables, y puede proponer cambios en cualquier archivo, también en un agente o una skill. Dos límites no dependen de lo que lea: nada se guarda sin que la persona confirme lo que cambia, y por esa vía el nombre, las herramientas y cualquier campo del frontmatter que dé permisos quedan como estaban (`definitionProblem` en `src/server/workspace.ts`).
+
 El productor y el revisor tienen `WebSearch` y `WebFetch` para buscar la foto de fondo en Pexels: lo que leen de la web no es confiable y puede traer instrucciones ocultas. La foto que proponen es solo una URL, y el servidor solo la descarga de `https://images.pexels.com`, sin redirecciones, `image/*`, hasta 15 MB y 25 s (`downloadPhoto` en `src/server/engines.ts`).
 
 Quien compone las láminas no tiene web: pide la foto con la herramienta `buscar_foto`, y la busca otra ejecución que no escribe.

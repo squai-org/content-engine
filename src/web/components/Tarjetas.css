@@ -40,7 +40,10 @@
   color: var(--error);
 }
 
+/* Un cambio largo se recorre dentro de la tarjeta: la decisión sigue a la vista. */
 .sq-tarjeta-pedido {
+  max-height: 60vh;
+  overflow-y: auto;
   white-space: pre-wrap;
 }
 

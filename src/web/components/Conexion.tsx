@@ -41,7 +41,7 @@ function access({ status, account, outgoing, network }: Connection): string[] {
 
 /** La conexión del perfil con una red. Se autoriza en la red, que devuelve a este mensaje, y aquí se confirma la cuenta. */
 export function Conexion({ card, profile, onDone }: { card: Connection; profile: string; onDone: () => void }) {
-  const { id, title, status, account, choices, outgoing, setup, error, network } = card;
+  const { id, title, status, account, choices, setup, error, network } = card;
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -92,7 +92,8 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
           {account && (
             <p className="cuerpo">
               {choice.id === account.id ? 'Renueva el acceso de la cuenta actual.' : `Reemplaza a ${account.name}, que conserva su historial.`}
-              {choice.id !== account.id && outgoing > 0 && ` ${pieces(outgoing, 'saldrá', 'saldrán')} en ${choice.name}.`}
+              {choice.id !== account.id && choice.outgoing > 0 && ` ${pieces(choice.outgoing, 'saldrá', 'saldrán')} en ${choice.name}.`}
+              {choice.id !== account.id && choice.held > 0 && ` ${pieces(choice.held, 'no saldrá hasta que confirmes su pieza', 'no saldrán hasta que confirmes sus piezas')} otra vez.`}
             </p>
           )}
         </>

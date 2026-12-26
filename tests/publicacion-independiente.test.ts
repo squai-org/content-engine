@@ -22,11 +22,12 @@ async function approvedVideo() {
   ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
   ctx.store.saveChannel('ana', 'linkedin', ANA);
   ctx.store.saveChannel('ana', 'instagram', ANA);
-  const item = await reach(ctx, 'aprobada', { title: 'Video', format: 'motion' });
+  const { id } = await reach(ctx, 'revision', { title: 'Video', format: 'motion' });
   for (const network of ['linkedin', 'instagram'] as const) {
-    lifecycle.activateChannel(ctx, item.id, 'ana', network);
-    ctx.store.updatePublication(item.id, 'ana', network, { copy: 'Copy de Ana.' });
+    lifecycle.activateChannel(ctx, id, 'ana', network);
+    ctx.store.updatePublication(id, 'ana', network, { copy: 'Copy de Ana.' });
   }
+  const item = lifecycle.edit(ctx, id, { status: 'aprobada', scheduled_at: new Date(ctx.now().getTime() + DAY).toISOString() });
   clock.advance(DAY + 60000);
   return { ...env, item };
 }
@@ -113,7 +114,7 @@ test('crear, renderizar y aprobar no exige las restricciones de las redes: cualq
   const asset = `${item.id}/anterior.mov`;
   ctx.store.updateItem(item.id, { assets: [asset] });
   lifecycle.edit(ctx, item.id, { status: 'revision' });
-  lifecycle.edit(ctx, item.id, { status: 'aprobada' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
   instagram.failures.squai = 'Instagram: formato de video no admitido (MOV).';
 
   await lifecycle.publishDue(ctx);
@@ -136,6 +137,9 @@ test('cambiar solo el copy conserva el archivo aprobado de cada destino', async 
   const edited = await call(`/items/${item.id}/publications/ana/linkedin`, 'PATCH', { copy: 'Copy nuevo de Ana' });
   assert.equal(edited.status, 200);
   assert.deepEqual((edited.body as ItemView).publications?.map((publication) => publication.assets), [approved, approved, approved]);
+  // El texto nuevo no sale hasta que la persona lo confirma: aprobarlo no cambia el archivo.
+  lifecycle.edit(ctx, item.id, { status: 'revision' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
 
   await lifecycle.publishDue(ctx);
 
@@ -189,7 +193,7 @@ test('una versión nueva conserva el MP4 que ya salió en otros destinos', async
   assert.ok(existsSync(file), 'el archivo publicado en Instagram sigue');
 
   delete linkedin.failures.ana;
-  lifecycle.edit(ctx, item.id, { status: 'aprobada' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
   await lifecycle.publishDue(ctx);
   const corrected = mediaFolder(ctx.config).path((ctx.store.getItem(item.id) as Item).assets[0]);
   assert.notEqual(corrected, file);

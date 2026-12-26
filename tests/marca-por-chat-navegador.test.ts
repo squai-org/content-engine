@@ -18,7 +18,7 @@ const shot = (page: Page, name: string) => captures && page.screenshot({ path: j
 
 const VOICE = '# Voz y tono\n\nTono formal.\n\nEscribe en español.\n';
 const TOKENS = ":root {\n  --fondo: #0b0b0f;\n  --acento: #7c8cff;\n  --fuente: 'Inter', sans-serif;\n}\n";
-const edit = (fuente: string, anterior: string, instruccion: string) => ({ fuente, seccion: '', anterior, instruccion });
+const edit = (archivo: string, anterior: string, instruccion: string) => ({ archivo, seccion: '', anterior, instruccion, restaurar: 0 });
 
 test('La identidad, la voz y el tono se consultan en Marca y cambian al confirmar en el chat', options, async (t) => {
   let call: [string, Record<string, unknown>] = ['', {}];
@@ -77,15 +77,15 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
     page.getByRole('textbox', { name: 'Mensaje' }).inputValue());
 
   // Un cambio de la marca espera la confirmación; descartarlo no cambia nada.
-  const tone: typeof call = ['proponer_marca', {
-    campo: 'tono', alcance: 'todas las piezas', conflicto: 'La guía pedía un tono formal; queda reemplazado.',
-    cambios: [edit('voz-y-tono.md', 'Tono formal.', 'Tono directo.')],
+  const tone: typeof call = ['proponer_cambio', {
+    alcance: 'todas las piezas', conflicto: 'La guía pedía un tono formal; queda reemplazado.',
+    cambios: [edit('bases/voz-y-tono.md', 'Tono formal.', 'Tono directo.')],
   }];
-  const title = /^Cambiar el tono de Squai/;
+  const title = /^Cambiar Guía de voz y tono de Squai/;
   await say('Cambia la marca a un tono directo', tone);
   await step('la tarjeta explica antes, después, alcance, conflicto y efecto', [true, true, true, true, true, true], async () => {
     const text = await card(title).innerText();
-    return ['Por confirmar', 'Antes: Tono formal.', 'Después: Tono directo.', 'Alcance: todas las piezas', 'Choca con la guía', 'nuevas piezas de Squai'].map((part) => text.includes(part));
+    return ['Por confirmar', 'Antes: Tono formal.', 'Después: Tono directo.', 'Alcance: todas las piezas', 'Choca con la guía', 'Solo afecta a Squai'].map((part) => text.includes(part));
   });
   await shot(page, '04-propuesta');
   await card(title).getByRole('button', { name: 'Descartar' }).click();
@@ -95,7 +95,7 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
 
   // Confirmarlo con el teclado cambia solo ese perfil y sigue ahí al recargar.
   await say('Ahora sí, tono directo', tone);
-  await card(title).getByRole('button', { name: 'Cambiar la marca' }).focus();
+  await card(title).getByRole('button', { name: 'Cambiar', exact: true }).focus();
   await page.keyboard.press('Enter');
   await step('la propuesta queda confirmada', true, async () => (await card(title).innerText()).includes('Confirmada'));
   await page.reload();
@@ -117,14 +117,14 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
   await step('la paleta sigue igual', true, () => visible('#7c8cff · Imágenes'));
 
   // Una propuesta que quedó vieja se explica y no se aplica.
-  const accent = (value: string): typeof call => ['proponer_marca', {
-    campo: 'paleta', alcance: 'todas las piezas', conflicto: '', cambios: [edit('tokens.css', '--acento: #7c8cff;', `--acento: ${value};`)],
+  const accent = (value: string): typeof call => ['proponer_cambio', {
+    alcance: 'todas las piezas', conflicto: '', cambios: [edit('templates/tokens.css', '--acento: #7c8cff;', `--acento: ${value};`)],
   }];
-  const palette = /^Cambiar la paleta de Squai/;
+  const palette = /^Cambiar Colores y tipografía de Squai/;
   await say('Acento naranja', accent('#ff5500'));
   await card(palette).waitFor();
   ctx.workspace.profile('squai').write('templates', 'tokens.css', TOKENS.replace('#0b0b0f', '#111111'), 'marca');
-  await card(palette).getByRole('button', { name: 'Cambiar la marca' }).click();
+  await card(palette).getByRole('button', { name: 'Cambiar', exact: true }).click();
   await step('la propuesta vieja no se aplica', true, async () => (await card(palette).innerText()).includes('Cambió desde que se preparó'));
   await shot(page, '06-desactualizada');
   await openSkill('identidad-visual');
@@ -135,7 +135,7 @@ test('La identidad, la voz y el tono se consultan en Marca y cambian al confirma
   await say('Acento naranja, otra vez', accent('#ff5500'));
   await card(palette).waitFor();
   await step('la conversación cabe en el teléfono', true, fits);
-  const box = await card(palette).getByRole('button', { name: 'Cambiar la marca' }).boundingBox();
+  const box = await card(palette).getByRole('button', { name: 'Cambiar', exact: true }).boundingBox();
   assert.ok(box && box.height >= 40, `Alto del botón: ${box?.height}`);
   await shot(page, '07-telefono');
 });

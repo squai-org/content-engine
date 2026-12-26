@@ -18,6 +18,7 @@ const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
 import {
   type AgentSettings,
   EFFORTS,
+  FORMATS,
   TEMPLATE_FORMATS,
   templateNeed,
   type FileVersion,
@@ -51,6 +52,17 @@ const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)
 
 export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'] as const;
 export type Kind = (typeof KINDS)[number];
+
+/** Un archivo del workspace, visto desde un perfil. */
+export type File = { kind: Kind; name: string };
+export const fileKey = ({ kind, name }: File) => `${kind}/${name}`;
+
+/** El texto de una versión guardada, con saltos de Unix; falla si no está, si es un borrado o si no es texto. */
+export function savedText(files: Pick<ReturnType<Workspace['files']>, 'version'>, { kind, name }: File, id: number): string {
+  const found = files.version(kind, name, id);
+  if (!found || found.deleted || found.encoding) throw new InputError(`Ese archivo no tiene guardada la versión ${id}.`, 404);
+  return found.content.replaceAll('\r\n', '\n');
+}
 
 /** `general`: la carpeta de la Biblioteca General de un tipo que también tiene archivos de cada perfil (en `dir`). */
 type KindSpec = { dir: string; extensions: string[]; nested?: string; general?: string };
@@ -138,6 +150,11 @@ export function withSectionEntry(lines: string[], agent: string, entry: string):
   return [...lines.slice(0, end), entry, ...lines.slice(end)];
 }
 
+/** Una entrada de una sección: `- clave: a, b`. Función por lo mismo que `manifestHeading`. */
+function manifestEntry(line: string) {
+  return /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
+}
+
 /** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
 export type Manifest = Record<string, Record<string, string[]>>;
 
@@ -155,7 +172,7 @@ export function parseManifest(text: string): Manifest {
       section = manifest[heading] ??= {};
       continue;
     }
-    const entry = /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
+    const entry = manifestEntry(line);
     if (!section || !entry) continue;
     const names = entry[2].split(',').map((name) => name.trim().replace(/^`|`$/g, '')).filter(Boolean);
     const key = entry[1].toLowerCase();
@@ -164,10 +181,32 @@ export function parseManifest(text: string): Manifest {
   return manifest;
 }
 
+/**
+ * Lo que un cambio del manifiesto le quitaría a un agente sin que se note: ahí lo que no se entiende se toma por
+ * explicación y lo que no existe se omite. `exists` dice si hay una base o una skill con ese nombre.
+ */
+export function manifestProblem(before: string, after: string, exists: (name: string) => boolean): string | null {
+  const [old, next] = [parseManifest(before), parseManifest(after)];
+  const lost = Object.keys(old).find((agent) => !next[agent]);
+  if (lost) return `perdería la sección de ${lost}`;
+  const names = (manifest: Manifest) => Object.values(manifest).flatMap((section) => Object.values(section).flat());
+  const unknown = names(next).find((name) => !names(old).includes(name) && !exists(name));
+  if (unknown) return `nombra «${unknown}», que no existe`;
+  const keys = (manifest: Manifest) => Object.values(manifest).flatMap(Object.keys);
+  const known = [...FORMATS, 'todos', 'reel-grabado', ...keys(old)];
+  const key = keys(next).find((each) => !known.includes(each));
+  if (key) return `usa la clave «${key}», que no es de ningún formato`;
+  const lines = after.split(/\r?\n/);
+  const kept = before.split(/\r?\n/);
+  const unread = lines.slice(lines.findIndex(manifestHeading)).find((line) =>
+    !kept.includes(line) && /^(?:[-*]\s|[a-z0-9-]+\s*:)/i.test(line.trim()) && !manifestEntry(line));
+  return unread ? `tiene una línea que no se entiende: «${unread.trim()}»` : null;
+}
+
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 /** Quita el frontmatter de un Markdown. */
-function body(markdown: string): string {
+export function body(markdown: string): string {
   // Saltos de línea de Unix: el prompt sale igual en cualquier sistema y no rompe la caché.
   return markdown.replace(FRONTMATTER, '').replace(/\r\n/g, '\n').trim();
 }
@@ -194,6 +233,16 @@ export function agentDefinition(markdown: string): { description: string; prompt
     prompt: markdown.replace(FRONTMATTER, '').trim(),
     skills: frontmatterList(markdown, 'skills'),
   };
+}
+
+/**
+ * El archivo de un agente con el texto de unas skills en sus instrucciones, en lugar de dejar que Claude Code las
+ * precargue del disco: así una pieza conserva las que tenía.
+ */
+export function withSkillTexts(markdown: string, skills: Named[]): string {
+  const rest = frontmatterList(markdown, 'skills').filter((name) => !skills.some((skill) => skill.name === name));
+  const header = markdown.replace(/^skills:.*$/m, `skills: ${rest.join(', ')}`).trimEnd();
+  return `${[header, ...skills.map(({ name, text }) => `<skill nombre="${name}">\n${text}\n</skill>`)].join('\n\n')}\n`;
 }
 
 /** Un modelo por alias o ID (`claude-sonnet-5-5`, `opus`, `claude-opus-5-5[1m]`): nunca algo que parezca un flag. */
@@ -238,6 +287,40 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   if (field('memory')) problems.push('Un agente no lleva memoria propia: la memoria es de cada perfil.');
   return { settings, problems };
 }
+
+/** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
+const FREE_FIELDS = { agents: ['description', 'model', 'maxTurns', 'effort', 'skills'], skills: ['description'] };
+
+/** Las líneas del frontmatter que dicen quién es un agente o una skill y qué puede hacer. Si no cambian, tampoco sus permisos. */
+export function permissionLines(kind: keyof typeof FREE_FIELDS, markdown: string): string {
+  const free = new RegExp(`^(?:${FREE_FIELDS[kind].join('|')}):`);
+  // Los saltos que admite YAML, para que ninguno esconda un campo en la línea de otro.
+  const lines = (FRONTMATTER.exec(markdown)?.[1] ?? '').split(/\r\n|[\n\r\u0085\u2028\u2029]/);
+  return lines.filter((line) => line.trim() && !free.test(line)).join('\n');
+}
+
+/** Un valor de una línea que YAML lee tal cual: entre comillas completas, o sin nada que signifique otra cosa. */
+const PLAIN_VALUE = /^(?:"[^"\\]*"|'[^']*'|(?![-?:]\s|[,[\]{}#&*!|>'"%@`])(?:(?!:(?:\s|$)|\s#|---).)+)$/;
+
+/**
+ * Por qué un cambio dejaría sin servir a un agente o a una skill que servía, o le daría permisos. Claude Code no carga
+ * un archivo con el encabezado mal formado, y cada ejecución de ese agente fallaría.
+ */
+export function definitionProblem(kind: keyof typeof FREE_FIELDS, before: string, after: string): string | null {
+  if (permissionLines(kind, before) !== permissionLines(kind, after)) return 'cambiaría de nombre, herramientas o permisos: eso lo controla el servidor';
+  const header = (markdown: string) => (/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown)?.[1] ?? '').split(/\r?\n/);
+  const [old, next] = [header(before), header(after)];
+  const [keyOf, valueOf] = [(line: string) => line.slice(0, line.indexOf(':')), (line: string) => line.slice(line.indexOf(':') + 1).trim()];
+  const broken = next.find((line, index) =>
+    !old.includes(line) && valueOf(line) && (!PLAIN_VALUE.test(valueOf(line)) || next.some((other, at) => at !== index && keyOf(other) === keyOf(line))));
+  if (broken) return `tendría un encabezado que Claude no entiende: «${broken.trim()}»`;
+  const described = (lines: string[]) => lines.some((line) => /^description:.*[\p{L}\p{N}]/u.test(line));
+  if (described(old) && !described(next)) return 'se quedaría sin descripción en el encabezado, y Claude no lo cargaría';
+  return body(after) ? null : 'quedaría sin instrucciones';
+}
+
+/** Lo que nadie cambia a mano, y por qué: lo escribe solo el servidor. */
+export const READ_ONLY: Partial<Record<Kind, string>> = { informes: 'Los informes son de solo lectura.' };
 
 /** `DESIGN.md` conserva el nombre que usa HyperFrames para la especificación de marca de un proyecto. */
 const NAME = /^(?:[a-z0-9][a-z0-9-]*(\.[a-z]+)?|DESIGN\.md)$/;
@@ -362,7 +445,7 @@ function writeVersioned(
     const changed = content === null || !previous.equals(Buffer.from(content));
     const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
     if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
-    manual = changed && (!!outside || last?.origin === 'archivos' || last?.origin === 'marca' || (last?.origin === 'restauracion' && !last.update));
+    manual = changed && (!!outside || ['archivos', 'marca', 'chat'].includes(last?.origin ?? '') || (last?.origin === 'restauracion' && !last.update));
   }
   if (content === null) {
     if (origin === 'actualizacion' && !existsSync(target)) return false;

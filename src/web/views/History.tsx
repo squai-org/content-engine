@@ -21,6 +21,7 @@ const ORIGIN_LABEL: Record<VersionOrigin, string> = {
   plantilla: 'Versión publicada de la plantilla visual',
   skills: 'Activada en la sección Skills',
   marca: 'Cambio de marca',
+  chat: 'Cambiado en el chat',
 };
 
 export function originLabel({ origin, source, update }: FileVersion): string {

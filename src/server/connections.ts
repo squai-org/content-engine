@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
 import { accountName, type Card, type Connection, type ConnectionCard, InputError, isConnected, type Network, NETWORK_LABEL } from './domain.ts';
-import { STALE_MS } from './lifecycle.ts';
+import { approvedFor, STALE_MS } from './lifecycle.ts';
 
 /** Cuánto tiene la persona para volver de la red. */
 export const STATE_SECONDS = 600;
@@ -24,6 +24,8 @@ export function card(ctx: Context, { id, profile_id, network, pending, error }: 
   const channel = ctx.store.getChannel(profile_id, network);
   const connected = !!channel && isConnected(channel, ctx.now());
   const client = ctx.networks[network];
+  const waiting = ctx.store.outgoingPublications(profile_id, network, new Date(ctx.now().getTime() - STALE_MS).toISOString());
+  const outgoing = (account: string) => waiting.filter((publication) => approvedFor(publication, account)).length;
   // Una cuenta sin acceso no permite nada, aunque se sepa qué permitía.
   const scopes = (pending?.[0] ?? (connected ? channel : null))?.scopes;
   return {
@@ -33,9 +35,11 @@ export function card(ctx: Context, { id, profile_id, network, pending, error }: 
     title: `${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}`,
     status: pending ? 'por-confirmar' : connected ? 'conectada' : channel ? 'por-reconectar' : 'sin-conectar',
     account: channel && { id: channel.accountId, name: accountName(channel), expiresAt: channel.expiresAt },
-    choices: (pending ?? []).map(({ accountId, username }) => ({ id: accountId, name: accountName({ network, username }) })),
+    choices: (pending ?? []).map(({ accountId, username }) => ({
+      id: accountId, name: accountName({ network, username }), outgoing: outgoing(accountId), held: waiting.length - outgoing(accountId),
+    })),
     grants: (client.grants ?? []).map(({ name, needs }) => ({ name, granted: scopes ? needs.every((scope) => scopes.includes(scope)) : null })),
-    outgoing: ctx.store.outgoingPublications(profile_id, network, new Date(ctx.now().getTime() - STALE_MS).toISOString()),
+    outgoing: channel ? outgoing(channel.accountId) : 0,
     setup: client.configured(ctx.store.getProfile(profile_id)?.type === 'empresa') ? '' : client.setup,
     error,
   };

@@ -18,7 +18,6 @@ import {
   type Propuesta,
   PROPUESTA_LABEL,
   diffLines,
-  channelId,
   InputError,
   inTaxonomy,
   formatsFor,
@@ -62,6 +61,7 @@ import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
+import { register as registerOutput } from './routes/output.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerUploads } from './routes/uploads.ts';
 import { register as registerResources } from './routes/resources.ts';
@@ -69,7 +69,7 @@ import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
-import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
+import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
@@ -550,13 +550,6 @@ export function createApp(ctx: Context): Hono {
         return c.json({ error: 'La fecha cambió mientras la movías. Revisa la actual y confirma otra vez.' }, 409);
       }
     }
-    // Aprobar desde el visor dice qué versión del texto se veía en uso en cada canal: no se aprueba un texto que no se leyó.
-    if ('expected_copies' in body) {
-      const seen = (body.expected_copies ?? {}) as Record<string, unknown>;
-      if (store.listPublications(item.id).some((entry) => (seen[channelId(entry)] ?? null) !== entry.copy_version)) {
-        return c.json({ error: lifecycle.COPY_CHANGED }, 409);
-      }
-    }
     if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
     return c.json(
       lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
@@ -656,6 +649,7 @@ export function createApp(ctx: Context): Hono {
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
   registerCopies(app, ctx);
+  registerOutput(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
 
@@ -705,9 +699,9 @@ export function createApp(ctx: Context): Hono {
     return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
-  /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */
   const writable = (kind: Kind, name: string) => {
-    if (kind === 'informes') throw new InputError('Los informes son de solo lectura.');
+    const readOnly = READ_ONLY[kind];
+    if (readOnly) throw new InputError(readOnly);
     if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
   };
 

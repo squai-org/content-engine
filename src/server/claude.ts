@@ -253,7 +253,7 @@ function permissions(tools: string[], readable: string[], { writable, drafts, cl
 /**
  * El CLI limita las herramientas de `--agent` al `tools` de su archivo, aunque `--tools` pida más, y el
  * frontmatter solo admite SAFE_TOOLS. Con carpeta de escritura, borradores, ayudantes o servidores propios se redefine con las
- * de esta ejecución.
+ * de esta ejecución, y también cuando la pieza conserva otras instrucciones.
  */
 function agentOverride(agent: string, markdown: string, tools: string[]) {
   const { description, prompt, skills } = agentDefinition(markdown);
@@ -290,7 +290,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -301,15 +301,16 @@ export function claudeArgs(
   // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
   const mcp = servers;
   const help = noTools ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
+  const redefined = instructions ?? (writable || drafts || mcp.length || help.length ? definition : undefined);
   const allowed = [...rules, ...help, ...mcp.map((server) => `mcp__${server.name}`)];
   return [
     '-p',
     ...(media ? ['--input-format', 'stream-json'] : [prompt]),
     '--agent',
     agent,
-    ...(definition && (writable || drafts || mcp.length || help.length)
+    ...(redefined
       ? ['--agents', JSON.stringify({
-          ...agentOverride(agent, definition, [...available, ...help, ...mcp.map((server) => `mcp__${server.name}`)]),
+          ...agentOverride(agent, redefined, [...available, ...help, ...mcp.map((server) => `mcp__${server.name}`)]),
           ...(help.length ? helperOverrides(helpers, available) : {}),
         })]
       : []),
