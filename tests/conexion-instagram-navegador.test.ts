@@ -110,7 +110,8 @@ test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y 
   await step('propone primero la cuenta actual', 'Cuenta: @heysquai', () => chooser.getAttribute('aria-label'));
   await chooser.focus();
   await page.keyboard.press('Enter');
-  await page.getByRole('option', { name: '@squaieducacion' }).waitFor();
+  // La lista toma el foco al abrirse: hasta entonces la flecha todavía es del botón.
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'listbox');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await step('elige otra cuenta con el teclado', 'Cuenta: @squaieducacion', () => chooser.getAttribute('aria-label'));
