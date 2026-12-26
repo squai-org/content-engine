@@ -93,7 +93,7 @@ test('toda ejecución niega sin preguntar lo que las reglas no permiten: nada su
 test('la memoria de Claude está apagada salvo que el perfil tenga su carpeta, y nunca es la de otro', () => {
   const root = twoProfiles();
   const settings = (args: string[]) => {
-    const { disableBundledSkills: _, ...memory } = JSON.parse(args[args.indexOf('--settings') + 1]);
+    const memory = Object.fromEntries(Object.entries(JSON.parse(args[args.indexOf('--settings') + 1])).filter(([key]) => key.startsWith('autoMemory')));
     return memory;
   };
   assert.deepEqual(settings(claudeArgs(base, 3)), { autoMemoryEnabled: false });

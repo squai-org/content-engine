@@ -330,6 +330,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },
       onUsage: ({ cost_usd }) => {
         spent_usd += cost_usd;
+        if (resume) ctx.store.conversations.spent(id, spent_usd);
       },
     });
     return { reply, context, spent_usd };
@@ -339,7 +340,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
       const { lines, media } = deliver(ctx, message.attachments);
       return await request(turn(lines), media, session);
     } catch (error) {
-      if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError) throw error;
+      if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError || error instanceof LimitReachedError) throw error;
       log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
     }
   }

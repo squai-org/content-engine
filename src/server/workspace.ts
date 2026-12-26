@@ -289,7 +289,7 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
 }
 
 /** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
-const FREE_FIELDS = { agents: ['description', 'model', 'maxTurns', 'effort', 'skills'], skills: ['description'] };
+const FREE_FIELDS = { agents: ['description', 'model', 'effort', 'maxTurns', 'maxMinutes', 'maxBudgetUsd', 'enabled', 'skills'], skills: ['description'] };
 
 /** Las líneas del frontmatter que dicen quién es un agente o una skill y qué puede hacer. Si no cambian, tampoco sus permisos. */
 export function permissionLines(kind: keyof typeof FREE_FIELDS, markdown: string): string {

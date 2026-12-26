@@ -3,7 +3,8 @@ import { createRequire } from 'node:module';
 import { dirname, extname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Browser, chromium, type Page } from 'playwright-core';
-import type { SlidesRenderer } from './laminas.ts';
+import { NOT_COMPOSITION } from './composicion.ts';
+import type { Size, SlidesRenderer } from './laminas.ts';
 import type { VideoInfo } from './video-output.ts';
 import { type Face, type FrameInstant, type Slide, slidePosition, type VideoZone } from './domain.ts';
 
@@ -344,6 +345,27 @@ export function chromiumRenderer(executablePath: string | undefined): Renderer {
     });
 }
 
+/** Deja páginas completas como quedan después de correr su código, que ya no va en ellas. */
+export type PageSettler = (pages: string[], size: Size) => Promise<string[]>;
+
+/** Las plantillas de antes ajustaban títulos y colores con un script: en la carpeta, donde no corre ninguno, van ya resueltos. */
+export function pageSettler(executablePath: string | undefined): PageSettler {
+  return (pages, { width, height }) =>
+    withBrowser(executablePath, async (browser) => {
+      const settled: string[] = [];
+      for (const html of pages) {
+        const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+        await load(page, html);
+        settled.push(await page.evaluate(() => {
+          for (const script of document.querySelectorAll('script')) script.remove();
+          return `<!doctype html>\n${document.documentElement.outerHTML}`;
+        }));
+        await page.close();
+      }
+      return settled;
+    });
+}
+
 /** El origen ficticio desde donde se abren las láminas de una carpeta: detrás no hay ningún servidor. */
 const SLIDES_ORIGIN = 'http://pieza.local';
 const SLIDE_TIMEOUT_MS = 20_000;
@@ -367,6 +389,7 @@ export function slideFileAt(dir: string, url: string): { path: string; type: str
   const path = join(dir, name);
   const type = SLIDE_TYPES[extname(path).toLowerCase()];
   if (!existsSync(path) || !statSync(path).isFile()) return { problem: `pide ${name}, que no está en la carpeta` };
+  if (NOT_COMPOSITION.some((kept) => name === kept || name.startsWith(`${kept}/`))) return { problem: `pide ${name}, que no se entrega: cópialo a otra parte de la carpeta` };
   if (!realpathSync(path).startsWith(realpathSync(dir) + sep) || !type) return { problem: `pide ${name}, que no se puede usar en una lámina` };
   return { path, type };
 }

@@ -114,14 +114,34 @@ test('volver a una versión anterior empieza otra sesión: la de antes habla de 
   assert.equal(composed.at(-1)?.session?.resume, null);
 });
 
-test('si cambian las instrucciones del agente, la sesión anterior ya no sirve', async () => {
+test('la pieza sigue su sesión mientras conserve sus instrucciones; con otras, empieza de nuevo', async () => {
   const { ctx, composed } = world();
   const { id } = await reach(ctx, 'revision', { title: 'Una idea', format: 'motion' });
   const files = ctx.workspace.files(null);
   files.write('agents', 'productor.md', `${files.read('agents', 'productor.md')}\nHabla de usted.\n`, 'archivos');
   await correct(ctx, id, 'El cierre se corta');
-  assert.equal(composed[1].session?.resume, null);
-  assert.match(composed[1].prompt, /<base nombre="voz-y-tono.md">/);
+  assert.equal(composed[1].session?.resume, 'sesion-1', 'lo aprobado conserva las suyas');
+  ctx.store.updateItem(id, { insumos: null });
+  await correct(ctx, id, 'Otra vez');
+  assert.equal(composed[2].session?.resume, null);
+  assert.match(composed[2].prompt, /<base nombre="voz-y-tono.md">/);
+});
+
+test('un turno del chat que falla también cuenta lo que gastó su sesión', async () => {
+  const sessions: ExecutorInput['session'][] = [];
+  const { ctx } = setup(async (input) => {
+    sessions.push(input.session);
+    input.onUsage?.(usage(0.2, 'hilo-1'));
+    if (sessions.length === 2) throw new LimitReachedError('tope');
+    return { respuesta: 'Hola', piezas: [] };
+  });
+  const { id } = chat.start(ctx, 'squai', { text: 'Hola', key: 'clave-uno-1' });
+  await ctx.queue.work('chat');
+  for (const key of ['clave-dos-2', 'clave-tres-3']) {
+    chat.send(ctx, 'squai', id, { text: 'Sigue', key });
+    await ctx.queue.work('chat');
+  }
+  assert.deepEqual(sessions.map((session) => [session?.resume, Number(session?.spentUsd?.toFixed(2))]), [[null, 0], ['hilo-1', 0.2], ['hilo-1', 0.4]]);
 });
 
 test('el chat cobra cada turno una sola vez', async () => {

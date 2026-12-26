@@ -250,6 +250,7 @@ export function setup(
         texts: pages.map((html) => html.replace(/<style[\s\S]*?<\/style>|<[^>]+>/g, ' ')),
       };
     },
+    settlePages: async (pages) => pages.map((html) => html.replace(/<script[\s\S]*?<\/script>/g, '')),
     // Por defecto la carpeta se renderiza bien; `failRender` decide un diagnóstico a partir del HTML entregado.
     renderFolder: async (job) => {
       const html = readFileSync(join(job.dir, 'index.html'), 'utf8');

@@ -1158,7 +1158,7 @@ export function ItemModal({
                     ? 'Regenerar'
                     : status === 'preproduccion'
                       ? 'Rehacer preproducción'
-                      : 'Producir de nuevo'}
+                      : 'Reintentar'}
               </button>
             )}
             {can?.moves.includes('preproduccion') && (

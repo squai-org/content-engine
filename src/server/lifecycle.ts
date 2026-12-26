@@ -67,8 +67,9 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import { storyPhotoHtml } from './render.ts';
-import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza } from './insumos.ts';
+import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
+import { SLIDES_SKILL } from './laminas.ts';
 import { missingSkills, missingSkillsMessage } from './preproduccion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 
@@ -175,6 +176,17 @@ export function requireVideoSkills(ctx: Context, item: Item): Item {
   if (gone.length) throw new LifecycleError(missingSkillsMessage(gone), 409);
   const updated = ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, { ...item, insumos: null }) });
   ctx.store.addEvent(item.id, 'aviso', 'Se aprobó con el motor de video anterior: se produce con la marca y las skills actuales del perfil.');
+  return updated;
+}
+
+/**
+ * Las láminas de una pieza aprobada antes de componerse en carpeta: sus instrucciones de entonces hablan de otra forma de
+ * hacerlas, así que toma las de ahora y conserva su marca.
+ */
+export function withSlidesSkill(ctx: Context, item: Item): Item {
+  if (!item.insumos || perfilDePieza(ctx, item).read('skills', SLIDES_SKILL) || !ctx.workspace.profile(item.profile_id).read('skills', SLIDES_SKILL)) return item;
+  const updated = ctx.store.updateItem(item.id, { insumos: renewInstructions(ctx, { ...item, insumos: item.insumos }) });
+  ctx.store.addEvent(item.id, 'aviso', 'Se aprobó antes de componer las láminas en carpeta: usa las instrucciones de ahora, con la marca con que se aprobó.');
   return updated;
 }
 
@@ -705,7 +717,11 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (!RUNNABLE_FROM[action].includes(item.status)) {
     throw new LifecycleError('La pieza no está en un estado que permita esta ejecución.', 400);
   }
-  const job = queueRun(ctx, action, item);
+  const failed = action === 'produce' && item.status === 'error' ? ctx.store.latestJob(item.id) : null;
+  // Reintentar una corrección la continúa: producir empezaría otra pieza y dejaría sin aplicar lo que se anotó.
+  const job = failed?.action === 'revise' && (failed.target !== null || item.annotations.length)
+    ? queueRun(ctx, 'revise', item, failed.target as RegenerationTarget | null)
+    : queueRun(ctx, action, item);
   if (!job) throw new LifecycleError('Ya hay una ejecución en curso para esta pieza.', 400);
   return job;
 }

@@ -136,7 +136,7 @@ const PASSED = [
   'TRANSCRIBE_MODEL', 'TRANSCRIBE_LANGUAGE', 'FUENTES_DE_SONIDO', 'APRENDIZAJES_ACTIVOS',
 ];
 
-export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderSlides' | 'photos' | 'soundSource' | 'media' | 'now'>>;
+export type Ports = Partial<Pick<Context, 'renderer' | 'renderFolder' | 'renderSlides' | 'settlePages' | 'photos' | 'soundSource' | 'media' | 'now'>>;
 
 /**
  * El servidor de `app` sobre `dataDir`, sin su reloj: no corre el programador ni las automatizaciones, y las redes
@@ -166,6 +166,7 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     renderFolder: ports.renderFolder ?? app.engines.folderRenderer(config),
     // Una versión anterior a la composición de láminas en carpeta no lo tiene ni lo pide.
     renderSlides: ports.renderSlides ?? app.render.slidesRenderer?.(config.chromiumPath),
+    settlePages: ports.settlePages ?? app.render.pageSettler?.(config.chromiumPath),
     photos: ports.photos ?? app.engines.downloadPhoto,
     soundSource: ports.soundSource ?? app.engines.downloadSound,
     media: ports.media ?? app.engines.mediaTools(config),

@@ -46,6 +46,10 @@ export const CAPTURES = '.capturas';
 export const DRAFTS = 'borradores';
 /** Las notas de búsqueda de audio, junto a la carpeta de trabajo y no dentro: no viajan al render ni a la entrega. */
 const SEARCH_NOTES = 'busqueda-de-audio.txt';
+/** Lo que está a medias en la carpeta de trabajo de unas láminas, junto a ella. */
+const PENDING = 'encargo.json';
+/** La carpeta de trabajo como estaba cuando la pieza ya servía, mientras el productor le da otro turno. */
+const HELD = 'servia';
 /** La transcripción de la voz en off, con el segundo en que empieza y termina cada palabra. */
 const TRANSCRIPT = 'audio/voz/transcripcion.json';
 /** Los textos por canal de la versión. */
@@ -128,6 +132,9 @@ export type Delivered = {
   without?: string[];
 };
 
+/** De quién es lo que hay en la carpeta de trabajo: `task`, la huella del encargo que la está cambiando; `brand`, la de la marca con que se preparó. */
+export type Pending = { task: string; brand: string };
+
 const slug = (text: string) =>
   text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tema';
 
@@ -141,7 +148,7 @@ export function filesUnder(dir: string, base = dir): string[] {
 }
 
 /** La ruta `rel` dentro de `dir`, o null si sale de ella. */
-export function inside(dir: string, rel: string): string | null {
+function inside(dir: string, rel: string): string | null {
   const path = resolve(dir, rel);
   const back = relative(resolve(dir), path);
   return !back || back.startsWith('..') || resolve(back) === back ? null : path;
@@ -167,6 +174,7 @@ export function compositionFolder(config: { dataDir: string }) {
   const root = join(config.dataDir, 'composiciones');
   const piece = (id: string) => join(root, id);
   const work = (id: string) => join(piece(id), 'trabajo');
+  const draftsOf = (id: string) => join(config.dataDir, 'cache', 'borradores', id);
   const snapshot = (id: string, iteration: number) => join(piece(id), `v${iteration}`);
 
   return {
@@ -235,6 +243,41 @@ export function compositionFolder(config: { dataDir: string }) {
         staged.push({ kind: 'grabacion', path: RECORDING }, { kind: 'transcripcion', path: RECORDING_TRANSCRIPT });
       }
       return staged;
+    },
+
+    pending(id: string): Pending | null {
+      const path = join(piece(id), PENDING);
+      return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Pending) : null;
+    },
+    keepPending(id: string, pending: Pending): void {
+      mkdirSync(piece(id), { recursive: true });
+      writeFileSync(join(piece(id), PENDING), JSON.stringify(pending));
+    },
+
+    /** Donde un agente escribe los borradores de los textos de la pieza; un perfil no ve los de otro. Existe al volver. */
+    drafts(id: string, profile: string, agent: string): string {
+      const dir = join(draftsOf(id), `${profile}-${agent}`);
+      mkdirSync(dir, { recursive: true });
+      return dir;
+    },
+
+    /** Vacía la carpeta de trabajo, o solo `paths` de ella. */
+    empty(id: string, paths = ['.']): void {
+      for (const path of paths) rmSync(join(work(id), path), { recursive: true, force: true });
+    },
+
+    /** Aparta la carpeta de trabajo como está, para poder volver a ella (`recover`) o soltarla (`release`). */
+    hold(id: string): void {
+      this.release(id);
+      cpSync(work(id), join(piece(id), HELD), { recursive: true });
+    },
+    recover(id: string): void {
+      this.empty(id);
+      cpSync(join(piece(id), HELD), work(id), { recursive: true });
+      this.release(id);
+    },
+    release(id: string): void {
+      rmSync(join(piece(id), HELD), { recursive: true, force: true });
     },
 
     /** El HTML de entrada que dejó el productor, o null si todavía no lo escribió. */
@@ -310,15 +353,17 @@ export function compositionFolder(config: { dataDir: string }) {
      * recursos, tal como se entregó. Lo que el productor escribió después se descarta.
      */
     restore(id: string, iteration: number): void {
-      const dir = work(id);
-      rmSync(dir, { recursive: true, force: true });
-      cpSync(snapshot(id, iteration), dir, { recursive: true, filter: (from) => !META.has(basename(from)) });
+      this.empty(id);
+      cpSync(snapshot(id, iteration), work(id), { recursive: true, filter: (from) => !META.has(basename(from)) });
     },
 
-    /** Devuelve al trabajo cada archivo de la versión `iteration` como se entregó, menos `keep`. Los nuevos se quedan. */
+    /**
+     * Devuelve al trabajo cada archivo de la versión `iteration` como se entregó, menos `keep`. Los nuevos se quedan, y
+     * las fotos también: las pone el servidor y la persona pudo cambiar la suya.
+     */
     restoreExcept(id: string, iteration: number, keep: string): void {
       for (const file of filesUnder(snapshot(id, iteration))) {
-        if (file === keep || META.has(basename(file))) continue;
+        if (file === keep || file.startsWith('foto/') || META.has(basename(file))) continue;
         const target = join(work(id), file);
         mkdirSync(join(target, '..'), { recursive: true });
         copyFileSync(join(snapshot(id, iteration), file), target);
@@ -332,6 +377,7 @@ export function compositionFolder(config: { dataDir: string }) {
     },
 
     remove(id: string): void {
+      rmSync(draftsOf(id), { recursive: true, force: true });
       rmSync(piece(id), { recursive: true, force: true });
     },
   };
@@ -372,6 +418,7 @@ const renderFailed = (diagnostic: string) => `El render anterior de esta carpeta
  * el productor escribe (`compose`, con lo que pasó antes si lo hay), el servidor comprueba los contratos técnicos
  * y renderiza. Un problema de entrega o un `RenderFailure` vuelve al productor como diagnóstico, sobre la misma carpeta,
  * hasta `attempts` fallos. Si se agotan, el último diagnóstico queda guardado en la carpeta y se lanza.
+ * Si la pieza ya servía y falla el turno que se le dio para mirar algo más, se entrega como estaba antes de ese turno.
  * Otros errores (cancelación, el agente no responde) pasan tal cual: el trabajo de la carpeta se conserva igual.
  */
 export async function composeAndRender<T>(options: {
@@ -384,31 +431,47 @@ export async function composeAndRender<T>(options: {
   render: (dir: string, answer: T) => Promise<string | void>;
   /** Los archivos que se renderizan, si no es la entrada de un video. */
   entries?: (answer: T) => string[];
+  signal?: AbortSignal;
+  /** Se vuelve a la entrega que ya servía porque el turno siguiente falló. */
+  onRecover?: (error: unknown) => void;
 }): Promise<ProducerTurn<T>> {
-  const { folder, item, attempts, compose, render, entries } = options;
+  const { folder, item, attempts, compose, render, entries, signal, onRecover } = options;
   const dir = folder.work(item.id);
   const kept = folder.diagnostic(item.id);
   let news = kept && renderFailed(kept);
-  for (let failures = 0; ; ) {
-    const turn = await compose(news);
-    const problems = deliveryProblems(dir, entries?.(turn.answer));
-    try {
-      if (problems.length) throw new RenderFailure(problems.join(' '));
-      const notes = await render(dir, turn.answer);
-      if (notes) {
+  let served: ProducerTurn<T> | null = null;
+  try {
+    for (let failures = 0; ; ) {
+      try {
+        const turn = await compose(news);
+        const problems = deliveryProblems(dir, entries?.(turn.answer));
+        if (problems.length) throw new RenderFailure(problems.join(' '));
+        const notes = await render(dir, turn.answer);
+        if (!notes) {
+          folder.keepDiagnostic(item.id, null);
+          return turn;
+        }
         news = notes;
-        continue;
-      }
-      folder.keepDiagnostic(item.id, null);
-      return turn;
-    } catch (error) {
-      if (!(error instanceof RenderFailure)) throw error;
-      news = renderFailed(error.message);
-      failures += 1;
-      if (failures >= attempts) {
-        folder.keepDiagnostic(item.id, error.message);
+        folder.hold(item.id);
+        served = turn;
+      } catch (error) {
+        const broken = error instanceof RenderFailure;
+        if (broken && ++failures < attempts) {
+          news = renderFailed(error.message);
+          continue;
+        }
+        if (served && !signal?.aborted) {
+          onRecover?.(error);
+          folder.recover(item.id);
+          await render(dir, served.answer);
+          folder.keepDiagnostic(item.id, null);
+          return served;
+        }
+        if (broken) folder.keepDiagnostic(item.id, error.message);
         throw error;
       }
     }
+  } finally {
+    folder.release(item.id);
   }
 }

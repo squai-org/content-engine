@@ -157,6 +157,11 @@ export function createConversations(db: DatabaseSync, now: () => string) {
       });
     },
 
+    /** Lo que lleva gastado la sesión del hilo, también si el turno no llega a responder. */
+    spent(id: string, usd: number): void {
+      db.prepare('UPDATE conversations SET session_spent_usd = ? WHERE id = ?').run(usd, id);
+    },
+
     fail(messageId: number, error: string): void {
       db.prepare("UPDATE conversation_messages SET status = 'fallido', error = ? WHERE id = ?").run(error, messageId);
     },

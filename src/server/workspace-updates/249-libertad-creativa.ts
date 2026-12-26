@@ -36,6 +36,10 @@ const NEW: Record<string, string> = {
   [agent('critico')]: assetText('249-critico.md'),
   [skill(SLIDES_SKILL)]: assetText('249-composicion-de-laminas.md'),
 };
+const COORDINATOR = agent('coordinador');
+/** Lo que el coordinador sabe que puede cambiar de un agente, antes de que cada uno llevara sus topes. */
+const BEFORE_LIMITS = 'su modelo, su esfuerzo, sus turnos y sus skills';
+const WITH_LIMITS = 'su modelo (`model`), su esfuerzo (`effort`), sus topes de turnos, minutos y dólares (`maxTurns`, `maxMinutes` y `maxBudgetUsd`), si está encendido (`enabled`) y sus skills';
 
 const unix = (text: string) => text.replace(/\r\n/g, '\n');
 const fingerprint = (text: string) => createHash('sha256').update(unix(text).trim()).digest('hex').slice(0, 16);
@@ -58,6 +62,8 @@ export const libertadCreativa: WorkspaceUpdate = {
       if (before !== null && factory.includes(fingerprint(before))) write(path, text);
     }
     for (const [path, text] of Object.entries(NEW)) if (read(path) === null) write(path, text);
+    const coordinator = read(COORDINATOR);
+    if (coordinator?.includes(BEFORE_LIMITS)) write(COORDINATOR, coordinator.replace(BEFORE_LIMITS, WITH_LIMITS));
     const design = read(DESIGN_SKILL);
     if (design && unix(design).includes(unix(STORY_PHOTO_STEP).trim())) write(DESIGN_SKILL, unix(design).replace(unix(STORY_PHOTO_STEP).trim(), unix(STORY_STEP).trim()));
     const manifest = read(MANIFEST_PATH);

@@ -39,11 +39,18 @@ export const sizeOf = (templates: Size[], fallback = PORTRAIT): Size => {
 const EXTENSION: Record<string, string> = { 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'font/woff2': '.woff2' };
 /** `atkinson-hyperlegible-next-latin-700-normal.woff2`: la familia, el peso y el estilo. */
 const FONT_FILE = /^(.+?)(?:-latin(?:-ext)?)?-(\d{3})-(normal|italic)\.woff2$/;
-/** Las plantillas piden sus fuentes a Google. Aquí no hay red: las que existen en local están en `recursos/fuentes.css`. */
-const GOOGLE_FONTS = /<link\b[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>|@import\s+(?:url\()?["']?https:\/\/fonts\.googleapis\.com[^;]*;/gi;
+/** Las plantillas piden sus fuentes a Google. Aquí no hay red: las que existen en local están en `FONTS`. */
+const GOOGLE_FONTS = /<link\b[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>|@import\s+(?:url\(\s*["']?https:\/\/fonts\.googleapis\.com[^)]*\)|(["'])https:\/\/fonts\.googleapis\.com.*?\1)[^;]*;/gi;
+const FONTS = 'recursos/fuentes.css';
 
 const title = (name: string) => name.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-export const offline = (html: string) => html.replace(GOOGLE_FONTS, '');
+/** Sin lo que pide a Google. En una página, `fonts` es el enlace a las fuentes locales que ocupa su lugar. */
+function offline(html: string, fonts = ''): string {
+  const local = html.replace(GOOGLE_FONTS, '');
+  if (local === html || !fonts) return local;
+  const link = `<link rel="stylesheet" href="${fonts}">`;
+  return /<\/head>/i.test(local) ? local.replace(/<\/head>/i, `${link}</head>`) : `${link}${local}`;
+}
 
 function write(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -88,13 +95,15 @@ export function stageSlides(dir: string, { workspace, profile, templates }: Mate
     return font ? [{ family: title(font[1]), weight: font[2], style: font[3], path }] : [];
   });
   if (faces.length) {
-    write(join(dir, 'recursos/fuentes.css'), faces.map(({ family, weight, style, path }) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url("${path}") format("woff2")}`).join('\n'));
-    lines.push(`\`recursos/fuentes.css\`: las fuentes que hay sin red (${faces.map(({ family, weight }) => `${family} ${weight}`).join(', ')}).`);
+    write(join(dir, FONTS), faces.map(({ family, weight, style, path }) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url("${path}") format("woff2")}`).join('\n'));
+    lines.push(`\`${FONTS}\`: las fuentes que hay sin red (${faces.map(({ family, weight }) => `${family} ${weight}`).join(', ')}).`);
   }
 
   for (const name of templates) {
-    offer(join(dir, 'plantillas', name), () => offline(profile.resources.embed(profile.read('templates', name) ?? '').replaceAll('{{tokens}}', tokens)));
-    lines.push(`\`plantillas/${name}\`: una plantilla del perfil, con \`{{campos}}\` donde iba el texto.`);
+    const html = profile.read('templates', name) ?? '';
+    offer(join(dir, 'plantillas', name), () => offline(profile.resources.embed(html).replaceAll('{{tokens}}', tokens), faces.length ? `../${FONTS}` : ''));
+    const code = /<script/i.test(html) ? ' Su script aquí no corre: lo que hacía va en el HTML o el CSS de la lámina.' : '';
+    lines.push(`\`plantillas/${name}\`: una plantilla del perfil, con \`{{campos}}\` donde iba el texto.${code}`);
   }
   return lines;
 }
@@ -123,6 +132,12 @@ export function stagedPhoto(dir: string, name: string): string | null {
 export const writtenSlides = (dir: string): number[] =>
   (existsSync(dir) ? readdirSync(dir) : []).flatMap((name) => Number(SLIDE.exec(name)?.[1] ?? 0) || []).sort((a, b) => a - b);
 
+/** La huella de la marca con que se prepara la carpeta: sus tokens, sus recursos y sus plantillas. */
+export const brandPrint = (profile: ProfileFiles, templates: string[]): string =>
+  createHash('sha256').update(JSON.stringify([profile.tokens(), profile.resources.list().map(resourceKey), templates.map((name) => profile.read('templates', name))])).digest('hex');
+/** Lo que sale de la marca y se vuelve a dejar si cambia. */
+export const BRANDED = ['marca', 'plantillas'];
+
 /** Los íconos y personajes que ninguna lámina ni estilo nombra. */
 export function unusedDrawings(dir: string): string[] {
   const files = filesUnder(dir);
@@ -139,9 +154,10 @@ const EMBEDDED = /data:([\w.+/-]+);base64,([A-Za-z0-9+/=]{2000,})/g;
  * corrección. `except`: la que no se toca.
  */
 export function writePages(dir: string, pages: string[], except?: number): void {
+  const fonts = existsSync(join(dir, FONTS)) ? FONTS : '';
   pages.forEach((html, index) => {
     if (index + 1 === except) return;
-    write(join(dir, slideFile(index + 1)), offline(html).replace(EMBEDDED, (whole, mime: string, data: string) => {
+    write(join(dir, slideFile(index + 1)), offline(html, fonts).replace(EMBEDDED, (whole, mime: string, data: string) => {
       const extension = EXTENSION[mime.toLowerCase()];
       if (!extension) return whole;
       const bytes = Buffer.from(data, 'base64');
@@ -170,7 +186,7 @@ const text = (value: string, isError = false): McpResult => ({ content: [{ type:
 /** Cuántas fotos puede pedir en un encargo: cada una es otra búsqueda en la web. */
 const MAX_PHOTOS = 3;
 /** Dónde queda de qué página salió cada foto. */
-export const PHOTO_SOURCES = 'foto/fuentes.txt';
+const PHOTO_SOURCES = 'foto/fuentes.txt';
 
 /**
  * `buscar_foto`: quien compone no tiene red. Otro encargo busca en la web (`find`) y aquí solo llega la foto, a la
@@ -189,7 +205,8 @@ export function photoTool(dir: string, find: (what: string) => Promise<{ url: st
       const count = existsSync(join(dir, 'foto')) ? readdirSync(join(dir, 'foto')).length : 0;
       const path = stagePhoto(dir, `busqueda-${count + 1}`, { data: photo.data });
       appendFileSync(join(dir, PHOTO_SOURCES), `${path}: ${photo.url}\n`);
-      const image = imageContent(readFileSync(join(dir, path)), 'image/jpeg');
+      const mime = Object.keys(EXTENSION).find((type) => EXTENSION[type] === extname(path)) ?? 'image/jpeg';
+      const image = imageContent(readFileSync(join(dir, path)), mime);
       return { content: [{ type: 'text', text: `Foto en \`${path}\`.` }, ...(image ? [image] : [])], isError: false };
     },
   };
