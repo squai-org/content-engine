@@ -33,7 +33,8 @@ import { coordinadorConMarca } from './209-coordinador-con-marca.ts';
 import { textoDeLinkedin } from './218-texto-de-linkedin.ts';
 import { coordinadorQuePrograma } from './227-coordinador-que-programa.ts';
 import { coordinadorConResultados } from './229-coordinador-con-resultados.ts';
+import { coordinadorConArchivos } from './248-coordinador-con-archivos.ts';
 import { propuestaDeComposicion } from './148-propuesta-de-composicion.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, coordinadorConArchivos];

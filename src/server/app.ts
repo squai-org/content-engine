@@ -69,7 +69,7 @@ import { register as registerEditorial } from './routes/editorial.ts';
 import { register as registerLibrary } from './routes/library.ts';
 import { register as registerReports } from './routes/reports.ts';
 import { existingProfile, networkOf, profileOfRoute, sendFile } from './routes/request.ts';
-import { EFFECTS_DIR, isKind, type Kind, MANIFEST } from './workspace.ts';
+import { EFFECTS_DIR, isKind, type Kind, MANIFEST, READ_ONLY } from './workspace.ts';
 
 const SESSION_SECONDS = 30 * 24 * 60 * 60;
 const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
@@ -699,9 +699,9 @@ export function createApp(ctx: Context): Hono {
     return c.json({ name: c.req.param('name'), content, ...(official && { official }) });
   });
 
-  /** Los informes los escribe solo el servidor: por la API se leen, no se cambian ni se borran. */
   const writable = (kind: Kind, name: string) => {
-    if (kind === 'informes') throw new InputError('Los informes son de solo lectura.');
+    const readOnly = READ_ONLY[kind];
+    if (readOnly) throw new InputError(readOnly);
     if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
   };
 

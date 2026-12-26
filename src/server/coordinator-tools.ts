@@ -8,7 +8,7 @@ import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
-import { type Assignment, BRAND_FIELDS, BRAND_SOURCES, InputError, type Message, PROFILE_TYPES } from './domain.ts';
+import { type Assignment, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { propose } from './proposals.ts';
@@ -208,14 +208,13 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
   },
   {
-    name: 'proponer_marca',
+    name: 'proponer_cambio',
     description:
-      'Prepara un cambio permanente en la marca de este perfil y se lo muestra a la persona para que lo confirme. No lo aplica. Abre antes cada documento que cambies: `anterior` debe ser su texto exacto.',
+      'Prepara un cambio permanente en uno o varios archivos y se lo muestra a la persona para que lo confirme. No lo aplica. Sirve para cualquier archivo que devuelvan `buscar` y `abrir`: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. También vuelve a una versión guardada. Abre antes cada archivo: `anterior` debe ser su texto exacto.',
     inputSchema: {
       type: 'object',
       properties: {
-        campo: { ...string, enum: Object.keys(BRAND_FIELDS), description: 'Qué parte de la marca cambia.' },
-        alcance: { ...string, description: 'A qué piezas aplica, en pocas palabras: «todas las piezas», «videos educativos».' },
+        alcance: { ...string, description: 'A qué aplica, en pocas palabras: «todas las piezas», «videos educativos», «el copy de Instagram».' },
         conflicto: { ...string, description: 'Qué instrucción vigente contradice el cambio y cómo queda resuelto; vacío si no contradice ninguna.' },
         cambios: {
           type: 'array',
@@ -223,21 +222,22 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
           items: {
             type: 'object',
             properties: {
-              fuente: { ...string, enum: Object.keys(BRAND_SOURCES), description: 'El documento donde vive esa instrucción.' },
+              archivo: { ...string, description: 'El id del archivo, como lo devuelven `buscar` y `abrir`.' },
               anterior: { ...string, description: 'El fragmento exacto que se reemplaza; vacío para añadir.' },
               seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
               instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
+              restaurar: { type: 'integer', description: 'El número de la versión de `historial` a la que vuelve el archivo entero, con los demás campos vacíos; 0 para cambiar el texto.' },
             },
-            required: ['fuente', 'anterior', 'seccion', 'instruccion'],
+            required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar'],
             additionalProperties: false,
           },
         },
       },
-      required: ['campo', 'alcance', 'conflicto', 'cambios'],
+      required: ['alcance', 'conflicto', 'cambios'],
       additionalProperties: false,
     },
     run(turn, args) {
-      return proposed(turn, 'marca', args);
+      return proposed(turn, 'archivo', args);
     },
   },
   {
@@ -251,6 +251,23 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'logo', args);
+    },
+  },
+  {
+    name: 'proponer_recurso',
+    description: 'Prepara guardar en la Biblioteca de este perfil una imagen, forma, ícono, ilustración o fuente adjunta en este chat, para que la persona lo confirme.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        adjunto: { ...string, description: 'El id del adjunto.' },
+        tipo: { ...string, enum: RESOURCE_KINDS.filter((kind) => kind !== 'logo'), description: 'Qué es. `svg` es una forma.' },
+        descripcion: { ...string, description: 'Lo que la persona contó de él; vacío si no contó nada.' },
+      },
+      required: ['adjunto', 'tipo', 'descripcion'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'recurso', args);
     },
   },
   {
@@ -306,7 +323,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
 export function coordinatorTools(turn: Turn): Tool[] {
   const { ctx, signal } = turn.run;
   return [
-    ...readTools({ ctx, profile: turn.profile, opened: turn.opened }),
+    ...readTools({ ctx, profile: turn.profile, opened: turn.opened, editor: true }),
     ...COORDINATOR_TOOLS.map((tool) => ({
       ...tool,
       run(args: Record<string, unknown>) {

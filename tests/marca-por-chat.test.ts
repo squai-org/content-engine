@@ -1,88 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ExecutorInput } from '../src/server/agents.ts';
-import { createApp } from '../src/server/app.ts';
-import { type Card, type ConversationView, type Item, resourceKey } from '../src/server/domain.ts';
+import { type Item, resourceKey } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { activate, login, proposal, setup, useTool } from './support.ts';
+import { type Call, PNG, scene, voice, voicePath } from './chat-support.ts';
 
-const voice = (text: string) => `# Voz y tono\n\n${text}\n\nEscribe en español.\n`;
-const voicePath = '/files/bases/voz-y-tono.md';
 type Edit = { fuente: string; anterior?: string; seccion?: string; instruccion?: string };
-const brand = (campo: string, alcance: string, cambios: Edit[], conflicto = '') => ({
-  campo, alcance, conflicto, cambios: cambios.map((edit) => ({ anterior: '', seccion: '', instruccion: '', ...edit })),
+const brand = (alcance: string, cambios: Edit[], conflicto = '') => ({
+  alcance, conflicto,
+  cambios: cambios.map(({ fuente, ...edit }) => ({ archivo: `${fuente.endsWith('.css') ? 'templates' : 'bases'}/${fuente}`, anterior: '', seccion: '', instruccion: '', restaurar: 0, ...edit })),
 });
-const change = brand('tono', 'todo el perfil', [{ fuente: 'voz-y-tono.md', anterior: 'Tono formal.', instruccion: 'Tono directo.' }]);
+const change = brand('todo el perfil', [{ fuente: 'voz-y-tono.md', anterior: 'Tono formal.', instruccion: 'Tono directo.' }]);
 const orange = { fuente: 'tokens.css', anterior: '--acento: #7c8cff;', instruccion: '--acento: #ff5500;' };
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
-type Proposal = Extract<Card, { type: 'propuesta' }>;
-type Call = [tool: string, args: Record<string, unknown>];
-
-async function scene() {
-  /** Lo que hará el coordinador, una llamada por turno, y lo que le contestó cada herramienta. */
-  const calls: Call[] = [];
-  const results: string[] = [];
-  const { ctx, rendered } = setup(async (input: ExecutorInput) => {
-    if (input.agent !== 'coordinador') return structuredClone(proposal);
-    const [tool, args] = calls.shift() ?? assert.fail('Turno de más');
-    results.push(JSON.stringify(await useTool(input, tool, args).catch((error: Error) => error.message)));
-    return { respuesta: 'Listo.', piezas: [] };
-  });
-  activate(ctx);
-  ctx.store.updateHook('aprobar-preproduccion', { enabled: false });
-  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
-  ctx.workspace.createProfile('ana', 'squai');
-  ctx.workspace.profile('squai').write('bases', 'voz-y-tono.md', voice('Tono formal.'), 'archivos');
-  ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', voice('Tono alegre.'), 'archivos');
-  const app = createApp(ctx);
-  const cookie = await login(app);
-  const call = async (method: string, path: string, data?: unknown, bytes?: Uint8Array | FormData) => {
-    const result = await app.request(`/api${path}`, {
-      method,
-      headers: { cookie, ...(data === undefined ? {} : { 'content-type': 'application/json' }) },
-      body: (bytes as BodyInit | undefined) ?? (data === undefined ? undefined : JSON.stringify(data)),
-    });
-    return { status: result.status, body: await result.json() };
-  };
-  const cards = async (path: string) =>
-    ((await call('GET', path)).body as ConversationView).messages.flatMap(({ cards }) => cards) as Proposal[];
-  /** Un hilo nuevo en el que el coordinador hace esa llamada. */
-  const say = async (text: string, next: Call, attachments: { id: string; use: string }[] = []) => {
-    calls.push(next);
-    const sent = await call('POST', '/profiles/squai/conversations', { key: crypto.randomUUID(), text, refs: [], attachments });
-    assert.equal(sent.status, 201, JSON.stringify(sent.body));
-    await ctx.queue.work('chat');
-    return `/profiles/squai/conversations/${(sent.body as ConversationView).id}`;
-  };
-  const decide = (id: string, action: 'confirm' | 'discard', profile = 'squai') =>
-    call('POST', `/profiles/${profile}/proposals/${id}/${action}`);
-  const agree = async (text: string, next: Call, attachments?: { id: string; use: string }[]) => {
-    const path = await say(text, next, attachments);
-    const [card] = await cards(path);
-    assert.ok(card, results.at(-1));
-    await decide(card.id, 'confirm');
-    assert.equal((await cards(path))[0].status, 'confirmada', JSON.stringify((await cards(path))[0]));
-    return card;
-  };
-  const read = async (profile = 'squai') => (await call('GET', `${voicePath}?profile=${profile}`)).body.content;
-  /** Una pieza con su preproducción escrita, lista para aprobar. */
-  const piece = async (title: string): Promise<Item> => {
-    const { id } = lifecycle.create(ctx, { title, format: 'carrusel' });
-    await ctx.queue.work();
-    const item = ctx.store.getItem(id) as Item;
-    assert.equal(item.status, 'preproduccion', item.error ?? '');
-    return item;
-  };
-  return { ctx, rendered, results, call, say, cards, decide, agree, read, piece };
-}
 
 test('cambiar el tono exige confirmación en el hilo y solo cambia el fragmento del perfil', async () => {
   const { say, cards, decide, read } = await scene();
-  const abandoned = await say('En adelante, usa un tono directo.', ['proponer_marca', change]);
+  const abandoned = await say('En adelante, usa un tono directo.', ['proponer_cambio', change]);
   const [draft] = await cards(abandoned);
   assert.equal(draft.status, 'propuesta');
-  assert.match(draft.summary.title, /Squai/);
+  assert.match(draft.summary.title, /Guía de voz y tono de Squai/);
   assert.match(draft.summary.detail, /Tono formal.*Tono directo/s);
   assert.match(draft.summary.detail, /nuevas piezas/i);
   assert.equal(await read(), voice('Tono formal.'));
@@ -91,7 +27,7 @@ test('cambiar el tono exige confirmación en el hilo y solo cambia el fragmento 
   assert.equal((await cards(abandoned))[0].status, 'descartada');
   assert.equal(await read(), voice('Tono formal.'));
 
-  const active = await say('Cambia la marca a un tono directo.', ['proponer_marca', change]);
+  const active = await say('Cambia la marca a un tono directo.', ['proponer_cambio', change]);
   const [pending] = await cards(active);
   await Promise.all([decide(pending.id, 'confirm'), decide(pending.id, 'confirm')]);
   assert.equal((await cards(active))[0].status, 'confirmada');
@@ -101,9 +37,9 @@ test('cambiar el tono exige confirmación en el hilo y solo cambia el fragmento 
 
 test('una propuesta sobre una versión anterior caduca y no pisa el cambio que llegó antes', async () => {
   const { say, cards, decide, agree, read } = await scene();
-  const first = await say('Tono directo', ['proponer_marca', change]);
+  const first = await say('Tono directo', ['proponer_cambio', change]);
   const neutral = { fuente: 'voz-y-tono.md', anterior: 'Escribe en español.', instruccion: 'Escribe en español neutro.' };
-  await agree('Español neutro', ['proponer_marca', brand('voz', 'todo el perfil', [neutral])]);
+  await agree('Español neutro', ['proponer_cambio', brand('todo el perfil', [neutral])]);
   await decide((await cards(first))[0].id, 'confirm');
   assert.equal((await cards(first))[0].status, 'vencida');
   assert.equal(await read(), '# Voz y tono\n\nTono formal.\n\nEscribe en español neutro.\n');
@@ -113,10 +49,10 @@ test('un cambio de paleta actualiza juntas las fuentes de imagen y de video, o n
   const { ctx, results, call, say, cards, agree } = await scene();
   ctx.workspace.profile('squai').write('bases', 'DESIGN.md', '---\ncolors:\n  accent: "#7c8cff"\ntypography:\n  family: "Inter"\n---\n\nMarca de video.\n', 'archivos');
   const missing = { fuente: 'DESIGN.md', anterior: 'no está', instruccion: '#ff5500' };
-  assert.deepEqual(await cards(await say('Acento naranja', ['proponer_marca', brand('paleta', 'todas las piezas', [orange, missing])])), []);
+  assert.deepEqual(await cards(await say('Acento naranja', ['proponer_cambio', brand('todas las piezas', [orange, missing])])), []);
   assert.match(results[0], /no dice eso ahora/);
   const video = { fuente: 'DESIGN.md', anterior: 'accent: "#7c8cff"', instruccion: 'accent: "#ff5500"' };
-  const card = await agree('Acento naranja en todo', ['proponer_marca', brand('paleta', 'todas las piezas', [orange, video], 'La guía pedía azul.')]);
+  const card = await agree('Acento naranja en todo', ['proponer_cambio', brand('todas las piezas', [orange, video], 'La guía pedía azul.')]);
   assert.match(card.summary.detail, /Choca con la guía: La guía pedía azul/);
   const { body } = await call('GET', '/profiles/squai/brand');
   assert.deepEqual(body.colors.filter(({ name }: { name: string }) => ['acento', 'accent'].includes(name)), [
@@ -131,7 +67,7 @@ test('las piezas en marcha conservan la marca con la que empezaron y las nuevas 
   const { ctx, rendered, agree, piece } = await scene();
   const [approved, waiting] = [await piece('Aprobada'), await piece('Por aprobar')];
   lifecycle.approve(ctx, approved.id);
-  await agree('Acento naranja', ['proponer_marca', brand('paleta', 'todas las piezas', [orange])]);
+  await agree('Acento naranja', ['proponer_cambio', brand('todas las piezas', [orange])]);
   const produced = async (id: string) => {
     const from = rendered.length;
     await ctx.queue.work();
@@ -167,7 +103,7 @@ test('«solo en este» ajusta la pieza y «en próximos» propone una preferenci
 
   const rule = `En videos educativos prefiere el fondo ${ref}. Ejemplo: detrás del presentador.`;
   const preference = await agree('En próximos videos educativos prefiere este fondo', [
-    'proponer_marca', brand('composicion', 'videos educativos', [{ fuente: 'sistema-de-diseno.md', instruccion: rule }]),
+    'proponer_cambio', brand('videos educativos', [{ fuente: 'sistema-de-diseno.md', instruccion: rule }]),
   ]);
   assert.match(preference.summary.detail, /«Aula clara»[\s\S]*Ejemplo[\s\S]*Alcance: videos educativos/);
   assert.equal(guide(), `${original.trimEnd()}\n\n${rule}\n`);
@@ -177,8 +113,8 @@ test('«solo en este» ajusta la pieza y «en próximos» propone una preferenci
   assert.ok(guide().includes(rule), 'la excepción no toca la preferencia');
 
   const refused: [Call, RegExp][] = [
-    [['proponer_marca', brand('voz', 'todas', [{ fuente: 'voz-y-tono.md', instruccion: rule }])], /ya está en «Guía de diseño»/],
-    [['proponer_marca', brand('composicion', 'todas', [{ fuente: 'sistema-de-diseno.md', instruccion: `Usa recurso:${resourceKey(ajeno)}.` }])], /no encontrad[oa]|no existe/i],
+    [['proponer_cambio', brand('todas', [{ fuente: 'voz-y-tono.md', instruccion: rule }])], /ya está en «Guía de diseño»/],
+    [['proponer_cambio', brand('todas', [{ fuente: 'sistema-de-diseno.md', instruccion: `Usa recurso:${resourceKey(ajeno)}.` }])], /no encontrad[oa]|no existe/i],
     [['proponer_ajuste', { pieza: 'no-existe', indicacion: 'x' }], /No existe esa pieza/],
   ];
   for (const [attempt, message] of refused) {

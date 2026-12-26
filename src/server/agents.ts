@@ -100,7 +100,7 @@ import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
 import { gsapPath } from './render.ts';
-import { EFFECTS_DIR, VIDEO_ASSETS } from './workspace.ts';
+import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import type { McpServer } from './mcp.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
@@ -127,6 +127,8 @@ export type AgentEvent = {
  */
 export type ExecutorInput = AgentSettings & {
   agent: string;
+  /** El archivo del agente que rige esta ejecución, si no es el del workspace: el que quedó en los insumos de la pieza. */
+  instructions?: string;
   prompt: string;
   schema: object;
   cwd: string;
@@ -926,6 +928,28 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
+/**
+ * El archivo del agente como quedó en los insumos de la pieza, si él o una skill General que precarga dicen otra cosa
+ * ahora. De él salen la descripción, las instrucciones y las skills; el modelo, los topes y las herramientas son de la
+ * ejecución y siempre son los vigentes.
+ */
+function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | null {
+  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
+  if (!item?.insumos || item.profile_id !== profile) return null;
+  const file = `${agent}.md`;
+  const [own, current] = [owner(ctx, item), ctx.workspace.files(null)];
+  const kept = own.read('agents', file);
+  if (kept === null) return null;
+  // Las del perfil ya llegan en el mensaje desde los insumos.
+  const general = agentDefinition(kept).skills.filter((name) => own.list('skills').includes(name) && own.scope('skills', name) === 'general');
+  const changed = general.flatMap((name) => {
+    const text = own.read('skills', name);
+    return text !== null && text !== current.read('skills', name) ? [{ name, text: body(text) }] : [];
+  });
+  if (changed.length) return withSkillTexts(kept, changed);
+  return kept === current.read('agents', file) ? null : kept;
+}
+
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export function ask<T>(
   run: Run,
@@ -935,8 +959,10 @@ export function ask<T>(
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
+  const instructions = pieceInstructions(run, agent);
   return run.ctx.executor({
     agent,
+    ...(instructions ? { instructions } : {}),
     prompt: withContract(prompt, schema),
     schema,
     ...run.ctx.workspace.agentSettings(agent),
