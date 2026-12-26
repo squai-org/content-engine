@@ -463,6 +463,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (key === 'target_seconds') checkTargetSeconds(ctx, { ...item, ...patch });
   }
   const moved = status && status !== item.status ? status : null;
+  requireFuture(ctx, item, patch, moved);
   if (moved) {
     if (!HUMAN_MOVES[item.status].includes(moved)) {
       throw new LifecycleError(`No se puede pasar de ${item.status} a ${moved}.`, 409);
@@ -480,10 +481,6 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     const scheduled = 'scheduled_at' in patch ? patch.scheduled_at : item.scheduled_at;
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
-    }
-    // Una fecha vencida no se vuelve un envío inmediato: para eso se pide una nueva, aunque sea la de ahora.
-    if (moved === 'aprobada' && scheduled && !('scheduled_at' in patch) && scheduled <= ctx.now().toISOString()) {
-      throw new LifecycleError('La fecha ya pasó. Elige otra o publica ahora.', 409);
     }
     if (moved === 'aprobada') requireGuestCopies(ctx, item);
   }
@@ -509,9 +506,24 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   return ctx.store.getItem(id) as Item;
 }
 
+/** Cuánto puede tardar en llegar un «ahora» que puso el reloj del navegador. */
+const NOW_MARGIN_MS = 5 * 60 * 1000;
+
+/** Una fecha vencida no se vuelve un envío inmediato, ni al aprobar ni al mover lo aprobado: se elige otra o se pide que salga ahora. */
+function requireFuture(ctx: Context, item: Item, patch: ItemPatch, moved: Status | null): void {
+  const given = patch.scheduled_at !== undefined && patch.scheduled_at !== item.scheduled_at;
+  if (moved ? moved !== 'aprobada' : !given || item.status !== 'aprobada') return;
+  const at = given ? patch.scheduled_at : item.scheduled_at;
+  const limit = new Date(ctx.now().getTime() - (given ? NOW_MARGIN_MS : 0)).toISOString();
+  if (at && at <= limit) throw new LifecycleError('La fecha ya pasó. Elige otra o publica ahora.', 409);
+}
+
+/** La cuenta de un destino, también si se desconectó; null si nunca tuvo. */
+export const accountOf = (ctx: Context, { profile_id, network }: Publication): string | null =>
+  ctx.store.getChannel(profile_id, network)?.accountId || null;
+
 /** Lo que queda aprobado en un destino: su texto de ahora, para la cuenta que tiene ahora. */
-const approval = (ctx: Context, { profile_id, network }: Publication) =>
-  ({ withdrawn: false, approved_account: ctx.store.getChannel(profile_id, network)?.accountId || null });
+const approval = (ctx: Context, publication: Publication) => ({ withdrawn: false, approved_account: accountOf(ctx, publication) });
 
 /**
  * Aprobar vincula cada publicación pendiente a la salida aprobada y vuelve a programar las que fallaron; las que
@@ -882,7 +894,7 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
   // Reintentar es decidir que salga con el texto de ahora.
-  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, ...approval(ctx, publication) });
+  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
   ctx.store.addEvent(id, 'reintento', where(ctx, publication));
   if (item.status === 'error') {
     ctx.store.addEvent(id, 'estado', 'error → aprobada');
@@ -1042,16 +1054,6 @@ export function restoreCopy(ctx: Context, id: string, profile: string, network: 
   if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
   ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Vuelve a la versión ${number} del texto`));
   return useCopy(ctx, item, publication, number);
-}
-
-/** Aprueba otra vez el texto de un canal que cambió después de aprobar la pieza. `expected` es la versión que leyó la persona. */
-export function approveCopy(ctx: Context, id: string, profile: string, network: Network, expected: number | null): Item {
-  const { item, publication } = copyEditable(ctx, id, profile, network);
-  if (item.status !== 'aprobada') throw new LifecycleError('Aprueba la pieza completa.', 409);
-  if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
-  ctx.store.updatePublication(id, profile, network, approval(ctx, publication));
-  ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Versión ${expected} del texto aprobada`));
-  return item;
 }
 
 /** Guarda un texto ya escrito como pieza: nace en revisión, con la primera versión de cada canal. */

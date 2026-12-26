@@ -4,9 +4,9 @@ import { InputError } from '../domain.ts';
 import * as lifecycle from '../lifecycle.ts';
 import * as scheduling from '../scheduling.ts';
 
-/** Cuándo sale: un instante o «ahora», dicho siempre de forma expresa. `null` es ahora. */
-function instantOf(at: unknown): string | null {
-  if (at === 'ahora') return null;
+/** Cuándo sale: un instante o «ahora», dicho siempre de forma expresa. */
+function instantOf(at: unknown): string {
+  if (at === scheduling.NOW) return at;
   const date = new Date(typeof at === 'string' ? at : Number.NaN);
   if (Number.isNaN(date.getTime())) throw new InputError('Falta cuándo sale: una fecha o «ahora».');
   return date.toISOString();

@@ -189,8 +189,7 @@ test('cambiar un texto aprobado retira solo la aprobación de su canal, y no sal
   // Lo publicado conserva el texto con que salió.
   await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Otro' }, 409);
 
-  await api('POST', `items/${id}/publications/squai/linkedin/approve`, { expected: 1 }, 409);
-  await api('POST', `items/${id}/publications/squai/linkedin/approve`, { expected: 2 });
+  await api('POST', `items/${id}/schedule`, { at: 'ahora', seen: (await api('GET', `items/${id}/output`)).seen });
   await publishDue(ctx);
   assert.deepEqual(linkedin.published.map(({ caption }) => caption), ['Texto de Ana', 'Corregido']);
   assert.equal((await piece(id)).status, 'publicada');

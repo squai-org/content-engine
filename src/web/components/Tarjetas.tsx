@@ -43,13 +43,13 @@ type FrameProps = {
   piece: Card['piece'];
   copy?: CopyRef | null;
   /** Qué dice el botón que abre la pieza. */
-  open?: string;
+  openLabel?: string;
   onOpen: OpenPiece;
   onDone: () => void;
   children: ReactNode;
 };
 
-function Frame({ title, badge: [word, tone], error, acts, piece, copy, open = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
+function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   async function act(path: string) {
@@ -86,7 +86,7 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, open = 'A
           ))}
           {piece && (
             <Boton tone={acts.length ? 'texto' : 'neutro'} onClick={() => onOpen(piece.id, copy)}>
-              {open}
+              {openLabel}
             </Boton>
           )}
         </div>
@@ -125,7 +125,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           ]
         : [];
     return (
-      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} copy={copy} open={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
+      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
         <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>
         {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
       </Frame>
@@ -142,7 +142,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
         : [];
   const [word, tone] = ASSIGNMENT_STATUS[status];
   return (
-    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} open={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
+    <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
           <p className="cuerpo">{note}</p>

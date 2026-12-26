@@ -9,7 +9,7 @@ import { SelectorHora } from './SelectorHora.tsx';
 
 type Props = {
   item: string;
-  /** Ya tiene fecha confirmada: se cambia. */
+  /** Todo lo que falta por salir ya está confirmado: solo se mueve. */
   scheduled: boolean;
   onClose: () => void;
   onScheduled: () => void;

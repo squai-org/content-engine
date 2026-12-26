@@ -117,9 +117,10 @@ test('publicar deja la pieza publicada o en error, y bloquea la fecha', async ()
 });
 
 test('una pieza vencida hace más de un día pasa a error sin publicarse', async () => {
-  const { ctx, published, instagram } = setup(async () => structuredClone(proposal));
+  const { ctx, clock, published, instagram } = setup(async () => structuredClone(proposal));
   instagram.connected = true;
-  const item = await reach(ctx, 'aprobada', undefined, new Date(ctx.now().getTime() - 3 * 86400000).toISOString());
+  const item = await reach(ctx, 'aprobada');
+  clock.advance(3 * 86400000);
   await lifecycle.publishDue(ctx);
   assert.equal(published.length, 0);
   const failed = ctx.store.getItem(item.id) as Item;

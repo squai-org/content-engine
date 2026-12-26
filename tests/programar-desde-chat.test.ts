@@ -147,7 +147,13 @@ test('una hora que ya pasó no se vuelve un envío inmediato', async () => {
   await api('PATCH', `items/${id}`, { scheduled_at: at('2027-03-30', '09:10') });
   clock.set(at('2027-03-30', '09:15'));
   assert.match((await api('PATCH', `items/${id}`, { status: 'aprobada' }, 409)).error, /ya pasó/);
+  // Ni dando una vencida por la API, al aprobar o al mover la que ya estaba aprobada.
+  const old = at('2027-03-30', '08:00');
+  assert.match((await api('PATCH', `items/${id}`, { status: 'aprobada', scheduled_at: old }, 409)).error, /ya pasó/);
   assert.deepEqual([await agenda(), await tick()], [[], { instagram: [], linkedin: [] }]);
+  await schedule({ at: at('2027-03-31', '09:00'), seen: (await output()).seen });
+  assert.match((await api('PATCH', `items/${id}`, { scheduled_at: old }, 409)).error, /ya pasó/);
+  assert.deepEqual(await tick(), { instagram: [], linkedin: [] });
 });
 
 test('no se confirma con un destino sin texto; una story sale sin él', async () => {
@@ -162,7 +168,7 @@ test('no se confirma con un destino sin texto; una story sale sin él', async ()
   assert.equal((await output()).blocked, null);
 });
 
-test('la hora se lee en la zona del perfil también cuando en UTC ya es otro día', async () => {
+test('la hora se lee en la zona del servidor también cuando en UTC ya es otro día', async () => {
   const { output, schedule, agenda, tick } = await scene();
   await schedule({ at: at('2027-03-31', '23:59'), seen: (await output()).seen });
   assert.deepEqual(await agenda(), [['Qué delegar', '2027-04-01T04:59:00.000Z']]);
@@ -211,6 +217,72 @@ test('si al salir la cuenta conectada es otra, no se publica en ella sin confirm
   assert.deepEqual(rest.destinations.map(({ username }) => username), ['Otra cuenta']);
   await schedule({ at: 'ahora', seen: rest.seen });
   assert.deepEqual((await tick()).linkedin, ['Texto de LinkedIn']);
+});
+
+test('confirmar la misma fecha con otra cuenta a la vista aprueba esa cuenta', async () => {
+  const { output, schedule, tick, ctx } = await scene();
+  const when = at('2027-03-30', '09:00');
+  const first = await output();
+  await schedule({ at: when, seen: first.seen });
+  ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'otra', username: 'Otra cuenta' });
+  // Quien repite la confirmación de antes no vio esa cuenta.
+  await schedule({ at: when, seen: first.seen }, 409);
+  await schedule({ at: when, seen: (await output()).seen });
+  assert.deepEqual((await tick('2027-03-30', '09:00')).linkedin, ['Texto de LinkedIn']);
+});
+
+test('reintentar un destino que falló no lo manda a otra cuenta', async () => {
+  const { output, schedule, tick, api, id, ctx, linkedin } = await scene();
+  await schedule({ at: at('2027-03-30', '09:00'), seen: (await output()).seen });
+  linkedin.failure = 'LinkedIn: no disponible';
+  await tick('2027-03-30', '09:00');
+  linkedin.failure = null;
+  ctx.store.saveChannel('squai', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'otra', username: 'Otra cuenta' });
+  await api('POST', `items/${id}/publications/squai/linkedin/retry`);
+  assert.deepEqual((await tick()).linkedin, []);
+  await schedule({ at: 'ahora', seen: (await output()).seen });
+  assert.deepEqual(await tick(), { instagram: [COPY], linkedin: ['Texto de LinkedIn'] });
+});
+
+test('mientras se publica no se confirma nada nuevo: se dice que está saliendo', async () => {
+  const { output, schedule, api, id, ctx, instagram, tick } = await scene();
+  await schedule({ at: at('2027-03-30', '09:00'), seen: (await output()).seen });
+  await api('PATCH', `items/${id}/publications/squai/linkedin`, { copy: 'Corregido' });
+  let release!: () => void;
+  const uploading = new Promise<void>((resolve) => { release = resolve; });
+  const publish = instagram.publish;
+  instagram.publish = async (...args) => { await uploading; return publish(...args); };
+  const { seen } = await output();
+  const sending = tick('2027-03-30', '09:00');
+  await schedule({ at: 'ahora', seen }, 409);
+  assert.match((await schedule({ at: 'ahora', seen: (await output()).seen }, 409)).error, /publicando/);
+  release();
+  assert.deepEqual(await sending, { instagram: [COPY], linkedin: [] });
+  await schedule({ at: 'ahora', seen: (await output()).seen });
+  assert.deepEqual((await tick()).linkedin, ['Corregido']);
+  assert.equal(ctx.store.getItem(id)?.status, 'publicada');
+});
+
+test('pedir que salga ahora algo que esperaba la reconexión renueva su fecha', async () => {
+  const { output, schedule, tick, ctx } = await scene();
+  await schedule({ at: at('2027-03-30', '09:00'), seen: (await output()).seen });
+  ctx.store.disconnectChannel('squai', 'linkedin');
+  await tick('2027-03-30', '09:00');
+  await tick('2027-04-01', '09:00');
+  const waiting = await output();
+  assert.deepEqual(waiting.destinations.map(({ network, connected }) => [network, connected]), [['linkedin', false]]);
+  await schedule({ at: 'ahora', seen: waiting.seen });
+  ctx.store.saveChannel('squai', 'linkedin', linkedinAccount(ctx.now()));
+  assert.deepEqual((await tick('2027-04-01', '20:00')).linkedin, ['Texto de LinkedIn']);
+});
+
+test('sin una cuenta que mostrar no se confirma', async () => {
+  const { output, api, id, ctx } = await scene();
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  ctx.store.addPublication(id, 'ana', 'linkedin', { copy: 'De Ana' });
+  assert.match((await output()).blocked ?? '', /Ana en LinkedIn no tiene cuenta/);
+  await api('DELETE', `items/${id}/publications/ana/linkedin`);
+  assert.equal((await output()).blocked, null);
 });
 
 test('«prográmala mañana a las 9» deja una tarjeta por confirmar: nada sale ni se agenda sin la persona', async () => {

@@ -57,6 +57,7 @@ import { CampoFecha } from '../components/CampoFecha.tsx';
 import { Anotaciones, annotationsOf, type Notes, notesOf } from '../components/Anotaciones.tsx';
 import { Medios } from '../components/Medios.tsx';
 import { Origen } from '../components/Origen.tsx';
+import { Programar } from '../components/Programar.tsx';
 import { limitText, useVideoUpload, VideoProgress } from '../components/CargaVideo.tsx';
 import { useVideoLimit } from '../video-upload.ts';
 import { isVideoFile } from '../../shared/video-upload.ts';
@@ -200,6 +201,7 @@ export function ItemModal({
   const videoRef = useRef<HTMLVideoElement>(null);
   const footageInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const video = useVideoUpload();
   const videoLimit = useVideoLimit(item?.profile_id ?? profile);
   const dirtyRef = useRef(false);
@@ -954,8 +956,8 @@ export function ItemModal({
                 <p className="banner warning">
                   Falta aprobar lo que sale en este canal. No sale hasta que lo apruebes.
                   <span className="spacer" />
-                  <button type="button" className="primary" disabled={dirty} onClick={() => run(() => api(`${publicationPath(shown.profile_id, shown.network)}/approve`, 'POST', { expected: shown.copy_version }))}>
-                    Aprobar texto
+                  <button type="button" className="primary" disabled={dirty} onClick={() => setScheduling(true)}>
+                    Programar…
                   </button>
                 </p>
               )}
@@ -1199,6 +1201,7 @@ export function ItemModal({
           </>
         )}
       </footer>
+      {scheduling && itemId && <Programar item={itemId} scheduled={false} onClose={() => setScheduling(false)} onScheduled={() => run(async () => {})} />}
     </Modal>
   );
 }

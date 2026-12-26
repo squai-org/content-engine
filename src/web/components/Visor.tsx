@@ -101,8 +101,11 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   const inUse = shown?.number === publication.copy_version;
   const sent = publication.status === 'publicada' || publication.status === 'publicando';
+  const pending = publications.filter(({ status }) => status !== 'publicada' && status !== 'publicando');
+  /** Todo lo que falta por salir ya se confirmó: solo se puede mover. */
+  const confirmed = item.status === 'aprobada' && !pending.some(({ withdrawn }) => withdrawn);
   /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
-  const schedulable = (!shown || inUse) && !sent && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
+  const schedulable = (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
   const [state, tone] = stateOf(item, publication);
 
   async function act(run: () => Promise<unknown>) {
@@ -139,14 +142,9 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
               Usar esta versión
             </Boton>
           )}
-          {inUse && publication.withdrawn && item.status === 'aprobada' && (
-            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/approve`, 'POST', { expected: publication.copy_version }))}>
-              Aprobar texto
-            </Boton>
-          )}
           {schedulable && (
-            <Boton tone={item.status === 'aprobada' ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
-              {item.status === 'aprobada' ? 'Cambiar horario' : 'Programar…'}
+            <Boton tone={confirmed ? 'neutro' : 'principal'} disabled={busy} onClick={() => setScheduling(true)}>
+              {confirmed ? 'Cambiar horario' : 'Programar…'}
             </Boton>
           )}
         </>
@@ -211,7 +209,7 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
     {scheduling && (
       <Programar
         item={id}
-        scheduled={item.status === 'aprobada'}
+        scheduled={confirmed}
         onClose={() => setScheduling(false)}
         onScheduled={() => load().catch(() => {})}
       />

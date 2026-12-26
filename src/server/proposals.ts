@@ -11,7 +11,7 @@ import { type ActionProposal, type Card, type CopyRef, InputError, type Item, NE
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
-import { publish } from './scheduling.ts';
+import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
@@ -173,7 +173,7 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, marca: changeBrand, logo: changeLogo, ajustar: adjust, 'recuperar-texto': restore, publicar: publish };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, marca: changeBrand, logo: changeLogo, ajustar: adjust, 'recuperar-texto': restore, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
