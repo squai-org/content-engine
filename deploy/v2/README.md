@@ -33,6 +33,10 @@ Si falta o venció, el chat conserva el mensaje y avisa «Claude no tiene la ses
 
 Una respuesta del chat cuenta en `busy` de `/api/health`, igual que una producción, y dura como mucho 5 minutos. El despliegue la espera y lo intenta en el siguiente ciclo. Una respuesta en cola no lo retiene: se conserva y corre tras el reinicio.
 
+## Comparar V2 con la app actual
+
+`evaluacion.sh` produce los mismos encargos con las dos versiones, en su propia carpeta y sin publicar. Comparte con V2 la sesión de Claude y el procesador. Instalarlo y usarlo como indica [docs/evaluacion-creativa.md](../../docs/evaluacion-creativa.md).
+
 ## Datos y recuperación
 
 La copia inicial única está en el workspace independiente de V2. El script de clonación nunca se invoca desde CI y rechaza una instalación existente. Las automatizaciones heredadas se desactivaron en la copia. Las autorizaciones de redes se validaron con lecturas. Antes de reconectar, comprobar que cada proveedor admite el retorno de V2 indicado en la configuración.
