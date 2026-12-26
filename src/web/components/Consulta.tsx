@@ -32,7 +32,7 @@ function emptyText(view: ConsultaView, general: boolean, name: string): [string,
   }
   if (view === 'recursos') return ['Todavía no hay recursos', 'Comparte en el chat las imágenes, audios o documentos que quieras usar.'];
   if (view === 'skills') return ['Todavía no hay skills', 'Pide en el chat la skill que necesites.'];
-  if (view === 'memoria') return ['Todavía no hay memoria', 'Los aprendizajes que apruebes desde el chat aparecerán aquí.'];
+  if (view === 'memoria') return ['Todavía no hay memoria', 'Aquí aparecerá lo que Claude anote de tus correcciones y de los resultados. Lo corriges o lo borras desde el chat.'];
   if (view === 'rutinas') return ['Todavía no hay rutinas', 'Crea la primera rutina desde el chat.'];
   return ['La Biblioteca está vacía', 'Empieza por pedir en el chat lo que necesites.'];
 }

@@ -212,7 +212,7 @@ export function readTools(reader: Reader): Tool[] {
     {
       name: 'buscar',
       description:
-        `Busca en los materiales del perfil: marca, recursos, skills, memoria aprobada y piezas${reader.editor ? ', y en \`sistema\` los agentes, el manifiesto y los documentos en blanco' : ''}. Mira también el contenido. Devuelve una página de resultados breves y, en \`siguiente\`, el número de la que sigue. Sin \`texto\`, los lista todos.`,
+        `Busca en los materiales del perfil: marca, recursos, skills, memoria (las notas de Claude y los aprendizajes aprobados) y piezas${reader.editor ? ', y en \`sistema\` los agentes, el manifiesto y los documentos en blanco' : ''}. Mira también el contenido. Devuelve una página de resultados breves y, en \`siguiente\`, el número de la que sigue. Sin \`texto\`, los lista todos.`,
       inputSchema: {
         type: 'object',
         properties: {

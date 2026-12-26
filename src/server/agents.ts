@@ -1004,14 +1004,14 @@ type PieceSession = <T>(message: SessionMessage, schema: object, options?: AskOp
 /**
  * La conversación de `agent` con una pieza: continúa su sesión para corregir y para reintentar, y entonces no repite
  * `context` (las bases y las skills). Una sesión es de una sola pieza, un perfil y un agente. Si ya no está o si cambiaron
- * el contexto o las instrucciones del agente, abre otra con todo lo guardado. `name`: con qué nombre se guarda, si la
+ * el contexto, las instrucciones del agente o algo salió de la memoria del perfil, abre otra con todo lo guardado. `name`: con qué nombre se guarda, si la
  * conversación no es la de componer.
  */
 function pieceSession(run: PieceRun, item: Pick<Item, 'id'>, agent: string, context: string, name = agent): PieceSession {
   const { sessions } = run.ctx.store;
   const owner = { item_id: item.id, profile_id: run.profile, agent: name };
   const definition = pieceInstructions(run, agent) ?? run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
-  const fingerprint = createHash('sha256').update(`${definition}\n${context}`).digest('hex');
+  const fingerprint = createHash('sha256').update(`${definition}\n${context}\n${run.ctx.store.memory.epoch(run.profile)}`).digest('hex');
   let told: string | null = null;
   return async <T>({ request, news }: SessionMessage, schema: object, options: AskOptions = {}) => {
     const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null) => {

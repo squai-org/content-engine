@@ -305,7 +305,9 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
-  const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
+  // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
+  const memory = String(ctx.store.memory.epoch(profile));
+  const context = createHash('sha256').update([instructions, memory, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);

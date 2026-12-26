@@ -16,7 +16,7 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
 /** Una nota como la escribe el agente. */
-export const note = (description: string, { origen, text = description, tipo = 'nota', extra = '' }: { origen: string; text?: string; tipo?: string; extra?: string }) =>
+const note = (description: string, { origen, text = description, tipo = 'nota', extra = '' }: { origen: string; text?: string; tipo?: string; extra?: string }) =>
   `---\nname: ${description.split(' ').slice(0, 3).join(' ')}\ndescription: ${description}\ntipo: ${tipo}\norigen: ${origen}\n${extra}---\n\n${text}\n`;
 
 type Answer = { files?: Record<string, string>; retiradas?: string[]; resumen?: string; error?: string };
