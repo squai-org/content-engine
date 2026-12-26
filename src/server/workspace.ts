@@ -923,6 +923,10 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     return { ...EMPTY_TAXONOMY, ...readJson<Partial<Taxonomy>>(join(root, taxonomyFile(id)), {}) };
   }
 
+  /** Hasta #245 el informe semanal era solo el de squai y vivía en la raíz: pasa a su carpeta con su historial. */
+  for (const file of filesUnder(root, 'informes')) moveVersioned(root, file, `${PROFILE}/${file}`);
+  for (const dir of ['informes', `${VERSIONS_DIR}/informes`]) removeEmpty(join(root, dir));
+
   /** Mueve al histórico de squai el research único que dejaba la versión anterior en las bases. */
   function migrateResearch(): void {
     const legacy = join(root, LEGACY_RESEARCH);

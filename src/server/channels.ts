@@ -104,12 +104,11 @@ export async function insights(ctx: Deps, channel: Channel, refresh = false): Pr
   return fresh;
 }
 
-/** El rendimiento del perfil en su cuenta: lo de otro perfil que salió en ella no cuenta. */
-export function performance(ctx: Deps, channel: Channel, insights: Insights) {
-  const links = ctx.store.channelPosts(channel);
-  const ids = new Set(links.map(link => link.item_id));
-  return performanceOf(ctx.store.listItems().filter(item => item.profile_id === channel.profile_id && ids.has(item.id)), links, insights.media,
-    ctx.now(), ctx.store.getPlanning(channel.profile_id));
+/** El rendimiento del perfil en su cuenta: lo de otro perfil que salió en ella no cuenta. Sin `days`, los de su planificación. */
+export function performance(ctx: Deps, { profile_id, network, ...account }: Channel, insights: Insights, days?: number) {
+  const items = ctx.store.listItems().filter(item => item.profile_id === profile_id
+    && ctx.store.listPublications(item.id).some(entry => entry.profile_id === profile_id && entry.network === network));
+  return performanceOf(items, ctx.store.channelPosts({ profile_id, network, ...account }), insights.media, ctx.now(), ctx.store.getPlanning(profile_id), days);
 }
 
 /** Consultar los aprendizajes no consume llamadas de las redes. */

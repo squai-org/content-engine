@@ -16,8 +16,8 @@ import type { Kind } from './workspace.ts';
 const PAGE = 10;
 const OPEN_CHARS = 12_000;
 const DETAIL_CHARS = 160;
-// Las rutinas no son material: se gestionan aparte. El informe semanal junta las métricas de todos los perfiles.
-const excluded = ({ section, open }: LibraryEntry) => section === 'rutinas' || (open?.type === 'file' && open.kind === 'informes');
+// Las rutinas no son material: se gestionan aparte.
+const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
 const SECTIONS = [...LIBRARY_SECTIONS.filter((section) => section !== 'rutinas'), 'piezas'] as const;
 
 type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string };

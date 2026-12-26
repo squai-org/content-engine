@@ -1,6 +1,6 @@
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { conversionsSummary, DAY_MS, localClock, percent, type Performance, performanceOf, type RankedPiece, rankedLine, SQUAI } from './domain.ts';
+import { conversionsSummary, DAY_MS, localClock, percent, type Item, NETWORK_LABEL, type Performance, type Profile, type RankedPiece, rankedLine } from './domain.ts';
 import { type Channel, InputError, type Insights, isConnected, isNetwork, type MediaInsight, type Network,
   NETWORKS, PERFORMANCE_DIMENSIONS, type PerformanceDimension, rankPerformance } from './domain.ts';
 import { ChannelDisconnected } from './networks.ts';
@@ -158,41 +158,88 @@ export async function readResults(ctx: ResultsContext, profile: string, query: R
 
 export type ResultsReport = Awaited<ReturnType<typeof readResults>>;
 
-/** El cuerpo del informe: lo publicado y medido en la semana, con el cálculo del rendimiento reciente. */
-function reportText(performance: Performance): string {
+/** Lo publicado y medido en la semana en una cuenta, con el cálculo del rendimiento reciente. */
+function accountText(performance: Performance, network: Network): string {
   const { reach, saved, shares } = performance.totals;
   const link = (piece: RankedPiece) => rankedLine(piece, `[${piece.title}](${piece.permalink})`);
+  // LinkedIn no informa guardados: su tasa usa solo los compartidos.
+  const saves = network !== 'linkedin';
   return [
     performance.warning && `> ${performance.warning}`,
-    '## Resumen',
+    '### Resumen',
     [
       `- Piezas publicadas con métricas: ${performance.pieces}`,
       `- Publicadas sin métricas: ${performance.unmeasured}`,
       `- Alcance: ${reach}`,
-      `- Guardados: ${saved}`,
+      ...(saves ? [`- Guardados: ${saved}`] : []),
       `- Compartidos: ${shares}`,
-      `- Guardados + compartidos sobre alcance: ${percent(reach ? (saved + shares) / reach : 0)}`,
+      `- ${saves ? 'Guardados + compartidos' : 'Compartidos'} sobre alcance: ${percent(reach ? (saved + shares) / reach : 0)}`,
       `- ${conversionsSummary(performance)}`,
     ].join('\n'),
-    `## Mejores\n${performance.best.map(link).join('\n') || 'Ninguna pieza con alcance.'}`,
-    `## Peores\n${performance.worst.map(link).join('\n') || 'Ninguna: las piezas de la semana caben todas entre las mejores.'}`,
+    `### Mejores\n${performance.best.map(link).join('\n') || 'Ninguna pieza con alcance.'}`,
+    `### Peores\n${performance.worst.map(link).join('\n') || 'Ninguna: las piezas de la semana caben todas entre las mejores.'}`,
   ]
     .filter(Boolean)
     .join('\n\n');
 }
 
+type ReportContext = Pick<Context, 'store' | 'workspace' | 'networks' | 'now' | 'config' | 'log'>;
+
+/** La planificación del perfil: lo que publicó en el periodo y lo que tiene programado para los días siguientes. */
+function planningText(ctx: ReportContext, profile: string, days: number): string {
+  const { timezone } = ctx.config;
+  const now = ctx.now().getTime();
+  const own = ctx.store.listItems().filter((item) => item.profile_id === profile);
+  const at = (item: Item) => Date.parse(item.finished_at ?? item.scheduled_at ?? '');
+  const published = own.filter((item) => item.status === 'publicada' && at(item) >= now - days * DAY_MS && at(item) <= now);
+  const next = own.filter((item) => item.status !== 'publicada' && item.scheduled_at && Date.parse(item.scheduled_at) > now && Date.parse(item.scheduled_at) <= now + days * DAY_MS);
+  const line = (item: Item) => {
+    const clock = localClock(new Date(item.scheduled_at as string), timezone);
+    return `- ${clock.date} ${clock.time} · ${item.format} · ${item.title}`;
+  };
+  return [
+    '## Planificación',
+    `- Piezas por semana que pide: ${ctx.store.getPlanning(profile).pieces}\n- Publicadas en estos ${days} días: ${published.length}`,
+    `### Programadas para los próximos ${days} días\n${next.map(line).join('\n') || 'Ninguna.'}`,
+  ].join('\n\n');
+}
+
 /**
- * Genera el informe de los últimos `report_days` días de la planificación de squai y lo guarda en el workspace, un archivo por
- * día de generación. Sin cuenta de Instagram conectada deja el informe con el aviso en vez de fallar;
- * si la analítica no se puede leer, falla y la cola reintenta.
+ * El informe de un perfil: los últimos `report_days` días de su planificación en cada una de sus cuentas conectadas. Lo
+ * guarda en su carpeta, un archivo por día de generación. Devuelve las cuentas que no se pudieron leer.
  */
-export async function weeklyReport(ctx: Pick<Context, 'store' | 'workspace' | 'networks' | 'now' | 'config'>): Promise<void> {
+async function profileReport(ctx: ReportContext, profile: Profile): Promise<string[]> {
   const { date: to } = localClock(ctx.now(), ctx.config.timezone);
-  const planning = ctx.store.getPlanning(SQUAI.id);
-  const from = new Date(Date.parse(`${to}T00:00:00Z`) - planning.report_days * DAY_MS).toISOString().slice(0, 10);
-  const channel = channels.connected(ctx, SQUAI.id, 'instagram');
-  const body = channel
-    ? reportText(performanceOf(ctx.store.listItems(), ctx.store.listPermalinks(), (await channels.insights(ctx, channel)).media, ctx.now(), planning, planning.report_days))
-    : '> La cuenta de Instagram no está conectada: no hay métricas de la semana. Conéctala en la pestaña Canales del perfil Squai.';
-  ctx.workspace.profile(SQUAI.id).write('informes', `${to}.md`, `# Informe semanal\n\nSemana del ${from} al ${to}.\n\n${body}\n`, 'informe');
+  const days = ctx.store.getPlanning(profile.id).report_days;
+  const from = new Date(Date.parse(`${to}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10);
+  const failed: string[] = [];
+  const accounts: string[] = [];
+  for (const channel of ctx.store.listChannels(profile.id).filter((candidate) => isConnected(candidate, ctx.now()))) {
+    accounts.push(`## ${NETWORK_LABEL[channel.network]} · @${channel.username}`);
+    try {
+      const insights = await channels.insights(ctx, channel);
+      if (insights.warning) accounts.push(`> ${insights.warning}`);
+      accounts.push(accountText(channels.performance(ctx, channel, insights, days), channel.network));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.log.warn('informe.cuenta', `No se leyó la analítica de ${channel.profile_id}/${channel.network}: ${reason}`);
+      accounts.push(`> No se pudo leer la analítica de esta cuenta: ${reason}`);
+      // Una cuenta que la red desconectó no se arregla reintentando.
+      if (!(error instanceof ChannelDisconnected)) failed.push(`${profile.name} en ${NETWORK_LABEL[channel.network]}: ${reason}`);
+    }
+  }
+  if (!accounts.length) accounts.push(`> ${profile.name} no tiene cuentas conectadas: no hay métricas de la semana. Conéctalas en la pestaña Canales del perfil.`);
+  const body = [`# Informe semanal de ${profile.name}`, `Semana del ${from} al ${to}.`, ...accounts, planningText(ctx, profile.id, days)].join('\n\n');
+  ctx.workspace.profile(profile.id).write('informes', `${to}.md`, `${body}\n`, 'informe');
+  return failed;
+}
+
+/**
+ * Genera el informe semanal de cada perfil con lo suyo. Una cuenta que no se puede leer queda anotada en su informe y no
+ * detiene a los demás; al final la ejecución falla para que la cola la reintente.
+ */
+export async function weeklyReport(ctx: ReportContext): Promise<void> {
+  const failed: string[] = [];
+  for (const profile of ctx.store.listProfiles()) failed.push(...(await profileReport(ctx, profile)));
+  if (failed.length) throw new Error(`No se leyó la analítica de ${failed.join('; ')}`);
 }
