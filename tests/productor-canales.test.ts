@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ItemEvent, ItemView } from '../src/server/domain.ts';
+import { type ItemEvent, type ItemView, SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { login, proposal, setup } from './support.ts';
@@ -46,6 +46,7 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     forJose(input) ? answer({ [JOSE]: 'Copy de José.' }) : answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Colado por el productor de Squai.' }));
   ctx.workspace.files('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI.\n', 'archivos');
   ctx.workspace.files('jose-rico').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE JOSÉ.\n', 'archivos');
+  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Diagnóstico'], ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
   const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', cta: 'Diagnóstico' }, AMPLIFICADA);
   await ctx.queue.work();
 
@@ -72,6 +73,13 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     [MARCA]: ['Copy de la marca.', `Primer comentario de ${MARCA}`],
     [JOSE]: ['Copy de José.', `Primer comentario de ${JOSE}`],
   });
+
+  // Otro copy trae otra palabra: el encargo recibe la de esta versión, no la anterior.
+  lifecycle.regenerate(ctx, item.id, 'copy');
+  await ctx.queue.work();
+  const next = ctx.store.getItem(item.id)?.cta_word;
+  assert.notEqual(next, word);
+  assert.ok(forJose(inputs.at(-1)!) && inputs.at(-1)!.prompt.includes(`La palabra de CTA de la pieza es ${next}:`));
 });
 
 test('un ajuste dirigido a la cuenta de otro perfil lo hace su encargo: el revisor de la pieza no corre y lo demás no cambia', async () => {
