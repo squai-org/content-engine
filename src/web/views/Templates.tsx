@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BRAND_IN_CHAT, isBrandFile } from '../../server/domain.ts';
-import { api, FORMAT_LABEL, inProfile, type Format, type MissingTemplate, type TemplatePreview } from '../api.ts';
+import { api, FORMAT_LABEL, inProfile, type Format, type TemplatePreview } from '../api.ts';
 import { Frame, Icon, Segmented } from '../ui.tsx';
 import { useFiles } from './Files.tsx';
 import { History } from './History.tsx';
@@ -103,14 +103,6 @@ export function Templates({ profile, profilePicker, services }: Props) {
   const [fit, setFit] = useState(520);
   const [history, setHistory] = useState(false);
   const { loadList } = files;
-  const [missing, setMissing] = useState<MissingTemplate[]>([]);
-
-  useEffect(() => {
-    if (files.current) return;
-    api<{ missing: MissingTemplate[] }>(inProfile('/templates', profile))
-      .then((result) => setMissing(result.missing))
-      .catch(() => setMissing([]));
-  }, [files.current, files.names, profile]);
 
   useEffect(() => {
     loadList();
@@ -155,13 +147,6 @@ export function Templates({ profile, profilePicker, services }: Props) {
           </button>
         </header>
         <div className="scroll">
-          {missing.length > 0 && (
-            <p className="banner working">
-              Formato sin plantilla:{' '}
-              {missing.map((need) => `${FORMAT_LABEL[need.format]}${need.footage ? ' con video grabado' : ''}`).join(', ')}.
-              Sus piezas se crean como idea y no se producen hasta que haya una plantilla.
-            </p>
-          )}
           <div className="template-grid">
             {templates.map((name) => (
               <Card key={name} name={name} profile={profile} service={service} onOpen={() => files.open(name)} />

@@ -28,7 +28,6 @@ export type {
   LogEntry,
   LogLevel,
   MediaInsight,
-  MissingTemplate,
   Music,
   SoundLibrary,
   PerformanceDimension,

@@ -41,7 +41,6 @@ import {
   type Network,
   type Publication,
   isRecompose,
-  needLabel,
   normalizeCtaWord,
   RECOMPOSE,
   isPieceAction,
@@ -50,7 +49,6 @@ import {
   type RegenerationTarget,
   type Spec,
   type Status,
-  templateNeed,
   CANVAS,
   composesOnPhoto,
   publishesPhotoAsIs,
@@ -148,15 +146,6 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
-function missingTemplate(ctx: Pick<Context, 'workspace' | 'config'>, item: Item): string | null {
-  // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-  if (item.format !== 'post' && item.format !== 'carrusel') return null;
-  const need = templateNeed(item);
-  if (perfilDePieza(ctx, item).templatesFor(need).length) return null;
-  return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
-}
-
 function agentFor(ctx: Context, action: Action): string {
   const agent = automations.agentFor(ctx.store, action);
   if (!agent) throw new LifecycleError('Sin agente para la acción.', 400);
@@ -203,8 +192,6 @@ function queueRun(
   }
   // Corregir solo el copy de un video no compone de nuevo.
   if (!(action === 'revise' && (target === 'copy' || (target === null && onlyCopy(item.annotations))))) item = requireVideoSkills(ctx, item);
-  const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
-  if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
   if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
     throw new LifecycleError(`La pieza espera su material: sube ${MATERIAL_NAME[materialNeed(item) as MaterialNeed]} para producirla.`, 409);
@@ -328,8 +315,6 @@ function approvable(ctx: Context, id: string): Item {
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
   requireVideoSkills(ctx, item);
-  const noTemplate = missingTemplate(ctx, item);
-  if (noTemplate) throw new LifecycleError(noTemplate, 400);
   return item;
 }
 
@@ -611,13 +596,10 @@ export function allowed(item: Item, working = false): Allowed {
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
 export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item: Item): ItemView {
-  const noTemplate = missingTemplate(ctx, item) !== null;
-  const can = allowed(item, busy(ctx, item.id));
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
-    allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
-    missing_template: noTemplate,
+    allowed: allowed(item, busy(ctx, item.id)),
     versions: item.cleaned_at ? [] : ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
     perfil_actual: item.approved_at !== null && item.insumos === null && item.cleaned_at === null,
     duration_range: durationRange(ctx, item),

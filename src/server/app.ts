@@ -282,12 +282,6 @@ export function createApp(ctx: Context): Hono {
     return c.json({ ...insights, performance });
   });
 
-  /** Los templates que le faltan al perfil de `?profile=`. */
-  app.get('/api/templates', (c) => {
-    const files = workspace.profile(asked(c.req.query('profile')).id);
-    return c.json({ missing: files.missingTemplates() });
-  });
-
   app.post('/api/templates/preview', async (c) => {
     const body = (await c.req.json()) as { content?: string; service?: string; profile?: unknown };
     const files = workspace.profile(asked(body.profile).id);

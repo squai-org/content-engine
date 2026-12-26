@@ -4,14 +4,14 @@
  * y comprueba solo lo técnico: que estén todas, que no pidan nada de fuera y que midan lo que pide el formato.
  */
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { CAPTURES, DRAFTS, filesUnder } from './composicion.ts';
-import { resourceKey, type Slide, slug } from './domain.ts';
+import { resourceKey, type Slide, slug, type VisualResource } from './domain.ts';
 import type { ProfileFiles } from './insumos.ts';
 import type { McpContent, McpResult, Tool } from './mcp.ts';
 import { imageContent } from './resource-tools.ts';
-import { VIDEO_ASSETS, type Workspace } from './workspace.ts';
+import { pageSize, VIDEO_ASSETS, type Workspace } from './workspace.ts';
 
 /** La skill genérica que guía la composición de láminas; la instala la actualización 249. */
 export const SLIDES_SKILL = 'composicion-de-laminas';
@@ -36,12 +36,34 @@ export const sizeOf = (templates: Size[], fallback = PORTRAIT): Size => {
   return { width, height };
 };
 
+/** La medida de una pieza. Con `fixed` es esa; si no, manda la que diga su primera lámina y `usual` es la de siempre. */
+export type Measure = { usual: Size; fixed: boolean; instagram: boolean };
+/** Lo que Chromium dibuja sin problemas y una red acepta como imagen. */
+const PIXELS = { min: 320, max: 4096 };
+/** Instagram, al publicar por su API: de 4:5 a 1.91:1. Con aire para el redondeo de medidas como 1200×628. */
+const INSTAGRAM = { min: 0.8, max: 1.92, text: 'de 4:5 a 1.91:1' };
+
+/** Lo que miden ahora las láminas de la carpeta. */
+export function slideSize(dir: string, { usual, fixed }: Omit<Measure, 'instagram'>): Size {
+  const first = join(dir, slideFile(1));
+  return (!fixed && existsSync(first) && pageSize(readFileSync(first, 'utf8'))) || usual;
+}
+
+/** Por qué una medida no se puede dibujar o publicar, o vacío. */
+function sizeProblem({ width, height }: Size, instagram: boolean): string {
+  const measure = `Las láminas miden ${width}×${height}`;
+  if (Math.min(width, height) < PIXELS.min || Math.max(width, height) > PIXELS.max) return `${measure}: cada lado va de ${PIXELS.min} a ${PIXELS.max} px.`;
+  if (instagram && (width / height < INSTAGRAM.min || width / height > INSTAGRAM.max)) return `${measure} y la pieza sale en Instagram, que acepta ${INSTAGRAM.text}.`;
+  return '';
+}
+
 const EXTENSION: Record<string, string> = { 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'font/woff2': '.woff2' };
 /** `atkinson-hyperlegible-next-latin-700-normal.woff2`: la familia, el peso y el estilo. */
 const FONT_FILE = /^(.+?)(?:-latin(?:-ext)?)?-(\d{3})-(normal|italic)\.woff2$/;
 /** Las plantillas piden sus fuentes a Google. Aquí no hay red: las que existen en local están en `FONTS`. */
 const GOOGLE_FONTS = /<link\b[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>|@import\s+(?:url\(\s*["']?https:\/\/fonts\.googleapis\.com[^)]*\)|(["'])https:\/\/fonts\.googleapis\.com.*?\1)[^;]*;/gi;
 const FONTS = 'recursos/fuentes.css';
+const TEMPLATES = 'plantillas';
 
 const title = (name: string) => name.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 /** Sin lo que pide a Google. En una página, `fonts` es el enlace a las fuentes locales que ocupa su lugar. */
@@ -65,23 +87,38 @@ type Material = {
   profile: ProfileFiles;
   /** Las plantillas del perfil para este formato. */
   templates: string[];
+  /** Los recursos que la persona nombra al pedir la pieza o su corrección, como `<id>-v<n>`. */
+  cited: string[];
 };
 
+/** Los recursos del perfil y los que nombró la persona, aunque sean una versión que ya no está en la Biblioteca. */
+function withCited({ resources }: ProfileFiles, cited: string[]): VisualResource[] {
+  const listed = resources.list();
+  const keys = new Set(listed.map(resourceKey));
+  return [...listed, ...cited.filter((key) => !keys.has(key)).flatMap((key) => {
+    try {
+      return [resources.read(key).resource];
+    } catch {
+      return []; // Ya no existe: la pieza lo avisa al fijar sus insumos.
+    }
+  })];
+}
+
 /** Deja en `dir` lo que puede usar el productor y devuelve cada cosa en una línea, para contárselo. */
-export function stageSlides(dir: string, { workspace, profile, templates }: Material): string[] {
+export function stageSlides(dir: string, { workspace, profile, templates, cited }: Material): string[] {
   const lines = ['`marca/tokens.css`: los colores, fuentes y medidas de la marca.'];
   const tokens = offline(profile.tokens());
   offer(join(dir, 'marca/tokens.css'), () => tokens);
 
   const names = new Set<string>();
-  for (const resource of profile.resources.list()) {
+  for (const resource of withCited(profile, cited)) {
     const extension = EXTENSION[resource.mime];
     if (!extension) continue;
     let name = slug(resource.name) || resource.kind;
     for (let copy = 2; names.has(name); copy += 1) name = `${slug(resource.name) || resource.kind}-${copy}`;
     names.add(name);
     offer(join(dir, 'marca', `${name}${extension}`), () => profile.resources.read(resourceKey(resource)).bytes);
-    lines.push(`\`marca/${name}${extension}\`: ${resource.kind} «${resource.name}».`);
+    lines.push(`\`marca/${name}${extension}\`: ${resource.kind} «${resource.name}».${cited.includes(resourceKey(resource)) ? ` Es \`recurso:${resourceKey(resource)}\`, que nombra la persona.` : ''}`);
   }
 
   const common = profile.commonResources();
@@ -101,9 +138,9 @@ export function stageSlides(dir: string, { workspace, profile, templates }: Mate
 
   for (const name of templates) {
     const html = profile.read('templates', name) ?? '';
-    offer(join(dir, 'plantillas', name), () => offline(profile.resources.embed(html).replaceAll('{{tokens}}', tokens), faces.length ? `../${FONTS}` : ''));
+    offer(join(dir, TEMPLATES, name), () => offline(profile.resources.embed(html).replaceAll('{{tokens}}', tokens), faces.length ? `../${FONTS}` : ''));
     const code = /<script/i.test(html) ? ' Su script aquí no corre: lo que hacía va en el HTML o el CSS de la lámina.' : '';
-    lines.push(`\`plantillas/${name}\`: una plantilla del perfil, con \`{{campos}}\` donde iba el texto.${code}`);
+    lines.push(`\`${TEMPLATES}/${name}\`: una plantilla del perfil, con \`{{campos}}\` donde iba el texto.${code}`);
   }
   return lines;
 }
@@ -136,7 +173,7 @@ export const writtenSlides = (dir: string): number[] =>
 export const brandPrint = (profile: ProfileFiles, templates: string[]): string =>
   createHash('sha256').update(JSON.stringify([profile.tokens(), profile.resources.list().map(resourceKey), templates.map((name) => profile.read('templates', name))])).digest('hex');
 /** Lo que sale de la marca y se vuelve a dejar si cambia. */
-export const BRANDED = ['marca', 'plantillas'];
+export const BRANDED = ['marca', TEMPLATES];
 
 /** Los íconos y personajes que ninguna lámina ni estilo nombra. */
 export function unusedDrawings(dir: string): string[] {
@@ -168,14 +205,18 @@ export function writePages(dir: string, pages: string[], except?: number): void 
   });
 }
 
+const OWN_DESIGN = 'El diseño es tuyo: nace de lo que dice esta pieza y de la marca del perfil.';
+const START = 'Las plantillas muestran cómo se ha resuelto antes; puedes partir de una, tomar una parte o no usar ninguna. Lo que cambies se queda en esta pieza.';
+
 /** Qué se le pide al componer. El diseño es suyo: aquí van solo la entrega, las medidas y los límites del render. */
-export function slidesBrief(dir: string, { width, height }: Size, material: string[]): string {
+export function slidesBrief(dir: string, { usual: { width, height }, fixed, instagram }: Measure, material: string[]): string {
+  const other = fixed ? '' : ` Esa es la medida de siempre: si la pieza pide otra, dila en \`${slideFile(1)}\` con \`<meta name="size" content="ANCHOxALTO">\` y vale para todas.${instagram ? ` Instagram acepta ${INSTAGRAM.text}.` : ''}`;
   return [
     [
-      `Compón las láminas en la carpeta \`${dir}\`, una por archivo: \`${slideFile(1)}\`, \`${slideFile(2)}\` y así, en orden. Cada una es una página HTML de ${width}×${height} px.`,
+      `Compón las láminas en la carpeta \`${dir}\`, una por archivo: \`${slideFile(1)}\`, \`${slideFile(2)}\` y así, en orden. Cada una es una página HTML de ${width}×${height} px.${other}`,
       `Es la única carpeta donde puedes escribir. Si ya tiene trabajo tuyo, parte de él; si quieres probar direcciones distintas antes de decidir, hazlo en \`${DRAFTS}/\`, que no se entrega.`,
     ].join(' '),
-    'El diseño es tuyo: nace de lo que dice esta pieza y de la marca del perfil. Las plantillas muestran cómo se ha resuelto antes; puedes partir de una, tomar una parte o no usar ninguna.',
+    material.some((line) => line.startsWith(`\`${TEMPLATES}/`)) ? `${OWN_DESIGN} ${START}` : OWN_DESIGN,
     `Mira cada lámina con la herramienta \`ver\` de \`${SLIDES_SERVER}\`: te la muestra como va a salir. Corrige lo que no funcione y entrega cuando estés conforme.`,
     'Al dibujarlas no hay red: usa rutas relativas a archivos de la carpeta.',
     `Material en la carpeta:\n${material.map((line) => `- ${line}`).join('\n')}`,
@@ -212,10 +253,18 @@ export function photoTool(dir: string, find: (what: string) => Promise<{ url: st
   };
 }
 
-type Look = Size & { dir: string; render: SlidesRenderer; signal?: AbortSignal };
+type Look = { dir: string; measure: Measure; render: SlidesRenderer; signal?: AbortSignal };
+
+/** Dibuja láminas de la carpeta a la medida que digan. Una medida que no sirve no se dibuja. */
+export async function drawFolder({ dir, measure, render, signal }: Look, entries: string[], outputs: string[]): Promise<SlidesReport> {
+  const size = slideSize(dir, measure);
+  const problem = measure.fixed ? '' : sizeProblem(size, measure.instagram);
+  return problem ? { problems: [problem], texts: [] } : render({ ...size, dir, entries, outputs, signal });
+}
 
 /** `ver`: dibuja lo que hay en la carpeta en este momento y lo muestra. Lo que devuelve no se entrega. */
-export function slideTools({ dir, render, signal, ...size }: Look): Tool[] {
+export function slideTools(look: Look): Tool[] {
+  const { dir } = look;
   return [{
     name: 'ver',
     description: 'Dibuja tus láminas como van a salir y te las muestra, con lo que impida dibujarlas bien. Sin `laminas`, todas.',
@@ -229,7 +278,8 @@ export function slideTools({ dir, render, signal, ...size }: Look): Tool[] {
       const numbers = writtenSlides(dir).filter((number) => !asked.length || asked.includes(number));
       if (!numbers.length) return text(`Todavía no hay láminas que mostrar: escribe \`${slideFile(1)}\`.`, true);
       const outputs = numbers.map((number) => join(dir, CAPTURES, `lamina-${number}.jpg`));
-      const { problems } = await render({ ...size, dir, entries: numbers.map(slideFile), outputs, signal });
+      for (const output of outputs) rmSync(output, { force: true });
+      const { problems } = await drawFolder(look, numbers.map(slideFile), outputs);
       const images = numbers.flatMap((number, index): McpContent[] => {
         const image = existsSync(outputs[index]) ? imageContent(readFileSync(outputs[index]), 'image/jpeg') : null;
         return image ? [{ type: 'text', text: `Lámina ${number}` }, image] : [];

@@ -52,8 +52,7 @@ const produce: ActionKind<{ item: string }> = {
   prepare(ctx, profile, { pieza }) {
     const item = ownPiece(ctx, profile, pieza);
     if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
-    const { missing_template, allowed } = lifecycle.view(ctx, item);
-    if (missing_template) throw new InputError('Al perfil le falta la plantilla de ese formato.', 409);
+    const { allowed } = lifecycle.view(ctx, item);
     const working = ctx.store.latestJob(item.id);
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);

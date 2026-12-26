@@ -35,6 +35,7 @@ import {
   freeSlots,
   SLOT_HORIZON_DAYS,
   formatFits,
+  isCopyAnnotation,
   isVisual,
   type Format,
   guionText,
@@ -68,17 +69,14 @@ import {
   storyMaterial,
   takesVoice,
   producedAs,
-  photoViolations,
   PEXELS_PHOTO,
   slideViolations,
   rankedLine,
   type RegenerationTarget,
-  SLIDE_ALIGNS,
   profileDir,
   type Slide,
   type Spec,
   type Taxonomy,
-  type TemplateNeed,
   templateNeed,
   composesOnPhoto,
   screenZone,
@@ -98,11 +96,12 @@ import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import {
-  BRANDED, brandPrint, missingTexts, photoTool, type Size, sizeOf, SLIDES_SERVER, slideFile, slideFiles, slidesBrief, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, sizeOf, SLIDES_SERVER, slideFile, slideFiles, slidesBrief, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
 import { resourceServer } from './resource-tools.ts';
+import { resourceRefs } from './resources.ts';
 import { REVIEW_SERVER, reviewServer } from './revision.ts';
 import { CAPTURES, composeAndRender, compositionFolder, RenderFailure, type StagedResource, type Staging } from './composicion.ts';
 import { weeklyReport } from './reports.ts';
@@ -170,20 +169,12 @@ const MAX_ATTEMPTS = 2;
 const MAX_RESULT_CHARS = 6000;
 const WEEKDAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
+/** Los textos de cada lámina: lo que la app guarda para que la persona lo lea y lo apruebe. Cómo se ve no se describe aquí. */
 const SLIDES_SCHEMA = {
   type: 'array',
   items: {
     type: 'object',
-    properties: {
-      kicker: { type: 'string' },
-      title: { type: 'string' },
-      body: { type: 'string' },
-      note: { type: 'string' },
-      source: { type: 'string' },
-      photo: { type: 'string' },
-      align: { type: 'string', enum: [...SLIDE_ALIGNS] },
-      position: { type: 'string' },
-    },
+    properties: { kicker: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, note: { type: 'string' }, source: { type: 'string' } },
     required: ['title', 'body', 'note', 'source'],
     additionalProperties: false,
   },
@@ -214,7 +205,6 @@ const PROPOSAL_PROPERTIES = {
   copies: COPIES_SCHEMA,
   rules: RULES_SCHEMA,
   cta_word: { type: 'string' },
-  template: { type: 'string' },
   slides: SLIDES_SCHEMA,
   script: { type: 'string' },
 };
@@ -222,7 +212,7 @@ const PROPOSAL_PROPERTIES = {
 const PROPOSAL_SCHEMA = {
   type: 'object',
   properties: PROPOSAL_PROPERTIES,
-  required: ['copies', 'rules', 'cta_word', 'template', 'slides', 'script'],
+  required: ['copies', 'rules', 'cta_word', 'slides', 'script'],
   additionalProperties: false,
 };
 
@@ -235,7 +225,7 @@ const LEARNING_PROPERTIES = {
 const REVISION_SCHEMA = {
   type: 'object',
   properties: { ...PROPOSAL_PROPERTIES, ...LEARNING_PROPERTIES },
-  required: ['copies', 'rules', 'cta_word', 'template', 'slides', 'script', 'learning', 'learning_scope'],
+  required: ['copies', 'rules', 'cta_word', 'slides', 'script', 'learning', 'learning_scope'],
   additionalProperties: false,
 };
 
@@ -244,12 +234,9 @@ function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
   return designRules(owner(ctx, item).values(SISTEMA_DE_DISENO));
 }
 
-/** Las reglas de copy y láminas que recibe el agente; la del título con foto, si el formato tiene plantilla con foto. */
-function designBriefOf(ctx: PiezaContext, item: Item): string {
-  if (item.format === 'texto') return '';
-  const photo = item.format === 'post' && owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
-  return designBrief(producedAs(item), designRulesOf(ctx, item), photo);
-}
+/** Las reglas de copy y láminas que recibe el agente. */
+const designBriefOf = (ctx: PiezaContext, item: Item): string =>
+  (item.format === 'texto' ? '' : designBrief(producedAs(item), designRulesOf(ctx, item)));
 
 export const PLAN_SCHEMA = {
   type: 'object',
@@ -296,7 +283,7 @@ export const PLAN_SCHEMA = {
   additionalProperties: false,
 };
 
-type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; template: string; slides: Slide[]; script: string };
+type Proposal = { copies: ChannelCopy[]; rules?: unknown; cta_word: string; slides: Slide[]; script: string };
 type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning;
 type Plan = { items: Record<string, unknown>[]; research: string };
@@ -492,12 +479,16 @@ function ctaBrief(ctx: PromptContext, item: Item, recent: string[], target?: Reg
     .join('\n');
 }
 
-function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed): string {
-  if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides vacío y template y script en blanco.';
-  if (composesOnPhoto(item)) return STORY_PHOTO_BRIEF;
-  const names = owner(ctx, item).templatesFor(need).map(template => template.name);
-  return `Templates disponibles en ${profileDir(item.profile_id)}/templates/ para este formato: ${names.length ? names.join(', ') : 'ninguno'}.`;
+/** Qué se escribe ahora y qué se decide después: los textos los aprueba la persona y el diseño nace al componer. */
+function textsBrief(item: Item): string {
+  if (!isVisual(item.format)) return 'Formato texto: solo el copy de cada canal, sin visual. Deja slides y script vacíos.';
+  return composesOnPhoto(item) ? STORY_PHOTO_BRIEF : SLIDE_TEXTS_BRIEF;
 }
+
+const SLIDE_TEXTS_BRIEF = [
+  'Aquí se escribe lo que se lee; cómo se ve se decide al componer la pieza, y no depende de que haya una plantilla.',
+  'Los campos de cada lámina son para que la persona lea y apruebe el texto, no una estructura que llenar: deja vacío el que no haga falta, también `title`. Deja `script` vacío.',
+].join(' ');
 
 /**
  * Lo que escribe el productor de una story de foto: no hay plantilla y la foto la pone la persona. Es el contrato de
@@ -505,7 +496,7 @@ function templatesBrief(ctx: PromptContext, item: Item, need: TemplateNeed): str
  * escribir y ubicar el texto está en la skill diseno-pieza.
  */
 const STORY_PHOTO_BRIEF = [
-  'Story de foto: la foto la sube la persona; no busques ni generes imágenes. No lleva plantilla ni música: deja `template` y `script` en blanco.',
+  'Story de foto: la foto la sube la persona; no busques ni generes imágenes. No lleva plantilla ni música: deja `script` vacío.',
   'Escribe una sola lámina con `title` y, si suma, `body` (sin `note` ni `source`): es el texto que va encima de la foto. Dónde va y con qué contraste lo decides después, mirando la foto, con el paso de la story de foto de la skill diseno-pieza.',
 ].join(' ');
 
@@ -521,48 +512,14 @@ function backdropDirs(ctx: PromptContext, item: Item): string[] | undefined {
 
 const PHOTO_SEARCH_TOOLS = ['WebSearch', 'WebFetch'];
 
-/**
- * Si el post puede usar una plantilla con foto y no trae foto subida, las herramientas del agente más
- * las de buscar en Pexels: la regla de la foto exige una URL que apareció en los resultados, así que
- * un frontmatter personalizado sin ellas no puede dejar al agente sin forma de cumplirla.
- * Sin herramientas declaradas ya tiene todas: no hace falta cambiar nada.
- */
-function photoSearchTools(run: Run, item: Item): string[] | undefined {
-  const { tools } = run.ctx.workspace.agentSettings(run.job.agent);
-  const photo = owner(run.ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo);
-  if (!tools.length || !photo || hasBackdrop(item) || PHOTO_SEARCH_TOOLS.every((tool) => tools.includes(tool))) return undefined;
-  return [...tools, ...PHOTO_SEARCH_TOOLS.filter((tool) => !tools.includes(tool))];
-}
-
-/**
- * Cómo conseguir la foto si el agente elige una plantilla con foto: la regla de la foto vive en el
- * código, así que la instrucción también, y no depende de que el agente tenga la skill de foto.
- */
-function photoSearchBrief(ctx: PromptContext, item: Item): string {
-  if (hasBackdrop(item) || !owner(ctx, item).templatesFor(templateNeed(item)).some((template) => template.photo)) return '';
-  return 'Si eliges una plantilla con foto, busca la foto en Pexels con WebSearch y WebFetch: en `photo` va una URL https://images.pexels.com/photos/<id>/... de una foto que apareció en los resultados, nunca vacía ni de otro sitio, y cada lámina lleva `align` y `position`.';
-}
-
-/**
- * La skill de la plantilla con foto del perfil dueño, que se llama como la plantilla: la que dice cómo alinear y
- * posicionar el texto sobre la foto.
- */
-function photoSkill(ctx: PromptContext, item: Item): string {
-  const template = owner(ctx, item).templatesFor({ ...templateNeed(item), backdrop: true })[0];
-  return template ? template.name.replace(/\.html$/, '') : 'de la plantilla con foto';
-}
-
-/** Con foto de fondo subida el agente no busca en la web: solo la mira y decide la alineación y la posición. */
+/** Con foto de fondo subida, quien escribe la mira: el texto va con ella. */
 function backdropBrief(ctx: PromptContext, item: Item): string {
   if (!hasBackdrop(item) || composesOnPhoto(item)) return '';
-  return [
-    `Esta pieza trae una foto de fondo subida por la persona: ${backdropFile(ctx, item)}. Es la foto de la lámina y ya se incrusta en el render.`,
-    `No busques fotos ni uses WebSearch ni WebFetch; deja \`photo\` vacío. Mírala con Read y decide solo \`align\` y \`position\` según la skill ${photoSkill(ctx, item)}.`,
-  ].join(' ');
+  return `La persona subió la foto de esta pieza: ${backdropFile(ctx, item)}. Mírala con Read antes de escribir y no busques otra.`;
 }
 
 /** Cómo se resuelve el visual en una propuesta que todavía es solo texto. */
-const proposalVisual = (ctx: PromptContext, item: Item): string[] => [templatesBrief(ctx, item, templateNeed(item)), backdropBrief(ctx, item), photoSearchBrief(ctx, item)];
+const proposalVisual = (ctx: PromptContext, item: Item): string[] => [textsBrief(item), backdropBrief(ctx, item)];
 
 const joined = (parts: string[]) => parts.filter(Boolean).join('\n\n');
 const JSON_ONLY = 'Devuelve solo el JSON pedido.';
@@ -589,9 +546,10 @@ const ONLY_ANNOTATED = [
   'En learning, el aprendizaje de esta corrección o vacío si no hay; en learning_scope, a qué piezas aplica: global, formato o servicio.',
 ].join(' ');
 
-/** La propuesta actual que ve el revisor. */
+/** La propuesta actual que ve quien la corrige: sus textos. De una pieza de antes no va cómo la dibujaba su plantilla. */
 function currentProposal(ctx: PromptContext, item: Item): string {
-  return JSON.stringify({ copies: ownChannels(ctx, item), ...item.spec }, null, 2);
+  const { template: _, slides = [], ...rest } = item.spec ?? {};
+  return JSON.stringify({ copies: ownChannels(ctx, item), ...rest, slides: slides.map(slideTexts) }, null, 2);
 }
 
 const revisePrompt = (ctx: PromptContext, agent: string, item: Item, recent: string[]): string =>
@@ -727,14 +685,8 @@ ${latest.content.slice(0, MAX_RESULT_CHARS)}
 </research>`;
 }
 
-/**
- * Los formatos que el planner puede proponer al perfil: los visuales que tienen template suyo. El texto, solo de
- * LinkedIn, se crea a mano.
- */
-export function plannableFormats(files: ProfileFiles): Format[] {
-  const missing = files.missingTemplates();
-  return FORMATS.filter((format) => isVisual(format) && !missing.some((need) => need.format === format));
-}
+/** Los formatos que propone el planner: los visuales. El texto, solo de LinkedIn, se crea a mano. */
+export const PLANNABLE_FORMATS: Format[] = FORMATS.filter(isVisual);
 
 /** Lo que distingue al planner un formato de video de otro: quién pone el material. */
 const FORMAT_NOTES: Partial<Record<Format, string>> = {
@@ -785,9 +737,9 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     `Planifica la parrilla de ${profile.id} (${profile.name}, perfil de ${profile.type}) del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
     previousResearch(files),
     ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
-    `Formatos: ${formatsBrief(plannableFormats(files))}.`,
+    `Formatos: ${formatsBrief(PLANNABLE_FORMATS)}.`,
     durationBrief(files),
-    plannableFormats(files).includes('motion') ? VOICEOVER_BRIEF : '',
+    VOICEOVER_BRIEF,
     `Cantidad: ${planning.pieces} piezas${strategy ? `, salvo que ${strategy} defina otro ritmo semanal` : ''}; nunca más de ${planning.max_pieces}.`,
     `Horarios preferidos de publicación: ${slots || 'libres'}.`,
     plannableChannelsBrief(target),
@@ -868,6 +820,8 @@ function normalizeSlides(slides: Slide[]): Slide[] {
   }));
 }
 
+/** Lo que escribe un agente de una lámina, sin lo que las de antes guardaban de su plantilla. */
+const slideTexts = ({ kicker, title, body, note, source }: Slide): Slide => ({ kicker, title, body, note, source });
 
 export type Execution = { ctx: Context; job: Job; signal?: AbortSignal };
 /** Una ejecución y el perfil para el que trabaja su agente: de los demás no recibe ni lee nada (ADR-0007). `null`, solo lo General. */
@@ -1111,14 +1065,12 @@ function proposalProblems(
   recent: string[],
   design: DesignRules,
   requiresWord: boolean,
-  photo?: { backdrop: boolean },
 ): string[] {
   // Cómo se escribe un texto lo deciden las skills del perfil; aquí solo se comprueba que se pueda publicar.
   if (format === 'texto') return output.copies.flatMap(({ copy }) => textProblems(copy));
   const problems = copiesProblems(output.copies, design);
   const slides = output.slides && slidesOf(output as Proposal);
   if (slides) problems.push(...slideViolations(format, slides, design));
-  if (slides && photo) problems.push(...photoViolations(slides, photo.backdrop, design));
   problems.push(...ctaWordViolations(output.cta_word ?? '', recent, design, requiresWord));
   return problems;
 }
@@ -1173,16 +1125,6 @@ function problemsOf<T>(review: Review<T>): (output: T) => string[] {
   };
 }
 
-/** Si la propuesta elige una plantilla con foto, la foto que respalda la lámina: la subida por la persona, si hay. */
-function photoRules(ctx: PromptContext, item: Item, output: Proposal): { backdrop: boolean } | undefined {
-  const backdrop = hasBackdrop(item);
-  // Lo ya compuesto tiene su diseño en la carpeta: las reglas de la plantilla son solo de la propuesta.
-  if (item.format !== 'post' || item.iteration > 0 || !owner(ctx, item).pickTemplate(output.template ?? '', templateNeed(item)).photo) {
-    return undefined;
-  }
-  return { backdrop };
-}
-
 /**
  * `scope` recorta la respuesta a lo que se guarda. En una regeneración solo se revisan las cifras
  * de la parte pedida y la palabra de CTA solo se exige al regenerar el copy.
@@ -1206,7 +1148,6 @@ function proposalReview<T extends Proposal>(
         recentCtaWords,
         design,
         requiresWord,
-        photoRules(ctx, item, proposal),
       );
     },
     figures: (output) => {
@@ -1302,7 +1243,6 @@ async function propose<T extends Proposal>(
     failure: BROKEN_PROPOSAL,
     review: proposalReview(run.ctx, item, recentCtaWords(run.ctx, item), scoped, target),
     dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs],
-    tools: photoSearchTools(run, item),
   });
   const output = scoped(answer);
   return { ...output, slides: slidesOf(output) };
@@ -1408,7 +1348,7 @@ type GuestAnswer = { copies: ChannelCopy[] } & ProposedLearning;
 /** La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño. */
 export function finishedPieceBrief(item: Item, spec: Spec | null, copies: ChannelCopy[]): string {
   const { slides = [], script = '' } = spec ?? {};
-  const visible = slides.map(({ kicker, title, body, note, source }) => ({ kicker, title, body, note, source }));
+  const visible = slides.map(slideTexts);
   return [
     `Pieza terminada:\n${itemBrief(item)}`,
     visible.length ? `Sus láminas:\n${JSON.stringify(visible, null, 2)}` : '',
@@ -1571,7 +1511,7 @@ async function preproduce(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
   if (durationKey(item) !== null) return preproduceProposal(run, item);
   const output = await propose<Proposal>(run, item, producePrompt(ctx, job.agent, item, recentCtaWords(ctx, item)), PROPOSAL_SCHEMA);
-  const spec: Spec = { template: output.template ?? '', slides: [...output.slides], script: output.script ?? '', rules: appliedRules(output.rules) };
+  const spec: Spec = { template: '', slides: output.slides.map(slideTexts), script: output.script ?? '', rules: appliedRules(output.rules) };
   return lifecycle.recordPreproduction(ctx, job, item, { copies: output.copies, cta_word: wordFor(ctx, item, output), spec }, run.signal);
 }
 
@@ -1581,7 +1521,6 @@ function approvedProposal(ctx: PromptContext, item: Item, spec: Spec): Proposal 
     copies: ownChannels(ctx, item),
     rules: spec.rules ?? [],
     cta_word: item.cta_word,
-    template: spec.template,
     slides: spec.slides,
     script: spec.script,
   };
@@ -1621,7 +1560,7 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     folder.restore(item.id, iteration);
     const backdrop = version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
     updated = await record(async (files) => {
-      const { assets, report } = await drawSlides(run, folder.work(item.id), slideSize(ctx, source), spec.slides.length, files);
+      const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source), instagram: false }, spec.slides.length, files);
       if (report.problems.length) throw new FinalError(`La versión ${iteration} ya no se dibuja: ${report.problems.join(' ')}`);
       return assets;
     }, { copies: delivered.copies, ...(backdrop && { replay: { backdrop } }) });
@@ -2063,7 +2002,7 @@ Audio del MP4: ${heard}` : answer.revision;
 /** Con los textos ya aprobados, el productor solo entrega su carpeta y cuenta qué revisó. */
 const DELIVERED_SCHEMA = {
   type: 'object',
-  properties: { revision: { type: 'string' } },
+  properties: { revision: { type: 'string' }, no_se_pudo: { type: 'string' } },
   required: ['revision'],
   additionalProperties: false,
 };
@@ -2074,15 +2013,7 @@ const SLIDES_VERSION_SCHEMA = {
     copies: COPIES_SCHEMA,
     rules: RULES_SCHEMA,
     cta_word: { type: 'string' },
-    slides: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: { kicker: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, note: { type: 'string' }, source: { type: 'string' } },
-        required: ['title', 'body', 'note', 'source'],
-        additionalProperties: false,
-      },
-    },
+    slides: SLIDES_SCHEMA,
     ...DELIVERED_SCHEMA.properties,
   },
   required: ['copies', 'rules', 'cta_word', 'slides', 'revision'],
@@ -2090,10 +2021,18 @@ const SLIDES_VERSION_SCHEMA = {
 };
 const SLIDES_CORRECTION_SCHEMA = {
   ...SLIDES_VERSION_SCHEMA,
-  properties: { ...SLIDES_VERSION_SCHEMA.properties, ...LEARNING_PROPERTIES },
-  required: [...SLIDES_VERSION_SCHEMA.required, 'learning', 'learning_scope'],
+  properties: { ...SLIDES_VERSION_SCHEMA.properties, cambia: { type: 'string', enum: ['texto', 'composicion', 'todo'] }, ...LEARNING_PROPERTIES },
+  required: [...SLIDES_VERSION_SCHEMA.required, 'cambia', 'learning', 'learning_scope'],
 };
-type SlidesAnswer = Partial<Proposal> & { revision?: string } & ProposedLearning;
+/** Texto y composición se corrigen por separado. Qué pide la persona lo entiende quien corrige; con la composición, los textos no se tocan. */
+const CHANGE_BRIEF = [
+  'Distingue qué te pide. Si es el texto, conserva la composición y ajústala solo en lo que el texto nuevo obligue. Si es la composición (el diseño, la estructura, el fondo), conserva el mensaje palabra por palabra y cambia lo visual hasta donde haga falta, aunque ya no se parezca a la plantilla de la que salió.',
+  'Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.',
+].join(' ');
+type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: string } & ProposedLearning;
+
+/** Lo que falta para cumplir un pedido se dice: la persona no debe descubrirlo mirando la pieza. */
+const UNDONE_BRIEF = 'Si algo de lo que se pidió no se puede hacer aquí, resuelve lo demás y cuéntalo en `no_se_pudo`, para la persona: qué falta, por qué y qué otra salida tiene. Si no hay nada, vacío.';
 
 /** Un encargo de láminas: qué se pide, qué responde y qué versión se guarda con la respuesta. */
 type SlidesTask = {
@@ -2115,8 +2054,8 @@ function newVersion(ctx: PromptContext, item: Item, recent: string[], scope = (o
     schema: SLIDES_VERSION_SCHEMA,
     version: (answer) => {
       // Lo que las láminas de antes guardaban de su plantilla no lo escribe nadie: sigue con ellas.
-      const slides = slidesOf(answer as Proposal).map((slide, index) => ({ ...before[index], ...slide }));
-      return scope(copies({ ...answer, copies: answer.copies ?? [], rules: answer.rules ?? [], cta_word: answer.cta_word ?? '', template: '', script: item.spec?.script ?? '', slides }));
+      const slides = slidesOf(answer as Proposal).map((slide, index) => ({ ...before[index], ...slideTexts(slide) }));
+      return scope(copies({ ...answer, copies: answer.copies ?? [], rules: answer.rules ?? [], cta_word: answer.cta_word ?? '', script: item.spec?.script ?? '', slides }));
     },
     review: proposalReview<Proposal>(ctx, item, recent, (output) => output, target),
   };
@@ -2135,14 +2074,18 @@ const newPhotoRequest = (ctx: PromptContext, item: Item, { slides }: Proposal): 
   'La persona cambió la foto de esta pieza: vuelve a componerla con la nueva.', todayBrief(ctx), `Pieza:\n${itemBrief(item)}`, textsAsIs(slides),
 ];
 
-const slideSize = (ctx: PiezaContext, item: Item): Size =>
-  (composesOnPhoto(item) ? CANVAS : sizeOf(owner(ctx, item).templatesFor(templateNeed(item))));
+/** Lo que puede medir la pieza: una story, su pantalla; las demás, lo que diga su composición. */
+const measureOf = (ctx: Context, item: Item): Measure => ({
+  usual: composesOnPhoto(item) ? CANVAS : sizeOf(owner(ctx, item).templatesFor(templateNeed(item))),
+  fixed: composesOnPhoto(item),
+  instagram: ctx.store.listPublications(item.id).some(({ network }) => network === 'instagram'),
+});
 
 /** Dibuja las láminas de la carpeta como la versión que guarda `files`. */
-async function drawSlides(run: Run, dir: string, size: Size, count: number, files: Files): Promise<{ assets: string[]; report: SlidesReport }> {
+async function drawSlides(run: Run, dir: string, measure: Measure, count: number, files: Files): Promise<{ assets: string[]; report: SlidesReport }> {
   log(run, 'step', 'Dibujando láminas', String(count));
   const assets = files.images(count);
-  const report = await run.ctx.renderSlides({ ...size, dir, entries: slideFiles(count), outputs: assets.map((asset) => files.path(asset)), signal: run.signal });
+  const report = await drawFolder({ dir, measure, render: run.ctx.renderSlides, signal: run.signal }, slideFiles(count), assets.map((asset) => files.path(asset)));
   return { assets, report };
 }
 
@@ -2309,29 +2252,30 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   const dir = folder.work(item.id);
   const delivered = folder.delivery(item.id, item.iteration);
   const profile = owner(ctx, item);
-  const templates = profile.templatesFor(templateNeed(item)).map(({ name }) => name);
+  const templates = profile.templatesFor({ format: producedAs(item) }).map(({ name }) => name);
   prepareFolder(run, item, templates, delivered !== null);
   const material = [
-    ...stageSlides(dir, { workspace: ctx.workspace, profile, templates }),
+    ...stageSlides(dir, { workspace: ctx.workspace, profile, templates, cited: resourceRefs(JSON.stringify([item.message, item.annotations])) }),
     ...(await stagePhotos(run, item, dir)),
   ];
   const before = delivered ? [] : await pagesBefore(run, item);
   if (!writtenSlides(dir).length) writePages(dir, before);
-  const size = slideSize(ctx, item);
+  const measure = measureOf(ctx, item);
   // Una búsqueda que quedó en curso termina con la composición.
   const finished = new AbortController();
   const searching = run.signal ? AbortSignal.any([run.signal, finished.signal]) : finished.signal;
   const request = joined([
     ...task.request,
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
-    slidesBrief(dir, size, material),
+    slidesBrief(dir, measure, material),
     item.iteration > 0 ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? `Solo cambia la lámina ${task.only}: las demás quedan como están, aunque las toques. Lo que necesite de más va en su HTML o en archivos nuevos.` : '',
     task.review ? 'Responde los textos como quedaron en las láminas y, en `revision`, qué miraste y corregiste antes de entregar.' : 'Responde en `revision` qué miraste y corregiste antes de entregar.',
+    UNDONE_BRIEF,
   ]);
   const session = pieceSession(run, item, agent, contextBrief(ctx, agent, item));
   const tools = [
-    ...slideTools({ ...size, dir, render: ctx.renderSlides, signal: run.signal }),
+    ...slideTools({ measure, dir, render: ctx.renderSlides, signal: run.signal }),
     ...(hasBackdrop(item) || composesOnPhoto(item) ? [] : [photoTool(dir, (what) => findPhoto(run, item, agent, what, searching))]),
   ];
   const { server, close } = await serveTools(SLIDES_SERVER, tools, message);
@@ -2383,7 +2327,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
           },
           render: async (_dir, turn) => {
             const { slides } = task.version(turn);
-            const drawn = await drawSlides(run, dir, size, slides.length, files);
+            const drawn = await drawSlides(run, dir, measure, slides.length, files);
             if (drawn.report.problems.length) throw new RenderFailure(drawn.report.problems.join('\n'));
             if (task.only && !delivered) keepImages(ctx, item, task.only, drawn.assets);
             const unseen = missingTexts(slides, drawn.report.texts);
@@ -2420,6 +2364,8 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: unusedDrawings(dir) });
   if (task.review) noteFigures(run, item, task.review, version);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', missing.join(' '));
+  const undone = String(answer.no_se_pudo ?? '').trim();
+  if (undone) ctx.store.addEvent(item.id, 'aviso', undone);
   return { updated, answer, version };
 }
 
@@ -2475,7 +2421,6 @@ const currentVersion = (ctx: PromptContext, item: Item): Proposal => ({
   copies: ownChannels(ctx, item),
   rules: item.spec?.rules ?? [],
   cta_word: item.cta_word,
-  template: item.spec?.template ?? '',
   slides: item.spec?.slides ?? [],
   script: item.spec?.script ?? '',
 });
@@ -2549,9 +2494,15 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
     const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite });
     return { updated, answer: {}, version };
   }
+  const task = newVersion(ctx, piece, recent, (output) => channelScoped(piece, own, output));
   return produceSlides(run, item, {
-    ...newVersion(ctx, piece, recent, (output) => channelScoped(piece, own, output)),
-    request: reviseRequest(ctx, piece, recent, []),
+    ...task,
+    version: (answer) => {
+      const output = task.version(answer);
+      if (answer.cambia !== 'composicion') return output;
+      return { ...output, slides: current.slides, cta_word: current.cta_word, copies: piece.annotations.some(isCopyAnnotation) ? output.copies : own };
+    },
+    request: [...reviseRequest(ctx, piece, recent, []), CHANGE_BRIEF],
     schema: SLIDES_CORRECTION_SCHEMA,
     rewrite,
   });
@@ -2568,8 +2519,8 @@ export function planTarget(ctx: Context, id: string): PlanTarget | null {
 }
 
 /**
- * Crea a nombre del perfil las ideas que sirven: con fecha, en su taxonomía y en un formato con template
- * suyo. Cada una sale en los canales que eligió el planner entre los ofrecidos o, sin elegir, en los del
+ * Crea a nombre del perfil las ideas que sirven: con fecha, en su taxonomía y en un formato que se pueda
+ * planificar. Cada una sale en los canales que eligió el planner entre los ofrecidos o, sin elegir, en los del
  * perfil. Devuelve las creadas y por qué se descartó cada una de las otras. `source` es para una idea pedida en el
  * chat: puede ir sin fecha y guarda de qué mensaje salió.
  */
@@ -2580,7 +2531,6 @@ export function createIdeas(
   source?: Pick<Item, 'conversation_id' | 'message_id'>,
 ) {
   const taxonomy = ctx.workspace.taxonomy(profile);
-  const formats = plannableFormats(files);
   const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
   const own = offered.filter((channel) => channel.profile_id === profile.id);
   const created: Item[] = [];
@@ -2589,7 +2539,7 @@ export function createIdeas(
     const input = normalizeNewItem(idea, taxonomy);
     const title = String(idea.title ?? '').trim();
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
-    if (input.ok && (source || input.item.scheduled_at) && formats.includes(input.item.format)) {
+    if (input.ok && (source || input.item.scheduled_at) && PLANNABLE_FORMATS.includes(input.item.format)) {
       const asked = (Array.isArray(idea.channels) ? idea.channels : []).flatMap((name) => byName.get(String(name)) ?? []);
       const chosen = [...new Set(asked.length ? asked : own)]
         .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
@@ -2599,10 +2549,9 @@ export function createIdeas(
       created.push(lifecycle.create(ctx, { ...input.item, ...source, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
       continue;
     }
-    const field = input.ok ? (source || input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;
+    const field = input.ok ? (source || input.item.scheduled_at ? 'format' : 'scheduled_at') : input.field;
     if (field === 'title') rejected.push('una idea sin título');
     else if (field === 'format') rejected.push(`"${title}" con formato "${idea.format}"`);
-    else if (field === 'template') rejected.push(`"${title}" con formato "${idea.format}", sin template en ${profile.name}`);
     else rejected.push(`"${title}" con fecha "${idea.scheduled_at}"`);
   }
   return { created, rejected };

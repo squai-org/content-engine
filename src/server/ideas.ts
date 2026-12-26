@@ -11,7 +11,7 @@ import {
   PLAN_SCHEMA,
   planTarget,
   plannableChannelsBrief,
-  plannableFormats,
+  PLANNABLE_FORMATS,
   skillsBrief,
   taxonomyBrief,
 } from './agents.ts';
@@ -73,7 +73,7 @@ export const idea: AssignmentKind = {
       section('Títulos recientes del perfil', recent.map(({ title }) => title).join('\n')),
       section(
         'Valores que admite el perfil',
-        [...taxonomyBrief(ctx.workspace.taxonomy(profile)), `Formatos: ${formatsBrief(plannableFormats(files))}.`, durationBrief(files), plannableChannelsBrief(target)]
+        [...taxonomyBrief(ctx.workspace.taxonomy(profile)), `Formatos: ${formatsBrief(PLANNABLE_FORMATS)}.`, durationBrief(files), plannableChannelsBrief(target)]
           .filter(Boolean)
           .join('\n'),
       ),
