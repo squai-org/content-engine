@@ -119,6 +119,7 @@ test('un workspace nuevo nace con el perfil squai y solo los archivos mínimos',
   assert.deepEqual(files, [
     '.claude/agents/bibliotecario.md',
     '.claude/agents/coordinador.md',
+    '.claude/agents/evaluador.md',
     '.claude/agents/planner.md',
     '.claude/agents/productor.md',
     '.claude/agents/revisor.md',
