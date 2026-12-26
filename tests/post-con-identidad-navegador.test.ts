@@ -108,6 +108,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await ask('Fondo azul y un código QR', 'proponer_ajuste', { pieza: id, indicacion: 'Cambia la composición: fondo azul y un código QR. Conserva el mensaje.' });
   const changed = feed.getByRole('region', { name: 'Ajustar «Delegar»' });
   await changed.getByRole('button', { name: 'Ajustar la pieza' }).click();
+  await step('el ajuste se encola', 'ajustes', async () => piece(ctx, id).status);
   await work();
   await step('cambia el fondo, el mensaje sigue igual y se dice qué no se pudo', [true, TITLE, COPY, true], async () => [
     near((await look(image)).corner, NAVY),
@@ -122,6 +123,7 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await ask('Vuelve al primero', 'proponer_version_visual', { pieza: id, version: 1 });
   const back = feed.getByRole('region', { name: 'Volver a la versión 1 de «Delegar»' });
   await back.getByRole('button', { name: 'Usar esta versión' }).click();
+  await step('la vuelta se encola', 'produciendo', async () => piece(ctx, id).status);
   await work();
   await step('vuelve la primera imagen como versión nueva', [true, 3], async () => [near((await look(image)).corner, CREAM), piece(ctx, id).iteration]);
 
