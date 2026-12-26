@@ -217,16 +217,18 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 /**
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
- * esa carpeta: Write y Edit solo ahí, sin red ni consola.
+ * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta que se borra al
+ * terminar: como nada de ahí se ejecuta ni se entrega, conserva la web. `closed`: no lee el workspace, solo sus borradores.
  */
-function permissions(tools: string[], readable: string[], writable?: string): { available: string[]; rules: string[] } {
-  const available = tools.filter((tool) =>
+function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
+  const own = tools.filter((tool) =>
     writable ? (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool) : SAFE_TOOLS.includes(tool));
-  const folder = writable ? [absoluteRule(writable)] : [];
+  const available = drafts ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
+  const folder = [writable, drafts].flatMap((dir) => (dir ? [absoluteRule(dir)] : []));
   return {
     available,
     rules: [
-      ...(available.some((tool) => READ_TOOLS.includes(tool)) ? ['./**', ...folder, ...readable.map(absoluteRule)].map((path) => `Read(${path})`) : []),
+      ...(available.some((tool) => READ_TOOLS.includes(tool)) ? [...(closed ? [] : ['./**']), ...folder, ...readable.map(absoluteRule)].map((path) => `Read(${path})`) : []),
       ...(available.some((tool) => WRITE_TOOLS.includes(tool)) ? folder.map((path) => `Edit(${path})`) : []),
       ...available.filter((tool) => ![...READ_TOOLS, ...WRITE_TOOLS].includes(tool)),
     ],
@@ -257,13 +259,14 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, servers = [], session, media, definition, denied = [], memory = null, skills }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'servers' | 'session' | 'media' | 'skills'> &
+  { agent, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills }: Pick<ExecutorInput, 'agent' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
     AgentSettings & { definition?: string; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
   const folders = [...dirs, ...(skills ? [skills.folder] : [])];
-  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, writable);
+  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, { writable, drafts, closed: noTools });
+  const written = [writable, drafts].filter((dir) => dir !== undefined);
   // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
   const mcp = servers;
   const allowed = [...rules, ...mcp.map((server) => `mcp__${server.name}`)];
@@ -272,7 +275,7 @@ export function claudeArgs(
     ...(media ? ['--input-format', 'stream-json'] : [prompt]),
     '--agent',
     agent,
-    ...(definition && (writable || mcp.length) ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
+    ...(definition && (writable || drafts || mcp.length) ? ['--agents', JSON.stringify(agentOverride(agent, definition, [...available, ...mcp.map((server) => `mcp__${server.name}`)]))] : []),
     '--output-format',
     'stream-json',
     '--verbose',
@@ -289,7 +292,7 @@ export function claudeArgs(
     // Lo que el agente lee fuera del workspace: sus skills, el material y el render de su pieza.
     '--permission-mode',
     'dontAsk',
-    ...(writable || folders.length ? ['--add-dir', ...(writable ? [writable] : []), ...folders] : []),
+    ...(written.length || folders.length ? ['--add-dir', ...written, ...folders] : []),
     // La memoria de Claude es una por carpeta de trabajo, que es la misma para todos los perfiles: solo se enciende en la
     // del perfil (ADR-0007).
     '--settings',
@@ -306,6 +309,8 @@ export function claudeArgs(
     available.join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
+    // Claude Code deja leer toda su carpeta de trabajo: a quien solo escribe borradores se le niega entera.
+    ...(noTools && drafts ? ['Read(./**)'] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
@@ -328,7 +333,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const file = join(cwd, '.claude', 'agents', `${input.agent}.md`);
-      const definition = (input.writable || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+      const definition = (input.writable || input.drafts || input.servers?.length) && existsSync(file) ? readFileSync(file, 'utf8') : undefined;
       const memory = memoryFolder(cwd, input.profile);
       const args = claudeArgs({ ...input, definition, denied: deniedReads(cwd, input.profile), memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.

@@ -78,7 +78,7 @@ export const idea: AssignmentKind = {
       `Ahora es ${clock.date} ${clock.time} en ${ctx.config.timezone}. Si el encargo pide fecha, scheduled_at va en ISO 8601 con el desfase de esa zona.`,
     ].filter(Boolean).join('\n\n');
 
-    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, { noTools: true, servers: [server] });
+    const answer = await ask<Answer>(run, prompt, IDEA_SCHEMA, { noTools: true, servers: [server], drafts: true });
     const question = answer?.aclaracion?.trim();
     if (question) return { question };
     if (!answer?.idea) throw new Error('El planner no devolvió una idea ni una pregunta.');

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
 import * as automations from './automations.ts';
@@ -142,6 +142,8 @@ export type ExecutorInput = AgentSettings & {
    * habilita Write y Edit solo ahí, limita la lectura al workspace y a esa carpeta y niega lo demás sin preguntar.
    */
   writable?: string;
+  /** Una carpeta vacía donde el agente escribe borradores para comparar y descartar. Se borra al terminar. */
+  drafts?: string;
   /** Las skills del encargo que no están entre las generales del workspace. */
   skills?: SkillFolder;
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
@@ -956,22 +958,27 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
-/** `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage'>;
+/**
+ * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
+ * tiene dónde escribir borradores.
+ */
+type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage'>;
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
-export function ask<T>(
+export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage, skillsKey }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage, skillsKey, drafts }: AskOptions = {},
 ): Promise<T> {
-  log(run, 'prompt', agent, prompt);
+  const folder = drafts ? draftsFolder(run) : null;
+  const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
+  log(run, 'prompt', agent, message);
   const available = [...(servers ?? []), ...resourceServers(run)];
   const skills = noTools ? null : skillFolder(run, agent, skillsKey);
-  return run.ctx.executor({
+  const answer = run.ctx.executor({
     agent,
-    prompt: withContract(prompt, schema),
+    prompt: withContract(message, schema),
     schema,
     ...run.ctx.workspace.agentSettings(agent),
     ...(tools ? { tools } : {}),
@@ -979,6 +986,7 @@ export function ask<T>(
     profile: run.profile,
     ...(dirs ? { dirs } : {}),
     ...(writable ? { writable } : {}),
+    ...(folder ? { drafts: folder } : {}),
     ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
@@ -992,7 +1000,17 @@ export function ask<T>(
       onUsage?.(usage);
     },
   }) as Promise<T>;
+  return folder ? answer.finally(() => rmSync(folder, { recursive: true, force: true })) : answer;
 }
+
+function draftsFolder({ ctx }: Run): string {
+  const folder = join(ctx.config.dataDir, 'cache', 'borradores', randomUUID());
+  mkdirSync(folder, { recursive: true });
+  return folder;
+}
+
+const draftsBrief = (folder: string) =>
+  `Tienes la carpeta \`${folder}\` para pensar por escrito: puedes hacer varios borradores, compararlos y descartarlos antes de responder. Nadie más la ve y se borra al terminar.`;
 
 /** El encargo (`request`) y, si ya se contó en esta ejecución, solo lo que pasó desde entonces (`news`). */
 type ThreadMessage = { request: string; news?: string | null };
@@ -1068,7 +1086,7 @@ async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers
   let suffix = '';
   let problems: string[] = [];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const output = await ask<T>(run, prompt + suffix, schema, { agent, dirs, tools, skillsKey });
+    const output = await ask<T>(run, prompt + suffix, schema, { agent, dirs, tools, skillsKey, drafts: true });
     answers.push(output);
     problems = check(output);
     if (!problems.length) break;
