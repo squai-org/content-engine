@@ -95,7 +95,7 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 
 ### Láminas
 
-El productor compone cada post, carrusel y story de foto como un HTML por lámina en la carpeta de la pieza. Ahí tiene los `tokens.css`, los logos y los recursos del perfil, y sus templates como punto de partida: puede usar uno, cambiarlo o hacer otra composición. Mira el resultado con el mismo render que se publica y lo corrige antes de entregar. El servidor comprueba que las láminas estén, que se dibujen y que no pidan nada de fuera. La decisión está en el [ADR 0008](docs/adr/0008-laminas-compuestas-en-carpeta.md).
+El productor compone cada post, carrusel y story de foto como un HTML por lámina en la carpeta de la pieza. Ahí tiene los `tokens.css`, los logos y los recursos del perfil, y sus templates como punto de partida: puede usar uno, cambiarlo o hacer otra composición. Mira el resultado con el mismo render que se publica y lo corrige antes de entregar. El servidor comprueba que las láminas estén, que se dibujen y que no pidan nada de fuera. La decisión está en el [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 
 Cómo se componen se cambia en Biblioteca → General → Skills, en `composicion-de-laminas`. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
 

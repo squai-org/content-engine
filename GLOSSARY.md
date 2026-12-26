@@ -25,7 +25,7 @@ La carpeta autónoma de HyperFrames que escribe el productor para un motion, un 
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
 **Composición de láminas**:
-La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. Se dibuja sin red ni scripts. Ver [ADR 0008](docs/adr/0008-laminas-compuestas-en-carpeta.md).
+La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. Se dibuja sin red ni scripts. Ver [ADR 0009](docs/adr/0009-laminas-compuestas-en-carpeta.md).
 _Avoid_: pase visual, plantilla llena
 
 **Sesión de la pieza**:
