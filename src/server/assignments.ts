@@ -99,9 +99,11 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const assignment = coordination.assignmentOfJob(job.id);
   if (assignment?.status !== 'pendiente') return;
   const limit = AbortSignal.timeout(ASSIGNMENT_MS);
-  const run: Run = { ctx, job, profile: assignment.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
+  // Corregir el texto de la cuenta de otro perfil corre como ese perfil: lee sus documentos y no los del dueño de la pieza.
+  const profile = assignment.target?.profile_id ?? assignment.profile_id;
+  const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const opened = new Map<string, Opened>();
-  const { server, close } = await serveTools(TOOLS_SERVER, readTools({ ctx, profile: assignment.profile_id, opened }), toolError(ctx));
+  const { server, close } = await serveTools(TOOLS_SERVER, readTools({ ctx, profile, opened }), toolError(ctx));
   try {
     const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, server, opened);
     run.signal?.throwIfAborted();
