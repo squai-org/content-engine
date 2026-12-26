@@ -273,3 +273,11 @@ _Avoid_: reporte, resumen semanal
 **Aprendizaje**:
 Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio) y sugerido para el perfil de la pieza. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. Además del alcance, cada aprendizaje tiene perfiles: sin perfiles llega a las piezas de todos (así quedaron los de antes) y con perfiles, solo a las de esos; la vista Aprendizajes y la pestaña del perfil se filtran por perfil. Un aprobado llega solo a las piezas de su alcance y sus perfiles (al planner, solo los globales del perfil para el que planea) hasta que se **promueve** a una base o skill, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales.
 _Avoid_: lección, regla aprendida, feedback
+
+**Evaluación creativa**:
+La comparación, lanzada a mano, de dos versiones de la app con los mismos encargos reales: cuánto se repiten las piezas, cuál elige la persona a ciegas y qué criterios cumplen. Los criterios están en el agente `evaluador`, uno por sección. Nunca publica. Ver [docs/evaluacion-creativa.md](docs/evaluacion-creativa.md).
+_Avoid_: set de regresión (que revisa una sola llamada contra las reglas del código), benchmark
+
+**Caso**:
+En la **evaluación creativa**, el pedido de una pieza que ya se produjo, sin la pieza que salió: título, mensaje, campos, formato, perfil y canales, con lo que salió mal la primera vez. Se guarda fuera del repositorio.
+_Avoid_: encargo (que en la app es otra cosa), fixture, tarea
