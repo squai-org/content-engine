@@ -148,6 +148,22 @@ test('la copia de los datos no trae con qué publicar ni toca los de origen', as
   await assert.rejects(snapshot(live, target), /Ya hay una copia/);
 });
 
+test('una versión anterior trabaja con las instrucciones de entonces, aunque los datos sean de después', async () => {
+  const [fresh, built, data] = [folder(), join(folder(), 'construida'), join(folder(), 'datos')];
+  fixtureWorkspace(join(fresh, 'workspace'));
+  app.db.createStore(join(fresh, 'content.db')).close();
+  const { claude } = fakeClaude();
+  await inCleanCopy(app, fresh, built, claude(3), ports, () => snapshot(built, data));
+  const before: App = { ...app, updateList: { WORKSPACE_UPDATES: app.updateList.WORKSPACE_UPDATES.filter(({ number }) => number !== 249) } };
+  const read = (version: App) => inCleanCopy(version, data, join(folder(), 'copia'), claude(3), ports, (ctx) => {
+    return { updated: ctx.store.listWorkspaceUpdates().some(({ number, reverted }) => number === 249 && !reverted), slides: existsSync(join(ctx.workspace.root, '.claude/skills/composicion-de-laminas/SKILL.md')) };
+  });
+  const now = await read(app);
+  assert.deepEqual([now.updated, now.slides], [true, true]);
+  const then = await read(before);
+  assert.deepEqual([then.updated, then.slides], [false, false]);
+});
+
 test('los casos son encargos que se produjeron, con lo que salió mal y lo que costó', async () => {
   const { cases } = await prepared();
   const byId = new Map(cases.map((entry) => [entry.id, entry]));

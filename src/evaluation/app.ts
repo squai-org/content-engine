@@ -174,6 +174,11 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     monitor,
     log: app.logger.createLogger(store, () => {}),
   });
+  // Si los datos son más nuevos que el código, sus actualizaciones se deshacen en la copia: cada versión trabaja con las
+  // instrucciones y las skills que tenía, y no con las que llegaron después.
+  const known = new Set(app.updateList.WORKSPACE_UPDATES.map(({ number }) => number));
+  const later = store.listWorkspaceUpdates().filter(({ number, reverted }) => !reverted && !known.has(number)).map(({ number }) => number);
+  for (const number of later.sort((a, b) => b - a)) app.updates.revertWorkspaceUpdate(ctx, number);
   // Lo mismo que hace el arranque, por si el código es más nuevo que los datos.
   app.updates.applyWorkspaceUpdates(ctx, app.updateList.WORKSPACE_UPDATES);
   app.editorial?.migrateAll(ctx);

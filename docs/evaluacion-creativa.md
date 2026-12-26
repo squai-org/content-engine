@@ -64,12 +64,12 @@ Para evaluar otro cambio, prepararlo con otro nombre y reutilizar los casos: `ev
 
 ## Medir el proceso creativo del #249
 
-Compara la app de antes con la de después de [#249](https://github.com/squai-org/content-engine/issues/249), con los mismos casos. **La copia de antes se prepara antes de desplegar ese cambio**: después, los datos vivos ya traen las instrucciones y las skills nuevas.
+Compara la app de antes con la de después de [#249](https://github.com/squai-org/content-engine/issues/249), con los mismos casos. Se puede hacer con el cambio ya desplegado: al trabajar con una versión anterior, la herramienta deshace en su copia las actualizaciones del workspace que esa versión no conocía, así que cada una usa sus instrucciones y sus skills.
 
 ```sh
-evaluacion preparar v2 v2          # solo si falta: trae la herramienta
-evaluacion preparar antes v2       # antes de desplegar el #249
-evaluacion preparar despues v2     # ya desplegado
+evaluacion preparar v2 v2          # si ya estaba preparada de antes de este cambio, borrar todo y empezar de nuevo
+evaluacion preparar antes 42dad93
+evaluacion preparar despues v2
 evaluacion reunir antes
 evaluacion producir antes --gasto 5 --veces 1      # y lo mismo con despues, para ver el costo real
 ```
