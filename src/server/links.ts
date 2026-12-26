@@ -1,0 +1,184 @@
+/**
+ * Leer una página que envió la persona. La baja el servidor y no Claude: así se abre esa dirección y ninguna otra, y lo
+ * que diga la página no puede hacer que el agente visite otra con datos del perfil en la dirección (ADR-0006).
+ */
+import { lookup } from 'node:dns';
+import { request as http } from 'node:http';
+import { request as https, type RequestOptions } from 'node:https';
+import { BlockList, isIP, type LookupFunction } from 'node:net';
+import { type Readable, pipeline } from 'node:stream';
+import { createBrotliDecompress, createUnzip } from 'node:zlib';
+import { InputError, type Message } from './domain.ts';
+
+export type Page = { url: string; title: string; text: string };
+/** Baja una página y la deja en texto. Lanza `InputError` con el motivo si no se puede leer. */
+export type PageReader = (url: string, signal?: AbortSignal) => Promise<Page>;
+
+const PAGE_BYTES = 3 * 1024 * 1024;
+const PAGE_TIMEOUT_MS = 20_000;
+const MAX_REDIRECTS = 5;
+
+const PRIVATE = new BlockList();
+for (const [address, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24],
+  ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 3],
+] as const) PRIVATE.addSubnet(address, prefix, 'ipv4');
+// De las direcciones IPv6 públicas (2000::/3), las que llevan dentro una IPv4 podrían ser una privada.
+for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16]] as const) PRIVATE.addSubnet(address, prefix, 'ipv6');
+const PUBLIC_V6 = new BlockList();
+PUBLIC_V6.addSubnet('2000::', 3, 'ipv6');
+
+/** Si una IP es de internet: ni esta máquina, ni su red, ni la de su proveedor. */
+export function publicAddress(address: string): boolean {
+  const version = isIP(address);
+  if (version === 4) return !PRIVATE.check(address, 'ipv4');
+  return version === 6 && PUBLIC_V6.check(address, 'ipv6') && !PRIVATE.check(address, 'ipv6');
+}
+
+const PRIVATE_LINK = 'Ese enlace no es de una página pública.';
+
+/** Resuelve un nombre solo si todas sus direcciones se admiten; la conexión usa las que se comprobaron. */
+const guarded = (allowed: (address: string) => boolean): LookupFunction => (hostname, options, callback) =>
+  lookup(hostname, { ...options, all: true }, (error, found) => {
+    if (error) return callback(error, '', 0);
+    if (!found.length || !found.every(({ address }) => allowed(address))) return callback(new InputError(PRIVATE_LINK) as Error, '', 0);
+    if (options.all) return callback(null, found);
+    callback(null, found[0].address, found[0].family);
+  });
+
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', iquest: '¿', iexcl: '¡', euro: '€', copy: '©',
+};
+const decoded = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{2,10}));/gi, (whole, decimal, hex, name) => {
+    if (name) return ENTITIES[name] ?? whole;
+    const code = decimal ? Number(decimal) : Number.parseInt(hex, 16);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+  });
+const tidy = (text: string) =>
+  decoded(text).split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+/** El texto que se lee en una página, con un salto por bloque, y su título. */
+export function pageText(html: string): Pick<Page, 'title' | 'text'> {
+  const title = /<title[^<>]*>([^<]*)/i.exec(html)?.[1] ?? '';
+  const body = html
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+    .replace(/<(script|style|noscript|template|svg|head|iframe)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/<\/?(?:p|div|section|article|main|header|footer|nav|aside|h[1-6]|ul|ol|li|table|tr|blockquote|pre|figure|figcaption|br|hr|dl|dt|dd|form)\b[^<>]*>/gi, '\n')
+    .replace(/<\/?t[dh]\b[^<>]*>/gi, ' ')
+    .replace(/<[^<>]*>/g, '');
+  return { title: tidy(title).replaceAll('\n', ' '), text: tidy(body) };
+}
+
+const UNREADABLE: Record<string, string> = {
+  'application/pdf': 'Es un PDF. Adjúntalo como archivo para leerlo.',
+};
+const STATUS: Record<number, string> = { 401: 'La página pide iniciar sesión.', 403: 'La página no deja que la app la lea.', 404: 'La página no existe.', 410: 'La página ya no existe.', 429: 'La página no deja que la app la lea ahora.' };
+
+type Answer = { redirect: string } | { type: string; body: Buffer };
+
+function get(url: URL, allowed: (address: string) => boolean, signal: AbortSignal): Promise<Answer> {
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new InputError('Ese enlace no se puede abrir.');
+  // Con una IP en la dirección, Node no resuelve ningún nombre.
+  if (isIP(host) && !allowed(host)) throw new InputError(PRIVATE_LINK);
+  const options: RequestOptions = {
+    signal,
+    lookup: guarded(allowed),
+    headers: { 'user-agent': 'Mozilla/5.0 (compatible; ContentEngine/1.0)', accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5', 'accept-language': 'es,en;q=0.8', 'accept-encoding': 'gzip, br' },
+  };
+  return new Promise((resolve, reject) => {
+    const sent = (url.protocol === 'https:' ? https : http)(url, options, (response) => {
+      const { statusCode = 0, headers } = response;
+      const refuse = (reason: string) => {
+        response.destroy();
+        reject(new InputError(reason));
+      };
+      if (statusCode >= 300 && statusCode < 400 && headers.location) {
+        response.destroy();
+        return resolve({ redirect: headers.location });
+      }
+      if (statusCode !== 200) return refuse(STATUS[statusCode] ?? `La página respondió con un error (${statusCode}).`);
+      const type = String(headers['content-type'] ?? 'text/html').toLowerCase();
+      if (!/^(?:text\/|application\/(?:xhtml\+xml|json|xml))/.test(type)) return refuse(UNREADABLE[type.split(';')[0].trim()] ?? 'No es una página de texto. Adjúntala como archivo si quieres usarla.');
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const collect = (source: Readable) =>
+        source.on('data', (chunk: Buffer) => {
+          size += chunk.length;
+          if (size > PAGE_BYTES) return refuse('La página es demasiado grande para leerla.');
+          chunks.push(chunk);
+        });
+      const done = (error?: Error | null) => (error ? reject(error) : resolve({ type, body: Buffer.concat(chunks) }));
+      const encoding = headers['content-encoding'];
+      const unpack = encoding === 'br' ? createBrotliDecompress() : encoding === 'gzip' || encoding === 'deflate' ? createUnzip() : null;
+      if (unpack) collect(pipeline(response, unpack, done));
+      else collect(response).on('end', () => done()).on('error', done);
+    });
+    sent.on('error', reject);
+    sent.end();
+  });
+}
+
+/** `allowed`: a qué direcciones se puede conectar; en producción, solo a las públicas. */
+export function pageReader(allowed: (address: string) => boolean = publicAddress): PageReader {
+  return async (address, signal) => {
+    const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS);
+    let url = new URL(address);
+    try {
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        const answer = await get(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
+        if ('redirect' in answer) {
+          url = new URL(answer.redirect, url);
+          continue;
+        }
+        const { type, body } = answer;
+        const charset = /charset="?([\w-]+)/.exec(type)?.[1] ?? /<meta[^>]+charset="?([\w-]+)/i.exec(body.subarray(0, 2048).toString('latin1'))?.[1] ?? 'utf-8';
+        const text = decoder(charset).decode(body);
+        const page = /html/.test(type) || /^\s*<(?:!doctype html|html)/i.test(text) ? pageText(text) : { title: '', text: text.trim() };
+        if (!page.text) throw new InputError('La página no trae texto que se pueda leer sin un navegador.');
+        return { url: url.href, ...page };
+      }
+      throw new InputError('El enlace redirige demasiadas veces.');
+    } catch (error) {
+      if (error instanceof InputError || signal?.aborted) throw error;
+      throw new InputError(limit.aborted ? 'La página tardó demasiado en responder.' : 'No se pudo abrir la página.');
+    }
+  };
+}
+
+function decoder(charset: string): TextDecoder {
+  try {
+    return new TextDecoder(charset);
+  } catch {
+    return new TextDecoder();
+  }
+}
+
+/** Una dirección en el texto de un mensaje, con o sin `https://`. La de un correo no cuenta. */
+const LINK = /(?<![\w@./-])(?:https?:\/\/[^\s<>"'`]+|(?:[a-z\d-]+\.)+[a-z]{2,}(?:\/[^\s<>"'`]*)?)/gi;
+
+function canonical(raw: string): string | null {
+  const address = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  if (!URL.canParse(address)) return null;
+  const url = new URL(address);
+  url.hash = '';
+  return url.href;
+}
+
+/** Las direcciones que la persona envió en el hilo, adjuntas o escritas. */
+function sentLinks(messages: Message[]): Set<string> {
+  const own = messages.filter(({ author }) => author === 'persona');
+  const written = own.flatMap(({ text }) => (text.match(LINK) ?? []).flatMap((raw) => [raw, raw.replace(/[.,;:!?)\]}»…]+$/, '')]));
+  const attached = own.flatMap(({ attachments }) => attachments.filter(({ kind }) => kind === 'enlace').map(({ name }) => name));
+  return new Set([...written, ...attached].flatMap((raw) => canonical(raw) ?? []));
+}
+
+/** La dirección, si la envió la persona en estos mensajes; si no, falla. */
+export function sentLink(messages: Message[], asked: unknown): string {
+  const url = typeof asked === 'string' ? canonical(asked.trim()) : null;
+  if (!url || !sentLinks(messages).has(url)) throw new InputError('Solo se abren los enlaces que la persona envió en este hilo, tal como los envió.', 403);
+  return url;
+}

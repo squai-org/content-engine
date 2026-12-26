@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { ActionProposal, Assignment, Item, Job } from './domain.ts';
+import type { ActionProposal, Assignment, Item, Job, Plan } from './domain.ts';
 
 /** Lo que el coordinador hace en un hilo además de responder: encargos a especialistas y acciones por confirmar. */
 export const COORDINATION_SCHEMA = `
@@ -59,11 +59,12 @@ type Row = Record<string, unknown>;
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
 export type NewAssignment = Origin & Pick<Assignment, 'kind' | 'brief' | 'refs' | 'target'>;
 export type NewProposal = Origin & Pick<ActionProposal, 'kind' | 'payload' | 'target' | 'expected_version' | 'summary' | 'item_id'>;
-/** Con qué terminó un encargo: una pieza nueva o una pregunta para la persona. */
-export type Outcome = { question: string } | ({ create: () => Item } & Pick<Assignment, 'note' | 'used'>);
+/** Con qué terminó un encargo: una pieza nueva, un plan o una investigación sin piezas, o una pregunta para la persona. */
+export type Outcome = { question: string } | (({ create: () => Item } | { plan: Plan }) & Pick<Assignment, 'note' | 'used'>);
 
+const parsed = (value: unknown) => (value ? JSON.parse(String(value)) : null);
 const toAssignment = (row: Row) =>
-  ({ ...row, refs: JSON.parse(String(row.refs)), target: row.target ? JSON.parse(String(row.target)) : null, used: JSON.parse(String(row.used)) }) as unknown as Assignment;
+  ({ ...row, refs: parsed(row.refs), target: parsed(row.target), plan: parsed(row.plan), used: parsed(row.used) }) as unknown as Assignment;
 const toProposal = (row: Row) =>
   ({ ...row, payload: JSON.parse(String(row.payload)), summary: JSON.parse(String(row.summary)) }) as unknown as ActionProposal;
 
@@ -88,7 +89,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     /** El encargo, solo si es de ese perfil. */
     assignment: (profile: string, id: string): Assignment | null => assignments('id = ? AND profile_id = ?', id, profile)[0] ?? null,
     assignmentOfJob: (job: string): Assignment | null => assignments('job_id = ?', job)[0] ?? null,
-    assignmentOfItem: (profile: string, item: string): Assignment | null => assignments('item_id = ? AND profile_id = ?', item, profile)[0] ?? null,
+    assignmentOfItem: (profile: string, item: string): Assignment | null => assignments(
+      "profile_id = ? AND (item_id = ? OR EXISTS (SELECT 1 FROM json_each(plan, '$.ideas') WHERE json_extract(value, '$.item_id') = ?))", profile, item, item,
+    )[0] ?? null,
     assignments: (conversation: string): Assignment[] => assignments('conversation_id = ?', conversation),
 
     /** El encargo y su ejecución se guardan juntos o no se guardan. */
@@ -117,8 +120,17 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
           db.prepare("UPDATE assignments SET status = 'aclaracion', question = ? WHERE id = ?").run(outcome.question, id);
           return;
         }
-        const item = outcome.create();
-        db.prepare("UPDATE assignments SET status = 'hecho', item_id = ?, note = ?, used = ? WHERE id = ?").run(item.id, outcome.note, JSON.stringify(outcome.used), id);
+        const item_id = 'create' in outcome ? outcome.create().id : null;
+        const plan = 'plan' in outcome ? JSON.stringify(outcome.plan) : null;
+        db.prepare("UPDATE assignments SET status = 'hecho', item_id = ?, plan = ?, note = ?, used = ? WHERE id = ?").run(item_id, plan, outcome.note, JSON.stringify(outcome.used), id);
+      });
+    },
+
+    /** Cambia el plan de un encargo; lo que `change` cree se guarda con él o no se guarda. */
+    changePlan(id: string, change: (plan: Plan) => Plan): void {
+      transaction(() => {
+        const [{ plan }] = assignments('id = ?', id);
+        if (plan) db.prepare('UPDATE assignments SET plan = ? WHERE id = ?').run(JSON.stringify(change(plan)), id);
       });
     },
 

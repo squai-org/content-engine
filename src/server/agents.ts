@@ -148,6 +148,8 @@ export type ExecutorInput = AgentSettings & {
   /** Servidores MCP propios del servidor para esta ejecución (la revisión de HyperFrames, las herramientas del chat): solo esos. */
   servers?: McpServer[];
   noTools?: boolean;
+  /** Con `noTools`: conserva las de buscar y leer en la web que declare su archivo. */
+  web?: boolean;
   /** Lo que va junto al prompt sin pasar por una herramienta de lectura: el agente no necesita acceso a la carpeta. */
   media?: Media[];
   /**
@@ -741,6 +743,7 @@ const FORMAT_NOTES: Partial<Record<Format, string>> = {
   reel: 'reel (lo graba la persona a cámara con el guion aprobado)',
   motion: 'motion (video animado que producen los agentes, sin grabación)',
   story: 'story (foto que sube la persona, con el texto encima)',
+  texto: 'texto (solo palabras, para LinkedIn)',
 };
 
 /** Lo que el planner tiene en cuenta de un perfil: el perfil, sus archivos y los canales que sus ideas pueden activar. */
@@ -940,14 +943,14 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage' | 'signal'>;
+type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'signal'>;
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage, signal = run.signal, skillsKey, drafts, limits }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, web, session, media, onSession, onUsage, signal = run.signal, skillsKey, drafts, limits }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -971,6 +974,7 @@ export async function ask<T>(
     ...(skills ? { skills } : {}),
     ...(available.length ? { servers: available } : {}),
     ...(noTools ? { noTools } : {}),
+    ...(web ? { web } : {}),
     ...(session ? { session } : {}),
     ...(media?.length ? { media } : {}),
     ...(onSession ? { onSession } : {}),
@@ -2571,7 +2575,8 @@ export function planTarget(ctx: Context, id: string): PlanTarget | null {
  * Crea a nombre del perfil las ideas que sirven: con fecha, en su taxonomía y en un formato con template
  * suyo. Cada una sale en los canales que eligió el planner entre los ofrecidos o, sin elegir, en los del
  * perfil. Devuelve las creadas y por qué se descartó cada una de las otras. `source` es para una idea pedida en el
- * chat: puede ir sin fecha y guarda de qué mensaje salió.
+ * chat: guarda de qué mensaje salió, puede ir sin fecha y en un formato sin plantilla, porque la composición se decide
+ * en la pieza.
  */
 export function createIdeas(
   ctx: Context,
@@ -2580,7 +2585,7 @@ export function createIdeas(
   source?: Pick<Item, 'conversation_id' | 'message_id'>,
 ) {
   const taxonomy = ctx.workspace.taxonomy(profile);
-  const formats = plannableFormats(files);
+  const formats: readonly Format[] = source ? FORMATS : plannableFormats(files);
   const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
   const own = offered.filter((channel) => channel.profile_id === profile.id);
   const created: Item[] = [];
@@ -2594,9 +2599,10 @@ export function createIdeas(
       const chosen = [...new Set(asked.length ? asked : own)]
         .filter((channel) => channels.refusal(ctx, profile, channel, input.item.format) === null)
         .map(({ profile_id, network }) => ({ profile_id, network }));
-      // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte.
+      // Sin canal conectado, la pieza queda en el Instagram del perfil hasta que lo conecte; un texto, en su LinkedIn.
+      const waiting = formatFits(input.item.format, 'instagram') ? undefined : [{ profile_id: profile.id, network: 'linkedin' as const }];
       const target_seconds = plannedSeconds(files, { format: input.item.format, footage: '' }, idea.target_seconds);
-      created.push(lifecycle.create(ctx, { ...input.item, ...source, profile_id: profile.id, target_seconds }, chosen.length ? chosen : undefined));
+      created.push(lifecycle.create(ctx, { ...input.item, ...source, profile_id: profile.id, target_seconds }, chosen.length ? chosen : waiting));
       continue;
     }
     const field = input.ok ? (source || input.item.scheduled_at ? 'template' : 'scheduled_at') : input.field;

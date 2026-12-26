@@ -290,15 +290,16 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
   const folders = [...dirs, ...(skills ? [skills.folder] : [])];
-  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, { writable, drafts, closed: noTools });
+  const declared = tools.length ? tools : SAFE_TOOLS;
+  const { available, rules } = permissions(noTools ? declared.filter((tool) => web && NETWORK_TOOLS.includes(tool)) : declared, folders, { writable, drafts, closed: noTools });
   const written = [writable, drafts].filter((dir) => dir !== undefined);
-  // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
+  // `noTools` quita las herramientas del CLI, menos las de la web si las pide, y no los servidores que pasa esta ejecución.
   const mcp = servers;
   const help = noTools ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
   const redefined = instructions ?? (writable || drafts || mcp.length || help.length ? definition : undefined);

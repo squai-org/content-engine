@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import * as assignments from '../assignments.ts';
 import type { Context } from '../context.ts';
+import { createPieces } from '../plans.ts';
 import * as proposals from '../proposals.ts';
 import { profileOfRoute } from './request.ts';
 
@@ -26,6 +27,12 @@ export function register(app: Hono, ctx: Context): void {
   app.post('/api/profiles/:id/assignments/:assignment/cancel', async (c) => {
     const profile = profileOfRoute(ctx, c).id;
     await assignments.cancel(ctx, profile, c.req.param('assignment'));
+    return c.json(cardOf(profile, c.req.param('assignment')));
+  });
+  app.post('/api/profiles/:id/assignments/:assignment/pieces', async (c) => {
+    const profile = profileOfRoute(ctx, c).id;
+    const { ideas } = await c.req.json<{ ideas?: unknown }>().catch(() => ({ ideas: undefined }));
+    createPieces(ctx, profile, c.req.param('assignment'), ideas);
     return c.json(cardOf(profile, c.req.param('assignment')));
   });
   app.post('/api/profiles/:id/proposals/:proposal/confirm', async (c) =>

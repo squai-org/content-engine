@@ -8,7 +8,9 @@ import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
 import { type Assignment, type Card, FinalError, InputError, type Item, type Job, LimitReachedError, ProviderAuthError } from './domain.ts';
+import { agendaTool } from './agenda.ts';
 import { idea } from './ideas.ts';
+import { investigacion, plan, planView } from './plans.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -25,7 +27,7 @@ export type AssignmentKind = {
   /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
   run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -103,7 +105,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const profile = assignment.target?.profile_id ?? assignment.profile_id;
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const opened = new Map<string, Opened>();
-  const { server, close } = await serveTools(TOOLS_SERVER, readTools({ ctx, profile, opened }), toolError(ctx));
+  const { server, close } = await serveTools(TOOLS_SERVER, [...readTools({ ctx, profile, opened }), agendaTool(ctx, profile)], toolError(ctx));
   try {
     const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, server, opened);
     run.signal?.throwIfAborted();
@@ -124,27 +126,31 @@ export function assignmentCancelled(ctx: Context, job: Job): void {
   if (assignment) ctx.store.coordination.end(assignment.id, 'cancelado', assignment.target ? 'El encargo se detuvo. El texto quedó como estaba.' : 'El encargo se detuvo. No se creó ninguna pieza.');
 }
 
-/** El estado de los materiales usados: si cambiaron o ya no están. */
+/** El estado de los materiales usados: si cambiaron o ya no están. De una página de la web solo se sabe que se leyó. */
 export function usedNow(ctx: Context, { profile_id, used }: Assignment) {
   const now = new Map(identify(ctx, profile_id, used.map(({ id }) => id)).map(({ id, version }) => [id, version]));
-  return used.map((reference) => ({ ...reference, changed: now.get(reference.id) !== reference.version }));
+  return used.map((reference) => ({ ...reference, changed: !reference.url && now.get(reference.id) !== reference.version }));
 }
+
+const cardPiece = ({ id, title, status }: Item) => ({ id, title, status });
 
 export function pieceOf(ctx: Context, profile: string, id: string | null) {
   const item: Item | null = id ? ctx.store.getItem(id) : null;
-  return item?.profile_id === profile ? { id: item.id, title: item.title, status: item.status } : null;
+  return item?.profile_id === profile ? cardPiece(item) : null;
 }
 
 export function card(ctx: Context, assignment: Assignment): Card {
   const { id, kind, brief, status, question, note, error, job_id, item_id, profile_id } = assignment;
   const piece = pieceOf(ctx, profile_id, item_id);
   const written = piece && ctx.store.copies.ofAssignment(id);
+  const planned = assignment.plan && planView(ctx, assignment, assignment.plan);
   return {
     type: 'encargo',
     id, kind, brief, status, question, note, error,
     running: status === 'pendiente' && ctx.store.getJob(job_id)?.status === 'running',
     piece,
     copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
+    plan: planned && { ...planned, ideas: planned.ideas.map((idea) => ({ ...idea, piece: idea.piece && cardPiece(idea.piece) })) },
     used: usedNow(ctx, assignment),
   };
 }

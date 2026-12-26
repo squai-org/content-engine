@@ -2114,7 +2114,7 @@ export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
 export const MAX_ATTACHMENTS = 10;
 /** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
 export const ATTACHMENT_MAX_MB = 95;
-export const LINK_NOTICE = 'El agente recibe la dirección, pero no abre la página.';
+export const LINK_NOTICE = 'El agente puede leer la página. Si no lo logra, te lo dirá.';
 /** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
 export type Attachment = {
   id: string;
@@ -2168,8 +2168,22 @@ export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'>
   })[];
 };
 
-/** Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. */
-export type UsedReference = { id: string; title: string; version: string; reason: string };
+/**
+ * Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. `saved`, el número de esa versión
+ * en el historial del archivo; `url`, si es una página de la web.
+ */
+export type UsedReference = { id: string; title: string; version: string; reason: string; saved?: number; url?: string };
+/** Una idea de un plan. Solo es una pieza cuando la persona la elige: `item_id`. */
+export type PlanIdea = { idea: Record<string, unknown>; reason: string; item_id: string | null };
+/** Lo que devuelve una investigación o un plan. Una investigación no tiene período ni ideas. */
+export type Plan = {
+  /** Los días que planea, AAAA-MM-DD; vacíos si no planea ninguno. */
+  from: string;
+  to: string;
+  /** Lo que se supuso sin una fuente. */
+  hypotheses: string[];
+  ideas: PlanIdea[];
+};
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
 export type Assignment = {
   id: string;
@@ -2188,7 +2202,9 @@ export type Assignment = {
   /** Lo que el especialista necesita saber para seguir. */
   question: string | null;
   item_id: string | null;
-  /** La relación del resultado con el pedido, en palabras del especialista. */
+  /** Lo que encontró o propuso, si el encargo era investigar o planear. */
+  plan: Plan | null;
+  /** La relación del resultado con el pedido, en palabras del especialista. De una investigación o un plan, su resumen. */
   note: string;
   used: UsedReference[];
   error: string | null;
@@ -2219,6 +2235,24 @@ export type ActionProposal = {
   created_at: string;
 };
 type CardPiece = { id: string; title: string; status: Status };
+/** Una investigación o un plan como lo muestra el hilo, con la agenda y las piezas de ahora. */
+export type PlanView = Pick<Plan, 'hypotheses'> & {
+  /** Los días que cubre, como los lee una persona; vacío en una investigación. */
+  period: string;
+  /** Los horarios preferidos del perfil que siguen libres en esos días. */
+  free: string[];
+  ideas: {
+    number: number;
+    title: string;
+    message: string;
+    format: Format;
+    when: string;
+    reason: string;
+    /** Lo que ya tiene fecha ese día. */
+    clashes: string[];
+    piece: CardPiece | null;
+  }[];
+};
 /** Una conexión mostrada en un hilo: desde qué mensaje se pidió y qué se autorizó. */
 export type Connection = {
   id: string;
@@ -2265,6 +2299,7 @@ export type Card =
       piece: CardPiece | null;
       /** La versión de texto que escribió, para abrirla en el visor. */
       copy: CopyRef | null;
+      plan: PlanView | null;
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })

@@ -87,6 +87,25 @@ test('Claude Code real: los borradores se escriben solo en su carpeta, y quien n
   assert.ok(!existsSync(join(root, 'b.md')));
 });
 
+test('Claude Code real: quien piensa una idea busca y lee en la web, y no gana nada más', realClaude, async (t) => {
+  const { home, ask, results } = producer();
+  const drafts = join(home, 'datos', 'cache', 'borradores', 'uno');
+  mkdirSync(drafts, { recursive: true });
+  const api = await fakeApi([{ name: 'WebFetch', input: { url: 'https://pagina.invalid/', prompt: 'Lee' } }]);
+  useFakeApi(t, home, api);
+  await ask({ drafts, noTools: true, web: true, tools: ['Read', 'WebSearch', 'WebFetch'] });
+  const { tools } = JSON.parse(api.requests[0]) as { tools: { name: string }[] };
+  const names = tools.map(({ name }) => name);
+  assert.deepEqual(['WebFetch', 'WebSearch', 'Bash', 'Glob', 'Skill', 'Agent'].map((name) => names.includes(name)), [true, true, false, false, false, false]);
+  // La página no existe: falla la lectura, no el permiso.
+  assert.doesNotMatch(results()[0].body, /permission|denied|dontAsk/i);
+  // Sin declararlas en su archivo, un agente no las recibe.
+  const second = await fakeApi([]);
+  useFakeApi(t, home, second);
+  await ask({ drafts, noTools: true, web: true, tools: ['Read'] });
+  assert.doesNotMatch(JSON.stringify((JSON.parse(second.requests[0]) as { tools: { name: string }[] }).tools.map(({ name }) => name)), /Web/);
+});
+
 test('Claude Code real: una skill que el agente escribe en su carpeta no ejecuta comandos ni hooks', realClaude, async (t) => {
   const { home, ask, results } = producer();
   const writable = join(home, 'datos', 'composiciones', 'pieza', 'trabajo');

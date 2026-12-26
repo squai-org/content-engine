@@ -169,6 +169,7 @@ export function isolatedContext(app: App, dataDir: string, executor: Executor, p
     settlePages: ports.settlePages ?? app.render.pageSettler?.(config.chromiumPath),
     photos: ports.photos ?? app.engines.downloadPhoto,
     soundSource: ports.soundSource ?? app.engines.downloadSound,
+    readPage: async () => { throw new Error('La evaluación no abre enlaces.'); },
     media: ports.media ?? app.engines.mediaTools(config),
     networks: { instagram: closedNetwork, linkedin: closedNetwork },
     monitor,

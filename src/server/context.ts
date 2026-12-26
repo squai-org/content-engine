@@ -2,6 +2,7 @@ import type { Executor } from './agents.ts';
 import type { Config } from './config.ts';
 import type { Store } from './db.ts';
 import type { Network } from './domain.ts';
+import type { PageReader } from './links.ts';
 import type { Logger } from './logger.ts';
 import type { Monitor } from './monitor.ts';
 import type { NetworkClient } from './networks.ts';
@@ -30,6 +31,8 @@ export type Context = {
   photos: Photos;
   /** Baja el audio de una fuente de sonidos autorizada; quien llama ya comprobó el host. */
   soundSource: SoundSource;
+  /** Lee la página de un enlace que envió la persona; quien llama ya comprobó que es suyo. */
+  readPage: PageReader;
   media: MediaTools;
   /** El cliente de cada red; las cuentas conectadas viven en los canales del store. */
   networks: Record<Network, NetworkClient>;

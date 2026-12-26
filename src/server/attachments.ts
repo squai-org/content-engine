@@ -280,6 +280,7 @@ export function deliver(ctx: Context, attachments: Attachment[]): { lines: strin
   let characters = 0;
   const lines = attachments.map((attachment) => {
     const line = { ...attachmentLabel(attachment), tipo: attachment.kind === 'enlace' ? 'enlace' : attachment.mime };
+    if (attachment.kind === 'enlace') return { ...line, contenido: 'Se lee con `abrir_enlace`.' };
     const reads = typeOf(attachment)?.reads;
     if (!reads) return { ...line, aviso: noticeOf(attachment) };
     const path = join(folderOf(ctx, attachment.profile_id), fileOf(attachment));

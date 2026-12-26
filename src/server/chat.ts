@@ -25,6 +25,7 @@ import {
   localClock,
   type Message,
   type Pending,
+  type Plan,
   ProviderAuthError,
   type ProviderSession,
   type Reference,
@@ -263,14 +264,20 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
   return [...(missing ? [`Faltan ${missing} mensajes anteriores.`] : []), ...kept].join('\n');
 }
 
+/** Las ideas de un plan con su número, que es como las nombra la persona, y lo que se supuso sin fuente. */
+const plannedText = (ctx: Context, { from, to, hypotheses, ideas }: Plan) => ({
+  hipotesis: hypotheses,
+  ...(ideas.length ? { periodo: `${from} a ${to}`, ideas: ideas.map(({ idea, item_id }, index) => ({ numero: index + 1, titulo: idea.title, formato: idea.format, fecha: idea.scheduled_at && localTime(ctx, new Date(String(idea.scheduled_at))), pieza: item_id })) } : {}),
+});
+
 /** Cómo va lo que el hilo encargó y propuso, con lo que se usó y por qué: el coordinador responde desde aquí. */
 function workText(ctx: Context, profile: string, id: string): string {
   const { coordination } = ctx.store;
   const work = [
-    ...coordination.assignments(id).map(({ id, kind, brief, status, question, item_id, note, used, error, created_at }) => {
+    ...coordination.assignments(id).map(({ id, kind, brief, status, question, item_id, note, used, plan, error, created_at }) => {
       const piece = assignments.pieceOf(ctx, profile, item_id);
       // Lo que salió de una pieza que el perfil ya no tiene no vuelve al proveedor.
-      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason }) => ({ titulo: title, relacion: reason })) };
+      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, url }) => ({ titulo: title, relacion: reason, enlace: url })), ...(plan && plannedText(ctx, plan)) };
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
     ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
@@ -371,7 +378,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), pages: new Map(), earlier: [] };
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
   try {
     const { reply, context, spent_usd } = await consult(work, server, thread);
