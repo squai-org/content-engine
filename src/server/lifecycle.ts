@@ -1152,6 +1152,7 @@ function clean(ctx: Context, item: Item, video: boolean): void {
   borrarInsumos(ctx, item);
   discardSketches(ctx, item.id);
   if (video) compositionFolder(ctx.config).remove(item.id);
+  ctx.store.sessions.forgetPiece(item.id);
   media.keepOnly(item.id, [...assets, ...received, ...ctx.store.mediaSharedWithOthers(item.id)]);
   ctx.store.updateItem(item.id, { cleaned_at: ctx.now().toISOString() });
   ctx.store.addEvent(

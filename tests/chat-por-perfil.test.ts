@@ -169,16 +169,16 @@ test('se retoma la sesión exacta del hilo mientras su contexto siga vigente', a
   };
   const blue = await turn('squai/conversations', 'Hilo azul');
   const green = await turn('squai/conversations', 'Hilo verde');
-  assert.deepEqual(blue.input.session, { resume: null });
+  assert.equal(blue.input.session?.resume, null);
 
   const next = await turn(`squai/conversations/${blue.id}/messages`, 'Sigue azul');
-  assert.deepEqual(next.input.session, { resume: 'sesion-azul' });
+  assert.equal(next.input.session?.resume, 'sesion-azul');
   assert.doesNotMatch(next.input.prompt, /Respuesta anterior/);
 
   // La pieza cambió: la sesión del otro hilo quedó con datos viejos y se reconstruye desde lo guardado.
   ctx.store.updateItem(own.id, { title: 'Título nuevo' });
   const rebuilt = await turn(`squai/conversations/${green.id}/messages`, 'Sigue verde');
-  assert.deepEqual(rebuilt.input.session, { resume: null });
+  assert.equal(rebuilt.input.session?.resume, null);
   assert.match(rebuilt.input.prompt, /Hilo verde[\s\S]*Respuesta anterior[\s\S]*Sigue verde/);
   assert.match(rebuilt.input.prompt, /Título nuevo/);
   assert.doesNotMatch(rebuilt.input.prompt, /Secreto de Squai|Hilo azul/);
@@ -186,7 +186,7 @@ test('se retoma la sesión exacta del hilo mientras su contexto siga vigente', a
   // Cambiar el copy de un canal también deja vieja la sesión.
   clock.advance(60_000);
   ctx.store.updatePublication(own.id, 'squai', 'instagram', { copy: 'Copy nuevo' });
-  assert.deepEqual((await turn(`squai/conversations/${green.id}/messages`, 'Otra vez verde')).input.session, { resume: null });
+  assert.equal((await turn(`squai/conversations/${green.id}/messages`, 'Otra vez verde')).input.session?.resume, null);
 });
 
 test('si la sesión del proveedor ya no existe, o nunca se guardó, el hilo se reconstruye', async () => {
@@ -208,7 +208,7 @@ test('si la sesión del proveedor ya no existe, o nunca se guardó, el hilo se r
   // Este turno no informó sesión: el siguiente parte otra vez del hilo.
   await api('POST', `squai/conversations/${thread.id}/messages`, message('Tres'));
   await ctx.queue.work('chat');
-  assert.deepEqual(asked[3].session, { resume: null });
+  assert.equal(asked[3].session?.resume, null);
   assert.match(asked[3].prompt, /La segunda\.[\s\S]*Tres/);
 });
 
@@ -223,7 +223,7 @@ test('lo de una pieza que el perfil ya no tiene no vuelve al proveedor', async (
   ctx.store.deleteItem(own.id);
   await api('POST', `squai/conversations/${thread.id}/messages`, message('¿Y ahora?'));
   await ctx.queue.work('chat');
-  assert.deepEqual(asked[1].session, { resume: null });
+  assert.equal(asked[1].session?.resume, null);
   assert.doesNotMatch(asked[1].prompt, /Secreto de Squai|pieza retirada|Cuéntame de esta/);
   const { body } = await api('GET', `squai/conversations/${thread.id}`);
   assert.equal(body.messages[0].refs[0].title, null);

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Context } from './context.ts';
@@ -57,6 +57,8 @@ import {
   type PerformanceDimension,
   percent,
   type Profile,
+  type ProviderSession,
+  SessionLostError,
   hasBackdrop,
   FinalError,
   hasRecordedVideo,
@@ -889,6 +891,8 @@ function normalizeSlides(slides: Slide[]): Slide[] {
 export type Execution = { ctx: Context; job: Job; signal?: AbortSignal };
 /** Una ejecución y el perfil para el que trabaja su agente: de los demás no recibe ni lee nada (ADR-0007). `null`, solo lo General. */
 export type Run = Execution & { profile: string | null };
+/** La ejecución de una pieza: trabaja para su perfil dueño. */
+type PieceRun = Run & { profile: string };
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -929,12 +933,14 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
+type AskOptions = { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media' | 'onSession' | 'onUsage'>;
+
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media }: { agent?: string; tools?: string[] } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'session' | 'media'> = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, session, media, onSession, onUsage }: AskOptions = {},
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
@@ -952,10 +958,56 @@ export function ask<T>(
     ...(noTools ? { noTools } : {}),
     ...(session ? { session } : {}),
     ...(media?.length ? { media } : {}),
+    ...(onSession ? { onSession } : {}),
     signal: run.signal,
     onEvent: (event) => log(run, event.kind, event.name, event.body),
-    onUsage: (usage) => run.ctx.store.addJobUsage(run.job.id, usage),
+    onUsage: (usage) => {
+      run.ctx.store.addJobUsage(run.job.id, usage);
+      onUsage?.(usage);
+    },
   }) as Promise<T>;
+}
+
+/** El encargo (`request`) y, si ya se contó en esta ejecución, solo lo que pasó desde entonces (`news`). */
+type ThreadMessage = { request: string; news?: string | null };
+/** La conversación de un agente con una pieza. */
+type PieceThread = <T>(message: ThreadMessage, schema: object, options?: AskOptions) => Promise<T>;
+
+/**
+ * La conversación de `agent` con una pieza: continúa su sesión para corregir y para reintentar, y entonces no repite
+ * `context` (las bases y las skills). Una sesión es de una sola pieza, un perfil y un agente. Si ya no está o si cambiaron
+ * el contexto o las instrucciones del agente, abre otra con todo lo guardado.
+ */
+function pieceThread(run: PieceRun, item: Item, agent: string, context: string): PieceThread {
+  const { sessions } = run.ctx.store;
+  const owner = { item_id: item.id, profile_id: run.profile, agent };
+  const definition = run.ctx.workspace.files(null).read('agents', `${agent}.md`) ?? '';
+  const fingerprint = createHash('sha256').update(`${definition}\n${context}`).digest('hex');
+  let told: string | null = null;
+  return async <T>({ request, news }: ThreadMessage, schema: object, options: AskOptions = {}) => {
+    const turn = async (parts: (string | null | undefined)[], resume: ProviderSession | null) => {
+      const answer = await ask<T>(run, parts.filter(Boolean).join('\n\n'), schema, {
+        ...options,
+        agent,
+        session: { resume: resume?.id ?? null, spentUsd: resume?.spent_usd ?? 0 },
+        onSession: (id) => sessions.open(owner, { id, context: fingerprint, spent_usd: resume?.spent_usd ?? 0 }),
+        onUsage: ({ cost_usd }) => sessions.spend(owner, cost_usd),
+      });
+      told = request;
+      return answer;
+    };
+    const saved = sessions.get(owner);
+    if (saved?.context === fingerprint) {
+      try {
+        return await turn(news && told === request ? [news] : [request, news], saved);
+      } catch (error) {
+        if (!(error instanceof SessionLostError)) throw error;
+        log(run, 'step', 'Sesión no disponible', 'El trabajo se rehace desde lo guardado.');
+      }
+    }
+    sessions.forget(owner);
+    return turn([context, request, news], null);
+  };
 }
 
 type Question<T> = {
@@ -1715,6 +1767,7 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     updated = await record(async (files) =>
       (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets);
   }
+  ctx.store.sessions.forgetPiece(item.id);
   log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
 }
 
@@ -1885,14 +1938,15 @@ const LISTEN_SCHEMA = {
 };
 
 /** El productor comprueba el audio del MP4 contra su composición; si no lo aprueba, vuelve a componer con su nota. */
-async function listenRender(run: Run, item: Item, agent: string, dir: string, output: string): Promise<string> {
+async function listenRender(run: Run, item: Item, thread: PieceThread, dir: string, output: string): Promise<string> {
   const measured = await run.ctx.media.listen(output, run.signal);
-  const answer = await ask<{ aprobado: boolean; revision: string }>(run, [
+  const request = [
     `Pieza:\n${itemBrief(item)}`,
     `Comprueba el audio del MP4 renderizado de tu composición en \`${dir}\`, siguiendo la skill audio-de-la-pieza.`,
     measured,
     'Responde `aprobado` y, en `revision`, qué comprobaste o qué hay que corregir.',
-  ].join('\n\n'), LISTEN_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs: [dir] });
+  ].join('\n\n');
+  const answer = await thread<{ aprobado: boolean; revision: string }>({ request }, LISTEN_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'], dirs: [dir] });
   if (!answer?.aprobado) throw new RenderFailure(`Al comprobar el audio del MP4: ${answer?.revision ?? 'sin revisión'}`);
   return answer.revision;
 }
@@ -1918,10 +1972,10 @@ function nativeVoiceBrief(voice?: Voice): string {
   ].join('\n');
 }
 
-function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, staged: StagedResource[], diagnostic: string | null, references: PreparedReferences | null = null, voice?: Voice): string {
+/** El encargo de composición de un video. El contexto del perfil lo pone la conversación con el productor. */
+function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedResource[], references: PreparedReferences | null = null, voice?: Voice): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   return [
-    contextBrief(ctx, agent, item),
     todayBrief(ctx),
     `Pieza:\n${itemBrief(item)}`,
     guion ? `Guion aprobado en la preproducción:\n${guion}` : '',
@@ -1939,7 +1993,6 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
     stagedBrief(staged),
     nativeVoiceBrief(voice),
     references ? referencesBrief(references) : '',
-    diagnostic ? `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}` : '',
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
     item.annotations.length
       ? `${currentCopiesBrief(ctx, item)}\n\n${NATIVE_LEARNING}`
@@ -1948,6 +2001,8 @@ function nativePrompt(ctx: Context, agent: string, item: Item, dir: string, stag
         : '',
   ].filter(Boolean).join('\n\n');
 }
+
+const renderFailed = (diagnostic: string) => `El render anterior de esta carpeta falló. Corrige la composición:\n${diagnostic}`;
 
 const NATIVE_LEARNING =
   'En `learning`, lo generalizable de esta corrección que convendría aplicar en otros encargos, o vacío si no hay; en `learning_scope`, a qué piezas aplicaría: global, formato o servicio. Queda pendiente hasta que la persona lo apruebe.';
@@ -1958,10 +2013,9 @@ function currentCopiesBrief(ctx: Context, item: Item, title = 'Copy actual de ca
 }
 
 /** Corregir solo el copy de un video, con las anotaciones de la persona o, sin ellas, otra versión del copy. */
-function nativeCopyPrompt(ctx: Context, agent: string, item: Item): string {
+function nativeCopyRequest(ctx: Context, item: Item): string {
   const annotated = item.annotations.length > 0;
   return [
-    contextBrief(ctx, agent, item),
     todayBrief(ctx),
     `Pieza:\n${itemBrief(item)}`,
     annotated ? `Anotaciones de la persona sobre el copy:\n${annotationList(item.annotations, 'Escena')}` : '',
@@ -1982,7 +2036,7 @@ function correctedCopies(item: Item, current: ChannelCopy[], answered: ChannelCo
 const videoOf = (item: Item): string | undefined => item.assets.find((asset) => asset.endsWith('.mp4'));
 
 /** Una versión nueva con otro copy sobre el mismo video, también de una pieza de antes: se conservan la composición y el MP4. */
-async function correctCopy(run: Run, item: Item, regenerating = false): Promise<void> {
+async function correctCopy(run: PieceRun, item: Item, regenerating = false): Promise<void> {
   const { ctx } = run;
   const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
   const folder = compositionFolder(ctx.config);
@@ -1991,7 +2045,7 @@ async function correctCopy(run: Run, item: Item, regenerating = false): Promise<
   const current = ownChannels(ctx, item);
   // Lo que solo toca la cuenta de otro perfil no pasa por el productor de la pieza.
   const answer = current.length && (regenerating || piece.annotations.length)
-    ? await ask<NativeAnswer>(run, nativeCopyPrompt(ctx, agent, piece), NATIVE_REVISION_SCHEMA, { agent, tools: ['Read', 'Glob', 'Grep', 'Skill'] })
+    ? await pieceThread(run, piece, agent, contextBrief(ctx, agent, piece))<NativeAnswer>({ request: nativeCopyRequest(ctx, piece) }, NATIVE_REVISION_SCHEMA, { tools: ['Read', 'Glob', 'Grep', 'Skill'] })
     : null;
   const answered = answer ? copiesFor(current, answer.copies) : current;
   const own = regenerating ? answered : correctedCopies(piece, current, answered);
@@ -2006,7 +2060,7 @@ async function correctCopy(run: Run, item: Item, regenerating = false): Promise<
 }
 
 /** Otra versión del copy de un video, con la anotación del copy si la hay; las demás anotaciones quedan para los ajustes. */
-const regenerateCopy = (run: Run, item: Item): Promise<void> =>
+const regenerateCopy = (run: PieceRun, item: Item): Promise<void> =>
   correctCopy(run, { ...item, annotations: item.annotations.filter((annotation) => annotation.target === 'copy') }, true);
 
 /** Cada avance del render, a lo más uno por cada décimo, como paso de la ejecución que se ve en la cola. */
@@ -2025,7 +2079,7 @@ function progressLog(run: Run): (percent: number, stage: string) => void {
  * versión con el MP4, el copy por canal y la carpeta entregada. Un render que no se corrige deja la pieza en error
  * con el diagnóstico; la carpeta queda para que el reintento parta de ella.
  */
-async function produceInFolder(run: Run, stored: Item): Promise<Item> {
+async function produceInFolder(run: PieceRun, stored: Item): Promise<Item> {
   const { ctx } = run;
   const piece = forOwner(stored);
   // El mismo productor compone y corrige: también en un ajuste, que la cola asigna al agente de revisar.
@@ -2051,6 +2105,7 @@ async function produceInFolder(run: Run, stored: Item): Promise<Item> {
   }
   const chosen = await soundsFor(run, item, agent);
   const staged = folder.stage(item.id, stagingOf(ctx, item, chosen, material));
+  const thread = pieceThread(run, item, agent, contextBrief(ctx, agent, item));
   let delivered: NativeAnswer | null = null;
   let heard = '';
   // El copy llega con la composición; recordVersion lo guarda después del render, cuando ya está.
@@ -2063,14 +2118,14 @@ async function produceInFolder(run: Run, stored: Item): Promise<Item> {
       const output = files.path(files.video);
       const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
       try {
+        const request = nativeRequest(ctx, item, dir, staged, references, voice);
         const turn = await composeAndRender<NativeAnswer>({
           folder,
           item,
           attempts: NATIVE_ATTEMPTS,
           compose: async (diagnostic) => {
             if (diagnostic) log(run, 'step', 'Render con problemas', diagnostic);
-            const answer = await ask<NativeAnswer>(run, nativePrompt(ctx, agent, item, dir, staged, diagnostic, references, voice), schema, {
-              agent,
+            const answer = await thread<NativeAnswer>({ request, news: diagnostic && renderFailed(diagnostic) }, schema, {
               tools: NATIVE_TOOLS,
               writable: dir,
               ...(references?.references.length ? { dirs: [references.dir] } : {}),
@@ -2080,7 +2135,7 @@ async function produceInFolder(run: Run, stored: Item): Promise<Item> {
           },
           render: async (from) => {
             await ctx.renderFolder({ dir: from, output, signal: run.signal, onProgress: progressLog(run) });
-            heard = await listenRender(run, item, agent, from, output);
+            heard = await listenRender(run, item, thread, from, output);
           },
         });
         delivered = turn.answer;
@@ -2115,7 +2170,7 @@ function proposeLearning(run: Run, item: Item, answer: ProposedLearning): void {
   if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
 }
 
-async function produce(run: Run): Promise<void> {
+async function produce(run: PieceRun): Promise<void> {
   const { ctx, job } = run;
   let item = requireItem(ctx, job);
   // Con destino, producir reproduce esa versión guardada.
@@ -2186,7 +2241,7 @@ async function regenerate(run: Run, item: Item, target: RegenerationTarget): Pro
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
 
-async function revise(run: Run): Promise<void> {
+async function revise(run: PieceRun): Promise<void> {
   const { ctx, job } = run;
   const item = requireItem(ctx, job);
   if (item.status !== 'ajustes') return;
@@ -2544,11 +2599,11 @@ async function describeResources(run: Run): Promise<void> {
 }
 
 export async function runJob({ ctx, job, signal }: Execution): Promise<void> {
-  const run: Run = { ctx, job, signal, profile: job.item_id ? requireItem(ctx, job).profile_id : null };
+  const run = { ctx, job, signal, profile: job.item_id ? requireItem(ctx, job).profile_id : null };
   // Con pieza, el planner la completa desde su material; sin pieza, planifica la semana de cada perfil por separado.
   if (job.action === 'plan') return job.item_id ? planPiece(run) : plan(run);
   if (job.action === 'report') return weeklyReport(ctx);
   if (job.action === 'describe') return describeResources(run);
-  if (job.action === 'produce') return produce(run);
-  return revise(run);
+  const piece: PieceRun = { ...run, profile: requireItem(ctx, job).profile_id };
+  return job.action === 'produce' ? produce(piece) : revise(piece);
 }

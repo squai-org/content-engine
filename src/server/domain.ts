@@ -2174,8 +2174,8 @@ export type Message = {
   reply_to: number | null;
   created_at: string;
 };
-/** La sesión del proveedor de un hilo y la huella del contexto con que se abrió. */
-export type ProviderSession = { id: string; context: string };
+/** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
+export type ProviderSession = { id: string; context: string; spent_usd: number };
 export type Conversation = {
   id: string;
   profile_id: string;

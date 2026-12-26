@@ -25,6 +25,7 @@ import {
   type Message,
   type Pending,
   ProviderAuthError,
+  type ProviderSession,
   type Reference,
 } from './domain.ts';
 import * as editorial from './editorial.ts';
@@ -296,7 +297,7 @@ function editorialSections(ctx: Context, profile: string): string[] {
 }
 
 /** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(work: Turn, server: HttpServer, { session, id }: Conversation): Promise<{ reply: Reply; context: string }> {
+async function consult(work: Turn, server: HttpServer, { session, id }: Conversation): Promise<{ reply: Reply; context: string; spent_usd: number }> {
   const { run, profile, message } = work;
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
@@ -314,15 +315,25 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];
-  const request = (parts: string[], media: Media[], resume: string | null) => {
+  const request = async (parts: string[], media: Media[], resume: ProviderSession | null) => {
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
     work.earlier = ctx.store.coordination.assignments(id).filter(({ message_id }) => message_id === message.id);
-    return ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, { noTools: true, media, servers: [server], session: { resume } });
+    let spent_usd = resume?.spent_usd ?? 0;
+    const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
+      noTools: true,
+      media,
+      servers: [server],
+      session: { resume: resume?.id ?? null, spentUsd: spent_usd },
+      onUsage: ({ cost_usd }) => {
+        spent_usd += cost_usd;
+      },
+    });
+    return { reply, context, spent_usd };
   };
   if (session?.context === context) {
     try {
       const { lines, media } = deliver(ctx, message.attachments);
-      return { reply: await request(turn(lines), media, session.id), context };
+      return await request(turn(lines), media, session);
     } catch (error) {
       if (run.signal?.aborted || error instanceof FinalError || error instanceof ProviderAuthError) throw error;
       log(run, 'step', 'Sesión no disponible', 'Se reconstruye desde el hilo guardado.');
@@ -336,7 +347,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
     ...section('Adjuntos anteriores del hilo', lines.slice(current).join('\n')),
     ...turn(lines.slice(0, current)),
   ];
-  return { reply: await request(parts, media, null), context };
+  return request(parts, media, null);
 }
 
 /** Lo que la persona lee de un fallo: qué hacer, sin el detalle interno, que queda en la ejecución. */
@@ -358,13 +369,13 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
   try {
-    const { reply, context } = await consult(work, server, thread);
+    const { reply, context, spent_usd } = await consult(work, server, thread);
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
-    conversations.answer(message, text, cited.map(reference), session ? { id: session, context } : null);
+    conversations.answer(message, text, cited.map(reference), session ? { id: session, context, spent_usd } : null);
   } catch (error) {
     if (signal?.aborted) throw error;
     conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
