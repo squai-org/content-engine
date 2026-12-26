@@ -131,7 +131,7 @@ Un perfil en una red, es decir, una cuenta conectada (el Instagram de Squai, el 
 _Avoid_: conexión (para la cuenta completa), cuenta de Instagram, Meta
 
 **Conexión en el hilo**:
-La tarjeta del chat donde se conecta o reconecta el Instagram de un perfil. Muestra el canal como está ahora, no como estaba al pedirla. La persona autoriza en la red, vuelve a ese mensaje y confirma la cuenta; hasta entonces el canal no cambia, y cancelar, fallar o descartar lo deja igual. La vuelta sirve una sola vez, en el navegador que salió y durante 10 minutos. Reemplazar la cuenta conserva en la anterior lo que se publicó en ella, y lo programado sale en la nueva.
+La tarjeta del chat donde se conecta o reconecta el Instagram de un perfil. Muestra el canal como está ahora, no como estaba al pedirla. La persona autoriza en la red, vuelve a ese mensaje y confirma la cuenta; hasta entonces el canal no cambia, y cancelar, fallar o descartar lo deja igual. La vuelta sirve una sola vez, en el navegador que salió y durante 10 minutos. Reemplazar la cuenta conserva en la anterior lo que se publicó en ella, y lo aprobado para ella no sale en la nueva hasta que la persona lo confirme.
 _Avoid_: propuesta (no la ejecuta el servidor: la autoriza la red), login
 
 **Biblioteca**:
@@ -167,6 +167,10 @@ _Avoid_: tarea, subagente
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
 _Avoid_: sugerencia, permiso
 
+**Salida**:
+Lo que recibirían las cuentas donde falta publicar una pieza: el archivo, su versión y el texto de cada una. La persona la ve completa antes de confirmar, desde el visor o en una propuesta del hilo, y la confirma para ahora o para una fecha y hora. Si algo cambió desde que la vio, no se confirma y se muestra la de ahora. Una fecha vencida nunca se vuelve un envío inmediato: hay que elegir otra o pedir que salga ahora. Repetir una confirmación no publica dos veces.
+_Avoid_: envío, entrega
+
 **Pendiente**:
 Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.
 _Avoid_: tarea, notificación
@@ -180,7 +184,7 @@ Una pieza de empresa activada también en canales de personas (los fundadores), 
 _Avoid_: repost, compartir
 
 **Publicación**:
-El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. El productor escribe el copy y el primer comentario de las cuentas del perfil dueño, con su ficha y las reglas de la red. El de la cuenta de otro perfil lo escribe un encargo aparte cuando la pieza está terminada, solo con la pieza y los documentos de ese perfil; si no lo logra queda un aviso y la pieza no se aprueba sin él. Un primer comentario vacío conserva el que ya tenía. La pieza no guarda copy, primer comentario ni permalink: viven solo en sus publicaciones. Al aprobar, cada publicación pendiente queda vinculada a la salida aprobada (las amplificaciones activadas después de aprobar, también); los destinos que coinciden comparten el mismo archivo. Los reintentos y la reconexión envían esa salida, cambiar solo el copy la conserva y una versión nueva no borra los archivos vinculados. Una pieza anterior sin salida vinculada envía su MP4 tal cual, sin recuperar plantilla, plan, voz ni grabación ni volver a renderizar.
+El envío de una pieza a un canal, con su propio copy, primer comentario y estado (programada, publicando, publicada con su permalink, esperando reconexión, error), independiente del estado de la pieza. El programador publica cada publicación programada a la fecha y hora de la pieza, si su canal está conectado; si no lo está, o la red rechaza su token, queda esperando reconexión y sale al reconectar el canal, sin frenar a los demás canales. La pieza pasa a publicada cuando todas lo están y a error si alguna falla. Una publicación con error se reintenta sola, sin volver a publicar en los canales donde la pieza ya salió, y la que lleva más de 24 horas de atraso pasa a error sin afectar a las demás. Una pieza tiene una por cada canal activo: al crearla a mano se eligen (por defecto, los canales conectados de su perfil dueño); las del planner nacen con una sola, en el Instagram de su perfil dueño. El productor escribe el copy y el primer comentario de las cuentas del perfil dueño, con su ficha y las reglas de la red. El de la cuenta de otro perfil lo escribe un encargo aparte cuando la pieza está terminada, solo con la pieza y los documentos de ese perfil; si no lo logra queda un aviso y la pieza no se aprueba sin él. Un primer comentario vacío conserva el que ya tenía. La pieza no guarda copy, primer comentario ni permalink: viven solo en sus publicaciones. Al aprobar, cada publicación pendiente queda vinculada a la salida aprobada y a la cuenta conectada en ese momento; los destinos que coinciden comparten el mismo archivo. Un canal que se suma después de aprobar, un texto que cambia o una cuenta distinta conectada en su lugar dejan ese destino por aprobar, y no sale hasta que la persona lo confirme. Los reintentos y la reconexión envían esa salida a esa cuenta, cambiar solo el copy la conserva y una versión nueva no borra los archivos vinculados. Una pieza anterior sin salida vinculada envía su MP4 tal cual, sin recuperar plantilla, plan, voz ni grabación ni volver a renderizar.
 _Avoid_: post, envío (para la pieza completa)
 
 **Registro**:
@@ -244,7 +248,7 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y aprobar. Mirar no cambia nada. Hoy se abre desde un texto; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Hoy se abre desde un texto; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
 
 **Versión de un archivo**:

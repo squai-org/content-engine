@@ -1,0 +1,138 @@
+/**
+ * Confirmar qué sale y cuándo. `output` reúne lo que saldría de una pieza; `schedule` lo aprueba y le pone hora solo si
+ * sigue siendo lo que vio la persona. El visor y las tarjetas del hilo pasan por aquí.
+ */
+import { createHash } from 'node:crypto';
+import type { Context } from './context.ts';
+import { InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import * as lifecycle from './lifecycle.ts';
+import type { ActionKind } from './proposals.ts';
+
+const SOON = 'Empieza a publicarse en menos de un minuto.';
+const PAST = 'Esa hora ya pasó. Elige una futura.';
+const CHANGED = 'La pieza cambió mientras la mirabas. Revisa cómo está ahora y confirma otra vez.';
+
+/** Salir en cuanto se confirme, en lugar de a una fecha. */
+export const NOW = 'ahora';
+
+const place = ({ profile_name, network }: Output['destinations'][number]) => `${profile_name} en ${NETWORK_LABEL[network]}`;
+
+/** Por qué no se puede confirmar la salida, o null. */
+function refusal(ctx: Context, item: Item, destinations: Output['destinations']): string | null {
+  const { allowed } = lifecycle.view(ctx, item);
+  if (item.status !== 'aprobada' && !allowed.moves.includes('aprobada')) return `«${item.title}» no se puede programar ahora: está en ${item.status}.`;
+  // Una cuenta que se desconectó se conoce; una que nunca se conectó no se puede confirmar.
+  const unknown = destinations.find(({ username, connected }) => !username && !connected);
+  if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Perfiles o quita ese canal de la pieza.`;
+  // Una story sale sin texto.
+  const missing = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
+  if (missing.length) return `Falta el copy de ${missing.map(place).join(' y de ')}.`;
+  return null;
+}
+
+/** Lo que falta por salir de la pieza, tal como está ahora. */
+export function output(ctx: Context, item: Item): Output {
+  const profileName = (id: string) => ctx.store.getProfile(id)?.name ?? id;
+  const pending = ctx.store.listPublications(item.id).filter((publication) => !lifecycle.isSent(publication));
+  const accounts = pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network));
+  const destinations = pending.map(({ profile_id, network, copy, first_comment, copy_version }, index) => {
+    const account = accounts[index];
+    return { profile_id, network, copy, first_comment, copy_version, profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()) };
+  });
+  const { title, format, iteration, assets, scheduled_at, status } = item;
+  const shown = { title, format, iteration, assets, scheduled_at, destinations };
+  const state = [status, accounts.map((account) => account?.accountId), pending.map((publication) => [publication.status, publication.withdrawn])];
+  return {
+    ...shown,
+    owner: profileName(item.profile_id),
+    timezone: ctx.config.timezone,
+    seen: createHash('sha256').update(JSON.stringify([shown, state])).digest('hex').slice(0, 16),
+    blocked: refusal(ctx, item, destinations),
+  };
+}
+
+export const pieceOutput = (ctx: Context, id: string): Output => output(ctx, existing(ctx, id));
+
+function existing(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new InputError('La pieza ya no existe.', 404);
+  return item;
+}
+
+/**
+ * Si repetir la confirmación no pide nada nuevo: la pieza está saliendo, publicada o en la agenda a esa hora, y cada
+ * destino que falta sigue aprobado para la cuenta que tiene.
+ */
+function repeated(ctx: Context, item: Item, at: string, now: string): boolean {
+  if (!item.scheduled_at || (at === NOW ? item.scheduled_at > now : item.scheduled_at !== at)) return false;
+  if (!['aprobada', 'publicando', 'publicada'].includes(item.status)) return false;
+  return ctx.store.listPublications(item.id).every((publication) =>
+    lifecycle.isSent(publication) || (!publication.withdrawn && publication.approved_account === lifecycle.accountOf(ctx, publication)));
+}
+
+/**
+ * Aprueba la salida que vio la persona (`seen`) para ese instante, o para `NOW`. Quien ve lo de ahora siempre confirma;
+ * quien repite una confirmación que ya valió no cambia nada.
+ */
+export function schedule(ctx: Context, id: string, { at, seen }: { at: string; seen: string }): Item {
+  const item = existing(ctx, id);
+  const now = ctx.now().toISOString();
+  const current = output(ctx, item);
+  if (current.seen !== seen) {
+    if (repeated(ctx, item, at, now)) return item;
+    throw new InputError(CHANGED, 409);
+  }
+  if (current.blocked) throw new InputError(current.blocked, 409);
+  if (at !== NOW && at <= now) throw new InputError(PAST, 409);
+  return lifecycle.approveOutput(ctx, id, at === NOW ? now : at);
+}
+
+/** Cuándo pidió la persona que saliera: «ahora», una fecha y hora locales o, si no dijo, la que la pieza ya tiene. */
+function requested(ctx: Context, item: Item, when: string): { at: string; warning?: string } {
+  if (when === NOW) return { at: NOW };
+  if (!when) {
+    if (!item.scheduled_at) throw new InputError('Falta la fecha y la hora.');
+    if (item.scheduled_at <= ctx.now().toISOString()) throw new InputError('La fecha que tiene la pieza ya pasó.');
+    return { at: item.scheduled_at };
+  }
+  const [, date, time] = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})$/.exec(when) ?? [];
+  if (!date) throw new InputError('Escribe la fecha y la hora como AAAA-MM-DD HH:MM.');
+  const { at, error, warning } = readSchedule(date, time, ctx.config.timezone, ctx.now(), null);
+  if (!at) throw new InputError(error ?? PAST);
+  return { at, warning };
+}
+
+function ownPiece(ctx: Context, profile: string, id: string): Item | null {
+  const item = ctx.store.getItem(id);
+  return item?.profile_id === profile ? item : null;
+}
+
+/** Aprobar una pieza y darle su hora desde el hilo. La tarjeta muestra la salida completa: es lo que se confirma. */
+export const confirmOutput: ActionKind<{ item: string; at: string; seen: string }> = {
+  prepare(ctx, profile, { pieza, cuando }) {
+    const item = ownPiece(ctx, profile, String(pieza));
+    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const shown = output(ctx, item);
+    if (shown.blocked) throw new InputError(shown.blocked, 409);
+    const { at, warning } = requested(ctx, item, typeof cuando === 'string' ? cuando.trim() : '');
+    return {
+      payload: { item: item.id, at, seen: shown.seen },
+      target: item.id,
+      item_id: item.id,
+      summary: {
+        ...(at !== NOW
+          ? { title: `Programar «${item.title}» para el ${spokenDate(at, shown.timezone)}`, detail: [`Hora de ${shown.timezone}.`, warning].filter(Boolean).join(' '), confirm: 'Programar' }
+          : { title: `Publicar «${item.title}» ahora`, detail: SOON, confirm: 'Publicar ahora' }),
+        output: shown,
+      },
+    };
+  },
+  version(ctx, profile, { item: id }) {
+    const item = ownPiece(ctx, profile, id);
+    return item && output(ctx, item).seen;
+  },
+  run(ctx, { item, at, seen }) {
+    schedule(ctx, item, { at, seen });
+    return at !== NOW ? `Programada para el ${spokenDate(at, ctx.config.timezone)}.` : SOON;
+  },
+};

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright-core';
 import { graphInstagram } from '../src/server/instagram.ts';
 import { fakeMeta, META } from './instagram-support.ts';
-import { proposal, useTool } from './support.ts';
+import { proposal, reach, useTool } from './support.ts';
 import { openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
@@ -105,6 +105,7 @@ test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y 
   await page.goBack();
   await step('volver atrás permite intentarlo de nuevo', true, () => button('Reconectar Instagram').isEnabled());
 
+  await reach(ctx, 'aprobada');
   await authorize('Reconectar Instagram', 'Aceptar dos cuentas');
   const chooser = card.getByRole('button', { name: /^Cuenta:/ });
   await step('propone primero la cuenta actual', 'Cuenta: @heysquai', () => chooser.getAttribute('aria-label'));
@@ -116,6 +117,7 @@ test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y 
   await page.keyboard.press('Enter');
   await step('elige otra cuenta con el teclado', 'Cuenta: @squaieducacion', () => chooser.getAttribute('aria-label'));
   await step('avisa a cuál reemplaza', true, says(/Reemplaza a @heysquai, que conserva su historial\./));
+  await step('avisa que lo aprobado para la otra no sale solo', true, says(/1 publicación pendiente no saldrá hasta que confirmes su pieza otra vez\./));
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot(page, '02-elegir-oscuro');
   await page.setViewportSize({ width: 390, height: 844 });

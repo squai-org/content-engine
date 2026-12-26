@@ -7,8 +7,7 @@ import { ask, contextBrief, finishedPieceBrief, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
-import type { CopyText } from './copy-store.ts';
-import { type Assignment, type ChannelKey, channelId, type CopyRef, InputError, isNetwork, NETWORK_LABEL, textProblems } from './domain.ts';
+import { type Assignment, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import type { HttpServer } from './mcp.ts';
 

@@ -46,6 +46,7 @@ function useThread(path: string | null) {
 
 type Props = {
   profile: string;
+  timezone: string;
   thread?: string;
   /** El mensaje que se busca en el hilo. */
   message?: number;
@@ -62,7 +63,7 @@ type Props = {
 };
 
 /** Un hilo del perfil, o uno nuevo mientras no se envía el primer mensaje. */
-export function Chat({ profile, thread: id, message: target, piece, onPiece, onClosePiece, onThread, onNew, back, onBack, onOpen }: Props) {
+export function Chat({ profile, timezone, thread: id, message: target, piece, onPiece, onClosePiece, onThread, onNew, back, onBack, onOpen }: Props) {
   const path = id ? `/profiles/${profile}/conversations/${id}` : null;
   const { thread, setThread, error, setError, waiting, reload } = useThread(path);
   const draft = useDraft(profile, id);
@@ -154,6 +155,7 @@ export function Chat({ profile, thread: id, message: target, piece, onPiece, onC
         key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}`}
         item={piece}
         profile={profile}
+        timezone={timezone}
         target={copy}
         pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
         onClose={onClosePiece}

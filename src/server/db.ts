@@ -381,7 +381,7 @@ const ZERO_USAGE: Usage = {
   duration_ms: 0,
   session_id: '',
 };
-const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn'] as const;
+const PUBLICATION_COLUMNS = ['copy', 'first_comment', 'status', 'permalink', 'error', 'attempts', 'assets', 'withdrawn', 'approved_account'] as const;
 export type PublicationPatch = Partial<Pick<Publication, (typeof PUBLICATION_COLUMNS)[number]>>;
 
 const KEEP_JOBS = 300;
@@ -643,6 +643,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'assets', 'TEXT');
   // El texto que ya tenía cada canal es su primera versión, y lo aprobado sigue aprobado.
   addColumn(db, 'publications', 'withdrawn', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn(db, 'publications', 'approved_account', 'TEXT');
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
   addColumn(db, 'assignments', 'target', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
@@ -932,14 +933,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row.total;
     },
 
-    /** Cuántas publicaciones de piezas aprobadas van a salir en el canal. Las de antes de `since` ya no: el programador las da por vencidas. */
-    outgoingPublications(profile: string, network: Network, since: string): number {
-      const row = db.prepare(
-        `SELECT COUNT(*) AS total FROM publications p JOIN items i ON i.id = p.item_id
+    /** Las publicaciones de piezas aprobadas que esperan salir en el canal, con la cuenta aprobada. Las de antes de `since` ya no: el programador las da por vencidas. */
+    outgoingPublications(profile: string, network: Network, since: string): Pick<Publication, 'approved_account'>[] {
+      return db.prepare(
+        `SELECT p.approved_account FROM publications p JOIN items i ON i.id = p.item_id
          WHERE p.profile_id = ? AND p.network = ? AND p.withdrawn = 0 AND i.scheduled_at >= ? AND i.status IN ('aprobada', 'publicando')
            AND p.status IN ('programada', 'esperando-reconexion')`,
-      ).get(profile, network, since) as { total: number };
-      return row.total;
+      ).all(profile, network, since) as Pick<Publication, 'approved_account'>[];
     },
 
     /** Activa la pieza en el canal del perfil en la red: una publicación programada con su copy. */

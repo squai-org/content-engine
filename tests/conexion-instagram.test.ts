@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
 import { createStore } from '../src/server/db.ts';
-import type { Card, Channel, ChannelInfo, ConversationView } from '../src/server/domain.ts';
+import type { Card, Channel, ChannelInfo, ConversationView, Output } from '../src/server/domain.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { ChannelDisconnected } from '../src/server/networks.ts';
@@ -86,7 +86,7 @@ test('conectar Instagram desde el hilo vuelve a ese mensaje y solo cambia la cue
   assert.equal(await app.back({ code: 'marca', state }), thread.place);
   const waiting = await thread.card();
   assert.equal(waiting.status, 'por-confirmar');
-  assert.deepEqual(waiting.choices, [{ id: '178', name: '@heysquai' }]);
+  assert.deepEqual(waiting.choices, [{ id: '178', name: '@heysquai', outgoing: 0, held: 0 }]);
   assert.equal((await app.instagram()).connected, false);
 
   assert.equal((await thread.act('confirm', { account: '178', replaces: null })).status, 200);
@@ -172,7 +172,10 @@ test('reconectar otra cuenta avisa qué cambia, conserva el historial de la ante
   const state = await thread.leave();
   assert.equal(await app.back({ code: 'varias', state }), thread.place);
   const waiting = await thread.card();
-  assert.deepEqual(waiting.choices, [{ id: '178', name: '@heysquai' }, { id: '200', name: '@squaieducacion' }]);
+  assert.deepEqual(waiting.choices, [
+    { id: '178', name: '@heysquai', outgoing: 1, held: 0 },
+    { id: '200', name: '@squaieducacion', outgoing: 0, held: 1 },
+  ]);
   assert.equal(waiting.account?.id, '178');
   assert.equal(waiting.outgoing, 1);
 
@@ -191,6 +194,10 @@ test('reconectar otra cuenta avisa qué cambia, conserva el historial de la ante
   assert.deepEqual(await app.instagram('ana'), { connected: true, username: 'anaruiz' });
 
   clock.advance(86400000 + 60000);
+  await lifecycle.publishDue(ctx);
+  assert.deepEqual(published, ['178'], 'lo aprobado para la cuenta anterior no sale en la nueva sin confirmarlo');
+  const { seen } = (await app.call(`/items/${next.id}/output`)).body as Output;
+  assert.equal((await app.call(`/items/${next.id}/schedule`, 'POST', { at: 'ahora', seen })).status, 200);
   await lifecycle.publishDue(ctx);
   assert.deepEqual(published, ['178', '200']);
   ctx.networks.instagram.insights = async () => ({ fetchedAt: ctx.now().getTime(), username: 'squaieducacion', followers: 0, mediaCount: 0, media: [], warning: '' });
@@ -328,7 +335,7 @@ test('empezar dos veces devuelve siempre al hilo y la última autorización sigu
   assert.deepEqual([rejected.status, rejected.choices], ['sin-conectar', []]);
   assert.equal(app.forgotten(), false);
   assert.equal(await app.back({ code: 'dos', state: second }, cookie), thread.place);
-  assert.deepEqual((await thread.card()).choices, [{ id: '200', name: '@otra' }]);
+  assert.deepEqual((await thread.card()).choices, [{ id: '200', name: '@otra', outgoing: 0, held: 0 }]);
 });
 
 test('una autorización que venció o que dejó de tener sentido no cambia la cuenta', async () => {
@@ -385,8 +392,22 @@ test('lo programado que ya no saldría no se anuncia, y un rechazo a la cuenta a
   };
   await lifecycle.publishDue(ctx);
   assert.deepEqual(await app.instagram(), { connected: true, username: 'otra' });
+  assert.equal((await thread.card()).outgoing, 0, 'se aprobó para la cuenta anterior');
+});
+
+test('lo que venció ya no se anuncia, y lo aprobado antes de anotar la cuenta sale en la nueva', async () => {
+  const app = await instance({ marca: { accounts: [['178', 'heysquai']] }, nueva: { accounts: [['200', 'otra']] } });
+  const { ctx, clock } = app;
+  const thread = await app.ask();
+  await app.back({ code: 'marca', state: await thread.leave() });
+  await thread.act('confirm', { account: '178', replaces: null });
+  const { id } = await reach(ctx, 'aprobada');
+  ctx.store.updatePublication(id, 'squai', 'instagram', { approved_account: null });
+  await app.back({ code: 'nueva', state: await thread.leave() });
+  assert.deepEqual((await thread.card()).choices, [{ id: '200', name: '@otra', outgoing: 1, held: 0 }]);
+  await thread.act('confirm', { account: '200', replaces: '178' });
   assert.equal((await thread.card()).outgoing, 1);
-  clock.advance(86400000);
+  clock.advance(2 * 86400000 + 60000);
   assert.equal((await thread.card()).outgoing, 0);
 });
 

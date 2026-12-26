@@ -8,6 +8,8 @@ type Props = {
   /** El día civil elegido, `YYYY-MM-DD`, o null sin fecha. */
   value: string | null;
   onChange: (value: string | null) => void;
+  /** Se escribió algo que no es una fecha disponible: no se aplicó y el campo conserva la que tenía. */
+  onInvalid?: () => void;
   /** El día de hoy en la zona de quien lo usa: se marca, y los anteriores no se pueden elegir. */
   today: string;
   disabled?: boolean;
@@ -62,7 +64,7 @@ function place(popup: HTMLElement, anchor: HTMLElement) {
 }
 
 /** Campo de fecha con calendario. Lo elegido en el calendario solo se aplica con Aceptar. */
-export function CampoFecha({ label, value, onChange, today, disabled }: Props) {
+export function CampoFecha({ label, value, onChange, onInvalid, today, disabled }: Props) {
   const id = useId();
   const box = useRef<HTMLSpanElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -103,8 +105,11 @@ export function CampoFecha({ label, value, onChange, today, disabled }: Props) {
     if (!text.trim()) {
       if (value) onChange(null);
     }
-    else if (!day) return setError('Escribe una fecha como DD/MM/AAAA.');
-    else if (day < today) return setError(`${written(day)} ya pasó.`);
+    else if (!day || day < today) {
+      setError(day ? `${written(day)} ya pasó.` : 'Escribe una fecha como DD/MM/AAAA.');
+      onInvalid?.();
+      return;
+    }
     else if (day !== value) onChange(day);
     setError('');
   };

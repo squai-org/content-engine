@@ -189,8 +189,7 @@ test('cambiar un texto aprobado retira solo la aprobación de su canal, y no sal
   // Lo publicado conserva el texto con que salió.
   await api('PATCH', `items/${id}/publications/ana/linkedin`, { copy: 'Otro' }, 409);
 
-  await api('POST', `items/${id}/publications/squai/linkedin/approve`, { expected: 1 }, 409);
-  await api('POST', `items/${id}/publications/squai/linkedin/approve`, { expected: 2 });
+  await api('POST', `items/${id}/schedule`, { at: 'ahora', seen: (await api('GET', `items/${id}/output`)).seen });
   await publishDue(ctx);
   assert.deepEqual(linkedin.published.map(({ caption }) => caption), ['Texto de Ana', 'Corregido']);
   assert.equal((await piece(id)).status, 'publicada');
@@ -230,8 +229,6 @@ test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y 
   assert.equal(edited.status, 'revision');
   // Lo que sigue escribiendo la persona es la misma versión; la aprobada queda como estaba.
   assert.deepEqual(texts(edited), [[1, BASE, null], [2, 'Escribo yo', 1]]);
-  // Quien veía otra versión no aprueba la que no leyó.
-  await api('PATCH', `items/${id}`, { status: 'aprobada', expected_copies: { 'squai/linkedin': 1 } }, 409);
-  await api('PATCH', `items/${id}`, { status: 'aprobada', expected_copies: { 'squai/linkedin': 2 } });
+  await api('PATCH', `items/${id}`, { status: 'aprobada' });
   assert.deepEqual([(await piece(id)).status, of(await piece(id), 'squai').withdrawn], ['aprobada', false]);
 });
