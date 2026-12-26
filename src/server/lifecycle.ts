@@ -290,12 +290,13 @@ function fixInsumos(ctx: Context, item: Item): string {
 }
 
 /**
- * Antes de cambiar la marca del perfil, fija la vigente en las piezas que ya empezaron con ella y todavía la leen del
- * perfil: las que tienen o están escribiendo su preproducción y las aprobadas antes de conservar sus insumos.
+ * Antes de cambiar los archivos de un perfil, o los comunes con `null`, fija los vigentes en las piezas que ya empezaron
+ * con ellos y todavía los leen del workspace: las que tienen o están escribiendo su preproducción y las aprobadas antes
+ * de conservar sus insumos.
  */
-export function keepBrand(ctx: Context, profile: string): void {
+export function keepInputs(ctx: Context, profile: string | null): void {
   for (const item of ctx.store.listItems()) {
-    if (item.profile_id !== profile || item.insumos || item.cleaned_at || item.status === 'publicada') continue;
+    if ((profile !== null && item.profile_id !== profile) || item.insumos || item.cleaned_at || item.status === 'publicada') continue;
     const started = item.approved_at !== null || busy(ctx, item.id) || (item.status === 'preproduccion' && item.spec !== null);
     if (started) ctx.store.updateItem(item.id, { insumos: fixInsumos(ctx, item) });
   }

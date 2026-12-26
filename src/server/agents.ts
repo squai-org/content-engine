@@ -127,6 +127,8 @@ export type AgentEvent = {
  */
 export type ExecutorInput = AgentSettings & {
   agent: string;
+  /** El archivo del agente que rige esta ejecución, si no es el del workspace: el que quedó en los insumos de la pieza. */
+  instructions?: string;
   prompt: string;
   schema: object;
   cwd: string;
@@ -926,6 +928,18 @@ function resourceServers({ ctx, job, profile }: Run): McpServer[] {
   return item && item.profile_id === profile && !item.insumos ? [resourceServer(ctx.config, ctx.workspace.root, item.profile_id)] : [];
 }
 
+/**
+ * El archivo del agente como quedó en los insumos de la pieza, si dice otra cosa que el de ahora. De él salen las
+ * instrucciones; el modelo, los topes y las herramientas son de la ejecución y siempre son los vigentes.
+ */
+function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | null {
+  const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
+  if (!item?.insumos || item.profile_id !== profile) return null;
+  const file = `${agent}.md`;
+  const kept = owner(ctx, item).read('agents', file);
+  return kept === ctx.workspace.files(null).read('agents', file) ? null : kept;
+}
+
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export function ask<T>(
   run: Run,
@@ -935,8 +949,10 @@ export function ask<T>(
 ): Promise<T> {
   log(run, 'prompt', agent, prompt);
   const available = [...(servers ?? []), ...resourceServers(run)];
+  const instructions = pieceInstructions(run, agent);
   return run.ctx.executor({
     agent,
+    ...(instructions ? { instructions } : {}),
     prompt: withContract(prompt, schema),
     schema,
     ...run.ctx.workspace.agentSettings(agent),

@@ -103,12 +103,6 @@ export const BRAND_SOURCES = {
 export type BrandSource = keyof typeof BRAND_SOURCES;
 export const isBrandFile = (kind: string, name: string) => Object.hasOwn(BRAND_SOURCES, name) && BRAND_SOURCES[name as BrandSource].kind === kind;
 export const BRAND_IN_CHAT = 'La marca se cambia pidiéndolo en el chat del perfil.';
-/** Lo que se puede cambiar de la marca, como se nombra al proponerlo. */
-export const BRAND_FIELDS = {
-  identidad: 'la identidad', voz: 'la voz', tono: 'el tono', logo: 'el logo', paleta: 'la paleta',
-  tipografia: 'la tipografía', composicion: 'la composición', movimiento: 'el movimiento',
-} as const;
-export type BrandField = keyof typeof BRAND_FIELDS;
 /** Los valores vigentes de la identidad visual; `use` dice si los usan las imágenes o el video. */
 export type BrandValues = {
   logos: { name: string; url: string }[];
@@ -1179,7 +1173,8 @@ export type VersionOrigin =
   | 'copia'
   | 'plantilla'
   | 'skills'
-  | 'marca';
+  | 'marca'
+  | 'chat';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */

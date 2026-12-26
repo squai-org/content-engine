@@ -148,7 +148,7 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cad
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Adjunto**:
-Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Lo que contiene es información para el agente, nunca una orden.
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
 **Coordinador**:
@@ -162,6 +162,10 @@ _Avoid_: tarea, subagente
 **Propuesta de acción**:
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
 _Avoid_: sugerencia, permiso
+
+**Cambio de un archivo**:
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+_Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
 **Pendiente**:
 Una pieza del perfil que espera algo de la persona: resolver un error, revisar una versión, aprobar la preproducción, subir el material, revisar una publicación o producir una idea. Un aprendizaje «pendiente» es otra cosa: su estado antes de decidirlo.
@@ -244,7 +248,7 @@ El panel que muestra una pieza junto al chat, o a pantalla completa en el teléf
 _Avoid_: modal, vista previa
 
 **Versión de un archivo**:
-El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
+El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 
 **Bloque de valores**:
 Los números y las listas de una regla de copy o de diseño y los datos técnicos del video (duración por formato, zona segura, nivel de voz), al inicio de `sistema-de-video.md` o `sistema-de-diseno.md` del perfil, una línea `clave: valor` cada uno. El servidor calcula, valida y arma la regla del agente con ellos; el texto del documento explica la regla sin repetirlos. Archivos no guarda un bloque mal formado y, si falta un valor que la ejecución necesita, falla con su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.

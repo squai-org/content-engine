@@ -206,6 +206,15 @@ export function attachmentFile(ctx: Context, profile: string, id: string): { fol
   return { folder: folderOf(ctx, profile), file: fileOf(attachment), attachment };
 }
 
+/** El archivo de un adjunto como la subida de un recurso, con los campos que la describen. */
+export function attachmentForm(ctx: Context, profile: string, id: string, fields: Record<string, string>): FormData {
+  const { folder, file, attachment } = attachmentFile(ctx, profile, id);
+  const form = new FormData();
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  form.set('files', new File([readFileSync(join(folder, file))], attachment.name, { type: attachment.mime }));
+  return form;
+}
+
 function discard(ctx: Context, attachment: Attachment): void {
   ctx.store.attachments.remove(attachment.id);
   rmSync(join(folderOf(ctx, attachment.profile_id), fileOf(attachment)), { force: true });

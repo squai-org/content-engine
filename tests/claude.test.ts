@@ -340,4 +340,8 @@ test('argumentos de claude: con carpeta de escritura la definición del agente n
   const reading = claudeArgs({ ...input, tools: ['Read'], servers: [search] }, 3);
   assert.deepEqual(JSON.parse(reading[reading.indexOf('--agents') + 1]).productor.tools, ['Read', 'mcp__recursos'], 'también sin carpeta de escritura');
   assert.ok(!claudeArgs(input, 3).includes('--agents'), 'sin carpeta de escritura ni servidores rige el archivo del agente');
+  // Las instrucciones que conserva una pieza mandan sobre el archivo de ahora, con las herramientas de esta ejecución.
+  const kept = claudeArgs({ ...input, tools: ['Read'], instructions: definition.replace('Eres el creador', 'Eras el creador') }, 3);
+  const { prompt, tools } = JSON.parse(kept[kept.indexOf('--agents') + 1]).productor;
+  assert.deepEqual([prompt, tools], ['Eras el creador de contenido.', ['Read']]);
 });

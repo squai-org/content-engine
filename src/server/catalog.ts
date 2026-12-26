@@ -5,13 +5,13 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry } from './domain.ts';
+import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
 import { resourcePreview } from './resource-tools.ts';
-import { entries } from './routes/library.ts';
+import { entries, fileTitle } from './routes/library.ts';
 import { existingProfile } from './routes/request.ts';
-import type { Kind } from './workspace.ts';
+import { type Kind, KINDS } from './workspace.ts';
 
 const PAGE = 10;
 const OPEN_CHARS = 12_000;
@@ -19,11 +19,22 @@ const DETAIL_CHARS = 160;
 // Las rutinas no son material: se gestionan aparte.
 const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
 const SECTIONS = [...LIBRARY_SECTIONS.filter((section) => section !== 'rutinas'), 'piezas'] as const;
+/** Los archivos que rigen a los agentes y la Biblioteca no muestra. */
+const SYSTEM = 'sistema';
+/** Cuántas versiones guardadas de un archivo se ofrecen al abrirlo. */
+const HISTORY = 10;
 
-type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string };
+type File = { kind: Kind; name: string };
+type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; file?: File };
 export type Opened = Pick<Entry, 'id' | 'title'> & { version: string };
 /** De quién es la consulta y lo que ha abierto en esta ejecución. */
-export type Reader = { ctx: Context; profile: string; opened: Map<string, Opened> };
+export type Reader = {
+  ctx: Context;
+  profile: string;
+  opened: Map<string, Opened>;
+  /** Quien puede proponer cambios en los archivos: ve también los del sistema y las versiones guardadas de todos. */
+  editor?: boolean;
+};
 
 const hash = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
@@ -43,12 +54,29 @@ function pieceEntry(ctx: Context, item: Item): Entry {
 function libraryEntry(ctx: Context, profile: string, { id, section, title, detail, owner, open }: LibraryEntry): Entry | null {
   const base = { id, section, title, detail, owner };
   const files = ctx.workspace.files(profile);
-  if (open?.type === 'file') return { ...base, content: files.read(open.kind as Kind, open.name) ?? '' };
-  if (open?.type === 'template') return { ...base, content: files.read('templates', open.name) ?? '' };
+  if (open?.type === 'file' || open?.type === 'template') {
+    const file: File = { kind: open.type === 'file' ? (open.kind as Kind) : 'templates', name: open.name };
+    return { ...base, content: files.read(file.kind, file.name) ?? '', file };
+  }
   if (open?.type === 'text') return { ...base, content: open.text };
   // De un audio solo hay su ficha.
   if (open?.type === 'audio') return { ...base, content: JSON.stringify({ nombre: title, tipo: detail }) };
   return null;
+}
+
+/** Los archivos que no están en `shown`: agentes, manifiesto, un documento en blanco y los de cualquier tipo que se agregue. */
+function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
+  const files = ctx.workspace.files(profile);
+  const known = new Set(shown.flatMap(({ file }) => (file ? [`${file.kind}/${file.name}`] : [])));
+  return KINDS.flatMap((kind) =>
+    files.list(kind)
+      // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son archivos de texto.
+      .filter((name) => !known.has(`${kind}/${name}`) && !name.endsWith('.svg'))
+      .map((name) => ({
+        id: `${SYSTEM}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: '', owner: files.scope(kind, name),
+        content: files.read(kind, name) ?? '', file: { kind, name },
+      })),
+  );
 }
 
 const shelfOf = (ctx: Context, profile: string): Shelf => ({
@@ -73,9 +101,11 @@ function resourceEntries(ctx: Context, profile: string): Entry[] {
 }
 
 /** Se arma en cada consulta: un material retirado o de otro perfil no está, aunque antes se haya abierto. */
-function catalog(ctx: Context, profile: string): Entry[] {
+function catalog(ctx: Context, profile: string, editor = false): Entry[] {
+  const library = entries(ctx, existingProfile(ctx, profile)).flatMap((entry) => (excluded(entry) ? [] : (libraryEntry(ctx, profile, entry) ?? [])));
   return [
-    ...entries(ctx, existingProfile(ctx, profile)).flatMap((entry) => (excluded(entry) ? [] : (libraryEntry(ctx, profile, entry) ?? []))),
+    ...library,
+    ...(editor ? systemEntries(ctx, profile, library) : []),
     ...resourceEntries(ctx, profile),
     ...ctx.store.listItems().filter((item) => item.profile_id === profile).map((item) => pieceEntry(ctx, item)),
   ];
@@ -100,10 +130,10 @@ export function identify(ctx: Context, profile: string, ids: string[]): Opened[]
   });
 }
 
-function search({ ctx, profile }: Reader, { texto, seccion, pagina }: Record<string, unknown>) {
+function search({ ctx, profile, editor }: Reader, { texto, seccion, pagina }: Record<string, unknown>) {
   const words = [...new Set(normal(typeof texto === 'string' ? texto : '').split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 2))];
   const page = Number.isInteger(pagina) && Number(pagina) > 0 ? Number(pagina) : 1;
-  const found = catalog(ctx, profile)
+  const found = catalog(ctx, profile, editor)
     .filter((entry) => !seccion || entry.section === seccion)
     .map((entry) => {
       const text = normal(`${entry.title} ${entry.detail} ${entry.content}`);
@@ -139,21 +169,39 @@ function openResource(ctx: Context, profile: string, id: string): McpResult {
   };
 }
 
-function open({ ctx, profile, opened }: Reader, { id, desde }: Record<string, unknown>) {
-  const entry = catalog(ctx, profile).find((candidate) => candidate.id === id);
+/** Las versiones guardadas de un archivo que se pueden restaurar, de la más nueva a la más vieja. */
+function historyOf(ctx: Context, profile: string, { kind, name }: File) {
+  const versions = ctx.workspace.files(profile).versions(kind, name).filter(({ deleted, encoding }) => !deleted && !encoding);
+  return versions.slice(0, HISTORY).map(({ id, at, origin }) => {
+    const { date, time } = localClock(new Date(at), ctx.config.timezone);
+    return { numero: id, fecha: `${date} ${time}`, origen: origin };
+  });
+}
+
+/** El contenido de una versión guardada, para leerla antes de proponer volver a ella. */
+function savedContent(ctx: Context, profile: string, { file, title }: Entry, number: number): string {
+  const found = file && ctx.workspace.files(profile).version(file.kind, file.name, number);
+  if (!found || found.deleted || found.encoding) throw new InputError(`«${title}» no tiene guardada la versión ${number}.`, 404);
+  return found.content;
+}
+
+function open({ ctx, profile, opened, editor }: Reader, { id, desde, historial }: Record<string, unknown>) {
+  const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
   const version = versionOf(entry);
   opened.set(entry.id, { id: entry.id, title: entry.title, version });
   if (entry.resource) return openResource(ctx, profile, entry.resource);
+  const content = editor && Number(historial) ? savedContent(ctx, profile, entry, Number(historial)) : entry.content;
   const end = from + OPEN_CHARS;
   return {
     id: entry.id,
     titulo: entry.title,
     version,
     aviso: DATA_ONLY,
-    contenido: entry.content.slice(from, end),
-    siguiente: entry.content.length > end ? end : null,
+    contenido: content.slice(from, end),
+    siguiente: content.length > end ? end : null,
+    ...(editor && entry.file ? { historial: historyOf(ctx, profile, entry.file) } : {}),
   };
 }
 
@@ -163,12 +211,12 @@ export function readTools(reader: Reader): Tool[] {
     {
       name: 'buscar',
       description:
-        'Busca en los materiales del perfil: marca, recursos, skills, memoria aprobada y piezas. Mira también el contenido. Devuelve una página de resultados breves y, en `siguiente`, el número de la que sigue. Sin `texto`, los lista todos.',
+        `Busca en los materiales del perfil: marca, recursos, skills, memoria aprobada y piezas${reader.editor ? ', y en \`sistema\` los agentes y el manifiesto que comparten todos los perfiles' : ''}. Mira también el contenido. Devuelve una página de resultados breves y, en \`siguiente\`, el número de la que sigue. Sin \`texto\`, los lista todos.`,
       inputSchema: {
         type: 'object',
         properties: {
           texto: { type: 'string', description: 'Palabras de lo que se busca.' },
-          seccion: { type: 'string', enum: [...SECTIONS] },
+          seccion: { type: 'string', enum: [...SECTIONS, ...(reader.editor ? [SYSTEM] : [])] },
           pagina: { type: 'integer', minimum: 1 },
         },
         additionalProperties: false,
@@ -177,10 +225,14 @@ export function readTools(reader: Reader): Tool[] {
     },
     {
       name: 'abrir',
-      description: 'Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen. Si es largo llega por partes: `siguiente` es el valor de `desde` para continuar.',
+      description: `Abre el original de un material por su id; de un recurso visual llegan su ficha y su imagen. Si es largo llega por partes: \`siguiente\` es el valor de \`desde\` para continuar.${reader.editor ? ' De un archivo llegan también en \`historial\` sus versiones guardadas.' : ''}`,
       inputSchema: {
         type: 'object',
-        properties: { id: { type: 'string' }, desde: { type: 'integer', minimum: 0 } },
+        properties: {
+          id: { type: 'string' },
+          desde: { type: 'integer', minimum: 0 },
+          ...(reader.editor && { historial: { type: 'integer', minimum: 1, description: 'El número de una versión guardada, para leerla en vez de la vigente.' } }),
+        },
         required: ['id'],
         additionalProperties: false,
       },

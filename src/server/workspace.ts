@@ -219,6 +219,20 @@ export function agentSettings(markdown: string): { settings: AgentSettings; prob
   return { settings, problems };
 }
 
+/** Lo que se puede reescribir del frontmatter sin dar permisos; el nombre y cualquier otro campo los fija el servidor. */
+const FREE_FIELDS = { agents: ['description', 'model', 'maxTurns', 'effort', 'skills'], skills: ['description'] };
+
+/** Las líneas del frontmatter que dicen quién es un agente o una skill y qué puede hacer. Si no cambian, tampoco sus permisos. */
+export function permissionLines(kind: keyof typeof FREE_FIELDS, markdown: string): string {
+  const free = new RegExp(`^(?:${FREE_FIELDS[kind].join('|')}):`);
+  // Los saltos que admite YAML, para que ninguno esconda un campo en la línea de otro.
+  const lines = (FRONTMATTER.exec(markdown)?.[1] ?? '').split(/\r\n|[\n\r\u0085\u2028\u2029]/);
+  return lines.filter((line) => line.trim() && !free.test(line)).join('\n');
+}
+
+/** Lo que nadie cambia a mano, y por qué: lo escribe solo el servidor. */
+export const READ_ONLY: Partial<Record<Kind, string>> = { informes: 'Los informes son de solo lectura.' };
+
 /** `DESIGN.md` conserva el nombre que usa HyperFrames para la especificación de marca de un proyecto. */
 const NAME = /^(?:[a-z0-9][a-z0-9-]*(\.[a-z]+)?|DESIGN\.md)$/;
 
@@ -340,7 +354,7 @@ function writeVersioned(
     const changed = content === null || !previous.equals(Buffer.from(content));
     const outside = last && (last.deleted || !previous.equals(Buffer.from(last.content, last.encoding)));
     if (changed && (!last || outside)) history.push(version(history, previous, 'previa', versioning));
-    manual = changed && (!!outside || last?.origin === 'archivos' || last?.origin === 'marca' || (last?.origin === 'restauracion' && !last.update));
+    manual = changed && (!!outside || ['archivos', 'marca', 'chat'].includes(last?.origin ?? '') || (last?.origin === 'restauracion' && !last.update));
   }
   if (content === null) {
     if (origin === 'actualizacion' && !existsSync(target)) return false;

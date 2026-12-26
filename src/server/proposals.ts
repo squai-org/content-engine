@@ -5,11 +5,13 @@
  */
 import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
-import { changeBrand, changeLogo } from './brand.ts';
+import { changeLogo } from './brand.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, type CopyRef, InputError, type Item, NETWORK_LABEL } from './domain.ts';
+import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as profiles from './profiles.ts';
+import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { channelOfPiece } from './texts.ts';
 
@@ -172,7 +174,7 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, marca: changeBrand, logo: changeLogo, ajustar: adjust, 'recuperar-texto': restore };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -201,7 +203,8 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
   if (status === 'descartada' || status === 'reemplazada') throw new InputError('Esa propuesta ya no está vigente.', 409);
   if (status === 'propuesta') {
     const action = ACTION_KINDS[kind];
-    if (action.version && action.version(ctx, profile, payload) !== expected_version) {
+    // Una acción que ya no existe la dejó una versión anterior de la app: se pide otra vez.
+    if (!action || (action.version && action.version(ctx, profile, payload) !== expected_version)) {
       coordination.settle(id, 'propuesta', 'vencida', { error: STALE });
       throw new InputError(STALE, 409);
     }
