@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { slideFileAt, slidesRenderer } from '../src/server/render.ts';
+import { pageSettler, slideFileAt, slidesRenderer } from '../src/server/render.ts';
 import { headlessShell } from './support.ts';
 
 const chromium = process.env.CHROMIUM_PATH ?? headlessShell();
@@ -63,4 +63,14 @@ test('Chromium dibuja cada lámina a su medida, dice lo que no pudo cargar y lee
   const jpg = readFileSync(outputs[0]);
   const frame = jpg.indexOf(Buffer.from([0xff, 0xc0]));
   assert.deepEqual([jpg.readUInt16BE(frame + 7), jpg.readUInt16BE(frame + 5)], [1080, 1350]);
+});
+
+test('una plantilla de antes llega a la carpeta con lo que hacía su script ya resuelto', real, async () => {
+  const page = `<!doctype html><html lang="es"><head><style>h1{font-size:200px}</style></head><body data-servicio=""><h1>Título</h1>
+    <script>document.body.dataset.servicio = 'azul'; document.querySelector('h1').style.fontSize = innerWidth / 10 + 'px';</script></body></html>`;
+  const [html] = await pageSettler(chromium)([page], { width: 1080, height: 1350 });
+  assert.match(html, /^<!doctype html>\n<html lang="es">/);
+  assert.match(html, /data-servicio="azul"/);
+  assert.match(html, /<h1 style="font-size: 108px;">Título<\/h1>/);
+  assert.doesNotMatch(html, /<script/);
 });
