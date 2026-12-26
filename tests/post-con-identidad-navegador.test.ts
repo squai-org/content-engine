@@ -103,6 +103,10 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
     const { size, corner } = await look(image);
     return [await panel.getByText('Acme en Instagram', { exact: true }).isVisible(), await panel.getByRole('region', { name: 'Texto' }).innerText(), size, near(corner, CREAM)];
   });
+  await step('la imagen se ve entera en el panel', true, async () => {
+    const [box, frame] = [(await image.boundingBox())!, (await panel.boundingBox())!];
+    return box.x >= frame.x && box.x + box.width <= frame.x + frame.width && Math.abs(box.width - box.height) <= 1;
+  });
   await shot(page, '219-01-revisar-claro');
 
   await ask('Fondo azul y un código QR', 'proponer_ajuste', { pieza: id, indicacion: 'Cambia la composición: fondo azul y un código QR. Conserva el mensaje.' });

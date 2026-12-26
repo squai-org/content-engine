@@ -27,3 +27,16 @@
 .sq-panel-contenido > div > .sq-boton-texto {
   margin-left: calc(-1 * var(--espacio-16));
 }
+
+/* Cada lámina se ve entera en el ancho del panel; con varias se desliza de una a otra. */
+.sq-panel .assets > a {
+  flex: none;
+  max-width: 100%;
+}
+
+.sq-panel .assets :is(img, video) {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: min(52vh, 460px);
+}
