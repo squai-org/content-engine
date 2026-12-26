@@ -49,7 +49,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | --- | --- | --- |
 | Las láminas se dibujan sin red ni scripts, y solo con archivos de la carpeta | `src/server/render.ts` · `slidesRenderer` | Seguridad: es código escrito por un agente |
 | Los videos se componen sin red | `src/server/engines.ts` · `FOLDER_POLICY` | Seguridad |
-| La medida de la lámina | `src/server/laminas.ts` · `sizeOf` | Técnico: la que acepta la red |
+| La medida la dice la composición: lados de 320 a 4096 px y, si sale en Instagram, de 4:5 a 1.91:1. Una story, 1080×1920 | `src/server/laminas.ts` · `sizeProblem` | Técnico: lo que se puede dibujar y lo que acepta la red |
 | 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
 | 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
 | Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `FOLDER_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
@@ -88,15 +88,20 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 - Las plantillas como única forma de dibujar un post o un carrusel.
 - El corte sin aviso de lo que un agente llevaba hecho al llegar a un tope.
 
+## Retirados en el [#219](https://github.com/squai-org/content-engine/issues/219)
+
+- Un formato sin plantilla no se producía, y el planner no lo proponía.
+- La plantilla, la foto, la alineación y la posición en la propuesta de un post: la propuesta son los textos.
+- El título obligatorio en cada lámina y el resaltado obligatorio del post con foto.
+- Con una foto propia, ofrecer solo las plantillas con foto.
+
 ## Sin motivo de los cuatro: pendientes de retirar
 
-Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247), el [#246](https://github.com/squai-org/content-engine/issues/246) y el [#219](https://github.com/squai-org/content-engine/issues/219).
+Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247) y el [#246](https://github.com/squai-org/content-engine/issues/246).
 
 | Límite | Dónde |
 | --- | --- |
-| Cantidad de láminas, emojis y resaltados del título | `src/server/domain.ts` · `slideViolations` |
+| Cantidad de láminas y emojis | `src/server/domain.ts` · `slideViolations` |
 | Una palabra de CTA por mensaje directo, sin repetir las últimas | `src/server/domain.ts` · `ctaWordViolations` |
 | La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
 | Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |
-| `align`, `position` y la plantilla en la propuesta de un post | `src/server/agents.ts` · `SLIDES_SCHEMA` |
-| Un formato sin plantilla no se produce | `src/server/lifecycle.ts` · `missingTemplate` |

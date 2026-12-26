@@ -85,7 +85,7 @@ test('el siguiente horario libre es del perfil: sus horarios y sus piezas', asyn
 
 test('sin decir el perfil, una consulta de perfil se rechaza en vez de responder por Squai', async () => {
   const { call } = await twoProfiles();
-  for (const path of ['/slots/next', '/insights', '/templates', '/files/bases', '/files/bases/icp.md', '/files/servicios', '/files/research', '/files/templates', '/files/informes']) {
+  for (const path of ['/slots/next', '/insights', '/files/bases', '/files/bases/icp.md', '/files/servicios', '/files/research', '/files/templates', '/files/informes']) {
     const { status, body } = await call(path);
     assert.equal(status, 400, path);
     assert.match(String(body.error), /perfil/, path);

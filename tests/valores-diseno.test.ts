@@ -9,7 +9,6 @@ import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/work
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { copies, proposal, setup, slide } from './support.ts';
 
-const PEXELS = 'https://images.pexels.com/photos/3184465/pexels-photo-3184465.jpeg';
 
 const DESIGN = 'sistema-de-diseno.md';
 
@@ -78,25 +77,6 @@ test('los emojis del copy y de la pieza visual salen del sistema de diseño', as
   const oneEmoji = await produce([visual], { title: 'x', format: 'carrusel' }, (ctx) => setValue(ctx, 'visual.emojis_maximos', '1'));
   assert.equal(oneEmoji.prompts.length, 1);
   assert.equal(oneEmoji.status, 'revision');
-});
-
-test('el resaltado del título con foto sale del sistema de diseño', async () => {
-  const photoPost = (title: string) => ({
-    ...proposal,
-    template: 'post-foto-squai.html',
-    slides: [{ ...slide, title, align: 'left', position: 'center', photo: PEXELS }],
-  });
-  const usual = await produce([photoPost('El [[proceso de siempre]]')], { title: 'Proceso', format: 'post' });
-  assert.equal(usual.status, 'revision');
-
-  const changed = await produce(
-    [photoPost('El [[proceso de siempre]]'), photoPost('El [[proceso]]')],
-    { title: 'Proceso', format: 'post' },
-    (ctx) => setValue(ctx, 'titulo_con_foto.palabras_por_resaltado', '1 a 2'),
-  );
-  assert.match(changed.prompts[0], /un solo resaltado de 1 a 2 palabras/);
-  assert.match(changed.prompts[1], /El resaltado del título es de 1 a 2 palabras\./);
-  assert.equal(changed.status, 'revision');
 });
 
 test('cuántas piezas recientes no repiten la palabra de CTA sale del sistema de diseño', async () => {

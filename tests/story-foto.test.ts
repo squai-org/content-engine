@@ -186,13 +186,10 @@ test('la foto de fondo deja de ser exclusiva del post: la story de foto la acept
   assert.equal(storyMaterial({ format: 'post', footage: '' }), null);
 });
 
-test('la story de foto no exige plantilla: sin story.html se preproduce igual y no figura entre los formatos sin plantilla', async () => {
+test('la story de foto no usa plantilla: sin story.html se preproduce igual', async () => {
   const { ctx } = await storyWorld();
   ctx.workspace.profile('squai').remove('templates', 'story.html');
-  assert.ok(!ctx.workspace.profile('squai').missingTemplates().some((need) => need.format === 'story'));
-  const pre = await preproduced(ctx);
-  assert.equal(pre.status, 'preproduccion');
-  assert.equal(lifecycle.view(ctx, pre).missing_template, false);
+  assert.equal((await preproduced(ctx)).status, 'preproduccion');
 });
 
 test('la actualización 134 agrega el paso nuevo de diseno-pieza con la zona segura de Reels y Stories, y se revierte', () => {

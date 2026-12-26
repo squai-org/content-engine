@@ -73,7 +73,7 @@ test('un carrusel aprobado se compone en su carpeta: el productor escribe, mira 
   const [{ writable, tools, schema, prompt, profile }] = composing;
   assert.equal(writable, join(ctx.config.dataDir, 'composiciones', item.id, 'trabajo'));
   assert.deepEqual([tools, profile], [['Read', 'Glob', 'Grep', 'Skill', 'Write', 'Edit'], 'squai'], 'componer no tiene red');
-  assert.deepEqual(Object.keys((schema as { properties: object }).properties), ['revision'], 'solo responde lo que la app guarda');
+  assert.deepEqual(Object.keys((schema as { properties: object }).properties), ['revision', 'no_se_pudo'], 'solo responde lo que la app guarda');
   assert.match(prompt, /Qué delegar/);
   assert.deepEqual(seen[0].map(({ type }) => type), ['text', ...Array.from({ length: 4 }, () => ['text', 'image']).flat()]);
   assert.equal(seen[1].filter(({ type }) => type === 'image').length, 1);
@@ -221,16 +221,21 @@ test('una pieza de antes, hecha con plantilla, se corrige a partir de sus lámin
   assert.equal(composing.length, 2);
 });
 
-test('la foto de Pexels que se aprobó se deja en la carpeta; la subida por la persona, también', async () => {
+test('una pieza de antes, aprobada con su foto de Pexels, se compone con esa foto', async () => {
   const asked: string[] = [];
   const url = 'https://images.pexels.com/photos/1/a.jpeg';
-  const photoSlide = { ...slide, title: 'La IA [[no piensa]] por ti', photo: url, align: 'left', position: 'center' };
   const composing: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
     if (input.writable) composing.push(input);
-    return input.writable ? {} : { ...structuredClone(proposal), template: 'post-foto-squai.html', slides: [photoSlide] };
+    return input.writable ? {} : structuredClone(proposal);
   }, {}, { composes: true, photos: async (asked_) => { asked.push(asked_); return 'data:image/jpeg;base64,QUJD'; } });
-  const item = await make(ctx, { title: 'Con foto', format: 'post' });
+  const { id } = ctx.store.createItem({ title: 'Con foto', format: 'post' });
+  // Así la dejaba la preproducción cuando la propuesta elegía la foto.
+  ctx.store.updateItem(id, { spec: { ...proposal, template: 'post-foto-squai.html', slides: [{ ...slide, title: 'La IA [[no piensa]] por ti', photo: url, align: 'left', position: 'center' }] } });
+  ctx.store.setStatus(id, 'preproduccion', null);
+  lifecycle.approve(ctx, id);
+  while (await ctx.queue.work());
+  const item = ctx.store.getItem(id) as Item;
   assert.equal(item.status, 'revision', item.error ?? '');
   assert.deepEqual(asked, [url]);
   assert.equal(readFileSync(join(composing[0].writable as string, 'foto/lamina-1.jpg'), 'utf8'), 'ABC');

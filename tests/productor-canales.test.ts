@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import { type ItemEvent, type ItemView, SQUAI } from '../src/server/domain.ts';
+import { SQUAI } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { login, proposal, setup } from './support.ts';
@@ -138,25 +138,6 @@ test('si el encargo no logra el copy de la otra cuenta, la pieza llega a revisi�
   assert.match(((await refused.json()) as { error: string }).error, /Falta el copy de José Rico en Instagram/);
   lifecycle.editPublication(ctx, item.id, 'jose-rico', 'instagram', { copy: 'Lo escribió la persona.' });
   assert.equal((await approve()).status, 200);
-});
-
-test('la pieza de un perfil sin el template del formato no avanza de idea y dice por qué', async () => {
-  const { ctx, inputs } = world(() => answer({ [JOSE]: 'Copy de José.' }));
-  const app = createApp(ctx);
-  const headers = { cookie: await login(app) };
-  // Squai tiene templates de carrusel; José no.
-  const item = lifecycle.create(ctx, { title: 'Personal', format: 'carrusel', profile_id: 'jose-rico' }, [{ profile_id: 'jose-rico', network: 'instagram' }]);
-  await ctx.queue.work();
-
-  const view = (await (await app.request(`/api/items/${item.id}`, { headers })).json()) as ItemView & { events: ItemEvent[] };
-  assert.equal(view.status, 'idea');
-  assert.equal(view.missing_template, true);
-  assert.deepEqual(view.allowed.runs, []);
-  assert.deepEqual(inputs, []);
-  assert.deepEqual(
-    view.events.filter((event) => event.kind === 'aviso').map((event) => event.detail),
-    ['Formato sin plantilla: el perfil jose-rico no tiene una plantilla para carrusel.'],
-  );
 });
 
 test('las cifras del copy de otra cuenta se validan contra la pieza y las bases de ese perfil, no contra las del dueño', async () => {

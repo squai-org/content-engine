@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createApp } from '../src/server/app.ts';
-import type { Item, ItemEvent, ItemView } from '../src/server/domain.ts';
+import type { ItemEvent, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { activate, login, proposal, setup } from './support.ts';
@@ -18,62 +18,27 @@ async function harness(executor = async () => structuredClone(single) as object)
   return { ...world, get, send };
 }
 
-test('la API informa los formatos sin plantilla utilizable, sin exigir diseño fijo al reel', async () => {
-  const { get, ctx } = await harness();
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
-
-  // La story de foto no usa plantilla: sin story.html no falta nada.
-  ctx.workspace.profile('squai').remove('templates', 'story.html');
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
-
-  removeCarousel(ctx);
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, [{ format: 'carrusel', footage: false }]);
-
-  // Ni motion ni reel requieren una biblioteca en Templates.
-  ctx.workspace.profile('squai').remove('templates', 'componentes.html');
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, [
-    { format: 'carrusel', footage: false },
-  ]);
-});
-
 /** Quita las plantillas de carrusel del perfil: la propia y la editorial, que también es de post. */
 function removeCarousel(ctx: ReturnType<typeof setup>['ctx']): void {
   ctx.workspace.profile('squai').remove('templates', 'carrusel-squai.html');
   ctx.workspace.profile('squai').remove('templates', 'editorial.html');
 }
 
-type Detail = ItemView & { events: ItemEvent[] };
-
-test('una pieza de un formato sin plantilla se crea como idea, sin ejecución y con el motivo en su historial', async () => {
+test('una pieza de un formato sin plantilla se produce como cualquier otra, sin avisos', async () => {
   const { get, send, ctx } = await harness(async () => structuredClone(proposal));
-  const carousel = ctx.workspace.profile('squai').read('templates', 'carrusel-squai.html') as string;
   removeCarousel(ctx);
-
   activate(ctx);
   const created = await send('POST', '/api/items', { profile_id: 'squai', title: 'Sin plantilla', format: 'carrusel' });
   assert.equal(created.status, 201);
-  const item = (await created.json()) as ItemView;
-  assert.equal(item.status, 'idea');
-  assert.equal(item.missing_template, true);
-  assert.deepEqual(item.allowed.runs, []);
-  assert.deepEqual(ctx.store.listJobs(), []);
-  const { events } = await get<Detail>(`/api/items/${item.id}`);
-  assert.deepEqual(
-    events.filter((event) => event.kind === 'aviso').map((event) => event.detail),
-    ['Formato sin plantilla: el perfil squai no tiene una plantilla para carrusel.'],
-  );
-
-  // Cuando aparece la plantilla, se produce a mano.
-  assert.equal((await send('PUT', '/api/files/templates/carrusel-squai.html?profile=squai', { content: carousel })).status, 200);
-  const ready = await get<ItemView>(`/api/items/${item.id}`);
-  assert.equal(ready.missing_template, false);
-  assert.deepEqual(ready.allowed.runs, ['produce']);
-  assert.equal((await send('POST', `/api/items/${item.id}/run`, { action: 'produce' })).status, 200);
-  await ctx.queue.work();
-  assert.equal((ctx.store.getItem(item.id) as Item).status, 'revision');
+  const { id } = (await created.json()) as ItemView;
+  while (await ctx.queue.work());
+  const item = await get<ItemView & { events: ItemEvent[] }>(`/api/items/${id}`);
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.equal(item.assets.length, proposal.slides.length);
+  assert.deepEqual(item.events.filter((event) => event.kind === 'aviso'), []);
 });
 
-test('el planner solo enumera los formatos con plantilla y descarta sus ideas de un formato sin plantilla', async () => {
+test('el planner propone cualquier formato que se sepa producir, tenga o no plantilla', async () => {
   const prompts: string[] = [];
   const idea = (format: string, day: number) => ({
     title: `Idea ${format}`,
@@ -94,34 +59,8 @@ test('el planner solo enumera los formatos con plantilla y descarta sus ideas de
   lifecycle.requestRun(ctx, 'plan', null);
   await ctx.queue.work();
 
-  assert.match(prompts[0], /\nFormatos: post, reel \([^)]+\), motion \([^)]+\), story \([^)]+\)\.\n/);
-  assert.deepEqual(ctx.store.listItems().map((item) => [item.title, item.status]), [['Idea post', 'preproduccion']]);
-  const plan = ctx.store.listJobs().find((job) => job.action === 'plan');
-  const discarded = ctx.store.listJobEvents(plan?.id as string).find((event) => event.name === 'Ideas descartadas');
-  assert.match(discarded?.body ?? '', /"Idea carrusel" con formato "carrusel", sin template en Squai/);
-});
-
-test('el reel se preproduce sin plantilla de diseño aunque falte la biblioteca', async () => {
-  const { send, ctx } = await harness();
-  ctx.workspace.profile('squai').remove('templates', 'componentes.html');
-  const reel = ctx.store.createItem({ title: 'Reel', format: 'reel' });
-  const uploaded = await send('POST', `/api/items/${reel.id}/footage?name=a.mov`, 'video');
-  assert.equal(uploaded.status, 200);
-  const item = (await uploaded.json()) as ItemView;
-  assert.equal(item.status, 'preproduccion');
-  assert.equal(item.missing_template, false);
-  assert.equal(ctx.store.listJobs().length, 1);
-});
-
-test('los formatos sin plantilla son los del perfil pedido: el video no requiere plantilla', async () => {
-  const { get, send, ctx } = await harness();
-  profiles.create(ctx, { name: 'Acme', type: 'empresa' });
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=acme')).missing, [
-    { format: 'post', footage: false },
-    { format: 'carrusel', footage: false },
-  ]);
-  assert.deepEqual((await get<{ missing: unknown[] }>('/api/templates?profile=squai')).missing, []);
-  assert.equal((await send('GET', '/api/templates?profile=nadie')).status, 404);
+  assert.match(prompts[0], /\nFormatos: post, carrusel, reel \([^)]+\), motion \([^)]+\), story \([^)]+\)\.\n/);
+  assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Idea carrusel', 'Idea post']);
 });
 
 test('la vista previa de un template usa los tokens del perfil del template', async () => {
