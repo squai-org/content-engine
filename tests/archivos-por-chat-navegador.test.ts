@@ -1,5 +1,5 @@
 /**
- * Regresión de los archivos por chat: un cambio común, su restauración y un adjunto que se guarda en la Biblioteca. Se
+ * Regresión de los archivos por chat: un cambio en un archivo General, su restauración y un adjunto que se guarda en la Biblioteca. Se
  * ejecuta sola: `node --test tests/archivos-por-chat-navegador.test.ts`.
  */
 import assert from 'node:assert/strict';
@@ -20,7 +20,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const RULES = Array.from({ length: 60 }, (_, index) => `Regla ${index + 1} de la red.`);
 const edit = (archivo: string, fields: object) => ({ alcance: 'el copy de Instagram', conflicto: '', cambios: [{ archivo, seccion: '', anterior: '', instruccion: '', restaurar: 0, ...fields }] });
 
-test('Un archivo común se cambia y se restaura desde el chat, y un adjunto queda en la Biblioteca', options, async (t) => {
+test('Un archivo General se cambia y se restaura desde el chat, y un adjunto queda en la Biblioteca', options, async (t) => {
   let call: (input: ExecutorInput) => Promise<unknown> = async () => null;
   const { page, url, ctx } = await openApp(t, ['Lago'], {}, async (_page, ctx) => {
     ctx.executor = async (input: ExecutorInput) => {
@@ -54,14 +54,14 @@ test('Un archivo común se cambia y se restaura desde el chat, y un adjunto qued
   await say('Reescribe las reglas de Instagram', 'proponer_cambio', edit('redes/instagram.md', { anterior: RULES.join('\n'), instruccion: 'Una sola regla: frases cortas.' }));
   await step('la tarjeta dice que afecta a todos y muestra antes y después', [true, true, true, true], () =>
     has(change, ['Por confirmar', 'Afecta a todos los perfiles, no solo a Squai', 'Antes: Regla 1 de la red.', 'Después: Una sola regla: frases cortas.']));
-  await shot(page, '01-comun-claro');
+  await shot(page, '01-general-claro');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await shot(page, '02-comun-oscuro');
+  await shot(page, '02-general-oscuro');
   await page.setViewportSize({ width: 390, height: 844 });
   await step('cabe en el teléfono', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   const box = await card(change).boundingBox();
   assert.ok(box && box.height <= 844, `Un cambio largo no alarga la tarjeta: ${box?.height}`);
-  await shot(page, '03-comun-telefono');
+  await shot(page, '03-general-telefono');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });
   await card(change).getByRole('button', { name: 'Cambiar para todos' }).focus();

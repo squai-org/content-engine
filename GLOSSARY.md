@@ -164,7 +164,7 @@ Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurr
 _Avoid_: sugerencia, permiso
 
 **Cambio de un archivo**:
-La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
 **Pendiente**:

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { type Call, scene, voice } from './chat-support.ts';
+import { type Call, PNG, scene, voice } from './chat-support.ts';
 import { setup } from './support.ts';
 
 type Edit = { archivo: string; anterior?: string; seccion?: string; instruccion?: string; restaurar?: number };
@@ -11,10 +11,9 @@ const change = (...cambios: Edit[]): Call => [
   'proponer_cambio',
   { alcance: 'todo', conflicto: '', cambios: cambios.map((edit) => ({ anterior: '', seccion: '', instruccion: '', ...edit })) },
 ];
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const RED = '# Instagram\n\nEl copy tiene máximo 2200 caracteres.\n';
 
-test('un documento común dice que afecta a todos los perfiles y se cambia una sola vez al confirmar', async () => {
+test('un documento General dice que afecta a todos los perfiles y se cambia una sola vez al confirmar', async () => {
   const { ctx, say, cards, decide } = await scene();
   const files = ctx.workspace.files(null);
   files.write('redes', 'instagram.md', RED, 'archivos');
@@ -67,6 +66,7 @@ test('no hay tope de cambios ni de tamaño: un pedido grande se confirma entero'
 });
 
 const AGENT = 'agents/revisor.md';
+const MANIFEST = 'manifiesto/manifiesto.md';
 const RULE = 'Eres el editor de la marca.';
 
 test('se encuentran, se abren y se cambian los agentes y el manifiesto, con su historial', async () => {
@@ -89,8 +89,8 @@ test('se encuentran, se abren y se cambian los agentes y el manifiesto, con su h
   assert.equal(second.historial.length, 2);
   const [now, before] = second.historial;
   assert.ok(now.numero > before.numero && before.fecha);
-  assert.equal((await open(found.id, { historial: before.numero })).contenido, first.contenido);
-  assert.match((await open(found.id, { historial: 99 })).error, /versión 99/);
+  assert.equal((await open(found.id, { numero: before.numero })).contenido, first.contenido);
+  assert.match((await open(found.id, { numero: 99 })).error, /versión 99/);
 
   const manifest = await open('sistema:manifiesto/manifiesto.md');
   assert.match(manifest.contenido, /## productor/);
@@ -145,8 +145,8 @@ test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior'
   const manifest = files.read('manifiesto', 'manifiesto.md') ?? '';
   const refused: [Edit, RegExp][] = [
     [{ archivo: AGENT, anterior: 'effort: high', instruccion: 'effort: brutal' }, /effort debe ser/],
-    [{ archivo: 'manifiesto/manifiesto.md', anterior: '## productor', instruccion: '## productor nuevo' }, /sección de productor/],
-    [{ archivo: 'manifiesto/manifiesto.md', seccion: 'revisor', instruccion: '- post: skill-inventada' }, /skill-inventada.*no existe/],
+    [{ archivo: MANIFEST, anterior: '## productor', instruccion: '## productor nuevo' }, /sección de productor/],
+    [{ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: skill-inventada' }, /skill-inventada.*no existe/],
     [{ archivo: 'bases/icp.md', anterior: (files.read('bases', 'icp.md') ?? '').replaceAll('\r\n', '\n').trim(), instruccion: '' }, /vacío/],
     [{ archivo: 'templates/editorial.html', anterior: '<meta name="formats"', instruccion: '<meta name="otro"' }, /formatos/],
     [{ archivo: 'informes/2026-01-05.md', instruccion: 'x' }, /solo lectura/],
@@ -161,10 +161,10 @@ test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior'
   assert.equal(files.read('manifiesto', 'manifiesto.md'), manifest);
 
   // Lo que era válido al proponerlo se comprueba otra vez al confirmar.
-  const path = await say('Usa la skill nueva', change({ archivo: 'manifiesto/manifiesto.md', seccion: 'revisor', instruccion: '- post: propia' }));
+  const path = await say('Usa la skill nueva', change({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: propia' }));
   assert.deepEqual(await cards(path), []);
   await call('PUT', '/files/skills/propia', { content: '---\ndescription: Propia\n---\n\nTexto.' });
-  const again = await say('Ahora sí existe', change({ archivo: 'manifiesto/manifiesto.md', seccion: 'revisor', instruccion: '- post: propia' }));
+  const again = await say('Ahora sí existe', change({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- post: propia' }));
   const [card] = await cards(again);
   await call('DELETE', '/files/skills/propia');
   await decide(card.id, 'confirm');
@@ -172,6 +172,57 @@ test('un archivo inválido se rechaza con su motivo y sigue vigente el anterior'
   assert.equal(after.status, 'propuesta');
   assert.match(after.error ?? '', /propia.*no existe/);
   assert.equal(files.read('manifiesto', 'manifiesto.md'), manifest);
+});
+
+test('un agente o una plantilla que dejaría de funcionar no se guarda', async () => {
+  const { ctx, results, say, cards } = await scene();
+  const files = ctx.workspace.profile('squai');
+  const [, description] = /^(description:.*)$/m.exec(files.read('agents', 'revisor.md') ?? '') ?? [];
+  const describe = (instruccion: string) => [{ archivo: AGENT, anterior: description, instruccion }];
+  const refused: [Edit[], RegExp][] = [
+    [describe('description: "Corrige" las notas'), /encabezado/],
+    [describe('description: - corrige'), /encabezado/],
+    [describe('description: Corrige: todo'), /encabezado/],
+    [describe('description:'), /encabezado/],
+    [describe(''), /encabezado/],
+    [[{ archivo: 'templates/rota.html', instruccion: 'hola' }], /formatos/],
+    [[{ archivo: 'templates/editorial.html', anterior: /name="formats" content="[^"]+"/.exec(files.read('templates', 'editorial.html') ?? '')?.[0], instruccion: 'name="formats" content="nada"' }], /formatos/],
+    [[{ archivo: MANIFEST, seccion: 'revisor', instruccion: 'motion: icp.md' }], /no se entiende/],
+    [[{ archivo: MANIFEST, seccion: 'revisor', instruccion: '- carrousel: icp.md' }], /carrousel/],
+    [[{ archivo: 'skills/icono-zz.svg', instruccion: 'x' }], /no es de un archivo/],
+    [[{ archivo: 'bases/icp.md', restaurar: 1 }, { archivo: 'bases/icp.md', instruccion: 'x' }], /por separado/],
+  ];
+  for (const [edits, message] of refused) {
+    assert.deepEqual(await cards(await say('Cambia esto', change(...edits))), [], JSON.stringify(edits));
+    assert.match(results.at(-1) ?? '', message, JSON.stringify(edits));
+  }
+});
+
+test('la tarjeta no calla nada: en qué sección se añade, qué rige ya para lo que está en marcha y si solo cambian espacios', async () => {
+  const { ctx, say, cards } = await scene();
+  const detail = async (...edits: Edit[]) => (await cards(await say('Cambia esto', change(...edits))))[0].summary.detail;
+  assert.match(await detail({ archivo: MANIFEST, seccion: 'revisor', instruccion: '- story: icp.md' }), /Se añade en «revisor»: - story: icp\.md/);
+  assert.match(await detail({ archivo: AGENT, anterior: 'maxTurns: 20', instruccion: 'maxTurns: 40' }), /modelo, el esfuerzo y los turnos rigen también/);
+  assert.doesNotMatch(await detail({ archivo: AGENT, anterior: RULE, instruccion: 'Editas.' }), /rigen también/);
+  const files = ctx.workspace.profile('squai');
+  files.write('bases', 'icp.md', 'Uno.\r\nDos.\r\n', 'archivos');
+  files.write('bases', 'icp.md', 'Uno.\n\nDos.\n', 'archivos');
+  const [, crlf] = files.versions('bases', 'icp.md');
+  assert.match(await detail({ archivo: 'bases/icp.md', restaurar: crlf.id }), /Solo cambian espacios/);
+});
+
+test('un documento nuevo y el manifiesto que lo nombra se confirman juntos, y uno borrado se recupera', async () => {
+  const { ctx, agree } = await scene();
+  const files = ctx.workspace.profile('squai');
+  await agree('Una guía para videos', change(
+    { archivo: 'bases/tono-video.md', instruccion: '# Tono en video\n\nCercano.' },
+    { archivo: MANIFEST, seccion: 'productor', instruccion: '- motion: tono-video.md' },
+  ));
+  assert.ok(files.agentContext('productor', 'motion').bases.some(({ name }) => name === 'tono-video.md'));
+  const [{ id }] = files.versions('bases', 'tono-video.md');
+  files.remove('bases', 'tono-video.md');
+  await agree('Recupérala', change({ archivo: 'bases/tono-video.md', restaurar: id }));
+  assert.equal(files.read('bases', 'tono-video.md'), '# Tono en video\n\nCercano.\n');
 });
 
 test('una skill oficial se consulta y no se cambia', async () => {
@@ -186,10 +237,11 @@ test('una skill oficial se consulta y no se cambia', async () => {
   assert.match(results.at(-1) ?? '', /solo lectura/);
 });
 
-test('un cambio común rige desde el siguiente encargo: lo que está en marcha en cualquier perfil conserva lo suyo', async () => {
+test('un cambio General rige desde el siguiente encargo: lo que está en marcha en cualquier perfil conserva lo suyo', async () => {
   const { ctx, inputs, agree, piece } = await scene();
   const general = ctx.workspace.files(null);
   general.write('redes', 'instagram.md', RED, 'archivos');
+  general.write('skills', 'revision-ajustes', '---\ndescription: Ajustes\n---\n\nAjusta solo lo anotado.\n', 'archivos');
   /** Una corrección de la pieza por el revisor: qué instrucciones y qué reglas de la red recibe. */
   const revise = async (id: string) => {
     lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [{ target: 'general', text: 'Más corto.' }] });
@@ -197,7 +249,9 @@ test('un cambio común rige desde el siguiente encargo: lo que está en marcha e
     await ctx.queue.work();
     const input = inputs.find(({ agent }) => agent === 'revisor') ?? assert.fail(ctx.store.getItem(id)?.error ?? 'Sin revisor');
     const definition = input.instructions ?? general.read('agents', 'revisor.md') ?? '';
-    return { model: input.model, agent: definition.includes('Prefiere frases cortas.'), red: /máximo (\d+) caracteres/.exec(input.prompt)?.[1] };
+    // Una skill General que el agente precarga llega del disco, salvo que la pieza conserve otra en sus instrucciones.
+    const skill = input.instructions?.includes('Ajusta solo lo anotado.') ?? false;
+    return { model: input.model, agent: definition.includes('Prefiere frases cortas.'), red: /máximo (\d+) caracteres/.exec(input.prompt)?.[1], skill };
   };
   const inReview = async (title: string, profile: string) => {
     const { id } = await piece(title, profile);
@@ -211,11 +265,12 @@ test('un cambio común rige desde el siguiente encargo: lo que está en marcha e
     { archivo: 'redes/instagram.md', anterior: 'máximo 2200', instruccion: 'máximo 900' },
     { archivo: AGENT, anterior: RULE, instruccion: `${RULE} Prefiere frases cortas.` },
     { archivo: AGENT, anterior: 'model: claude-sonnet-5-5', instruccion: 'model: opus' },
+    { archivo: 'skills/revision-ajustes', anterior: 'solo lo anotado', instruccion: 'todo lo que haga falta' },
   ));
   // El modelo y los topes son de la ejecución, no de la pieza: valen también para lo que está en marcha.
-  assert.deepEqual(await revise(own), { model: 'opus', agent: false, red: '2200' });
-  assert.deepEqual(await revise(other), { model: 'opus', agent: false, red: '2200' });
-  assert.deepEqual(await revise(await inReview('Nueva', 'ana')), { model: 'opus', agent: true, red: '900' });
+  assert.deepEqual(await revise(own), { model: 'opus', agent: false, red: '2200', skill: true });
+  assert.deepEqual(await revise(other), { model: 'opus', agent: false, red: '2200', skill: true });
+  assert.deepEqual(await revise(await inReview('Nueva', 'ana')), { model: 'opus', agent: true, red: '900', skill: false });
 });
 
 test('un adjunto se guarda en la Biblioteca del perfil con el tipo confirmado, una sola vez', async () => {

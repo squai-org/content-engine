@@ -11,7 +11,7 @@ import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './reso
 import { resourcePreview } from './resource-tools.ts';
 import { entries, fileTitle } from './routes/library.ts';
 import { existingProfile } from './routes/request.ts';
-import { type Kind, KINDS } from './workspace.ts';
+import { type File, fileKey, type Kind, KINDS, savedText } from './workspace.ts';
 
 const PAGE = 10;
 const OPEN_CHARS = 12_000;
@@ -19,12 +19,11 @@ const DETAIL_CHARS = 160;
 // Las rutinas no son material: se gestionan aparte.
 const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
 const SECTIONS = [...LIBRARY_SECTIONS.filter((section) => section !== 'rutinas'), 'piezas'] as const;
-/** Los archivos que rigen a los agentes y la Biblioteca no muestra. */
+/** Los archivos que la Biblioteca no muestra: los que rigen a los agentes y los que están en blanco. */
 const SYSTEM = 'sistema';
 /** Cuántas versiones guardadas de un archivo se ofrecen al abrirlo. */
 const HISTORY = 10;
 
-type File = { kind: Kind; name: string };
 type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; file?: File };
 export type Opened = Pick<Entry, 'id' | 'title'> & { version: string };
 /** De quién es la consulta y lo que ha abierto en esta ejecución. */
@@ -67,11 +66,11 @@ function libraryEntry(ctx: Context, profile: string, { id, section, title, detai
 /** Los archivos que no están en `shown`: agentes, manifiesto, un documento en blanco y los de cualquier tipo que se agregue. */
 function systemEntries(ctx: Context, profile: string, shown: Entry[]): Entry[] {
   const files = ctx.workspace.files(profile);
-  const known = new Set(shown.flatMap(({ file }) => (file ? [`${file.kind}/${file.name}`] : [])));
+  const known = new Set(shown.flatMap(({ file }) => (file ? [fileKey(file)] : [])));
   return KINDS.flatMap((kind) =>
     files.list(kind)
       // Los dibujos del catálogo de video acompañan a la lista de skills, pero no son archivos de texto.
-      .filter((name) => !known.has(`${kind}/${name}`) && !name.endsWith('.svg'))
+      .filter((name) => !known.has(fileKey({ kind, name })) && !name.endsWith('.svg'))
       .map((name) => ({
         id: `${SYSTEM}:${kind}/${name}`, section: SYSTEM, title: fileTitle(kind, name), detail: '', owner: files.scope(kind, name),
         content: files.read(kind, name) ?? '', file: { kind, name },
@@ -178,21 +177,16 @@ function historyOf(ctx: Context, profile: string, { kind, name }: File) {
   });
 }
 
-/** El contenido de una versión guardada, para leerla antes de proponer volver a ella. */
-function savedContent(ctx: Context, profile: string, { file, title }: Entry, number: number): string {
-  const found = file && ctx.workspace.files(profile).version(file.kind, file.name, number);
-  if (!found || found.deleted || found.encoding) throw new InputError(`«${title}» no tiene guardada la versión ${number}.`, 404);
-  return found.content;
-}
-
-function open({ ctx, profile, opened, editor }: Reader, { id, desde, historial }: Record<string, unknown>) {
+function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>) {
   const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
   const from = Number.isInteger(desde) && Number(desde) > 0 ? Number(desde) : 0;
-  const version = versionOf(entry);
-  opened.set(entry.id, { id: entry.id, title: entry.title, version });
+  // Una versión guardada se lee para decidir si volver a ella: no cuenta como material usado.
+  const saved = editor && entry.file && Number(numero) ? savedText(ctx.workspace.files(profile), entry.file, Number(numero)) : null;
+  const version = versionOf(saved === null ? entry : { ...entry, content: saved });
+  if (saved === null) opened.set(entry.id, { id: entry.id, title: entry.title, version });
   if (entry.resource) return openResource(ctx, profile, entry.resource);
-  const content = editor && Number(historial) ? savedContent(ctx, profile, entry, Number(historial)) : entry.content;
+  const content = saved ?? entry.content;
   const end = from + OPEN_CHARS;
   return {
     id: entry.id,
@@ -211,7 +205,7 @@ export function readTools(reader: Reader): Tool[] {
     {
       name: 'buscar',
       description:
-        `Busca en los materiales del perfil: marca, recursos, skills, memoria aprobada y piezas${reader.editor ? ', y en \`sistema\` los agentes y el manifiesto que comparten todos los perfiles' : ''}. Mira también el contenido. Devuelve una página de resultados breves y, en \`siguiente\`, el número de la que sigue. Sin \`texto\`, los lista todos.`,
+        `Busca en los materiales del perfil: marca, recursos, skills, memoria aprobada y piezas${reader.editor ? ', y en \`sistema\` los agentes, el manifiesto y los documentos en blanco' : ''}. Mira también el contenido. Devuelve una página de resultados breves y, en \`siguiente\`, el número de la que sigue. Sin \`texto\`, los lista todos.`,
       inputSchema: {
         type: 'object',
         properties: {
@@ -231,7 +225,7 @@ export function readTools(reader: Reader): Tool[] {
         properties: {
           id: { type: 'string' },
           desde: { type: 'integer', minimum: 0 },
-          ...(reader.editor && { historial: { type: 'integer', minimum: 1, description: 'El número de una versión guardada, para leerla en vez de la vigente.' } }),
+          ...(reader.editor && { numero: { type: 'integer', minimum: 1, description: 'El número de una versión de `historial`, para leerla en vez de la vigente.' } }),
         },
         required: ['id'],
         additionalProperties: false,

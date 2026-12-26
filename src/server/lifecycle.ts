@@ -290,7 +290,7 @@ function fixInsumos(ctx: Context, item: Item): string {
 }
 
 /**
- * Antes de cambiar los archivos de un perfil, o los comunes con `null`, fija los vigentes en las piezas que ya empezaron
+ * Antes de cambiar los archivos de un perfil, o los Generales con `null`, fija los vigentes en las piezas que ya empezaron
  * con ellos y todavía los leen del workspace: las que tienen o están escribiendo su preproducción y las aprobadas antes
  * de conservar sus insumos.
  */

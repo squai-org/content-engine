@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Item, resourceKey } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { type Call, scene, voice, voicePath } from './chat-support.ts';
+import { type Call, PNG, scene, voice, voicePath } from './chat-support.ts';
 
 type Edit = { fuente: string; anterior?: string; seccion?: string; instruccion?: string };
 const brand = (alcance: string, cambios: Edit[], conflicto = '') => ({
@@ -11,7 +11,6 @@ const brand = (alcance: string, cambios: Edit[], conflicto = '') => ({
 });
 const change = brand('todo el perfil', [{ fuente: 'voz-y-tono.md', anterior: 'Tono formal.', instruccion: 'Tono directo.' }]);
 const orange = { fuente: 'tokens.css', anterior: '--acento: #7c8cff;', instruccion: '--acento: #ff5500;' };
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
 
 test('cambiar el tono exige confirmación en el hilo y solo cambia el fragmento del perfil', async () => {

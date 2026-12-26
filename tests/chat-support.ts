@@ -8,6 +8,7 @@ import { activate, copies, login, proposal, setup, useTool } from './support.ts'
 
 export const voice = (text: string) => `# Voz y tono\n\n${text}\n\nEscribe en español.\n`;
 export const voicePath = '/files/bases/voz-y-tono.md';
+export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 export type Proposal = Extract<Card, { type: 'propuesta' }>;
 export type Call = [tool: string, args: Record<string, unknown>];
 

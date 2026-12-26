@@ -68,7 +68,7 @@ export function sourcesText(ctx: Pick<Context, 'workspace'>, profile: string): s
   return SOURCES.flatMap((name) => {
     const content = read(ctx, profile, name);
     const { kind, title } = BRAND_SOURCES[name];
-    return content?.trim() ? [JSON.stringify({ fuente: name, titulo: title, id: `marca:${kind}/${name}`, version: hash(content) })] : [];
+    return content?.trim() ? [JSON.stringify({ id: `marca:${kind}/${name}`, titulo: title, version: hash(content) })] : [];
   }).join('\n');
 }
 
