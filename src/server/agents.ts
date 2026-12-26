@@ -131,7 +131,7 @@ export type ExecutorInput = AgentSettings & {
   cwd: string;
   /** El perfil para el que trabaja: el adapter le niega la lectura de los demás. `null`, solo lo General. */
   profile: string | null;
-  /** Carpetas fuera de `cwd` que el agente puede leer: la del render que mira en el pase visual. */
+  /** Carpetas fuera de `cwd` que el agente puede leer: la foto subida o las piezas recientes. */
   dirs?: string[];
   /**
    * La única carpeta donde el agente puede escribir (la de la composición de su pieza). Con ella el adapter

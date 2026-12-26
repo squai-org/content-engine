@@ -54,7 +54,7 @@ Al llegar a un tope el trabajo queda guardado y «Reintentar» continúa desde a
 | Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `NATIVE_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |
 | Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
 | Las fotos de archivo salen de Pexels | `src/server/domain.ts` · `PEXELS_PHOTO` | Permiso: su licencia deja publicarlas |
-| Los sonidos salen de fuentes con licencia comprobada | `src/server/sounds.ts` · `allowed` | Permiso: se publican con fines comerciales |
+| Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
 | Un texto aprobado que no se ve en su lámina se le avisa una vez; no la detiene | `src/server/laminas.ts` · `missingTexts` | Permiso: la persona aprobó esas palabras |
 | La mirada nueva viene apagada y da un solo turno más | `src/server/agents.ts` · `freshLook` | Costo |

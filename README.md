@@ -5,7 +5,7 @@ Planea, produce, revisa y publica contenido de Instagram con agentes de Claude C
 ## Flujo
 
 1. El planner crea las ideas de la semana.
-2. El productor escribe el copy y genera las láminas. En un video escribe primero el guion y una propuesta que la persona aprueba, y después compone el video con HyperFrames.
+2. El productor escribe primero los textos de las láminas, o el guion y una propuesta en un video. Aprobados, compone la pieza en su propia carpeta, mira cómo queda, la corrige y la entrega.
 3. Una persona revisa, anota ajustes y aprueba.
 4. El sistema publica en la fecha programada, solo las piezas aprobadas. Ninguna pieza se publica sin aprobación humana.
 
@@ -93,13 +93,17 @@ Un template es un HTML con dos etiquetas `meta`: `size` (por ejemplo `1080x1350`
 | `{{align}}` | De qué lado va el texto: `left`, `right` o `center`. |
 | `{{lang}}` | Idioma del HTML, siempre `es`. |
 
+### Láminas
+
+El productor compone cada post, carrusel y story de foto como un HTML por lámina en la carpeta de la pieza. Ahí tiene los `tokens.css`, los logos y los recursos del perfil, y sus templates como punto de partida: puede usar uno, cambiarlo o hacer otra composición. Mira el resultado con el mismo render que se publica y lo corrige antes de entregar. El servidor comprueba que las láminas estén, que se dibujen y que no pidan nada de fuera. La decisión está en el [ADR 0008](docs/adr/0008-laminas-compuestas-en-carpeta.md).
+
+Cómo se componen se cambia en Biblioteca → General → Skills, en `composicion-de-laminas`. Los topes de cada agente (modelo, esfuerzo, turnos, minutos y dólares) están en su archivo, y todos los límites del servidor, con su motivo, en [Los límites de los agentes](docs/limites-de-los-agentes.md).
+
 ### Foto de fondo
 
-En una plantilla con foto el agente busca la foto en Pexels (skill `post-foto-squai`) y el servidor la descarga al renderizar: solo `https://images.pexels.com`, sin redirecciones, `content-type` `image/*`, hasta 15 MB y 25 s. Si la descarga falla, la pieza queda en error; no hay enlace remoto de respaldo.
+El agente busca la foto en Pexels (skill `post-foto-squai`) y el servidor la descarga en la carpeta de la pieza: solo `https://images.pexels.com`, sin redirecciones, `content-type` `image/*`, hasta 15 MB y 25 s. Si la descarga falla, la pieza queda en error; no hay enlace remoto de respaldo.
 
-La persona puede subir su propia foto desde la ventana del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra, solo se ofrecen plantillas con foto y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el revisor recalcula solo la alineación y la posición, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
-
-Tras el primer render de una plantilla con foto, el agente mira la imagen (pase visual) con el checklist de la skill y, si corrige la alineación o la posición, se renderiza una sola vez más. Si no pudo verla, la pieza queda con el primer render y un aviso de revisión visual pendiente.
+La persona puede subir su propia foto desde la ventana del post (`POST /api/items/:id/photo?name=foto.jpg`, con el archivo como cuerpo): jpg, png o webp, hasta 15 MB, y el contenido debe ser la imagen que dice la extensión. Se rechaza con 409 si la pieza se está produciendo o ya se publicó. Con foto subida el agente no busca otra, solo se ofrecen plantillas con foto y el render la lee del disco con los mismos límites. Si la pieza ya estaba producida (revisión, ajustes o aprobada), cambiar la foto la manda a ajustes con la anotación «Cambió la foto de fondo: recomponer»: el productor vuelve a componer sobre la foto nueva, y el copy y el texto de las láminas quedan igual. Al cambiar el formato de la pieza, la foto o el video grabado quedan guardados, pero solo cuentan en el formato al que pertenecen.
 
 ### Videos
 
@@ -150,7 +154,7 @@ La sección Servidor muestra procesador, memoria, disco y tráfico de salida fre
 | `SESSION_SECRET` | Secreto de la sesión. |
 | `TIMEZONE` | Zona horaria de los hooks semanales. |
 | `CLAUDE_BIN` | Ruta de Claude Code. |
-| `AGENT_MAX_BUDGET_USD` | Tope de gasto en dólares de cada llamada a un agente. Por defecto `3`. Al superarlo, la ejecución falla sin reintentos y conserva su costo. |
+| `AGENT_MAX_BUDGET_USD` | Tope de gasto en dólares de una llamada a un agente que no lleva `maxBudgetUsd` en su archivo. Por defecto `3`. Al llegar, la ejecución se detiene, el trabajo queda guardado y «Reintentar» continúa desde ahí. |
 | `CHROMIUM_PATH` | Ruta de Chromium. |
 | `FFMPEG_PATH` | Ruta de ffmpeg. Por defecto `ffmpeg`. |
 | `TRANSCRIBE_MODEL` | Modelo de Whisper. Por defecto `small`. `medium` acierta más y tarda más. |

@@ -24,6 +24,14 @@ _Avoid_: boceto, plan de gráficos, concepto
 La carpeta autónoma de HyperFrames que escribe el productor para un motion, un reel o una story de video: `index.html` de entrada con los recursos locales, la música y los efectos que dispuso, y la revisión que hizo antes de entregarla. Es la única carpeta donde escribe; el servidor solo prepara los recursos disponibles, la renderiza sin red ni credenciales tal como está (sin otra mezcla) y devuelve al productor el diagnóstico si el render falla. Cada versión guarda su carpeta entregada junto al MP4. Es la única vía para producir o corregir un video: guion, encuadre, subtítulos, personajes, logo, ritmo, gráficos y audio los deciden las skills y los documentos del perfil. Ver [ADR 0005](docs/adr/0005-video-con-composicion-nativa.md).
 _Avoid_: plan de gráficos, marco, plantilla de video, boceto
 
+**Composición de láminas**:
+La carpeta donde el productor escribe un `lamina-N.html` por cada lámina de un post, un carrusel o una story de foto, con los textos aprobados, la marca, los recursos del perfil y sus plantillas como punto de partida. Las mira con el mismo render que se publica, las corrige y las entrega; cada versión guarda su carpeta junto a las imágenes. Se dibuja sin red ni scripts. Ver [ADR 0008](docs/adr/0008-laminas-compuestas-en-carpeta.md).
+_Avoid_: pase visual, plantilla llena
+
+**Sesión de la pieza**:
+La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
+_Avoid_: memoria, hilo (que es lo que ve la persona)
+
 **Skill necesaria**:
 La skill sin la que un video no se puede hacer: `propuesta-de-composicion` para preproducirlo, `composicion-hyperframes` y `audio-de-la-pieza` para componerlo y, si lleva grabación, `edicion-hyperframes`. Si falta una, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla desde Biblioteca; no hay otra vía que la sustituya. Al recuperarla se vuelve a intentar.
 
@@ -97,7 +105,7 @@ Lo que comparten todos los perfiles: agentes, skills genéricas, manifiesto, reg
 _Avoid_: común, global (eso es el alcance de un aprendizaje)
 
 **Plantilla**:
-Diseño de post o carrusel editable en Templates. Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
+Diseño de post o carrusel editable en Templates. El productor la recibe en la carpeta de la pieza como punto de partida: puede usarla, cambiarla o componer sin ella. Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
@@ -123,7 +131,7 @@ Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplifi
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con plantilla con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza, el agente no busca otra y solo se ofrecen plantillas con foto. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
+La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -199,9 +207,9 @@ _Avoid_: avatar, mascota, peep (en prosa), ilustración
 Campo opcional de la pieza (`keep_visible`), en texto libre, donde la persona nombra objetos del video grabado que los textos no deben tapar (por ejemplo "la taza, la pantalla del laptop"). Se escribe al crear la pieza o se edita después por la API y en la ventana de la pieza, junto a la subida del video, mientras su contenido sea editable. El productor lo recibe al componer y lo comprueba en sus capturas, sin detección automática. Vacío, el encargo no lo menciona.
 _Avoid_: zona protegida, objetos protegidos, máscara
 
-**Revisión visual**:
-El pase en que el agente mira el primer render de un post con foto de fondo o una story de foto y puede corregir una sola vez la alineación y la posición. Si cambia algo, se renderiza una vez más. Si el agente no vio el render, la corrección sigue inválida o el pase falla, queda el primer render y el aviso "Revisión visual pendiente". En un video no hay pase aparte: lo cubre la **autorrevisión del productor**.
-_Avoid_: control de calidad, QA, verificación visual
+**Mirada nueva**:
+La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo y la marca, sin saber cómo se hizo, y le deja observaciones al productor una sola vez. No bloquea, no califica ni propone otra dirección. Viene apagada: se enciende con `enabled: true` en su archivo.
+_Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Situación**:
 El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
