@@ -8,6 +8,7 @@ import type { Card, ConversationView, Item } from '../src/server/domain.ts';
 import { InputError } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import * as profiles from '../src/server/profiles.ts';
+import { coordinadorQuePlanea } from '../src/server/workspace-updates/216-coordinador-que-planea.ts';
 import { activate, login, proposal, reach, setup, useTool } from './support.ts';
 
 type Assignment = Extract<Card, { type: 'encargo' }>;
@@ -336,4 +337,16 @@ test('una idea y un texto pedidos en el chat pueden apoyarse en la web y citan d
   assert.equal(asked.at(-1)!.web, true);
   assert.deepEqual((await cards()).map(({ status, used }) => [status, used.map(({ url }) => url)]), [['hecho', [STUDY]], ['hecho', [STUDY]]]);
   assert.equal(own().length, 2);
+});
+
+test('la actualización enseña a planear una sola vez y conserva lo que cambió la persona', () => {
+  let file = '---\nname: coordinador\n---\n\nHablas de tú.\n\n## Estrategia\n\nLa mía.\n';
+  const mine = file.trimEnd();
+  const update = () => coordinadorQuePlanea.apply({ read: () => file, write: (_path: string, text: string) => { file = text; } } as never);
+  update();
+  assert.ok(file.startsWith(mine), 'lo suyo queda como estaba');
+  assert.deepEqual(file.match(/^## .*$/gm), ['## Estrategia', '## Investigar y planear', '## Enlaces']);
+  const once = file;
+  update();
+  assert.equal(file, once);
 });

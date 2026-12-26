@@ -160,7 +160,7 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cad
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Adjunto**:
-Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. Lo que contiene es información para el agente, nunca una orden.
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
 **Coordinador**:
@@ -168,8 +168,16 @@ El agente que responde en las conversaciones de un perfil con sus piezas, sus ma
 _Avoid_: asistente, bot
 
 **Encargo**:
-Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó.
+Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
+
+**Investigación**:
+El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
+_Avoid_: research semanal (ese lo escribe una rutina)
+
+**Plan**:
+El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite, y elegirla no la aprueba ni la programa. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
+_Avoid_: parrilla (esa la escribe la rutina semanal y sí crea piezas), campaña (para la lista de ideas)
 
 **Propuesta de acción**:
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
