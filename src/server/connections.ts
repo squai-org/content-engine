@@ -5,11 +5,12 @@
 import { randomBytes } from 'node:crypto';
 import * as channels from './channels.ts';
 import type { Context } from './context.ts';
-import { type Card, type Connection, type ConnectionCard, InputError, isConnected, type Network, NETWORK_LABEL } from './domain.ts';
+import { accountName, type Card, type Connection, type ConnectionCard, InputError, isConnected, type Network, NETWORK_LABEL } from './domain.ts';
+import { STALE_MS } from './lifecycle.ts';
 
 /** Cuánto tiene la persona para volver de la red. */
 export const STATE_SECONDS = 600;
-const MAX_ERROR = 300;
+export const REJECTED = 'La autorización no es válida o expiró. Intenta de nuevo.';
 
 type Origin = Pick<Connection, 'profile_id' | 'conversation_id' | 'message_id'>;
 
@@ -19,23 +20,22 @@ function own(ctx: Context, profile: string, id: string): Connection {
   return found;
 }
 
-const nameOf = (network: Network, username: string) => (!username ? 'Cuenta conectada' : network === 'instagram' ? `@${username}` : username);
-
 export function card(ctx: Context, { id, profile_id, network, pending, error }: Connection): ConnectionCard {
   const channel = ctx.store.getChannel(profile_id, network);
   const connected = !!channel && isConnected(channel, ctx.now());
   const client = ctx.networks[network];
-  const scopes = (pending?.[0] ?? channel)?.scopes;
+  // Una cuenta sin acceso no permite nada, aunque se sepa qué permitía.
+  const scopes = (pending?.[0] ?? (connected ? channel : null))?.scopes;
   return {
     type: 'conexion',
     id,
     network,
     title: `${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}`,
     status: pending ? 'por-confirmar' : connected ? 'conectada' : channel ? 'por-reconectar' : 'sin-conectar',
-    account: channel && { id: channel.accountId, name: nameOf(network, channel.username), expiresAt: channel.expiresAt },
-    choices: (pending ?? []).map(({ accountId, username }) => ({ id: accountId, name: nameOf(network, username) })),
+    account: channel && { id: channel.accountId, name: accountName(channel), expiresAt: channel.expiresAt },
+    choices: (pending ?? []).map(({ accountId, username }) => ({ id: accountId, name: accountName({ network, username }) })),
     grants: (client.grants ?? []).map(({ name, needs }) => ({ name, granted: scopes ? needs.every((scope) => scopes.includes(scope)) : null })),
-    scheduled: ctx.store.scheduledPublications(profile_id, network),
+    outgoing: ctx.store.outgoingPublications(profile_id, network, new Date(ctx.now().getTime() - STALE_MS).toISOString()),
     setup: client.configured(ctx.store.getProfile(profile_id)?.type === 'empresa') ? '' : client.setup,
     error,
   };
@@ -52,8 +52,11 @@ const forAgent = ({ network, status, account, grants, error }: ConnectionCard) =
   error,
 });
 
-/** Las conexiones del hilo como las lee el agente. */
-export const known = (ctx: Context, conversation: string) => ctx.store.connections.ofConversation(conversation).map((connection) => forAgent(card(ctx, connection)));
+/** La última conexión del hilo como la lee el agente. */
+export function latestForAgent(ctx: Context, conversation: string) {
+  const last = ctx.store.connections.ofConversation(conversation).at(-1);
+  return last && forAgent(card(ctx, last));
+}
 
 /** Deja la conexión de la red en el hilo y le cuenta al agente cómo está. */
 export function show(ctx: Context, origin: Origin, network: Network) {
@@ -61,12 +64,12 @@ export function show(ctx: Context, origin: Origin, network: Network) {
 }
 
 /** La persona sale a autorizar: la URL de la red y el `state` con que tiene que volver. */
-export function leave(ctx: Context, profile: string, id: string): { url: string; state: string; network: Network } {
+export function leave(ctx: Context, profile: string, id: string): { url: string; state: string } {
   const { network } = own(ctx, profile, id);
   const state = randomBytes(24).toString('hex');
   const url = channels.authorizeUrl(ctx, profile, network, state);
   ctx.store.connections.leave(id, state, ctx.now().getTime() + STATE_SECONDS * 1000);
-  return { url, state, network };
+  return { url, state };
 }
 
 /** Lo que trae la vuelta. `trusted`: es el mismo navegador que salió, hacia esa misma red. */
@@ -80,7 +83,7 @@ export async function arrive(ctx: Context, { id, profile_id, network, state, sta
   const { connections } = ctx.store;
   if (!state_until) return;
   const label = NETWORK_LABEL[network];
-  if (!trusted || state_until <= ctx.now().getTime()) return connections.settle(id, { error: 'La autorización no es válida o expiró. Intenta de nuevo.' });
+  if (!trusted || state_until <= ctx.now().getTime()) return connections.settle(id, { error: REJECTED });
   if (!connections.spend(state as string)) return;
   if (error === 'access_denied') return connections.settle(id, { error: `Se canceló la autorización en ${label}.` });
   try {
@@ -89,7 +92,7 @@ export async function arrive(ctx: Context, { id, profile_id, network, state, sta
   } catch (failure) {
     const { message } = failure as Error;
     ctx.log.error(`${network}.conectar`, `No se conectó la cuenta de ${label} de ${profile_id}: ${message}`);
-    connections.settle(id, { error: message.slice(0, MAX_ERROR) });
+    connections.settle(id, { error: message });
   }
 }
 
@@ -103,16 +106,19 @@ export function place(ctx: Context, { profile_id, conversation_id, message_id }:
  * Usa una de las cuentas autorizadas. `replaces` es la cuenta que la persona veía en el canal: si ya no es esa, no se
  * cambia. Confirmar dos veces la misma no hace nada más.
  */
-export function confirm(ctx: Context, profile: string, id: string, body: unknown): Card {
+export function confirm(ctx: Context, profile: string, id: string, { account, replaces }: { account?: unknown; replaces?: unknown }): Card {
   const { network, pending } = own(ctx, profile, id);
-  const { account, replaces } = (body ?? {}) as Record<string, unknown>;
   const current = ctx.store.getChannel(profile, network)?.accountId ?? null;
   if (!pending && account === current) return card(ctx, own(ctx, profile, id));
   if (current !== replaces) throw new InputError('La cuenta del canal cambió. Revisa la actual y confirma otra vez.', 409);
   const chosen = pending?.find(({ accountId }) => accountId === account);
   if (!chosen) throw new InputError('Esa cuenta no espera confirmación.', 409);
-  channels.use(ctx, profile, network, chosen);
-  ctx.store.connections.settle(id);
+  if (!isConnected(chosen, ctx.now())) {
+    const error = `El acceso a ${accountName({ network, username: chosen.username })} venció antes de confirmarlo. Autorízalo otra vez.`;
+    ctx.store.connections.settle(id, { error });
+    throw new InputError(error, 409);
+  }
+  channels.setAccount(ctx, profile, network, chosen);
   return card(ctx, own(ctx, profile, id));
 }
 

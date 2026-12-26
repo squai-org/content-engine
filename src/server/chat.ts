@@ -278,8 +278,7 @@ function workText(ctx: Context, profile: string, id: string): string {
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.
   const suggested = coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : []));
-  const connected = connections.known(ctx, id).slice(-1).map((line) => JSON.stringify(line));
-  return [...work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)), ...suggested.slice(-1), ...connected].join('\n');
+  return [...work.slice(-MAX_WORK).map(({ line }) => JSON.stringify(line)), ...suggested.slice(-1)].join('\n');
 }
 
 const section = (title: string, text: string) => (text ? [`## ${title}\n\n${text}`] : []);
@@ -310,9 +309,11 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);
   const earlier = past.filter((entry) => entry.status === 'respondido' && !gone(entry)).flatMap(({ attachments }) => attachments).reverse();
+  const connection = connections.latestForAgent(ctx, id);
   const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),

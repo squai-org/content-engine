@@ -1006,6 +1006,9 @@ export type ServerSnapshot = {
 export const NETWORKS = ['instagram', 'linkedin'] as const;
 export type Network = (typeof NETWORKS)[number];
 export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
+/** Cómo se nombra una cuenta. La que viene de las variables del servidor no trae nombre. */
+export const accountName = ({ network, username }: { network: Network; username: string | null }): string =>
+  !username ? 'Cuenta conectada' : network === 'instagram' ? `@${username}` : username;
 export function isNetwork(value: string): value is Network {
   return (NETWORKS as readonly string[]).includes(value);
 }
@@ -2272,8 +2275,8 @@ export type ConnectionCard = {
   choices: { id: string; name: string }[];
   /** Qué permitió la persona en la cuenta por confirmar o, si no hay, en la del canal; `granted` es null si la red no lo informó. */
   grants: { name: string; granted: boolean | null }[];
-  /** Publicaciones pendientes que salen por esta conexión. */
-  scheduled: number;
+  /** Publicaciones de piezas aprobadas que van a salir en el canal. */
+  outgoing: number;
   /** Qué falta en el servidor para poder conectar; vacío si nada. */
   setup: string;
   /** Por qué no terminó el último intento. La cuenta sigue como estaba. */

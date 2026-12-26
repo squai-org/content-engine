@@ -86,22 +86,24 @@ export function authorize(ctx: Deps, profile: string, network: Network, code: st
 }
 
 /** La cuenta queda como canal del perfil en la red; reemplaza a la que tenía. */
-export function use(ctx: Deps, profile: string, network: Network, account: Account): Channel {
+export function setAccount(ctx: Deps, profile: string, network: Network, account: Account): Channel {
   const old = ctx.store.getChannel(profile, network);
   if (old && old.accountId !== account.accountId) ctx.store.setSetting(insightsKey(old), null);
+  ctx.store.connections.reset(profile, network);
   return ctx.store.saveChannel(profile, network, account);
 }
 
 /** Autoriza y usa la cuenta en un solo paso, desde la pestaña Canales. */
 export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
   const [account] = await authorize(ctx, profile, network, code, organization);
-  return use(ctx, profile, network, account);
+  return setAccount(ctx, profile, network, account);
 }
 
 /** Desconecta el canal y olvida su analítica guardada. */
 export function disconnect(ctx: Deps, profile: string, network: Network): void {
   const channel = ctx.store.getChannel(profile, network);
   if (!channel) return;
+  ctx.store.connections.reset(profile, network);
   ctx.store.disconnectChannel(profile, network);
   ctx.store.setSetting(insightsKey(channel), null);
 }

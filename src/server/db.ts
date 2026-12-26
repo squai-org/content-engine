@@ -932,13 +932,13 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return row.total;
     },
 
-    /** Cuántas publicaciones de piezas ya aprobadas faltan por salir en el canal. */
-    scheduledPublications(profile: string, network: Network): number {
+    /** Cuántas publicaciones de piezas aprobadas van a salir en el canal. Las de antes de `since` ya no: el programador las da por vencidas. */
+    outgoingPublications(profile: string, network: Network, since: string): number {
       const row = db.prepare(
         `SELECT COUNT(*) AS total FROM publications p JOIN items i ON i.id = p.item_id
-         WHERE p.profile_id = ? AND p.network = ? AND p.withdrawn = 0 AND i.status IN ('aprobada', 'publicando')
+         WHERE p.profile_id = ? AND p.network = ? AND p.withdrawn = 0 AND i.scheduled_at >= ? AND i.status IN ('aprobada', 'publicando')
            AND p.status IN ('programada', 'esperando-reconexion')`,
-      ).get(profile, network) as { total: number };
+      ).get(profile, network, since) as { total: number };
       return row.total;
     },
 
@@ -1506,9 +1506,12 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return listChannels(profile).find((channel) => channel.network === network) as Channel;
     },
 
-    /** El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. */
-    disconnectChannel(profile: string, network: Network): void {
-      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ?").run(profile, network);
+    /**
+     * El canal queda desconectado: sin token, pero con su cuenta para mostrar a quién reconectar. Con `token`, solo si
+     * todavía es ese: la persona pudo cambiar la cuenta mientras la red lo rechazaba.
+     */
+    disconnectChannel(profile: string, network: Network, token: string | null = null): void {
+      db.prepare("UPDATE channels SET token = '' WHERE profile_id = ? AND network = ? AND token = COALESCE(?, token)").run(profile, network, token);
     },
 
     /**

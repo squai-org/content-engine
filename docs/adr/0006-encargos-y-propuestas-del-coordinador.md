@@ -10,7 +10,7 @@ Desde el chat se van a pedir ideas, producción, perfiles, rutinas y publicacion
 
 - **Dos formas de hacer algo.** Un **encargo** delega trabajo en un especialista y corre en la cola. Una **propuesta de acción** prepara algo con consecuencias, y el servidor la ejecuta solo cuando la persona la confirma. Una consulta no necesita ninguna de las dos.
 - **El agente pide con herramientas tipadas.** El servidor las sirve por HTTP en la propia máquina, con una credencial que dura lo que dura la ejecución. El perfil, el hilo y el mensaje los pone el servidor; ninguna herramienta los recibe como argumento.
-- **El agente nunca envía interfaz.** El hilo muestra dos tipos de tarjeta que la web conoce. Lo que escribe el agente llega como texto.
+- **El agente nunca envía interfaz.** El hilo solo muestra tarjetas que la web conoce. Lo que escribe el agente llega como texto.
 - **Contexto bajo demanda.** El encargo lleva el pedido, el perfil, los títulos recientes, los valores que admite y cuántos materiales hay. Lo demás se busca y se abre. Solo cuenta como usado lo que se abrió, con la versión leída.
 - **Una confirmación, una ejecución.** La propuesta guarda la versión que vio la persona. Si cambió, no se ejecuta. Confirmar dos veces devuelve el primer resultado. Si el servidor se detiene a la mitad, no se repite sola.
 - **Delegación con el ejecutor del servidor, no con subagentes de Claude Code.** Un subagente nativo comparte la ejecución, el presupuesto y las herramientas de quien lo llama, y termina con ella: no se podría cancelar, reanudar ni costear por separado, ni darle menos permisos que al coordinador. Se comprobó con Claude Code 2.1.357 que un agente sin herramientas del CLI usa las que sirve el servidor.

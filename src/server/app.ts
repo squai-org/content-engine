@@ -341,11 +341,12 @@ export function createApp(ctx: Context): Hono {
   app.get('/api/connections/:network/callback', async (c) => {
     const network = networkOf(c);
     const signed = await getSignedCookie(c, config.sessionSecret, stateCookie);
-    deleteCookie(c, stateCookie, { path: cookiePath });
     const [expected, profile = '', started = '', organization = ''] = signed ? signed.split(':') : [];
-    // Lo que se pidió en un hilo vuelve a ese hilo.
     const { state = '', code, error, error_description: description } = c.req.query();
-    const asked = ctx.store.connections.ofState(state);
+    // La vuelta de un intento anterior no gasta la del que sigue abierto.
+    if (!expected || expected === state) deleteCookie(c, stateCookie, { path: cookiePath });
+    // Lo que se pidió en un hilo vuelve a ese hilo, también si la persona empezó otra vez y vuelve del primer intento.
+    const asked = ctx.store.connections.ofState(state) ?? ctx.store.connections.ofState(expected ?? '');
     if (asked) {
       await connections.arrive(ctx, asked, { trusted: expected === state && asked.network === network, code, error, description });
       return c.redirect(`${prefix}${connections.place(ctx, asked)}`);
@@ -355,7 +356,7 @@ export function createApp(ctx: Context): Hono {
     const denied = description ?? error;
     if (denied) return fail(denied);
     if (!expected || state !== expected || started !== network || !code || !store.getProfile(profile)) {
-      return fail('La autorización no es válida o expiró. Intenta de nuevo.');
+      return fail(connections.REJECTED);
     }
     try {
       await channels.connect(ctx, profile, network, code, organization);

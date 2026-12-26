@@ -28,7 +28,7 @@ const provider = (back: string, state: string) => {
 };
 
 test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y reconectarla', options, async (t) => {
-  const { page, session, url, ctx } = await openApp(t, ['Ana'], {}, async (_page, ctx) => {
+  const { page, session, url, ctx } = await openApp(t, ['Ana'], { hasTouch: true }, async (_page, ctx) => {
     ctx.networks.instagram = graphInstagram({
       ...ctx,
       fetch: fakeMeta({
@@ -120,7 +120,8 @@ test('Conectar Instagram desde el hilo, cancelar, elegir la cuenta, cambiarla y 
   await page.setViewportSize({ width: 390, height: 844 });
   await step('sin desborde horizontal en el teléfono', true, fits);
   await shot(page, '03-elegir-movil');
-  await button('Descartar').click();
+  await button('Descartar').tap();
+  await step('descartar con un toque conserva la conexión', 'Conectada', badge);
   await step('descartar conserva la cuenta', true, says('@heysquai'));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: 'light' });

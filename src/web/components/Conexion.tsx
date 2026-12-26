@@ -18,30 +18,30 @@ const list = (names: string[]) => new Intl.ListFormat('es').format(names);
 const day = (time: number) => new Date(time).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' });
 const pieces = (count: number, one: string, many: string) => (count === 1 ? `1 publicación pendiente ${one}` : `${count} publicaciones pendientes ${many}`);
 
-/** Qué permite la cuenta. Si nunca se conectó, qué se va a pedir. */
-function permissions({ grants, account, status }: Connection): string[] {
+/** Qué permite la cuenta. Sin acceso, qué se va a pedir. */
+function permissions({ grants, status }: Connection): string[] {
   const names = (value: boolean | null) => grants.filter(({ granted }) => granted === value).map(({ name }) => name);
   const [allowed, denied, unknown] = [names(true), names(false), names(null)];
   return [
     ...(allowed.length ? [`Permite ${list(allowed)}.`] : []),
     ...(denied.length ? [`Sin permiso para ${list(denied)}.`] : []),
-    ...(unknown.length ? [account || status === 'por-confirmar' ? 'Los permisos de esta cuenta no se conocen. Al reconectarla se verán aquí.' : `Se piden permisos para ${list(unknown)}.`] : []),
+    ...(unknown.length ? [status === 'conectada' || status === 'por-confirmar' ? 'No se conocen los permisos de esta cuenta.' : `Se piden permisos para ${list(unknown)}.`] : []),
   ];
 }
 
-function access({ status, account, scheduled, network }: Connection): string[] {
+function access({ status, account, outgoing, network }: Connection): string[] {
   if (!account) return [`La cuenta se autoriza en ${NETWORK_LABEL[network]} y se confirma aquí.`];
   const { expiresAt } = account;
   if (status === 'conectada') return [expiresAt ? `Vence el ${day(expiresAt)}.` : 'Sin vencimiento.'];
   return [
     expiresAt && expiresAt <= Date.now() ? `El acceso venció el ${day(expiresAt)}.` : 'La cuenta no tiene acceso.',
-    ...(scheduled ? [`${pieces(scheduled, 'espera', 'esperan')} la reconexión.`] : []),
+    ...(outgoing ? [`${pieces(outgoing, 'espera', 'esperan')} la reconexión.`] : []),
   ];
 }
 
 /** La conexión del perfil con una red. Se autoriza en la red, que devuelve a este mensaje, y aquí se confirma la cuenta. */
 export function Conexion({ card, profile, onDone }: { card: Connection; profile: string; onDone: () => void }) {
-  const { id, title, status, account, choices, scheduled, setup, error, network } = card;
+  const { id, title, status, account, choices, outgoing, setup, error, network } = card;
   const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -58,28 +58,20 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
     return () => window.removeEventListener('pageshow', shown);
   }, []);
 
-  async function act(run: () => Promise<unknown>) {
+  /** `leaving`: la página se va a la red, así que el botón sigue ocupado hasta entonces. */
+  async function act(run: () => Promise<unknown>, leaving = false) {
     setBusy(true);
     setFailure('');
     try {
       await run();
+      if (leaving) return;
     } catch (problem) {
       setFailure((problem as Error).message);
     }
     setBusy(false);
     onDone();
   }
-  async function leave() {
-    setBusy(true);
-    setFailure('');
-    try {
-      const { url } = await api<{ url: string }>(`${path}/start`, 'POST');
-      window.location.assign(url);
-    } catch (problem) {
-      setFailure((problem as Error).message);
-      setBusy(false);
-    }
-  }
+  const leave = async () => window.location.assign((await api<{ url: string }>(`${path}/start`, 'POST')).url);
 
   const problem = failure || error;
   return (
@@ -100,7 +92,7 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
           {account && (
             <p className="cuerpo">
               {choice.id === account.id ? 'Renueva el acceso de la cuenta actual.' : `Reemplaza a ${account.name}, que conserva su historial.`}
-              {choice.id !== account.id && scheduled > 0 && ` ${pieces(scheduled, 'saldrá', 'saldrán')} en ${choice.name}.`}
+              {choice.id !== account.id && outgoing > 0 && ` ${pieces(outgoing, 'saldrá', 'saldrán')} en ${choice.name}.`}
             </p>
           )}
         </>
@@ -128,7 +120,7 @@ export function Conexion({ card, profile, onDone }: { card: Connection; profile:
             </Boton>
           </>
         ) : (
-          <Boton tone={status === 'conectada' ? 'neutro' : 'principal'} disabled={busy || setup !== ''} onClick={leave}>
+          <Boton tone={status === 'conectada' ? 'neutro' : 'principal'} disabled={busy || setup !== ''} onClick={() => act(leave, true)}>
             {account ? 'Reconectar' : 'Conectar'} {NETWORK_LABEL[network]}
           </Boton>
         )}

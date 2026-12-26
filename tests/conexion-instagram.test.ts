@@ -7,6 +7,7 @@ import { createStore } from '../src/server/db.ts';
 import type { Card, Channel, ChannelInfo, ConversationView } from '../src/server/domain.ts';
 import { graphInstagram } from '../src/server/instagram.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { ChannelDisconnected } from '../src/server/networks.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { coordinadorConCuentas } from '../src/server/workspace-updates/207-coordinador-con-cuentas.ts';
 import { fakeMeta, type Grant, META, PERMISSIONS } from './instagram-support.ts';
@@ -28,6 +29,7 @@ async function instance(grants: Record<string, Grant>, env: Record<string, strin
   const app = createApp(ctx);
   const session = await login(app);
   let oauth = '';
+  let forgotten = false;
   let key = 0;
   const call = async (path: string, method = 'GET', body?: unknown) => {
     const response = await app.request(`/api${path}`, { method, headers: { cookie: session }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -40,6 +42,8 @@ async function instance(grants: Record<string, Grant>, env: Record<string, strin
   return {
     ctx, clock, call, instagram, prompts, results,
     cookie: () => oauth,
+    /** Si la última vuelta le borró la cookie al navegador. */
+    forgotten: () => forgotten,
     /** Pide la conexión en un hilo nuevo del perfil. */
     async ask(profile = 'squai') {
       key += 1;
@@ -66,7 +70,8 @@ async function instance(grants: Record<string, Grant>, env: Record<string, strin
     /** La vuelta del navegador desde Instagram; devuelve a dónde lleva. Como el navegador, olvida la cookie si se la borran. */
     async back(query: Record<string, string>, cookie = oauth) {
       const response = await app.request(`/api/connections/instagram/callback?${new URLSearchParams(query)}`, { headers: { cookie: `${session}; ${cookie}` } });
-      oauth = '';
+      forgotten = response.headers.has('set-cookie');
+      if (forgotten) oauth = '';
       return response.headers.get('location');
     },
   };
@@ -169,7 +174,7 @@ test('reconectar otra cuenta avisa qué cambia, conserva el historial de la ante
   const waiting = await thread.card();
   assert.deepEqual(waiting.choices, [{ id: '178', name: '@heysquai' }, { id: '200', name: '@squaieducacion' }]);
   assert.equal(waiting.account?.id, '178');
-  assert.equal(waiting.scheduled, 1);
+  assert.equal(waiting.outgoing, 1);
 
   // Lo de un perfil no existe para otro, y confirmar algo que ya no es lo que se veía no cambia nada.
   const { id } = waiting;
@@ -309,6 +314,80 @@ test('una vuelta de otro navegador no autoriza nada y la propia todavía sirve',
   assert.match(rejected.error ?? '', /no es válida/);
   await app.back({ code: 'marca', state }, cookie);
   assert.equal((await thread.card()).status, 'por-confirmar');
+});
+
+test('empezar dos veces devuelve siempre al hilo y la última autorización sigue sirviendo', async () => {
+  const app = await instance({ una: { accounts: [['178', 'heysquai']] }, dos: { accounts: [['200', 'otra']] } });
+  profiles.create(app.ctx, { name: 'Ana', type: 'persona' });
+  const thread = await app.ask('ana');
+  const first = await thread.leave();
+  const second = await thread.leave();
+  const cookie = app.cookie();
+  assert.equal(await app.back({ code: 'una', state: first }, cookie), thread.place);
+  const rejected = await thread.card();
+  assert.deepEqual([rejected.status, rejected.choices], ['sin-conectar', []]);
+  assert.equal(app.forgotten(), false);
+  assert.equal(await app.back({ code: 'dos', state: second }, cookie), thread.place);
+  assert.deepEqual((await thread.card()).choices, [{ id: '200', name: '@otra' }]);
+});
+
+test('una autorización que venció o que dejó de tener sentido no cambia la cuenta', async () => {
+  const soon = Math.floor(Date.now() / 1000) + 3600;
+  const app = await instance({
+    marca: { accounts: [['178', 'heysquai']] },
+    corta: { accounts: [['200', 'otra']], expires: soon },
+    nueva: { accounts: [['200', 'otra']] },
+  });
+  const thread = await app.ask();
+  await app.back({ code: 'marca', state: await thread.leave() });
+  await thread.act('confirm', { account: '178', replaces: null });
+  await app.back({ code: 'corta', state: await thread.leave() });
+  app.clock.set(new Date(soon * 1000 + 1000));
+  assert.equal((await thread.act('confirm', { account: '200', replaces: '178' })).status, 409);
+  const expired = await thread.card();
+  assert.deepEqual([expired.status, expired.account?.id], ['conectada', '178']);
+  assert.match(expired.error ?? '', /venció/);
+
+  // Desconectar mientras otra cuenta espera confirmación la descarta: una tarjeta vieja no vuelve a conectar.
+  await app.back({ code: 'nueva', state: await thread.leave() });
+  await app.call('/profiles/squai/channels/instagram', 'DELETE');
+  assert.equal((await thread.act('confirm', { account: '200', replaces: '178' })).status, 409);
+  const off = await thread.card();
+  assert.equal(off.status, 'por-reconectar');
+  assert.ok(off.grants.every(({ granted }) => granted === null), 'sin acceso no se afirma qué permite');
+});
+
+test('conectar por otro camino borra el aviso del intento anterior', async () => {
+  const app = await instance({ marca: { accounts: [['178', 'heysquai']] } });
+  const thread = await app.ask();
+  await app.back({ error: 'access_denied', state: await thread.leave() });
+  const other = await app.ask();
+  await app.back({ code: 'marca', state: await other.leave() });
+  await other.act('confirm', { account: '178', replaces: null });
+  const card = await thread.card();
+  assert.deepEqual([card.status, card.error], ['conectada', null]);
+});
+
+test('lo programado que ya no saldría no se anuncia, y un rechazo a la cuenta anterior no desconecta la nueva', async () => {
+  const app = await instance({ marca: { accounts: [['178', 'heysquai']] }, nueva: { accounts: [['200', 'otra']] } });
+  const { ctx, clock } = app;
+  const thread = await app.ask();
+  await app.back({ code: 'marca', state: await thread.leave() });
+  await thread.act('confirm', { account: '178', replaces: null });
+  await reach(ctx, 'aprobada');
+  assert.equal((await thread.card()).outgoing, 1);
+  await app.back({ code: 'nueva', state: await thread.leave() });
+  clock.advance(86400000 + 60000);
+  // La persona confirma la cuenta nueva mientras Meta todavía responde por la anterior.
+  ctx.networks.instagram.publish = async () => {
+    await thread.act('confirm', { account: '200', replaces: '178' });
+    throw new ChannelDisconnected('Instagram: token revocado');
+  };
+  await lifecycle.publishDue(ctx);
+  assert.deepEqual(await app.instagram(), { connected: true, username: 'otra' });
+  assert.equal((await thread.card()).outgoing, 1);
+  clock.advance(86400000);
+  assert.equal((await thread.card()).outgoing, 0);
 });
 
 test('sin la app de Meta en el servidor la tarjeta dice qué falta', async () => {

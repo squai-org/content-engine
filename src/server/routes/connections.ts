@@ -11,7 +11,7 @@ export function register(app: Hono, ctx: Context, remember: (c: Request, value: 
     return c.json({ url });
   });
   app.post('/api/profiles/:id/connections/:connection/confirm', async (c) =>
-    c.json(connections.confirm(ctx, profileOfRoute(ctx, c).id, c.req.param('connection'), await c.req.json())),
+    c.json(connections.confirm(ctx, profileOfRoute(ctx, c).id, c.req.param('connection'), (await c.req.json()) as { account?: unknown; replaces?: unknown })),
   );
   app.post('/api/profiles/:id/connections/:connection/discard', (c) =>
     c.json(connections.discard(ctx, profileOfRoute(ctx, c).id, c.req.param('connection'))),

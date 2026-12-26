@@ -58,5 +58,10 @@ export function createConnections(db: DatabaseSync, now: () => string) {
     settle(id: string, { pending = null, error = null }: Partial<Pick<Connection, 'pending' | 'error'>> = {}): void {
       db.prepare('UPDATE connections SET pending = ?, error = ? WHERE id = ?').run(pending && JSON.stringify(pending), error, id);
     },
+
+    /** El canal cambió: lo que esperaba confirmación o avisaba de un intento, en cualquier hilo del perfil, ya no aplica. */
+    reset(profile: string, network: Connection['network']): void {
+      db.prepare('UPDATE connections SET pending = NULL, error = NULL WHERE profile_id = ? AND network = ?').run(profile, network);
+    },
   };
 }

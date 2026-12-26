@@ -255,7 +255,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'mostrar_conexion',
     description:
-      'Muestra en el hilo la conexión de este perfil con una red: qué cuenta tiene, si sigue conectada y el botón para conectarla o reconectarla. La persona autoriza en la red y confirma la cuenta en esa tarjeta: aquí no llegan contraseñas ni claves.',
+      'Muestra en el hilo el canal de este perfil en una red: qué cuenta tiene, si sigue conectada y el botón para conectarla o reconectarla. La persona autoriza en la red y confirma la cuenta en esa tarjeta: aquí no llegan contraseñas ni claves.',
     inputSchema: {
       type: 'object',
       properties: { red: { ...string, enum: ['instagram'] } },
