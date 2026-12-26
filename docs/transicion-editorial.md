@@ -7,7 +7,7 @@ Al arrancar, el servidor recupera la taxonomía de cada perfil como contexto de 
 | Dato | Resultado |
 |---|---|
 | Pilares, etapas, ganchos, situaciones y llamadas a la acción propios | Se añaden al final de `estrategia.md`, en «Referencias editoriales», como ejemplos opcionales. Un perfil sin estrategia la recibe solo si tiene datos propios |
-| Llamadas con palabra por mensaje directo | Una línea de la misma sección, como preferencia |
+| Llamadas con palabra por mensaje directo | Ya no se migran (#246). La línea que se escribió antes en una estrategia sigue ahí, y es de la persona |
 | Tema que la estrategia ya trata | Se omite lo que ya nombra. Lo que no nombra queda pendiente y la estrategia no cambia |
 | Servicio con ficha | Se reutiliza `servicios/<nombre>.md`. No se copia ni se edita |
 | Servicio sin ficha, o varios nombres para una misma ficha | Pendiente |
@@ -38,3 +38,13 @@ Un pendiente también se cierra al nombrarlo en la estrategia o al crear su fich
 6. Al retirar `taxonomia.json`, conservar su historial en `.versiones/` y la clave `editorial:<perfil>`: son el original recuperable.
 
 Para volver atrás, revertir cada perfil **antes** de instalar la versión anterior, que no conoce estas rutas. Si `taxonomia.json` ya se retiró, recuperarlo de `original` en el balance. La versión anterior funciona también sin revertir: lee la estrategia como un documento más.
+
+## Volver a antes de #246
+
+La palabra de CTA salió de la base de datos al arrancar la versión con #246. Los textos ya la traen escrita y no cambian; el dato aparte queda en la tabla `retired_cta_words`.
+
+1. Respaldar la base de datos y el workspace juntos.
+2. Con la app detenida, correr `npm run cta:revert`: revierte la actualización 246 del workspace y devuelve la palabra a cada pieza.
+3. Instalar la versión anterior antes de volver a arrancar. Si arranca otra vez la versión con #246, la columna se retira de nuevo.
+
+Una actualización revertida no se aplica sola otra vez: para volver a la versión con #246, sus cambios del workspace tienen que publicarse con otro número.

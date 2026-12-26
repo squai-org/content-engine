@@ -12,6 +12,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
 import { LINKEDIN_SKILL, linkedinSkillPath } from './workspace-updates/218-texto-de-linkedin.ts';
+import { ctaSkill, ctaSkillPath, withCtaSkill } from './workspace-updates/246-llamada-a-la-accion.ts';
 
 /** El manifiesto con que nace el workspace: da su sección a un agente que el manifiesto propio no nombra. */
 const DEFAULT_MANIFEST = parseManifest(INITIAL_FILES['contexto/manifiesto.md']);
@@ -29,7 +30,6 @@ import {
   type ProfileIdentity,
   profileDir,
   isResourceKey,
-  requiresCtaWord,
   SAFE_TOOLS,
   SISTEMA_DE_VIDEO,
   SQUAI,
@@ -93,14 +93,10 @@ function taxonomyFile(profile: string): string {
 /** Lo que tiene un perfil que no guardó su taxonomía: nada. Squai guarda la suya al arrancar (wiring.ts). */
 const EMPTY_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
-/** Al leer o guardar, conserva solo las marcas de CTA que siguen en la lista del perfil. */
+/** Solo las listas que la taxonomía tiene hoy: un archivo de antes puede traer otras. Una persona no tiene servicios. */
 function forProfile(profile: ProfileIdentity, taxonomy: Taxonomy): Taxonomy {
-  const { ctas, ctasWithWord = [] } = taxonomy;
-  return {
-    ...taxonomy,
-    ...(profile.type === 'persona' && { services: [] }),
-    ...(ctas.length > 0 && { ctasWithWord: ctas.filter((cta) => ctasWithWord.includes(cta)) }),
-  };
+  const { pillars, services, funnel, ctas, hooks, situations } = taxonomy;
+  return { pillars, services: profile.type === 'persona' ? [] : services, funnel, ctas, hooks, situations };
 }
 
 /** Dónde vive cada tipo de archivo; los de perfil (bases, fichas, research, informes, templates) en la carpeta de `profile`. */
@@ -819,10 +815,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     if (copyFrom !== undefined) {
       const from = profileDir(copyFrom);
       if (!valid(copyFrom) || !existsSync(join(root, from))) throw new InputError('No existe el perfil a copiar.');
+      // Qué pide cada pieza sale de la estrategia de su perfil: no viene con el diseño de otro.
       const copied = COPIED.flatMap((path) => {
         const file = `${from}/${path}`;
         return path.endsWith('.md') ? (existsSync(join(root, file)) ? [file] : []) : filesUnder(root, file);
-      });
+      }).filter((file) => file !== ctaSkillPath(copyFrom));
       for (const file of copied) {
         // Las skills nombran sus referencias por ruta: en la copia apuntan a las de la copia.
         const content = readFileSync(join(root, file), 'utf8').replaceAll(`${from}/`, `${dir}/`);
@@ -830,7 +827,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         writeVersioned(root, `${dir}${file.slice(from.length)}`, content, 'copia', versioning, { profile: copyFrom, ...(version && { version }) });
       }
     }
-    const files = { ...profileFiles(id), ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: LINKEDIN_SKILL }) };
+    const files = {
+      ...profileFiles(id),
+      [ctaSkillPath(id)]: ctaSkill(id),
+      ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: withCtaSkill(LINKEDIN_SKILL) }),
+    };
     for (const [file, content] of Object.entries(files)) {
       if (!existsSync(join(root, file))) writeVersioned(root, file, content, 'inicial', versioning);
     }
@@ -1085,10 +1086,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** La taxonomía del perfil: lo que no guardó queda vacío. */
     taxonomy(profile: ProfileIdentity): Taxonomy {
       return forProfile(profile, readTaxonomy(profile.id));
-    },
-
-    requiresCtaWord({ profile_id, cta }: { profile_id: string; cta: string }): boolean {
-      return requiresCtaWord(readTaxonomy(profile_id), cta);
     },
 
     /** La taxonomía tal como la guardó el perfil, sin completar lo que le falta; null si no guardó ninguna. */

@@ -5,7 +5,7 @@ import { Icon, TokenInput } from '../ui.tsx';
 
 type Props = { profile: ProfileIdentity; timezone: string; onSaved?: () => void };
 
-const TAXONOMY: { key: Exclude<keyof Taxonomy, 'ctasWithWord'>; label: string; hint: string; tone: string }[] = [
+const TAXONOMY: { key: keyof Taxonomy; label: string; hint: string; tone: string }[] = [
   { key: 'pillars', label: 'Pilares', hint: 'Temas de los que habla el perfil', tone: 'purple' },
   { key: 'services', label: 'Servicios', hint: 'Lo que se ofrece', tone: 'teal' },
   { key: 'funnel', label: 'Etapas', hint: 'Momentos del embudo', tone: 'orange' },
@@ -206,32 +206,8 @@ export function ProfileTaxonomy({ profile, timezone, onSaved }: Props) {
                 values={taxonomy[group.key]}
                 tone={group.tone}
                 placeholder="Agregar y pulsar Enter"
-                onChange={(values) => saveTaxonomy({
-                  ...taxonomy,
-                  [group.key]: values,
-                  ...(group.key === 'ctas' && { ctasWithWord: taxonomy.ctasWithWord ?? [] }),
-                })}
+                onChange={(values) => saveTaxonomy({ ...taxonomy, [group.key]: values })}
               />
-              {group.key === 'ctas' && taxonomy.ctas.length > 0 && (
-                <>
-                  <b>Piden palabra por mensaje directo</b>
-                  {taxonomy.ctas.map((cta) => {
-                    const marked = taxonomy.ctasWithWord ?? [];
-                    return (
-                      <label key={cta}>
-                        <input
-                          type="checkbox"
-                          checked={marked.includes(cta)}
-                          onChange={({ target }) => saveTaxonomy({
-                            ...taxonomy,
-                            ctasWithWord: target.checked ? [...marked, cta] : marked.filter((value) => value !== cta),
-                          })}
-                        /> {cta}
-                      </label>
-                    );
-                  })}
-                </>
-              )}
             </div>
           ))}
         </div>

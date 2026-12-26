@@ -81,7 +81,6 @@ test('resultados por cuenta conservan el historial y distinguen cero, sin datos 
   connect('squai', 'instagram', 'segunda');
   const zero = publish('squai', 'instagram', 'Cero', ZERO);
   const missing = publish('squai', 'instagram', 'Sin datos', MISSING);
-  ctx.store.updateItem(missing.id, { cta_word: 'SIN-CONVERSIONES' });
   clock.set(FETCHED);
   release();
   const firstResult = await initial;

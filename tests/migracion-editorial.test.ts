@@ -11,13 +11,12 @@ import { login, produceNew, proposal, setup } from './support.ts';
 
 const ACME: ProfileIdentity = { id: 'acme', name: 'Acme', type: 'empresa' };
 const OTRA: ProfileIdentity = { id: 'otra', name: 'Otra', type: 'empresa' };
-const EMPTY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], ctasWithWord: [], hooks: [], situations: [] };
+const EMPTY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 const OWN: Taxonomy = {
   ...EMPTY,
   pillars: ['Obra limpia', 'Clientes que vuelven'],
   funnel: ['Descubrir'],
   ctas: ['Cotizar', 'Visitar la obra'],
-  ctasWithWord: ['Cotizar'],
   hooks: ['Error de $& obra'],
   situations: ['Va a remodelar'],
 };
@@ -54,7 +53,7 @@ test('una marca vacía no recibe estrategia, y su balance queda vacío', () => {
   }
 });
 
-test('lo propio pasa a la estrategia como ejemplos opcionales, con sus preferencias de mensaje directo', () => {
+test('lo propio pasa a la estrategia como ejemplos opcionales', () => {
   const { ctx } = setup(async () => proposal);
   brand(ctx, ACME, OWN);
   editorial.migrateAll(ctx);
@@ -62,7 +61,6 @@ test('lo propio pasa a la estrategia como ejemplos opcionales, con sus preferenc
   const text = strategy(ctx) ?? '';
   for (const value of [...OWN.pillars, ...OWN.funnel, ...OWN.ctas, ...OWN.hooks, ...OWN.situations]) assert.ok(text.includes(value), value);
   assert.match(text, /Ejemplos opcionales/);
-  assert.match(text, /mensaje directo:\*\* Cotizar\./);
   const balance = editorial.balance(ctx, ACME.id);
   assert.ok(balance.entries.every(({ state }) => state === 'migrado'));
   // El original queda entero en el balance y el archivo anterior no se toca.

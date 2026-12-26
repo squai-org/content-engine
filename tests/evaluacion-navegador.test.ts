@@ -27,7 +27,7 @@ test('la revisión a ciegas se responde en el navegador y cabe en un teléfono',
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, '1.png'), PIXEL);
       const copies = [{ profile_id: 'squai', network: 'linkedin', copy: `Texto de <b>${case_id}</b>` }];
-      writeFileSync(join(dir, 'pieza.json'), JSON.stringify({ case_id, attempt: 1, cost_usd: 0, duration_ms: 0, template: '', piece: { title: case_id, profile_id: 'squai', format: 'post', copies, slides: [], script: '', cta_word: '', files: ['1.png'] } }));
+      writeFileSync(join(dir, 'pieza.json'), JSON.stringify({ case_id, attempt: 1, cost_usd: 0, duration_ms: 0, template: '', piece: { title: case_id, profile_id: 'squai', format: 'post', copies, slides: [], script: '', files: ['1.png'] } }));
     }
   }
   const cases = ids.map((id) => ({ id, title: `Pedido ${id}`, message: 'Tres tareas.', profile_id: 'squai', format: 'post' }) as Case);

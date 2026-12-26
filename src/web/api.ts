@@ -90,7 +90,6 @@ export {
   PERFORMANCE_DIMENSIONS,
   PLANNING_NUMBERS,
   ruleFile,
-  requiresCtaWord,
   SQUAI,
   toZonedInput,
   zonedToUtc,

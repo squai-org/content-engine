@@ -146,7 +146,7 @@ test('una corrección va al mismo productor: cambia lo anotado, propone el apren
     if (turn === 1) return writeAll(input.writable);
     write(input.writable, 2, 'Portada nueva');
     const slides = proposal.slides.map((entry, index) => (index === 1 ? { ...entry, title: 'Portada nueva' } : entry));
-    return { slides, copies: copies('Copy que nadie pidió'), cta_word: proposal.cta_word, rules: [], revision: 'Cambié la segunda.', learning: 'Títulos cortos', learning_scope: 'formato' };
+    return { slides, copies: copies('Copy que nadie pidió'), rules: [], revision: 'Cambié la segunda.', learning: 'Títulos cortos', learning_scope: 'formato' };
   });
   const first = await make(ctx);
   const copy = ctx.store.listPublications(first.id)[0].copy;
@@ -177,7 +177,7 @@ test('regenerar una lámina deja las demás como estaban, aunque el productor la
   const { ctx } = world((input, turn) => {
     if (turn === 1) return writeAll(input.writable);
     for (const number of [1, 2, 3, 4]) write(input.writable, number, `Tocada ${number}`);
-    return { slides: proposal.slides.map((entry) => ({ ...entry, title: 'Otra' })), copies: proposal.copies, cta_word: proposal.cta_word, rules: [], revision: 'ok' };
+    return { slides: proposal.slides.map((entry) => ({ ...entry, title: 'Otra' })), copies: proposal.copies, rules: [], revision: 'ok' };
   });
   const first = await make(ctx);
   lifecycle.regenerate(ctx, first.id, 3);
@@ -193,7 +193,7 @@ test('regenerar una lámina deja las demás como estaban, aunque el productor la
 test('volver a una versión dibuja su carpeta tal como se entregó, sin Claude', async () => {
   const { ctx, composing, rendered } = world((input, turn) => {
     writeAll(input.writable, `TOMA-${turn}`);
-    return turn === 1 ? undefined : { slides: proposal.slides, copies: proposal.copies, cta_word: proposal.cta_word, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
+    return turn === 1 ? undefined : { slides: proposal.slides, copies: proposal.copies, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
   });
   const { id } = await make(ctx);
   await correct(ctx, id, [{ target: 'general', text: 'Otra' }]);
@@ -209,7 +209,7 @@ test('una pieza de antes, hecha con plantilla, se corrige a partir de sus lámin
   const { ctx, composing } = world((input, turn) => {
     if (turn === 1) return writeAll(input.writable);
     assert.match(readFileSync(join(input.writable, 'lamina-2.html'), 'utf8'), /Qué delegar/);
-    return { slides: proposal.slides, copies: proposal.copies, cta_word: proposal.cta_word, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
+    return { slides: proposal.slides, copies: proposal.copies, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
   });
   const { id } = await make(ctx);
   // Antes no había carpeta: la versión guardaba su plantilla y la app la dibujaba.

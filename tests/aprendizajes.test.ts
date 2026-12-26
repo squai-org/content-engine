@@ -144,7 +144,7 @@ test('un duplicado se detecta al aprobar y se puede fusionar con el aprobado', a
 
 test('al llegar al tope de activos se pide promover o archivar uno', async () => {
   const { ctx, call } = await harness('x', 'global', { APRENDIZAJES_ACTIVOS: '2' });
-  const texts = ['Abrir con una situación concreta.', 'Cerrar con la palabra de CTA.', 'Hablar de tú, nunca de usted.'];
+  const texts = ['Abrir con una situación concreta.', 'Cerrar con una pregunta.', 'Hablar de tú, nunca de usted.'];
   const ids = texts.map(
     (text) => ctx.store.addLearning({ text, scope: { kind: 'global', value: '' }, profile_id: 'squai', status: 'pendiente', item_id: null }).id,
   );

@@ -38,7 +38,6 @@ const LISTS: [Exclude<keyof Taxonomy, 'services'>, string][] = [
   ['hooks', 'ganchos?'],
   ['situations', 'situacion(?:es)?'],
   ['ctas', 'llamadas? a la accion|ctas?'],
-  ['ctasWithWord', 'palabras? (?:de cta|por mensaje directo)|mensajes? directos?'],
 ];
 
 const normal = (text: string) => withoutAccents(text).toLowerCase().replace(/[^\S\n]+/g, ' ');
@@ -48,10 +47,10 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const covers = (strategy: string, topic: string) =>
   new RegExp(`^(?:#+ .*\\b(?:${topic})\\b|[^\\p{L}\\n]*(?:${topic})\\b[^:\\n]{0,30}:)`, 'mu').test(normal(strategy));
 
-/** Si la estrategia nombra el valor; una preferencia de mensaje directo pide además que la misma línea hable de ella. */
-function names(strategy: string, field: EditorialField, value: string): boolean {
+/** Si la estrategia nombra el valor. */
+function names(strategy: string, value: string): boolean {
   const phrase = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(normal(value))}(?![\\p{L}\\p{N}])`, 'u');
-  return normal(strategy).split('\n').some((line) => phrase.test(line) && (field !== 'ctasWithWord' || /palabra|mensajes? directo/.test(line)));
+  return normal(strategy).split('\n').some((line) => phrase.test(line));
 }
 
 const clean = (values: unknown): string[] =>
@@ -95,9 +94,9 @@ function classify({ workspace, store }: Parts, profile: ProfileIdentity, strateg
 
   const lists = LISTS.flatMap(([field, topic]) => {
     const covered = covers(strategy, topic);
-    const values = clean(taxonomy[field]).filter((value) => field !== 'ctasWithWord' || clean(taxonomy.ctas).includes(value));
+    const values = clean(taxonomy[field]);
     return values.map((value) => {
-      if (covered && names(strategy, field, value)) return entry(field, value, 'omitido', 'Ya está en la estrategia.');
+      if (covered && names(strategy, value)) return entry(field, value, 'omitido', 'Ya está en la estrategia.');
       if (unconfirmed(field, value)) return entry(field, value, 'omitido', 'Valor de fábrica que nadie confirmó.');
       if (profile.id !== SQUAI.id && isFactory(field, value)) return entry(field, value, 'pendiente', 'Coincide con la configuración de ejemplo de Squai.');
       if (covered) return entry(field, value, 'pendiente', 'La estrategia ya trata este tema y no lo incluye.');
@@ -118,7 +117,7 @@ function changeFor(profile: ProfileIdentity, before: string | null, entries: Edi
   const lines = LISTS.flatMap(([field]) => {
     const values = entries.filter((one) => one.field === field && one.state === 'migrado').map(({ value }) => value);
     if (!values.length) return [];
-    return [`- **${EDITORIAL_LABEL[field]}:** ${values.join('; ')}.${field === 'ctasWithWord' ? ' Es una preferencia de estas llamadas, no una exigencia.' : ''}`];
+    return [`- **${EDITORIAL_LABEL[field]}:** ${values.join('; ')}.`];
   });
   if (!lines.length) return null;
   const text = `## Referencias editoriales
@@ -236,9 +235,10 @@ export function balance({ workspace, store }: Pick<Parts, 'workspace' | 'store'>
   const files = workspace.files(profile);
   const strategy = files.read('bases', STRATEGY) ?? '';
   const sheetNames = saved.entries.filter(({ field }) => field === 'services').map(({ value }) => serviceSheetName(value));
-  const entries = saved.entries.map((one): EditorialEntry => {
+  // Un dato que la app dejó de usar sigue en el registro, y ya no hay nada que resolver con él.
+  const entries = saved.entries.filter(({ field }) => field in EDITORIAL_LABEL).map((one): EditorialEntry => {
     if (one.field !== 'services') {
-      return one.state === 'pendiente' && names(strategy, one.field, one.value) ? { ...one, state: 'omitido', reason: 'Ya está en la estrategia.' } : one;
+      return one.state === 'pendiente' && names(strategy, one.value) ? { ...one, state: 'omitido', reason: 'Ya está en la estrategia.' } : one;
     }
     const name = serviceSheetName(one.value);
     const text = name && files.read('servicios', name);

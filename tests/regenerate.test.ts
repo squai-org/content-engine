@@ -85,41 +85,6 @@ test('regenerar el copy no cambia las láminas ni vuelve a renderizar', async ()
   assert.equal(rendered.length, renders);
 });
 
-test('regenerar una lámina respeta el borrado manual y el copy sin palabra no la recupera', async () => {
-  const { ctx, patch, regenerate, read } = await inReview(producedThen(() => ({ ...rewriteAll(), cta_word: 'GUIA' })));
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
-  await patch({ cta: 'Diagnóstico', cta_word: 'guía' });
-  assert.equal((await read()).cta_word, 'GUIA');
-  await patch({ cta_word: '' });
-  await regenerate({ target: 2 });
-  await ctx.queue.work();
-  const slide = await read();
-  assert.equal(slide.status, 'revision');
-  assert.equal(slide.spec?.slides[1].title, 'Nuevo 2');
-  assert.equal(slide.cta_word, '');
-
-  await patch({ cta: '' });
-  await regenerate({ target: 'copy' });
-  await ctx.queue.work();
-  const copy = await read();
-  assert.equal(copy.publications?.[0].copy, 'Copy reescrito.');
-  assert.equal(copy.cta_word, '');
-});
-
-test('al regenerar el cierre con CTA sin palabra el revisor recibe la restricción de la taxonomía', async () => {
-  const prompts: string[] = [];
-  const { ctx, patch, regenerate, read } = await inReview(producedThen((prompt) => {
-    prompts.push(prompt);
-    return rewriteAll();
-  }));
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Guardar'], ctasWithWord: [] }, 'archivos', SQUAI);
-  await patch({ cta: 'Guardar' });
-  await regenerate({ target: 4 });
-  await ctx.queue.work();
-  assert.match(prompts[0], /no pidas ninguna palabra en el copy ni en el cierre/);
-  assert.equal((await read()).cta_word, '');
-});
-
 test('la regeneración queda en el hilo de la pieza y en su historial', async () => {
   const { ctx, regenerate, read } = await inReview(producedThen(rewriteAll));
   await regenerate({ target: 2 });
@@ -203,21 +168,18 @@ test('volver a correr una regeneración regenera la misma parte', async () => {
 });
 
 test('una regeneración toma solo la parte pedida', () => {
-  const current = { copies: copies('Antes.'), cta_word: 'GUIA', template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
+  const current = { copies: copies('Antes.'), template: 't', slides: [slide, { ...slide, title: 'Dos' }] };
   const output = {
     copies: copies('Después.'),
-    cta_word: 'MAPA',
     slides: [{ ...slide, title: 'Uno nuevo' }, { ...slide, title: 'Dos nuevo' }],
   };
-  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copies: copies('Después.'), cta_word: 'MAPA' });
+  assert.deepEqual(withRegenerated(current, output, 'copy'), { ...current, copies: copies('Después.') });
   assert.deepEqual(withRegenerated(current, output, 2), {
     ...current,
     slides: [slide, { ...slide, title: 'Dos nuevo' }],
   });
   // Sin esa lámina en la respuesta, queda la actual.
-  assert.deepEqual(withRegenerated(current, { copies: [], cta_word: '', slides: [] }, 2), current);
-  // Regenerar una lámina no toca la palabra de CTA: una pieza sin palabra sigue sin ella.
-  assert.equal(withRegenerated({ ...current, cta_word: '' }, output, 1).cta_word, '');
+  assert.deepEqual(withRegenerated(current, { copies: [], slides: [] }, 2), current);
 });
 
 test('regenerar sin anotación no deja avisos ni encola otros ajustes', async () => {

@@ -88,14 +88,17 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 - Las plantillas como única forma de dibujar un post o un carrusel.
 - El corte sin aviso de lo que un agente llevaba hecho al llegar a un tope.
 
+## Retirados en el [#246](https://github.com/squai-org/content-engine/issues/246)
+
+- Una sola palabra de CTA por mensaje directo, en mayúsculas y sin repetir las últimas. Qué pide cada pieza lo decide la skill `llamada-a-la-accion` del perfil, y el servidor no lo revisa.
+
 ## Sin motivo de los cuatro: pendientes de retirar
 
-Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247), el [#246](https://github.com/squai-org/content-engine/issues/246) y el [#219](https://github.com/squai-org/content-engine/issues/219).
+Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247) y el [#219](https://github.com/squai-org/content-engine/issues/219).
 
 | Límite | Dónde |
 | --- | --- |
 | Cantidad de láminas, emojis y resaltados del título | `src/server/domain.ts` · `slideViolations` |
-| Una palabra de CTA por mensaje directo, sin repetir las últimas | `src/server/domain.ts` · `ctaWordViolations` |
 | La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
 | Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |
 | `align`, `position` y la plantilla en la propuesta de un post | `src/server/agents.ts` · `SLIDES_SCHEMA` |

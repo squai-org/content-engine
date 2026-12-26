@@ -80,7 +80,6 @@ const TEXT_FIELDS = [
   'service',
   'funnel',
   'cta',
-  'cta_word',
   'keep_visible',
 ] as const;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
@@ -218,17 +217,11 @@ export function createApp(ctx: Context): Hono {
     const body = (await c.req.json()) as Record<string, unknown>;
     const clean = (value: unknown) =>
       Array.isArray(value) ? value.map((entry) => String(entry).trim()).filter(Boolean) : [];
-    const ctas = clean(body.ctas);
-    // Si un cliente anterior omite las marcas, conserva solo las que el perfil ya eligió.
-    const ctasWithWord = Array.isArray(body.ctasWithWord)
-      ? clean(body.ctasWithWord)
-      : workspace.taxonomy(profile).ctasWithWord ?? [];
     const taxonomy = {
       pillars: clean(body.pillars),
       services: clean(body.services),
       funnel: clean(body.funnel),
-      ctas,
-      ...(ctas.length > 0 && { ctasWithWord }),
+      ctas: clean(body.ctas),
       hooks: clean(body.hooks),
       situations: clean(body.situations),
     };

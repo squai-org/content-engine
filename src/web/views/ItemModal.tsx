@@ -35,7 +35,6 @@ import {
   MAX_CAPTION,
   NETWORK_LABEL,
   ruleFile,
-  requiresCtaWord,
   type Publication,
   type PublicationStatus,
   type Slide,
@@ -97,7 +96,6 @@ type Fields = {
   service: string;
   funnel: string;
   cta: string;
-  cta_word: string;
   hook: string;
   situation: string;
   /** La fecha y la hora del reloj de la zona configurada, "YYYY-MM-DD" y "HH:MM", o vacías. */
@@ -159,7 +157,6 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     service: item?.service ?? '',
     funnel: item?.funnel ?? '',
     cta: item?.cta ?? '',
-    cta_word: item?.cta_word ?? '',
     hook: item?.hook ?? '',
     situation: item?.situation ?? '',
     ...scheduleFields(item?.scheduled_at ?? draft?.scheduled_at ?? null, timezone),
@@ -1003,18 +1000,6 @@ export function ItemModal({
                 </button>
               )}
             </section>
-          )}
-
-          {item && requiresCtaWord(offered, fields.cta) && (
-            <label className="field">
-              <span>Palabra de CTA</span>
-              <input
-                placeholder="Una palabra por mensaje directo"
-                value={fields.cta_word}
-                disabled={locked}
-                onChange={(event) => set('cta_word', event.target.value)}
-              />
-            </label>
           )}
 
           {!!item?.spec?.rules?.length && (

@@ -158,20 +158,6 @@ test('una base con la columna avatar en perfiles la pierde al arrancar: la foto 
   assert.deepEqual(columns, ['id', 'name', 'type']);
 });
 
-test('arrancar sin marcas de palabra no modifica la taxonomía ni exige palabra a sus CTA', () => {
-  const { ctx } = setup(async () => proposal);
-  const root = ctx.workspace.root;
-  const dir = join(root, 'bases/perfiles/acme');
-  mkdirSync(dir, { recursive: true });
-  const saved = { pillars: ['Logística'], ctas: ['Cotizar', 'Consultar'] };
-  writeFileSync(join(dir, 'taxonomia.json'), JSON.stringify(saved));
-  const before = snapshot(root);
-  const workspace = createWorkspace(root);
-  assert.deepEqual(workspace.storedTaxonomy('acme'), saved);
-  assert.equal(workspace.requiresCtaWord({ profile_id: 'acme', cta: 'Cotizar' }), false);
-  assert.deepEqual(snapshot(root), before);
-});
-
 test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', async () => {
   const { ctx } = setup(async () => proposal);
   const saved = { pillars: ['Anti-humo'], services: ['One'], funnel: ['TOFU'], ctas: ['Lista de espera'] };

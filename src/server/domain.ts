@@ -234,8 +234,6 @@ export type Item = {
   cta: string;
   hook: string;
   situation: string;
-  /** La palabra que el lector escribe para pedir más información; identifica la pieza al atribuir conversaciones. */
-  cta_word: string;
   /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
   conversions: number | null;
   /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
@@ -834,16 +832,9 @@ export type Taxonomy = {
   services: string[];
   funnel: string[];
   ctas: string[];
-  /** CTA que piden palabra por mensaje directo. Si falta la lista, ninguna la pide. */
-  ctasWithWord?: string[];
   hooks: string[];
   situations: string[];
 };
-
-export function requiresCtaWord(taxonomy: Taxonomy, cta: string): boolean {
-  const value = cta.trim();
-  return !!value && taxonomy.ctas.includes(value) && (taxonomy.ctasWithWord?.includes(value) ?? false);
-}
 
 /** Un dato de la configuración editorial anterior: el campo de la taxonomía o la frecuencia de la planificación. */
 export type EditorialField = keyof Taxonomy | 'frequency';
@@ -852,7 +843,6 @@ export const EDITORIAL_LABEL: Record<EditorialField, string> = {
   services: 'Servicios',
   funnel: 'Etapas del embudo',
   ctas: 'Llamadas a la acción',
-  ctasWithWord: 'Palabra por mensaje directo',
   hooks: 'Ganchos',
   situations: 'Situaciones',
   frequency: 'Frecuencia',
@@ -1678,13 +1668,6 @@ export function withoutAccents(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '');
 }
 
-/** La palabra de CTA como se guarda y se compara: sin tildes ni mayúsculas, en mayúsculas. */
-export function normalizeCtaWord(word: string): string {
-  return withoutAccents(word)
-    .trim()
-    .toUpperCase();
-}
-
 /** Las reglas aplicadas que informó el agente, sin las entradas mal formadas. */
 export function appliedRules(value: unknown): AppliedRule[] {
   if (!Array.isArray(value)) return [];
@@ -1709,18 +1692,6 @@ export function ruleFile(path: string): FileLink | null {
   if (!base) return null;
   const [, profile, service, name] = base;
   return { kind: service ? 'servicios' : 'bases', name, ...(profile ? { profile } : {}) };
-}
-
-/** Solo una CTA marcada exige una palabra, única entre las piezas recientes. */
-export function ctaWordViolations(word: string, recent: string[], rules: DesignRules, required: boolean): string[] {
-  if (!required) return [];
-  const normalized = normalizeCtaWord(word);
-  if (!normalized) return ['Falta la palabra de CTA.'];
-  if (/\s/.test(normalized)) return ['La palabra de CTA es una sola palabra.'];
-  if (recent.some((other) => normalizeCtaWord(other) === normalized)) {
-    return [`La palabra de CTA ${normalized} ya se usó en las últimas ${rules.ctaWordWindow} piezas; elige otra.`];
-  }
-  return [];
 }
 
 /**
@@ -1801,20 +1772,20 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
 const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== 'texto');
 
 /**
- * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
- * la pieza visual, las láminas de cada formato, el resaltado del título con foto y cuántas piezas recientes no
- * repiten la palabra de CTA. Los límites de cada red siguen en el código. Las medidas `story_foto.*` ya no se leen, porque el
- * productor compone la story mirándola; se aceptan porque los documentos de antes las traen.
+ * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de la pieza
+ * visual, las láminas de cada formato y el resaltado del título con foto. Los límites de cada red siguen en el código.
+ * Las medidas `story_foto.*` ya no se leen, porque el productor compone la story mirándola; se aceptan porque los
+ * documentos de antes las traen. Lo mismo pasa con `cta.*`: qué pide una pieza lo decide una skill de su perfil.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
+  retired: /^cta\./,
   keys: {
     'copy.emojis_maximos': 'numero',
     'visual.emojis_maximos': 'numero',
     'laminas.*': 'rango',
     'titulo_con_foto.resaltados': 'numero',
     'titulo_con_foto.palabras_por_resaltado': 'rango',
-    'cta.piezas_sin_repetir_palabra': 'numero',
     'story_foto.texto_ancho_minimo': 'numero',
     'story_foto.texto_alto_minimo': 'numero',
     'story_foto.texto_alto_sin_ubicacion': 'numero',
@@ -1826,7 +1797,7 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
         problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
       }
     }
-    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados', 'cta.piezas_sin_repetir_palabra']) {
+    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados']) {
       if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
     }
     if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
@@ -1844,7 +1815,6 @@ export type DesignRules = {
   slides: Partial<Record<Format, Range>>;
   highlights: number;
   highlightWords: Range;
-  ctaWordWindow: number;
 };
 
 export function designRules(values: Values): DesignRules {
@@ -1856,7 +1826,6 @@ export function designRules(values: Values): DesignRules {
     slides: Object.fromEntries(formats.map((format) => [format, values.range(`laminas.${format}`)])),
     highlights: values.number('titulo_con_foto.resaltados'),
     highlightWords: values.range('titulo_con_foto.palabras_por_resaltado'),
-    ctaWordWindow: values.number('cta.piezas_sin_repetir_palabra'),
   };
 }
 
@@ -2057,15 +2026,14 @@ export function isRegenerationTarget(value: unknown): value is RegenerationTarge
 
 /**
  * La propuesta actual con solo `target` tomado de la respuesta del revisor: el resto queda tal
- * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual. La
- * palabra de CTA va con los copies, que la piden en su cierre: regenerar una lámina no la toca.
+ * cual, aunque el revisor lo haya reescrito. Si no devolvió esa lámina, queda la actual.
  */
-export function withRegenerated<T extends { copies: ChannelCopy[]; cta_word: string; slides: Slide[] }>(
+export function withRegenerated<T extends { copies: ChannelCopy[]; slides: Slide[] }>(
   current: T,
-  output: { copies: ChannelCopy[]; cta_word: string; slides: Slide[] },
+  output: { copies: ChannelCopy[]; slides: Slide[] },
   target: RegenerationTarget,
 ): T {
-  if (target === 'copy') return { ...current, copies: output.copies, cta_word: output.cta_word };
+  if (target === 'copy') return { ...current, copies: output.copies };
   const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
   return { ...current, slides };
 }

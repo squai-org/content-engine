@@ -11,7 +11,6 @@
   "cta": "Lista de espera",
   "proposal": {
     "copy": "Delegar no es soltar. Es decidir qué tarea le das a un agente y cuál te quedas.\n\nEscribe AGENTE por mensaje directo y te mandamos la lista.",
-    "cta_word": "AGENTE",
     "template": "carrusel-squai.html",
     "slides": [
       { "kicker": "IA en el trabajo", "title": "Qué [[delegar]] a un agente", "body": "Tres tareas sí, una no.", "note": "", "source": "" },
