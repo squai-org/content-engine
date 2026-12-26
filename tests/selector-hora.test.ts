@@ -28,7 +28,7 @@ async function open(t: TestContext, scheduled_at: string | null, context: Browse
   const reopen = async () => {
     await page.reload();
     await page.getByText('Pieza').first().click();
-    await page.getByRole('dialog').getByRole('button', { name: /^Hora:/ }).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: /^Hora:/, disabled: false }).waitFor();
   };
   await reopen();
   return { page, ctx, saved, reopen };
@@ -134,6 +134,23 @@ for (const hasTouch of [true, false]) {
     await step('la flecha cambia la hora', '10:00', async () => written(page).inputValue());
   });
 }
+
+test('una pieza no se edita hasta que carga', options, async (t) => {
+  const { page } = await open(t, '2027-01-15T10:00:00.000Z');
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/api/items/*', async (route) => {
+    if (route.request().method() === 'GET') await held;
+    await route.fallback();
+  });
+  await page.reload();
+  await page.getByText('Pieza').first().click();
+  const disabled = async () => [await field(page).isDisabled(), await date(page).isDisabled()];
+  await step('la hora y la fecha esperan', [true, true], disabled);
+  release();
+  await step('cargada, muestra su hora', 'Hora: 11:00', shown(page));
+  await step('y ya se puede editar', [false, false], disabled);
+});
 
 test('una hora pasada, inexistente o repetida se indica y no se guarda ajustada', options, async (t) => {
   const { page, ctx, saved } = await open(t, '2027-03-28T10:00:00.000Z');
