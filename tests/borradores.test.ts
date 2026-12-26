@@ -62,8 +62,8 @@ test('argumentos de claude: los borradores se escriben solo en su carpeta, sin q
   if (process.platform !== 'win32') assert.deepEqual(planner.allowed, ['Read(./**)', `Read(${rule})`, `Edit(${rule})`, 'WebSearch']);
   assert.deepEqual(planner.dirs, [drafts]);
 
-  const writer = flags(claudeArgs({ agent: 'productor', prompt: 'p', schema: {}, tools: ['Read'], noTools: true, drafts }, 3));
+  const writer = flags(claudeArgs({ agent: 'productor', prompt: 'p', schema: {}, tools: ['Read'], noTools: true, drafts, cwd: resolve('/data/workspace') }, 3));
   assert.equal(writer.tools, 'Read,Write,Edit');
   assert.ok(!writer.allowed.includes('Read(./**)'));
-  assert.ok(writer.denied.includes('Read(./**)'), 'lo del perfil lo sigue abriendo con sus herramientas');
+  if (process.platform !== 'win32') assert.ok(writer.denied.includes('Read(//data/workspace/**)'), 'lo del perfil lo sigue abriendo con sus herramientas');
 });

@@ -946,6 +946,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 /** Lo que el frontmatter de un agente fija para su ejecución; lo inválido se omite. */
 export type AgentSettings = {
   tools: string[];
+  /** Los agentes a los que puede pedir ayuda. */
+  subagents?: string[];
   model?: string;
   maxTurns?: number;
   effort?: string;

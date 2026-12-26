@@ -199,6 +199,9 @@ export function agentDefinition(markdown: string): { description: string; prompt
 /** Un modelo por alias o ID (`claude-sonnet-5-5`, `opus`, `claude-opus-5-5[1m]`): nunca algo que parezca un flag. */
 const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
 
+/** Otro agente al que este puede pedir ayuda, siempre por su nombre. */
+const SUBAGENT = /^Agent\(([a-z0-9][a-z0-9-]*)\)$/;
+
 /**
  * Lo que el frontmatter de un agente fija para su ejecución, y los problemas de lo que declara:
  * herramientas fuera de SAFE_TOOLS, un modelo, un tope (turnos, minutos, presupuesto) o un esfuerzo inválidos. Lo inválido
@@ -206,11 +209,13 @@ const MODEL = /^[a-z0-9][a-z0-9.\-[\]]*$/i;
  */
 export function agentSettings(markdown: string): { settings: AgentSettings; problems: string[] } {
   const field = (name: string) => frontmatterList(markdown, name).join(',');
-  const declared = frontmatterList(markdown, 'tools');
+  const listed = frontmatterList(markdown, 'tools');
+  const subagents = listed.flatMap((tool) => SUBAGENT.exec(tool)?.[1] ?? []);
+  const declared = listed.filter((tool) => !SUBAGENT.test(tool));
   const unsafe = declared.filter((tool) => !SAFE_TOOLS.includes(tool));
-  const settings: AgentSettings = { tools: declared.filter((tool) => SAFE_TOOLS.includes(tool)) };
+  const settings: AgentSettings = { tools: declared.filter((tool) => SAFE_TOOLS.includes(tool)), ...(subagents.length ? { subagents } : {}) };
   const problems = unsafe.length
-    ? [`Herramientas no permitidas: ${unsafe.join(', ')}. Solo se permiten ${SAFE_TOOLS.join(', ')}.`]
+    ? [`Herramientas no permitidas: ${unsafe.join(', ')}. Solo se permiten ${SAFE_TOOLS.join(', ')} y Agent(nombre) para pedir ayuda a otro agente.`]
     : [];
   const model = field('model');
   if (MODEL.test(model)) settings.model = model;

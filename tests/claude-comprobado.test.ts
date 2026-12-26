@@ -1,0 +1,109 @@
+// Lo que la app espera de la versión fija de Claude Code (deploy/claude-code.version): sesiones, skills, borradores,
+// subagentes y memoria. Corre contra el instalado con una API falsa, sin gastar: `npm run comprobar-claude`, también en el
+// servidor. Sin `claude` en el PATH (como en CI) no corre.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
+import { claudeExecutor } from '../src/server/claude.ts';
+import { CHECKED_VERSION, installedVersion } from '../src/server/claude-version.ts';
+import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
+import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
+
+const schema = { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] };
+const agent = (name: string, tools: string, body: string) => `---\nname: ${name}\ndescription: El ${name}.\ntools: ${tools}\n---\n\n${body}\n`;
+const skill = (name: string, body: string) => `---\nname: ${name}\ndescription: Trata de ${name}.\n---\n\n${body}\n`;
+
+/** Un productor en un workspace vacío, cómo pedirle algo y qué le respondieron sus herramientas antes de entregar. */
+function producer(tools = 'Read, Glob, Skill') {
+  const { home, root, write } = emptyHome();
+  write(join(root, '.claude/agents/productor.md'), agent('productor', tools, 'Compones.'));
+  const events: AgentEvent[] = [];
+  const ask = (extra: Partial<ExecutorInput> = {}) =>
+    claudeExecutor(claudeBin, 3)({ agent: 'productor', prompt: 'p', tools: ['Read', 'Glob', 'Skill'], schema, profile: 'ana', cwd: root, onEvent: (event) => events.push(event), ...extra });
+  return { home, root, write, ask, events, results: () => events.filter(({ kind, name }) => kind === 'tool_result' && !name.startsWith('explorador')).slice(0, -1) };
+}
+
+test('la versión instalada es la comprobada', realClaude, async () => {
+  assert.equal(await installedVersion(claudeBin), CHECKED_VERSION);
+});
+
+test('Claude Code real: una sesión se retoma con lo que ya se dijo, también tras un tope, y se sabe si se perdió', realClaude, async (t) => {
+  const { home, root, write, ask } = producer();
+  write(join(root, 'nota.md'), 'x');
+  const read = { name: 'Read', input: { file_path: join(root, 'nota.md') } };
+  const api = await fakeApi([read, read]);
+  useFakeApi(t, home, api);
+  let id = '';
+  const onSession = (session: string) => { id = session; };
+  await assert.rejects(ask({ prompt: 'PRIMER-ENCARGO', maxTurns: 1, session: { resume: null }, onSession }), LimitReachedError);
+  assert.ok(id);
+  await ask({ prompt: 'SIGUE', session: { resume: id }, onSession });
+  assert.match(api.requests.at(-1) ?? '', /PRIMER-ENCARGO[\s\S]*SIGUE/);
+  await assert.rejects(ask({ session: { resume: '00000000-0000-4000-8000-000000000000' } }), SessionLostError);
+});
+
+test('Claude Code real: las skills del encargo se abren por su nombre, la apagada no, y las de fábrica no se ofrecen', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer();
+  const folder = join(home, 'datos', 'cache', 'skills', 'abc');
+  write(join(root, '.claude/skills/ganchos/SKILL.md'), skill('ganchos', 'VERSION-NUEVA'));
+  write(join(root, '.claude/skills/general/SKILL.md'), skill('general', 'CUERPO-GENERAL'));
+  write(join(folder, '.claude/skills/ganchos-aprobada/SKILL.md'), skill('ganchos-aprobada', 'VERSION-APROBADA'));
+  const open = (name: string) => ({ name: 'Skill', input: { skill: name } });
+  const api = await fakeApi([open('general'), open('ganchos-aprobada'), open('ganchos'), { name: 'Read', input: { file_path: join(folder, '.claude/skills/ganchos-aprobada/SKILL.md') } }]);
+  useFakeApi(t, home, api);
+  await ask({ skills: { folder, off: ['ganchos'] } });
+  assert.deepEqual(results().map(({ name }) => name), ['', '', 'error', '']);
+  const [first, last] = [api.requests[0], api.requests.at(-1) ?? ''];
+  assert.match(first, /Trata de general/);
+  assert.doesNotMatch(first, /CUERPO-GENERAL|VERSION-/, 'de entrada solo se ve de qué trata cada una');
+  assert.match(last, /CUERPO-GENERAL/);
+  assert.match(last, /VERSION-APROBADA/);
+  assert.doesNotMatch(last, /VERSION-NUEVA/);
+  assert.doesNotMatch(first, /claude-api|update-config|simplify/);
+});
+
+test('Claude Code real: los borradores se escriben solo en su carpeta, y quien no lee el workspace sigue sin leerlo', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer();
+  const drafts = join(home, 'datos', 'cache', 'borradores', 'uno');
+  mkdirSync(drafts, { recursive: true });
+  write(join(root, 'bases/perfiles/ana/ficha.md'), 'FICHA');
+  const save = (path: string) => ({ name: 'Write', input: { file_path: path, content: 'borrador' } });
+  const open = (path: string) => ({ name: 'Read', input: { file_path: path } });
+  const api = await fakeApi([save(join(drafts, 'a.md')), open(join(drafts, 'a.md')), save(join(root, 'b.md')), open(join(root, 'bases/perfiles/ana/ficha.md'))]);
+  useFakeApi(t, home, api);
+  await ask({ drafts, noTools: true });
+  assert.deepEqual(results().map(({ name }) => name), ['', '', 'error', 'error']);
+  assert.equal(readFileSync(join(drafts, 'a.md'), 'utf8'), 'borrador');
+  assert.ok(!existsSync(join(root, 'b.md')));
+});
+
+test('Claude Code real: quien ayuda responde a quien le pide, no lee otro perfil ni escribe, y no existe ningún otro', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer('Read, Glob, Agent(explorador)');
+  write(join(root, '.claude/agents/explorador.md'), agent('explorador', 'Read, Glob, Write', 'SOY-SUBAGENTE'));
+  write(join(root, 'bases/perfiles/ana/ficha.md'), 'DE-ANA');
+  write(join(root, 'bases/perfiles/bruno/ficha.md'), 'DE-BRUNO');
+  const open = (id: string) => ({ name: 'Read', input: { file_path: join(root, `bases/perfiles/${id}/ficha.md`) } });
+  const help = (subagent_type: string) => ({ name: 'Agent', input: { subagent_type, description: 'Mirar', prompt: 'Mira las fichas' } });
+  const api = await fakeApi([help('explorador'), help('general-purpose')], [open('ana'), open('bruno')]);
+  useFakeApi(t, home, api);
+  await ask({ tools: ['Read', 'Glob'], subagents: ['explorador'] });
+  assert.deepEqual(api.helped[0].tools?.map(({ name }) => name).sort(), ['Glob', 'Read']);
+  const heard = JSON.stringify(api.helped.at(-1)?.messages);
+  assert.match(heard, /DE-ANA/);
+  assert.doesNotMatch(heard, /DE-BRUNO/);
+  assert.deepEqual(results().map(({ name }) => name), ['', 'error']);
+  assert.match(results()[0].body, /fin/);
+});
+
+test('Claude Code real: la memoria de un perfil llega a su agente cuando el perfil tiene su carpeta', realClaude, async (t) => {
+  const { home, root, write, ask } = producer();
+  write(join(root, 'bases/perfiles/ana/memoria/MEMORY.md'), 'NOTA-DE-ANA');
+  const api = await fakeApi([]);
+  useFakeApi(t, home, api);
+  await ask();
+  assert.match(api.requests[0], /NOTA-DE-ANA/);
+  await ask({ profile: 'bruno' });
+  assert.doesNotMatch(api.requests.at(-1) ?? '', /NOTA-DE-ANA/);
+});

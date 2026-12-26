@@ -1,0 +1,24 @@
+/**
+ * La versión de Claude Code con que se comprobó la app (`deploy/claude-code.version`). El instalador pone esa. Con otra la
+ * app sigue funcionando, pero lo que depende de su comportamiento fino queda apagado hasta comprobarlo
+ * (docs/limites-de-los-agentes.md).
+ */
+import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
+
+export const CHECKED_VERSION = readFileSync(new URL('../../deploy/claude-code.version', import.meta.url), 'utf8').trim();
+
+const known = new Map<string, Promise<string | null>>();
+
+/** La versión instalada; null si no se pudo leer. Se pregunta una vez por ejecutable. */
+export function installedVersion(bin: string): Promise<string | null> {
+  let version = known.get(bin);
+  if (!version) {
+    version = promisify(execFile)(bin, ['--version'], { timeout: 30_000 }).then(({ stdout }) => /\d+\.\d+\.\d+/.exec(stdout)?.[0] ?? null, () => null);
+    known.set(bin, version);
+    // Un ejecutable que todavía no responde se vuelve a preguntar.
+    void version.then((found) => found ?? known.delete(bin));
+  }
+  return version;
+}
