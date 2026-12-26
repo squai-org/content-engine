@@ -46,7 +46,7 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     forJose(input) ? answer({ [JOSE]: 'Copy de José.' }) : answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Colado por el productor de Squai.' }));
   ctx.workspace.files('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI.\n', 'archivos');
   ctx.workspace.files('jose-rico').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE JOSÉ.\n', 'archivos');
-  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel' }, AMPLIFICADA);
+  const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', cta: 'Diagnóstico' }, AMPLIFICADA);
   await ctx.queue.work();
 
   assert.equal(ctx.store.getItem(item.id)?.status, 'revision', ctx.store.getItem(item.id)?.error ?? '');
@@ -64,6 +64,8 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
   // La pieza terminada: sus láminas y el texto con que sale en la cuenta de su dueño.
   assert.match(guest.prompt, /La IA no piensa por ti/);
   assert.match(guest.prompt, /Copy de la marca\./);
+  const word = ctx.store.getItem(item.id)?.cta_word;
+  assert.ok(word && guest.prompt.includes(`La palabra de CTA de la pieza es ${word}:`), 'la palabra que quedó en esta versión');
   assert.ok(!guest.servers?.length, 'no recibe la búsqueda de recursos del dueño');
 
   assert.deepEqual(copiesOf(ctx, item.id), {

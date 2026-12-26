@@ -1270,14 +1270,15 @@ async function applyProposal(run: Run, item: Item, proposal: Proposal, rewrite: 
       : undefined;
   // El copy para la cuenta de otro perfil se escribe con la pieza ya terminada; recordVersion lo guarda después.
   const copies = [...proposal.copies];
-  const addGuests = async () => void copies.push(...(await guestCopies(run, item, spec, proposal.copies, rewrite)));
+  const cta_word = wordFor(ctx, item, proposal);
+  const addGuests = async () => void copies.push(...(await guestCopies(run, { ...item, cta_word }, spec, proposal.copies, rewrite)));
   if (!draw) await addGuests();
   const render = draw && (async (files: Files) => {
     const assets = await draw(files);
     await addGuests();
     return assets;
   });
-  return lifecycle.recordVersion(ctx, item, { copies, cta_word: wordFor(ctx, item, proposal), spec, render }, run.signal);
+  return lifecycle.recordVersion(ctx, item, { copies, cta_word, spec, render }, run.signal);
 }
 
 /** Si el encargo de otra cuenta escribe de nuevo el copy de ese canal. */

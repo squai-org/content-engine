@@ -16,15 +16,21 @@ El frontmatter de cada agente (`tools`) se edita desde Archivos, pero no puede a
 
 El productor y el revisor tienen `WebSearch` y `WebFetch` para buscar la foto de fondo en Pexels: lo que leen de la web no es confiable y puede traer instrucciones ocultas. La foto que proponen es solo una URL, y el servidor solo la descarga de `https://images.pexels.com`, sin redirecciones, `image/*`, hasta 15 MB y 25 s (`downloadPhoto` en `src/server/engines.ts`).
 
-Para mirar una foto subida o el render del pase visual, `claudeArgs` agrega con `--add-dir` la carpeta de la pieza en `<DATA_DIR>/media/<id>`. Es solo lectura porque las herramientas siguen siendo las de `SAFE_TOOLS`. Ojo: `--add-dir` no aísla; `Read` sin restricción de ruta ya puede leer fuera del workspace, salvo lo que bloquea `UNTRUSTED_READS`.
+Para mirar una foto subida o el render del pase visual, `claudeArgs` agrega con `--add-dir` la carpeta de la pieza en `<DATA_DIR>/media/<id>`. Es solo lectura porque las herramientas siguen siendo las de `SAFE_TOOLS`. `--add-dir` por sí solo no aísla: el límite de lectura es el del apartado siguiente.
 
 Ningún agente lee por su cuenta el research semanal (`research/` ni su historial en `.versiones/research/`): `claudeArgs` lo bloquea con `--disallowedTools` (`UNTRUSTED_READS`). El planner lo recibe en el prompt, marcado como no confiable.
+
+## Lectura por perfil
+
+Cada ejecución lee la carpeta de su perfil, la de su pieza y lo General ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). `permissions` (`src/server/claude.ts`) permite `Read` solo en el workspace y en las carpetas que recibe la ejecución, con `--permission-mode dontAsk`, y `deniedReads` (`src/server/isolation.ts`) niega por su nombre las carpetas de los demás perfiles, su historial en `.versiones/`, lo que nadie declaró General y las carpetas donde Claude Code guarda hilos, memoria y temporales. La memoria automática está apagada salvo que el perfil tenga su carpeta, y una ejecución que arranca con otra se corta.
+
+Riesgos residuales: un perfil creado mientras corre una ejecución no está entre lo que esa ejecución tiene negado, y el límite depende de que Claude Code respete sus reglas. Al cambiar la versión del CLI en el servidor, correr `node --test tests/aislamiento-claude.test.ts` donde esté instalado.
 
 ## Composición de los videos
 
 El productor escribe HTML, CSS y JavaScript que el servidor ejecuta en Chromium: es código de un agente, y el agente lee bases, skills y aprendizajes que puede haber tocado otra persona. Las barreras:
 
-1. **Escritura en una sola carpeta** (`writableArgs` en `src/server/claude.ts`): al componer tiene `Write` y `Edit` solo en `<DATA_DIR>/composiciones/<id>/trabajo`, sin consola, `WebSearch` ni `WebFetch`, y con `--permission-mode dontAsk`. Fuera de ahí solo lee el workspace y las carpetas que el servidor le pasa.
+1. **Escritura en una sola carpeta** (`permissions` en `src/server/claude.ts`): al componer tiene `Write` y `Edit` solo en `<DATA_DIR>/composiciones/<id>/trabajo`, sin consola, `WebSearch` ni `WebFetch`, y con `--permission-mode dontAsk`. Fuera de ahí solo lee el workspace y las carpetas que el servidor le pasa.
 2. **Entrega comprobada** (`deliveryProblems` en `src/server/composicion.ts`): no se renderiza una entrada que pida URL de red o archivos fuera de su carpeta. Es una comprobación por texto: sirve para corregir errores honestos, no como aislamiento.
 3. **Copia aislada** (`isolatedProject` en `src/server/engines.ts`): el render y las operaciones de revisión corren sobre una copia con una CSP que solo admite `'self'`, `data:` y `blob:`, con `form-action 'none'` y `base-uri 'none'`.
 4. **Entorno sin credenciales** (`hyperframesEnvironment`): el proceso de HyperFrames no recibe los secretos del servidor.
