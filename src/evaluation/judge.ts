@@ -94,6 +94,8 @@ export async function judge(run: Executor, ffmpeg: string, criterion: Criterion,
     writeFileSync(file, criterion.agent);
     const answer = (await run({
       agent: JUDGE,
+      // La marca del perfil ya va en el pedido: el juez no lee la carpeta de ninguno.
+      profile: null,
       prompt: judgePrompt(criterion, setting, piece),
       schema: VERDICT_SCHEMA,
       ...agentSettings(criterion.agent).settings,
