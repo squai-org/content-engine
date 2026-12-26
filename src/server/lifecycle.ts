@@ -97,7 +97,7 @@ function runningStatus(action: PieceAction, item: Item): Status {
 }
 
 /** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
-const STALE_MS = DAY_MS;
+export const STALE_MS = DAY_MS;
 
 export class LifecycleError extends Error {
   readonly code: 400 | 404 | 409;
@@ -522,6 +522,10 @@ function requireFuture(ctx: Context, item: Item, patch: ItemPatch, moved: Status
 export const accountOf = (ctx: Context, { profile_id, network }: Publication): string | null =>
   ctx.store.getChannel(profile_id, network)?.accountId || null;
 
+/** Si lo aprobado puede salir en esa cuenta sin confirmarlo otra vez. Lo aprobado antes de anotar la cuenta sale en cualquiera. */
+export const approvedFor = ({ approved_account }: Pick<Publication, 'approved_account'>, account: string): boolean =>
+  !approved_account || approved_account === account;
+
 /** Lo que queda aprobado en un destino: su texto de ahora, para la cuenta que tiene ahora. */
 const approval = (ctx: Context, publication: Publication) => ({ withdrawn: false, approved_account: accountOf(ctx, publication) });
 
@@ -833,7 +837,7 @@ export async function publishDue(ctx: Context): Promise<void> {
     for (const publication of ctx.store.listPublications(item.id)) {
       if (publication.withdrawn || (publication.status !== 'programada' && publication.status !== 'esperando-reconexion')) continue;
       const channel = channels.connected(ctx, publication.profile_id, publication.network);
-      if (channel && publication.approved_account && publication.approved_account !== channel.accountId) {
+      if (channel && !approvedFor(publication, channel.accountId)) {
         ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { withdrawn: true });
         approvalLost(ctx, item, publication, `${where(ctx, publication)} tiene otra cuenta conectada: confirma si sale en ella.`);
       } else if (channel) due.push({ publication, channel });
@@ -867,7 +871,7 @@ export async function publishDue(ctx: Context): Promise<void> {
         publicationDone(ctx, publishing, publication, result, channel);
       } catch (error) {
         if (error instanceof ChannelDisconnected) {
-          ctx.store.disconnectChannel(publication.profile_id, publication.network);
+          ctx.store.disconnectChannel(publication.profile_id, publication.network, channel.token);
           publicationWaiting(ctx, publishing, publication);
         } else {
           publicationFailed(ctx, publishing, publication, message(error));

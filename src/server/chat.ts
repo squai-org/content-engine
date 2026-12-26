@@ -7,6 +7,7 @@ import { ask, type Execution, log, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import * as brand from './brand.ts';
+import * as connections from './connections.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
@@ -125,6 +126,7 @@ function cardsOf(ctx: Context, id: string): Map<number, Card[]> {
   for (const assignment of coordination.assignments(id)) add(assignment.message_id, assignments.card(ctx, assignment));
   for (const proposal of coordination.proposals(id)) add(proposal.message_id, proposals.card(ctx, proposal));
   for (const { message_id, card } of resultsCards(ctx, id)) add(message_id, card);
+  for (const { message_id, card } of connections.cards(ctx, id)) add(message_id, card);
   return cards;
 }
 
@@ -307,9 +309,11 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);
   const earlier = past.filter((entry) => entry.status === 'respondido' && !gone(entry)).flatMap(({ attachments }) => attachments).reverse();
+  const connection = connections.latestForAgent(ctx, id);
   const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
