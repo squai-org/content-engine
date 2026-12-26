@@ -97,7 +97,7 @@ function runningStatus(action: PieceAction, item: Item): Status {
 }
 
 /** Más allá de esto una pieza aprobada ya no se publica: su fecha venció. */
-const STALE_MS = DAY_MS;
+export const STALE_MS = DAY_MS;
 
 export class LifecycleError extends Error {
   readonly code: 400 | 404 | 409;
@@ -829,7 +829,7 @@ export async function publishDue(ctx: Context): Promise<void> {
         publicationDone(ctx, publishing, publication, result, channel);
       } catch (error) {
         if (error instanceof ChannelDisconnected) {
-          ctx.store.disconnectChannel(publication.profile_id, publication.network);
+          ctx.store.disconnectChannel(publication.profile_id, publication.network, channel.token);
           publicationWaiting(ctx, publishing, publication);
         } else {
           publicationFailed(ctx, publishing, publication, message(error));

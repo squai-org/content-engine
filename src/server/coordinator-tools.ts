@@ -6,6 +6,7 @@
 import type { Run } from './agents.ts';
 import { assign, resume } from './assignments.ts';
 import { type Opened, readTools } from './catalog.ts';
+import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, BRAND_FIELDS, BRAND_SOURCES, InputError, type Message, PROFILE_TYPES } from './domain.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
@@ -249,6 +250,21 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'crear_perfil', args);
+    },
+  },
+  {
+    name: 'mostrar_conexion',
+    description:
+      'Muestra en el hilo el canal de este perfil en una red: qué cuenta tiene, si sigue conectada y el botón para conectarla o reconectarla. La persona autoriza en la red y confirma la cuenta en esa tarjeta: aquí no llegan contraseñas ni claves.',
+    inputSchema: {
+      type: 'object',
+      properties: { red: { ...string, enum: ['instagram'] } },
+      required: ['red'],
+      additionalProperties: false,
+    },
+    run: (turn, { red }) => {
+      if (red !== 'instagram') throw new InputError('Desde el chat solo se conecta Instagram.');
+      return connections.show(turn.run.ctx, originOf(turn), red);
     },
   },
   {

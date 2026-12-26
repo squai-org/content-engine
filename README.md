@@ -74,7 +74,7 @@ La cuenta debe ser Empresa o Creador. Usa Unified Login de Meta; no requiere pá
 2. En Instagram API, API setup with Unified login, crea una configuración y registra como Redirect URL la que muestra la pestaña Canales de cualquier perfil.
 3. En App roles, Roles, agrega la cuenta como Instagram Tester y acepta la invitación desde Instagram.
 4. En el servidor define `IG_APP_ID` y `IG_APP_SECRET` (App settings, Basic) e `IG_CONFIG_ID` (Configuration ID). Reinicia.
-5. En Perfiles, abre el perfil, ve a la pestaña Canales y pulsa Conectar. Cada perfil conecta su propia cuenta.
+5. En Perfiles, abre el perfil, ve a la pestaña Canales y pulsa Conectar. También puedes pedirlo en el chat del perfil: al volver de Instagram confirmas la cuenta en el hilo. Cada perfil conecta su propia cuenta.
 
 Si Meta no asigna ninguna cuenta, edita la misma configuración en Facebook Login for Business, Configurations, agrega `business_management` y vuelve a conectar.
 

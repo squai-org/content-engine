@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type ChannelInfo, DAY_MS, NETWORK_LABEL, type Profile } from '../api.ts';
+import { accountName, api, type ChannelInfo, DAY_MS, NETWORK_LABEL, type Profile } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { profile: Profile; notice: string; onChanged: () => void };
@@ -14,8 +14,7 @@ const INSTAGRAM_PERMISSIONS = [
 /** Cómo está el canal: pendiente de la red, conectado (y cuándo vence), vencido para reconectar o sin conectar. */
 function channelState(channel: ChannelInfo): string {
   if (channel.pending) return 'Pendiente de aprobación de LinkedIn: todavía no se puede conectar ni activar';
-  const handle = channel.network === 'instagram' ? `@${channel.username}` : channel.username;
-  const account = channel.username ? handle : 'Cuenta conectada';
+  const account = accountName(channel);
   if (channel.connected) {
     if (channel.expiresAt === null) return `${account} · sin vencimiento`;
     const days = Math.floor((channel.expiresAt - Date.now()) / DAY_MS);

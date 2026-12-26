@@ -1,5 +1,6 @@
 import type { Context } from './context.ts';
 import {
+  type Account,
   canActivate,
   type Channel,
   channelId,
@@ -79,18 +80,30 @@ export function authorizeUrl(ctx: Deps, profile: string, network: Network, state
   return ctx.networks[network].authorizeUrl(state, owner?.type === 'empresa');
 }
 
-/** Completa la conexión con el código que devolvió la red: la cuenta queda como canal del perfil. */
-export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
-  const account = await ctx.networks[network].connect(code, ctx.store.getProfile(profile)?.type === 'empresa', organization);
+/** Completa la autorización con el código que devolvió la red. No cambia el canal del perfil. */
+export function authorize(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Account[]> {
+  return ctx.networks[network].connect(code, ctx.store.getProfile(profile)?.type === 'empresa', organization);
+}
+
+/** La cuenta queda como canal del perfil en la red; reemplaza a la que tenía. */
+export function setAccount(ctx: Deps, profile: string, network: Network, account: Account): Channel {
   const old = ctx.store.getChannel(profile, network);
   if (old && old.accountId !== account.accountId) ctx.store.setSetting(insightsKey(old), null);
+  ctx.store.connections.reset(profile, network);
   return ctx.store.saveChannel(profile, network, account);
+}
+
+/** Autoriza y usa la cuenta en un solo paso, desde la pestaña Canales. */
+export async function connect(ctx: Deps, profile: string, network: Network, code: string, organization?: string): Promise<Channel> {
+  const [account] = await authorize(ctx, profile, network, code, organization);
+  return setAccount(ctx, profile, network, account);
 }
 
 /** Desconecta el canal y olvida su analítica guardada. */
 export function disconnect(ctx: Deps, profile: string, network: Network): void {
   const channel = ctx.store.getChannel(profile, network);
   if (!channel) return;
+  ctx.store.connections.reset(profile, network);
   ctx.store.disconnectChannel(profile, network);
   ctx.store.setSetting(insightsKey(channel), null);
 }
