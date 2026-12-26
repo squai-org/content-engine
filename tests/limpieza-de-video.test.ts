@@ -166,7 +166,7 @@ test('cada destino conserva el MP4 que recibió, con sus textos, enlaces, costes
   const cost = ctx.store.itemUsage(item.id);
   const jobs = ctx.store.listItemJobs(item.id).length;
   delete linkedin.failures.ana;
-  lifecycle.edit(ctx, item.id, { status: 'aprobada' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
   const sent = ctx.store.listPublications(item.id);
   await lifecycle.publishDue(ctx);
 

@@ -113,7 +113,7 @@ test('crear, renderizar y aprobar no exige las restricciones de las redes: cualq
   const asset = `${item.id}/anterior.mov`;
   ctx.store.updateItem(item.id, { assets: [asset] });
   lifecycle.edit(ctx, item.id, { status: 'revision' });
-  lifecycle.edit(ctx, item.id, { status: 'aprobada' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
   instagram.failures.squai = 'Instagram: formato de video no admitido (MOV).';
 
   await lifecycle.publishDue(ctx);
@@ -189,7 +189,7 @@ test('una versión nueva conserva el MP4 que ya salió en otros destinos', async
   assert.ok(existsSync(file), 'el archivo publicado en Instagram sigue');
 
   delete linkedin.failures.ana;
-  lifecycle.edit(ctx, item.id, { status: 'aprobada' });
+  lifecycle.edit(ctx, item.id, { status: 'aprobada', scheduled_at: ctx.now().toISOString() });
   await lifecycle.publishDue(ctx);
   const corrected = mediaFolder(ctx.config).path((ctx.store.getItem(item.id) as Item).assets[0]);
   assert.notEqual(corrected, file);

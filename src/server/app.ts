@@ -17,7 +17,6 @@ import {
   type Propuesta,
   PROPUESTA_LABEL,
   diffLines,
-  channelId,
   InputError,
   inTaxonomy,
   formatsFor,
@@ -60,6 +59,7 @@ import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
+import { register as registerOutput } from './routes/output.ts';
 import { register as registerProfiles } from './routes/profiles.ts';
 import { register as registerUploads } from './routes/uploads.ts';
 import { register as registerResources } from './routes/resources.ts';
@@ -539,13 +539,6 @@ export function createApp(ctx: Context): Hono {
         return c.json({ error: 'La fecha cambió mientras la movías. Revisa la actual y confirma otra vez.' }, 409);
       }
     }
-    // Aprobar desde el visor dice qué versión del texto se veía en uso en cada canal: no se aprueba un texto que no se leyó.
-    if ('expected_copies' in body) {
-      const seen = (body.expected_copies ?? {}) as Record<string, unknown>;
-      if (store.listPublications(item.id).some((entry) => (seen[channelId(entry)] ?? null) !== entry.copy_version)) {
-        return c.json({ error: lifecycle.COPY_CHANGED }, 409);
-      }
-    }
     if (Object.keys(preproduction).length) lifecycle.editPreproduction(ctx, item.id, preproduction);
     return c.json(
       lifecycle.view(ctx, lifecycle.edit(ctx, item.id, isStatus(body.status) ? { ...patch, status: body.status } : patch)),
@@ -644,6 +637,7 @@ export function createApp(ctx: Context): Hono {
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
   registerCopies(app, ctx);
+  registerOutput(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
 

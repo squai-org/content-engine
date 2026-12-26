@@ -2,11 +2,11 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
-import type { CopyText } from './copy-store.ts';
 import type { ItemPatch, ItemSeed } from './db.ts';
 import {
   type Action,
   type Assignment,
+  type CopyText,
   type CopyVersion,
   isVisual,
   type ChannelCopy,
@@ -481,6 +481,10 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
+    // Una fecha vencida no se vuelve un envío inmediato: para eso se pide una nueva, aunque sea la de ahora.
+    if (moved === 'aprobada' && scheduled && !('scheduled_at' in patch) && scheduled <= ctx.now().toISOString()) {
+      throw new LifecycleError('La fecha ya pasó. Elige otra o publica ahora.', 409);
+    }
     if (moved === 'aprobada') requireGuestCopies(ctx, item);
   }
   // La preproducción de otro formato ya no sirve: se aprueba de nuevo la que se escriba para el formato nuevo.
@@ -498,21 +502,40 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  // Aprobar vincula cada publicación pendiente a la salida aprobada y vuelve a programar las que fallaron;
-  // las que salieron conservan su archivo y no se repiten.
-  if (moved === 'aprobada') {
-    for (const publication of ctx.store.listPublications(id)) {
-      if (publication.status === 'publicada') continue;
-      ctx.store.updatePublication(id, publication.profile_id, publication.network, {
-        assets: updated.assets,
-        withdrawn: false,
-        ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
-      });
-    }
-  }
+  if (moved === 'aprobada') linkOutput(ctx, updated);
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
+  return ctx.store.getItem(id) as Item;
+}
+
+/** Lo que queda aprobado en un destino: su texto de ahora, para la cuenta que tiene ahora. */
+const approval = (ctx: Context, { profile_id, network }: Publication) =>
+  ({ withdrawn: false, approved_account: ctx.store.getChannel(profile_id, network)?.accountId || null });
+
+/**
+ * Aprobar vincula cada publicación pendiente a la salida aprobada y vuelve a programar las que fallaron; las que
+ * salieron conservan su archivo y no se repiten.
+ */
+function linkOutput(ctx: Context, item: Item): void {
+  for (const publication of ctx.store.listPublications(item.id)) {
+    if (publication.status === 'publicada') continue;
+    ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
+      assets: item.assets,
+      ...approval(ctx, publication),
+      ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
+    });
+  }
+}
+
+/**
+ * Aprueba lo que falta por salir de la pieza y le pone su hora, también si ya estaba aprobada con otra. Que sea lo que
+ * vio la persona lo comprueba `scheduling.ts`.
+ */
+export function approveOutput(ctx: Context, id: string, at: string): Item {
+  const item = ctx.store.getItem(id);
+  if (item?.status !== 'aprobada') return edit(ctx, id, { status: 'aprobada', scheduled_at: at });
+  linkOutput(ctx, edit(ctx, id, { scheduled_at: at }));
   return ctx.store.getItem(id) as Item;
 }
 
@@ -798,7 +821,10 @@ export async function publishDue(ctx: Context): Promise<void> {
     for (const publication of ctx.store.listPublications(item.id)) {
       if (publication.withdrawn || (publication.status !== 'programada' && publication.status !== 'esperando-reconexion')) continue;
       const channel = channels.connected(ctx, publication.profile_id, publication.network);
-      if (channel) due.push({ publication, channel });
+      if (channel && publication.approved_account && publication.approved_account !== channel.accountId) {
+        ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { withdrawn: true });
+        approvalLost(ctx, item, publication, `${where(ctx, publication)} tiene otra cuenta conectada: confirma si sale en ella.`);
+      } else if (channel) due.push({ publication, channel });
       else publicationWaiting(ctx, item, publication);
     }
     if (!due.length) continue;
@@ -856,7 +882,7 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
   // Reintentar es decidir que salga con el texto de ahora.
-  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
+  ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, ...approval(ctx, publication) });
   ctx.store.addEvent(id, 'reintento', where(ctx, publication));
   if (item.status === 'error') {
     ctx.store.addEvent(id, 'estado', 'error → aprobada');
@@ -917,8 +943,8 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   const refused = channels.refusal(ctx, owner, { profile_id: profile, network }, item.format);
   if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
-  // Una amplificación de una pieza ya aprobada envía la misma salida que sus demás destinos.
-  if (item.status === 'aprobada') ctx.store.updatePublication(id, profile, network, { assets: item.assets });
+  // Lo que se suma a una pieza ya aprobada lleva la misma salida que sus demás destinos, pero nadie lo confirmó todavía.
+  if (item.status === 'aprobada' || item.status === 'error') ctx.store.updatePublication(id, profile, network, { assets: item.assets, withdrawn: true });
   ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
   return item;
 }
@@ -936,7 +962,7 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   return item;
 }
 
-const isSent = ({ status }: Publication) => status === 'publicada' || status === 'publicando';
+export const isSent = ({ status }: Publication) => status === 'publicada' || status === 'publicando';
 
 /** Si lo que saldría por ese canal está aprobado. Una pieza en error lo está si falló al publicarse, no al producirse. */
 export const isApproved = (item: Item, { withdrawn, assets }: Publication) =>
@@ -950,18 +976,20 @@ function copyEditable(ctx: Context, id: string, profile: string, network: Networ
   return { item, publication };
 }
 
-/**
- * Pone una versión como texto de trabajo de un canal; los demás no cambian. Con `withdraw`, ese canal pierde su
- * aprobación y no sale. Si ningún otro canal aprobado queda por salir, la pieza vuelve a revisión.
- */
-function useCopy(ctx: Context, item: Item, publication: Publication, number: number, withdraw = isApproved(item, publication)): Item {
-  ctx.store.copies.use(publication, number, withdraw);
-  if (!withdraw) return item;
-  ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, 'El texto cambió y perdió su aprobación.'));
+/** Un destino perdió su aprobación y no sale. Si ningún otro aprobado queda por salir, la pieza vuelve a revisión. */
+function approvalLost(ctx: Context, item: Item, publication: Publication, reason: string): Item {
+  ctx.store.addEvent(item.id, 'aviso', reason);
   const others = ctx.store.listPublications(item.id).some((entry) => isSent(entry) || !entry.withdrawn);
   if (item.status !== 'aprobada' || others) return item;
   ctx.store.addEvent(item.id, 'estado', 'aprobada → revision');
   return enter(ctx, item, 'revision');
+}
+
+/** Pone una versión como texto de trabajo de un canal; los demás no cambian. Si estaba aprobado, deja de estarlo. */
+function useCopy(ctx: Context, item: Item, publication: Publication, number: number): Item {
+  const approved = isApproved(item, publication);
+  ctx.store.copies.use(publication, number, approved);
+  return approved ? approvalLost(ctx, item, publication, about(ctx, item, publication, 'El texto cambió y perdió su aprobación.')) : item;
 }
 
 /**
@@ -979,8 +1007,7 @@ export function editPublication(ctx: Context, id: string, profile: string, netwo
     return item;
   }
   const number = ctx.store.copies.add(publication, { copy, first_comment, base: copy_version, author: 'persona', request: '', assignment_id: null });
-  // El primer texto de un canal que la persona sumó a una pieza ya aprobada no tenía aprobación que perder.
-  return useCopy(ctx, item, publication, number, approved && copy_version !== null);
+  return useCopy(ctx, item, publication, number);
 }
 
 /** La versión de la que parte una corrección, comprobada. Sin `number`, la que está en uso. */
@@ -1022,7 +1049,7 @@ export function approveCopy(ctx: Context, id: string, profile: string, network: 
   const { item, publication } = copyEditable(ctx, id, profile, network);
   if (item.status !== 'aprobada') throw new LifecycleError('Aprueba la pieza completa.', 409);
   if (publication.copy_version !== expected) throw new LifecycleError(COPY_CHANGED, 409);
-  ctx.store.updatePublication(id, profile, network, { withdrawn: false });
+  ctx.store.updatePublication(id, profile, network, approval(ctx, publication));
   ctx.store.addEvent(id, 'copy', about(ctx, item, publication, `Versión ${expected} del texto aprobada`));
   return item;
 }

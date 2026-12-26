@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { CopyVersion, Network, Publication } from './domain.ts';
+import type { CopyText, CopyVersion, Network, Publication } from './domain.ts';
 
 /**
  * Las versiones del texto de cada canal de una pieza. `publications` lleva el texto de trabajo y dice cuál versión es;
@@ -24,7 +24,6 @@ CREATE INDEX IF NOT EXISTS copy_versions_assignment ON copy_versions (assignment
 `;
 
 type Row = Record<string, unknown>;
-export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
 export type NewCopy = CopyText & Pick<CopyVersion, 'base' | 'author' | 'request' | 'assignment_id'>;
 type Destination = Pick<Publication, 'item_id' | 'profile_id' | 'network'>;
 

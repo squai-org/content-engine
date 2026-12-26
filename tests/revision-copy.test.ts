@@ -230,8 +230,6 @@ test('sin otro canal aprobado, cambiar el texto devuelve la pieza a revisión y 
   assert.equal(edited.status, 'revision');
   // Lo que sigue escribiendo la persona es la misma versión; la aprobada queda como estaba.
   assert.deepEqual(texts(edited), [[1, BASE, null], [2, 'Escribo yo', 1]]);
-  // Quien veía otra versión no aprueba la que no leyó.
-  await api('PATCH', `items/${id}`, { status: 'aprobada', expected_copies: { 'squai/linkedin': 1 } }, 409);
-  await api('PATCH', `items/${id}`, { status: 'aprobada', expected_copies: { 'squai/linkedin': 2 } });
+  await api('PATCH', `items/${id}`, { status: 'aprobada' });
   assert.deepEqual([(await piece(id)).status, of(await piece(id), 'squai').withdrawn], ['aprobada', false]);
 });

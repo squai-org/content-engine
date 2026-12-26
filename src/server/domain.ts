@@ -1050,8 +1050,10 @@ export type Publication = {
   assets: string[] | null;
   /** Cuál de las versiones guardadas del texto es `copy`; null si el canal todavía no tiene texto. */
   copy_version: number | null;
-  /** Su texto cambió después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
+  /** Lo que sale por aquí cambió, o se sumó, después de aprobarse la pieza: no sale hasta que se apruebe otra vez. */
   withdrawn: boolean;
+  /** La cuenta para la que se aprobó; null si no había ninguna conectada o se aprobó antes de guardarla. */
+  approved_account: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -1074,6 +1076,23 @@ export type CopyVersion = {
 };
 /** Una versión concreta del texto de un canal: de dónde parte una corrección o qué abre el visor. */
 export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
+/** Lo que se lee de una publicación en su red. */
+export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
+
+/** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean };
+/** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
+export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
+  /** El perfil dueño. */
+  owner: string;
+  destinations: OutputDestination[];
+  /** La zona en que se lee la hora. */
+  timezone: string;
+  /** Cambia con cualquier dato de los de arriba. Quien confirma dice cuál vio. */
+  seen: string;
+  /** Por qué no se puede confirmar ahora, o null. */
+  blocked: string | null;
+};
 
 /** Dónde quedó publicada una pieza en un canal. */
 export type PublishedLink = { item_id: string; permalink: string };
@@ -1406,6 +1425,11 @@ export function toZonedInput(iso: string | null, timezone: string): string {
   if (!iso) return '';
   const clock = localClock(new Date(iso), timezone);
   return `${clock.date}T${clock.time}`;
+}
+
+/** Un instante como lo lee una persona en `timezone`: «lunes, 29 de marzo de 2027, 9:00». */
+export function spokenDate(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat('es', { timeZone: timezone, dateStyle: 'full', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(iso));
 }
 
 /** Lo inverso de toZonedInput: el instante ISO que marca ese reloj en `timezone`, o null si está vacío. */
@@ -2223,8 +2247,8 @@ export type ActionProposal = {
   target: string | null;
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
-  /** Lo que leyó la persona al confirmar. */
-  summary: { title: string; detail: string; confirm: string };
+  /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró. */
+  summary: { title: string; detail: string; confirm: string; output?: Output };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;
@@ -2248,7 +2272,12 @@ export type Card =
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })
-  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & { type: 'propuesta'; piece: CardPiece | null })
+  | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
+      type: 'propuesta';
+      piece: CardPiece | null;
+      /** El texto de su salida, para revisarla en el visor. */
+      copy: CopyRef | null;
+    })
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
   | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };
 
