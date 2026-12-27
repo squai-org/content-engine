@@ -78,7 +78,7 @@ test('Encargar una idea en el chat, seguirla, abrir la pieza y confirmar una acc
   await working;
   await step('la idea trae qué usó y por qué', ['Contar una sola vez', 'Lista', 'Muestra el problema que pediste.', true, true], async () => {
     const lines = await textOf(page, 'Contar una sola vez')();
-    return [...lines.slice(0, 3), lines.some((line) => /^Pieza en /.test(line)), lines.includes('Estrategia: Dice de qué habla el perfil')];
+    return [...lines.slice(0, 3), lines.some((line) => /^Pieza en /.test(line)), lines.some((line) => /^Estrategia, versión \d+: Dice de qué habla el perfil$/.test(line))];
   });
   await shot(page, '02-idea-claro');
   await page.emulateMedia({ colorScheme: 'dark' });

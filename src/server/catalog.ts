@@ -18,7 +18,7 @@ import { existingProfile } from './routes/request.ts';
 import { type File, fileKey, type Kind, KINDS, savedText } from './workspace.ts';
 
 const PAGE = 10;
-const OPEN_CHARS = 12_000;
+export const OPEN_CHARS = 12_000;
 const DETAIL_CHARS = 160;
 // Las rutinas no son material: se gestionan aparte.
 const excluded = ({ section }: LibraryEntry) => section === 'rutinas';
@@ -29,7 +29,8 @@ const SYSTEM = 'sistema';
 const HISTORY = 10;
 
 type Entry = { id: string; section: string; title: string; detail: string; owner: string; version?: string; content: string; resource?: string; image?: string; file?: File };
-export type Opened = Pick<Entry, 'id' | 'title'> & { version: string };
+/** `saved`: qué número tiene en su historial la versión que se leyó de un archivo. */
+export type Opened = Pick<Entry, 'id' | 'title'> & { version: string; saved?: number };
 /** De quién es la consulta y lo que ha abierto en esta ejecución. */
 export type Reader = {
   ctx: Context;
@@ -182,6 +183,13 @@ function historyOf(ctx: Context, profile: string, { kind, name }: File) {
   });
 }
 
+/** El número de la versión vigente de un archivo; nada si cambió fuera de la app. */
+function savedNumber(ctx: Context, profile: string, { kind, name }: File, content: string): number | undefined {
+  const files = ctx.workspace.files(profile);
+  const [last] = files.versions(kind, name);
+  return last && files.version(kind, name, last.id)?.content === content ? last.id : undefined;
+}
+
 function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: Record<string, unknown>): object {
   const entry = catalog(ctx, profile, editor).find((candidate) => candidate.id === id);
   if (!entry) throw new InputError('No existe ese material en este perfil.', 404);
@@ -189,7 +197,8 @@ function open({ ctx, profile, opened, editor }: Reader, { id, desde, numero }: R
   // Una versión guardada se lee para decidir si volver a ella: no cuenta como material usado.
   const saved = editor && entry.file && Number(numero) ? savedText(ctx.workspace.files(profile), entry.file, Number(numero)) : null;
   const version = versionOf(saved === null ? entry : { ...entry, content: saved });
-  if (saved === null) opened.set(entry.id, { id: entry.id, title: entry.title, version });
+  const number = entry.file && savedNumber(ctx, profile, entry.file, entry.content);
+  if (saved === null) opened.set(entry.id, { id: entry.id, title: entry.title, version, ...(number && { saved: number }) });
   if (entry.resource) return openResource(ctx, profile, entry.resource);
   const content = saved ?? entry.content;
   const end = from + OPEN_CHARS;

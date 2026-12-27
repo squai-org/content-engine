@@ -109,7 +109,7 @@ test('Adjuntar en el chat: elegir, pegar, arrastrar, corregir un fallo y enviar 
     await transfer('drop', { files: ['uno.png', 'dos.png'] });
     await transfer('drop', { data: { 'text/uri-list': '# origen\r\nhttps://example.com/otro' } });
     for (const name of ['captura.png', 'uno.png', 'dos.png', 'https://example.com/articulo', 'https://example.com/otro']) await ready(name);
-    await row('https://example.com/articulo').getByText('no abre la página').waitFor();
+    await row('https://example.com/articulo').getByText('puede leer la página').waitFor();
     assert.equal(await page.locator('.sq-chat-soltar').count(), 0);
     assert.equal(await box().inputValue(), 'Haz un post con esto');
     for (const name of ['uno.png', 'dos.png', 'https://example.com/otro']) await page.getByRole('button', { name: `Quitar ${name}` }).click();

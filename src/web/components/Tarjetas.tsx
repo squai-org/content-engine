@@ -2,7 +2,9 @@ import { type ReactNode, useState } from 'react';
 import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
+import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { createLabel, Plan } from './Plan.tsx';
 import { Resultados } from './Resultados.tsx';
 import { Salida } from './Salida.tsx';
 import './Tarjetas.css';
@@ -18,7 +20,9 @@ const ASSIGNMENT_STATUS: Record<Assignment['status'], [string, Tono]> = {
   cancelado: ['Detenida', 'neutra'],
 };
 /** Cómo se llama en el hilo lo que se encargó, mientras no tiene título propio. */
-const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto' };
+const ASSIGNMENT_NAME: Record<string, string> = { idea: 'Idea nueva', texto: 'Texto nuevo', correccion: 'Otra versión del texto', investigacion: 'Investigación', plan: 'Plan de contenido' };
+/** Un plan no es una pieza: su estado va en masculino. */
+const PLAN_STATUS = { ...ASSIGNMENT_STATUS, hecho: ['Listo', 'exito'], cancelado: ['Detenido', 'neutra'] } satisfies typeof ASSIGNMENT_STATUS;
 const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
   propuesta: ['Por confirmar', 'advertencia'],
   confirmando: ['En curso', 'acento'],
@@ -35,7 +39,7 @@ export const working = (card: Card) =>
 
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
 export type OpenPiece = (item: string, copy?: CopyRef | null) => void;
-type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto' };
+type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
 type FrameProps = {
   title: string;
   badge: [string, Tono];
@@ -53,11 +57,11 @@ type FrameProps = {
 function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel = 'Abrir pieza', onOpen, onDone, children }: FrameProps) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
-  async function act(path: string) {
+  async function act({ path, body }: Act) {
     setBusy(true);
     setFailure('');
     try {
-      await api(path, 'POST');
+      await api(path, 'POST', body);
     } catch (problem) {
       setFailure((problem as Error).message);
     }
@@ -80,9 +84,9 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
       )}
       {(acts.length > 0 || piece) && (
         <div className="sq-tarjeta-acciones">
-          {acts.map(({ path, label, tone }) => (
-            <Boton key={path} tone={tone} disabled={busy} onClick={() => act(path)}>
-              {label}
+          {acts.map((each) => (
+            <Boton key={each.path} tone={each.tone} disabled={busy || each.disabled} onClick={() => act(each)}>
+              {each.label}
             </Boton>
           ))}
           {piece && (
@@ -96,13 +100,14 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
   );
 }
 
-/** Los materiales que se usaron y su relación con el pedido. */
+/** Los materiales que se usaron, con su versión, y su relación con el pedido. */
 export function Usados({ used }: Pick<Assignment, 'used'>) {
   return (
     <ul className="sq-tarjeta-usados" aria-label="Materiales usados">
-      {used.map(({ id, title, reason, changed }) => (
+      {used.map(({ id, title, reason, changed, saved, url }) => (
         <li key={id}>
-          <strong>{title}</strong>
+          <strong>{url ? <Enlace href={url}>{title}</Enlace> : title}</strong>
+          {saved && `, versión ${saved}`}
           {reason && `: ${reason}`}
           {changed && ' (cambió después de usarse)'}
         </li>
@@ -115,6 +120,7 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 
 /** Una tarjeta del hilo. Solo existen estas: lo que escribe el agente llega como texto, nunca como interfaz. */
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
+  const [marked, setMarked] = useState<number[]>([]);
   if (card.type === 'propuesta') {
     const { id, summary, status, error, outcome, piece, copy } = card;
     const path = `/profiles/${profile}/proposals/${id}`;
@@ -134,21 +140,26 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   }
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
-  const { id, kind, brief, status, running, question, note, error, piece, copy, used } = card;
+  const { id, kind, brief, status, running, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
+  // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
+  const open = plan?.ideas.filter((idea) => !idea.piece).map(({ number }) => number) ?? [];
+  const chosen = open.filter((number) => marked.includes(number));
   const acts: Act[] =
     status === 'pendiente'
       ? [{ path: `${path}/cancel`, label: 'Detener' }]
       : status === 'fallido' || status === 'cancelado'
         ? [{ path: `${path}/retry`, label: 'Reintentar' }]
-        : [];
-  const [word, tone] = ASSIGNMENT_STATUS[status];
+        : open.length
+          ? [{ path: `${path}/pieces`, label: createLabel(chosen.length), tone: 'principal', body: { ideas: chosen }, disabled: !chosen.length }]
+          : [];
+  const [word, tone] = (kind === 'plan' ? PLAN_STATUS : ASSIGNMENT_STATUS)[status];
   return (
     <Frame title={piece?.title ?? ASSIGNMENT_NAME[kind] ?? 'Encargo'} badge={[running ? 'En curso' : word, tone]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? `Ver versión ${copy.number}` : undefined} onOpen={onOpen} onDone={onDone}>
       {status === 'hecho' ? (
         <>
-          <p className="cuerpo">{note}</p>
-          <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase().replace(/^en /, '')}` : 'La pieza ya no está en este perfil.'}</p>
+          {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}
+          {!plan && <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase().replace(/^en /, '')}` : 'La pieza ya no está en este perfil.'}</p>}
           {used.length > 0 && <Usados used={used} />}
         </>
       ) : status === 'aclaracion' ? (

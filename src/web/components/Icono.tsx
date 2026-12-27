@@ -22,6 +22,10 @@ const PATHS = {
     'M21 10V6C21 4.89543 20.1046 4 19 4H18.5',
   ],
   derecha: ['M9 6L15 12L9 18'],
+  fuera: [
+    'M21 3L15 3M21 3L12 12M21 3V9',
+    'M21 13V19C21 20.1046 20.1046 21 19 21H5C3.89543 21 3 20.1046 3 19V5C3 3.89543 3.89543 3 5 3H11',
+  ],
   izquierda: ['M15 6L9 12L15 18'],
   detener: ['M21 3.6V20.4C21 20.7314 20.7314 21 20.4 21H3.6C3.26863 21 3 20.7314 3 20.4V3.6C3 3.26863 3.26863 3 3.6 3H20.4C20.7314 3 21 3.26863 21 3.6Z'],
   enviar: ['M12 21L12 3M12 3L20.5 11.5M12 3L3.5 11.5'],
@@ -59,8 +63,8 @@ const PATHS = {
 
 export type IconoName = keyof typeof PATHS;
 
-/** 16 px junto a texto de 14, 20 junto a texto de 16 y 24 cuando va solo. */
-export function Icono({ name, size = 16 }: { name: IconoName; size?: 16 | 20 | 24 }) {
+/** 16 px junto a texto de 14, 20 junto a texto de 16 y 24 cuando va solo; 14 en un enlace y 12, con trazo 3, en una casilla. */
+export function Icono({ name, size = 16, stroke = 1.5 }: { name: IconoName; size?: 12 | 14 | 16 | 20 | 24; stroke?: number }) {
   return (
     <svg
       width={size}
@@ -68,7 +72,7 @@ export function Icono({ name, size = 16 }: { name: IconoName; size?: 16 | 20 | 2
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth={stroke}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
