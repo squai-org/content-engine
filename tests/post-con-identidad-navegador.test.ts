@@ -139,6 +139,8 @@ test('Un perfil sin plantillas pide su post, lo revisa junto al hilo, le cambia 
   await shot(page, '219-03-telefono-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '219-04-telefono-claro');
+  // El visor pasa a tapar el hilo cuando la página se entera del nuevo ancho: hasta entonces, el foco sigue en la tarjeta.
+  await step('en un teléfono el visor tapa el hilo y recibe el foco', true, () => panel.evaluate((node) => node.matches(':modal') && node.contains(document.activeElement)));
   await page.keyboard.press('Escape');
   await step('y al cerrarlo se sigue en el hilo', [0, true], async () => [await panel.count(), await page.getByRole('textbox', { name: 'Mensaje' }).isVisible()]);
   await back.scrollIntoViewIfNeeded();
