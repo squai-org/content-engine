@@ -369,7 +369,7 @@ export const reelProposal = {
   rules: [],
   script: 'Un agente no es un chat. Decide solo qué paso sigue.',
   tomas: 'Un plano medio mirando a cámara.',
-  propuesta: { visual: 'Fondo oscuro con texto claro.', animaciones: 'Las palabras entran en orden.', recursos: 'El logo de la marca.', sonido: 'Un golpe seco al cierre.' },
+  propuesta: [{ titulo: 'Dirección visual', texto: 'Fondo oscuro con texto claro y el logo de la marca.' }, { titulo: 'Intención sonora', texto: 'Un golpe seco al cierre.' }],
 };
 
 /** Las actualizaciones que instalan las skills con que se produce un video. */

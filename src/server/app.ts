@@ -15,8 +15,6 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
-  type Propuesta,
-  PROPUESTA_LABEL,
   diffLines,
   InputError,
   inTaxonomy,
@@ -52,6 +50,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
+import { isProposal } from './preproduccion.ts';
 import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
@@ -103,10 +102,8 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
     edit.tomas = body.tomas as string;
   }
   if (body.propuesta !== undefined) {
-    const { propuesta } = body;
-    if (typeof propuesta !== 'object' || propuesta === null || Array.isArray(propuesta)) return null;
-    if (!Object.entries(propuesta).every(([part, value]) => Object.hasOwn(PROPUESTA_LABEL, part) && text(value))) return null;
-    edit.propuesta = propuesta as Partial<Propuesta>;
+    if (!isProposal(body.propuesta)) return null;
+    edit.propuesta = body.propuesta;
   }
   return edit;
 }

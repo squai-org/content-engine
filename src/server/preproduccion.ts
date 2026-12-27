@@ -6,7 +6,7 @@
  * que instala la actualización 148; sin las skills de video la pieza no se produce (`missingSkillsMessage`).
  */
 import { AUDIO_SKILL, NATIVE_SKILL, RECORDED_SKILL } from './composicion.ts';
-import { type Item, type Propuesta, PROPUESTA_LABEL, recordsVideo, type Spec } from './domain.ts';
+import { type Item, type Propuesta, recordsVideo, type Spec } from './domain.ts';
 
 export const PROPOSAL_SKILL = 'propuesta-de-composicion';
 
@@ -28,22 +28,44 @@ export function missingSkillsMessage(names: string[]): string {
     'En Biblioteca → General → Skills crea la skill con ese mismo nombre, abre su historial y restaura la versión anterior; después vuelve a intentarlo.';
 }
 
-const PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
-
-/** El esquema de la propuesta en la respuesta del agente. */
+/** El esquema de la propuesta en la respuesta del agente: las partes que pida la skill. */
 export const PROPUESTA_SCHEMA = {
-  type: 'object',
-  properties: Object.fromEntries(PARTS.map((part) => [part, { type: 'string' }])),
-  required: PARTS,
-  additionalProperties: false,
+  type: 'array',
+  minItems: 1,
+  items: {
+    type: 'object',
+    properties: { titulo: { type: 'string', description: 'Cómo se llama la parte, para la persona.' }, texto: { type: 'string' } },
+    required: ['titulo', 'texto'],
+    additionalProperties: false,
+  },
 };
 
-/** Las partes que llegaron sin texto; vacío si la propuesta está completa. */
-export const proposalGaps = (value: unknown): string[] =>
-  PARTS.filter((part) => !String((value as Partial<Propuesta> | null)?.[part] ?? '').trim()).map((part) => `Falta propuesta.${part}.`);
+/** Una propuesta con su forma: al menos una parte, cada una con título y texto. No dice si están escritos. */
+export const isProposal = (value: unknown): value is Propuesta =>
+  Array.isArray(value) && value.length > 0 && value.every((part) => typeof part?.titulo === 'string' && typeof part.texto === 'string');
 
-export const normalizeProposal = (value: Propuesta): Propuesta =>
-  Object.fromEntries(PARTS.map((part) => [part, String(value[part] ?? '').trim()])) as Propuesta;
+/** Lo que le falta a la propuesta; vacío si está completa. */
+export function proposalGaps(value: unknown): string[] {
+  if (!isProposal(value)) return ['Falta la propuesta: al menos una parte, con su titulo y su texto.'];
+  return value.flatMap(({ titulo, texto }, index) => {
+    if (!titulo.trim()) return [`Falta el titulo de la parte ${index + 1} de propuesta.`];
+    return texto.trim() ? [] : [`Falta el texto de «${titulo.trim()}» en propuesta.`];
+  });
+}
+
+export const normalizeProposal = (value: Propuesta): Propuesta => value.map(({ titulo, texto }) => ({ titulo: titulo.trim(), texto: texto.trim() }));
+
+/** Las cuatro partes que tenía toda propuesta hasta #223, cuando las fijaba el código. */
+const FORMER_PARTS = { visual: 'Dirección visual', animaciones: 'Animaciones', recursos: 'Recursos', sonido: 'Intención sonora' };
+
+/** Un `Spec` guardado. El de una pieza de antes trae su propuesta en aquellas cuatro partes: se leen con su nombre. */
+export function readSpec(json: string): Spec {
+  const spec = JSON.parse(json) as Spec;
+  if (!spec.propuesta || Array.isArray(spec.propuesta)) return spec;
+  const former = spec.propuesta as Record<string, string>;
+  const parts = Object.entries(FORMER_PARTS).map(([key, titulo]) => ({ titulo, texto: former[key] ?? '' }));
+  return { ...spec, propuesta: parts.filter(({ texto }) => texto.trim()) };
+}
 
 /** Cómo escribir la propuesta: la skill del perfil y el límite de la etapa. */
 export function proposalInstructions(profile: Skills): string {
@@ -58,7 +80,7 @@ export function proposalText(spec: Pick<Spec, 'tomas' | 'propuesta'> | null): st
   const { tomas, propuesta } = spec ?? {};
   return [
     tomas?.trim() ? `Tomas: ${tomas.trim()}` : '',
-    ...(propuesta ? PARTS.map((part) => `${PROPUESTA_LABEL[part]}: ${propuesta[part]}`) : []),
+    ...(propuesta ?? []).filter(({ texto }) => texto.trim()).map(({ titulo, texto }) => `${titulo}: ${texto}`),
   ].filter(Boolean).join('\n');
 }
 

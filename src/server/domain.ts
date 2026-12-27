@@ -181,14 +181,8 @@ export type Transcript = { duration: number; words: Word[] };
 export type AppliedRule = { base: string; rule: string };
 /** El guion por beats de un video hecho antes de la composición en carpeta: se conserva y se lee, no se escribe. */
 export type Guion = { beats: { role: string; text: string; cta: string; seconds: number }[] };
-/** Lo que describe la propuesta de composición de un video, en texto libre: ninguna parte decide por quien compone. */
-export type Propuesta = { visual: string; animaciones: string; recursos: string; sonido: string };
-export const PROPUESTA_LABEL: Record<keyof Propuesta, string> = {
-  visual: 'Dirección visual',
-  animaciones: 'Animaciones',
-  recursos: 'Recursos',
-  sonido: 'Intención sonora',
-};
+/** La propuesta de composición de un video, en texto libre. Qué partes tiene lo decide la skill que la escribe. */
+export type Propuesta = { titulo: string; texto: string }[];
 
 /**
  * Lo que propone Claude para el visual de la pieza: las láminas de una plantilla o el guion y la propuesta de un video.

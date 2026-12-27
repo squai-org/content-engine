@@ -69,7 +69,7 @@ import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
 import { SLIDES_SKILL } from './laminas.ts';
-import { missingSkills, missingSkillsMessage } from './preproduccion.ts';
+import { missingSkills, missingSkillsMessage, normalizeProposal } from './preproduccion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
@@ -379,7 +379,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
 }
 
 /** Lo que la persona corrige de la preproducción: el texto de las láminas o el guion, las tomas y la propuesta de un video. */
-export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Partial<Propuesta>; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[] };
+export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Propuesta; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[] };
 
 /**
  * Corrige la preproducción antes de aprobarla, sin cambiar su forma: las mismas láminas.
@@ -398,7 +398,7 @@ export function editPreproduction(ctx: Context, id: string, edit: PreproductionE
     delete spec.guion;
   }
   if (edit.tomas !== undefined) spec.tomas = edit.tomas;
-  if (edit.propuesta) spec.propuesta = { visual: '', animaciones: '', recursos: '', sonido: '', ...spec.propuesta, ...edit.propuesta };
+  if (edit.propuesta) spec.propuesta = normalizeProposal(edit.propuesta);
   if (edit.slides) {
     if (edit.slides.length !== spec.slides.length) throw new LifecycleError(`La pieza tiene ${spec.slides.length} láminas.`, 400);
     spec.slides = spec.slides.map((slide, index) => ({ ...slide, ...edit.slides?.[index] }));
