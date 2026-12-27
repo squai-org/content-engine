@@ -23,7 +23,6 @@ import {
   type FileVersion,
   InputError,
   type Insumos,
-  needLabel,
   type ProfileIdentity,
   profileDir,
   isResourceKey,
@@ -347,7 +346,7 @@ export type TemplateInfo = {
   photo: boolean;
 };
 
-/** Nombre del archivo de la ficha de un servicio de la taxonomía: "Squai Pro" → "squai-pro.md". */
+/** Nombre del archivo de la ficha de un servicio: "Squai Pro" → "squai-pro.md". */
 export function serviceSheetName(service: string): string | null {
   const name = slug(service);
   return name ? `${name}.md` : null;
@@ -953,12 +952,15 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return latest ? { week: latest.slice(0, -3), content: read('research', latest) ?? '' } : null;
       },
 
-      pickTemplate(preferred: string, need: TemplateNeed): TemplateInfo {
-        const options = templatesFor(need);
-        const wanted = preferred.trim().split(/\s/)[0];
-        const match = options.find((option) => option.name === wanted) ?? options[0];
-        if (!match) throw new Error(`No hay template para el formato ${needLabel(need)}.`);
-        return match;
+      /** La plantilla con ese nombre, si el perfil la tiene para ese formato. Si no está no se cambia por otra: sería otro diseño. */
+      findTemplate(name: string, need: TemplateNeed): TemplateInfo | null {
+        const wanted = name.trim().split(/\s/)[0];
+        return templatesFor(need).find((option) => option.name === wanted) ?? null;
+      },
+
+      /** Las fichas de servicio del perfil. */
+      serviceSheets(): Named[] {
+        return list('servicios').map((name) => ({ name, text: read('servicios', name) ?? '' })).filter(({ text }) => text.trim());
       },
 
       /** La ficha del servicio, o null si el servicio no tiene. */

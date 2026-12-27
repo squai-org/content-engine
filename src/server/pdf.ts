@@ -22,6 +22,16 @@ function jpeg(bytes: Buffer, name: string): Jpeg {
   throw new Error(`${name} es un jpg sin tamaño legible.`);
 }
 
+/** Lo que mide un jpg; null si no se puede leer. */
+export function jpegSize(bytes: Buffer): { width: number; height: number } | null {
+  try {
+    const { width, height } = jpeg(bytes, 'La imagen');
+    return { width, height };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Un PDF con una página por imagen jpg, en el mismo orden y del mismo tamaño (un punto por píxel), con cada
  * jpg incrustado tal cual. Sin fechas ni identificadores: las mismas imágenes dan siempre los mismos bytes.

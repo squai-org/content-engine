@@ -7,13 +7,13 @@ import {
   inProfile,
   type Learning,
   type LearningScope,
-  type Taxonomy,
 } from '../api.ts';
 import { Icon } from '../ui.tsx';
 
 type Props = { onOpen: (itemId: string) => void; profile: string };
 
-type Listing = { learnings: Learning[]; limit: number };
+/** `services`: los servicios del perfil a los que puede apuntar un aprendizaje. */
+type Listing = { learnings: Learning[]; limit: number; services: string[] };
 /** Lo que responde el servidor cuando no se puede aprobar: un duplicado que fusionar o el tope. */
 type Conflict = { id: number; error: string; duplicate?: Learning };
 type Draft = { text: string; scope: string };
@@ -40,8 +40,7 @@ const keyOf = (scope: LearningScope) => `${scope.kind}:${scope.value}`;
  * los aprobados se inyectan hasta que se promueven a una base o skill, o se archivan.
  */
 export function Learnings({ onOpen, profile }: Props) {
-  const [listing, setListing] = useState<Listing>({ learnings: [], limit: 0 });
-  const [services, setServices] = useState<string[]>([]);
+  const [listing, setListing] = useState<Listing>({ learnings: [], limit: 0, services: [] });
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
   const [targets, setTargets] = useState<string[]>([]);
   const [promotion, setPromotion] = useState<Record<number, string>>({});
@@ -49,14 +48,12 @@ export function Learnings({ onOpen, profile }: Props) {
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
-    const [list, taxonomy, bases, skills] = await Promise.all([
+    const [list, bases, skills] = await Promise.all([
       api<Listing>(inProfile('/aprendizajes', profile)),
-      api<Taxonomy>(`/profiles/${encodeURIComponent(profile)}/taxonomy`),
       api<string[]>(inProfile('/files/bases', profile)),
       api<Record<string, string>>(inProfile('/file-scopes/skills', profile)),
     ]);
     setListing(list);
-    setServices(taxonomy.services);
     // Una skill de General la leen todos los perfiles: lo aprendido con uno solo va a lo suyo.
     setTargets([
       ...bases.filter((name) => name !== 'aprendizajes.md').map((name) => `bases/${name}`),
@@ -100,7 +97,7 @@ export function Learnings({ onOpen, profile }: Props) {
   const pending = listing.learnings.filter((learning) => learning.status === 'pendiente');
   const active = listing.learnings.filter((learning) => learning.status === 'aprobado');
   const closed = listing.learnings.filter((learning) => !['pendiente', 'aprobado'].includes(learning.status));
-  const options = scopeOptions(services);
+  const options = scopeOptions(listing.services);
 
   return (
     <section className="view">

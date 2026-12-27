@@ -31,10 +31,6 @@ export const isVisual = (format: Format): boolean => format !== 'texto';
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
 
-/** Lo que se buscaba entre las plantillas, para el mensaje: "post con foto de fondo". */
-export const needLabel = ({ format, footage, backdrop }: TemplateNeed): string =>
-  `${format}${footage ? ' con video grabado' : backdrop ? ' con foto de fondo' : ''}`;
-
 /** Lo más que pesa una foto de fondo, subida por la persona o bajada de Pexels. */
 export const PHOTO_MAX_BYTES = 15 * 1024 * 1024;
 export const PHOTO_TOO_BIG = `La foto pesa más de ${PHOTO_MAX_BYTES / 1024 / 1024} MB.`;
@@ -233,7 +229,7 @@ export type Item = {
   situation: string;
   /** Conversaciones o inscripciones que generó la pieza; las carga una persona a mano. Null mientras no se registren. */
   conversions: number | null;
-  /** El perfil dueño: el perfil cuya estrategia, taxonomía y templates rigen la pieza. */
+  /** El perfil dueño: el perfil cuya estrategia, fichas y plantillas usa la pieza. */
   profile_id: string;
   /** El hilo y el mensaje que pidieron la pieza; null en las que no nacieron en una conversación. */
   conversation_id: string | null;
@@ -1492,17 +1488,15 @@ export type NewItemResult =
   | { ok: true; item: NewItem }
   | { ok: false; field: 'title' | 'format' | 'scheduled_at'; error: string };
 
-/** El gancho y la situación solo valen si están en la taxonomía; cualquier otro valor se descarta. */
-export function inTaxonomy(list: string[], value: string): string {
-  return list.includes(value.trim()) ? value.trim() : '';
-}
+/** Lo que se puede anotar de la idea de una pieza. Todo es opcional y texto libre: ningún valor sale de una lista (ADR 0012). */
+export const EDITORIAL_NOTES = ['pillar', 'service', 'funnel', 'cta', 'hook', 'situation'] as const satisfies readonly (keyof Item)[];
+export type EditorialNote = (typeof EDITORIAL_NOTES)[number];
 
 /**
  * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
- * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida;
- * el gancho y la situación se descartan si no están en la taxonomía.
+ * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
  */
-export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemResult {
+export function normalizeNewItem(input: unknown): NewItemResult {
   const raw = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const text = (key: string) => (typeof raw[key] === 'string' ? (raw[key] as string) : '');
   const title = text('title').trim();
@@ -1521,13 +1515,13 @@ export function normalizeNewItem(input: unknown, taxonomy: Taxonomy): NewItemRes
     item: {
       title,
       message: text('message'),
-      pillar: text('pillar'),
       format,
-      service: text('service'),
-      funnel: text('funnel'),
-      cta: text('cta'),
-      hook: inTaxonomy(taxonomy.hooks, text('hook')),
-      situation: inTaxonomy(taxonomy.situations, text('situation')),
+      pillar: text('pillar').trim(),
+      service: text('service').trim(),
+      funnel: text('funnel').trim(),
+      cta: text('cta').trim(),
+      hook: text('hook').trim(),
+      situation: text('situation').trim(),
       scheduled_at,
       first_comment: text('first_comment'),
       keep_visible: text('keep_visible').trim(),

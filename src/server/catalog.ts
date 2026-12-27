@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { Context } from './context.ts';
-import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock } from './domain.ts';
+import { EDITORIAL_NOTES, InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
@@ -44,7 +44,9 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex').s
 
 function pieceEntry(ctx: Context, item: Item): Entry {
   const copies = ctx.store.listPublications(item.id).map(({ profile_id, network, copy, copy_version }) => ({ canal: `${profile_id}/${network}`, version: copy_version, copy }));
-  const { title, message, format, pillar, service, status, scheduled_at, spec } = item;
+  const { title, message, format, status, scheduled_at, spec } = item;
+  // Con el nombre que usa la app: así un gancho anotado se encuentra y se vuelve a usar.
+  const notes = Object.fromEntries(EDITORIAL_NOTES.flatMap((field) => (item[field] ? [[field, item[field]]] : [])));
   return {
     id: `piezas:${item.id}`,
     image: finalImage(ctx, item) ?? undefined,
@@ -52,7 +54,7 @@ function pieceEntry(ctx: Context, item: Item): Entry {
     title,
     detail: `${format} · ${status}`,
     owner: 'perfil',
-    content: JSON.stringify({ title, message, format, pillar, service, status, scheduled_at, slides: spec?.slides, script: spec?.script, copies }),
+    content: JSON.stringify({ title, message, format, ...notes, status, scheduled_at, slides: spec?.slides, script: spec?.script, copies }),
   };
 }
 
@@ -124,6 +126,12 @@ export function catalogSize(ctx: Context, profile: string): string {
   const all = catalog(ctx, profile);
   return SECTIONS.map((section) => `${section}: ${all.filter((entry) => entry.section === section).length}`).join(', ');
 }
+
+/** La estrategia y las fichas de servicio que tiene el perfil, para que quien piensa ideas sepa que existen. No llevan su texto. */
+export const editorialReferences = (ctx: Context, profile: string): { id: string; title: string }[] =>
+  catalog(ctx, profile)
+    .filter(({ file, content }) => content.trim() && (file?.kind === 'servicios' || (file?.kind === 'bases' && file.name === 'estrategia.md')))
+    .map(({ id, title }) => ({ id, title }));
 
 /** Los materiales de esos id que el perfil tiene ahora, con su versión. */
 export function identify(ctx: Context, profile: string, ids: string[]): Opened[] {

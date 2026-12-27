@@ -16,6 +16,7 @@ import type { LearningPatch } from './db.ts';
 import { similar } from './closeness.ts';
 import { extractFigures } from './figures.ts';
 import { banish } from './memory.ts';
+import { serviceSheetName } from './workspace.ts';
 
 /** La base de antes, donde el revisor escribía los aprendizajes sin aprobación. */
 export const LEGACY_LEARNINGS = 'aprendizajes.md';
@@ -51,7 +52,21 @@ export function applies(learning: Pick<Learning, 'scope' | 'profile_id'>, target
   if (learning.profile_id !== target.profile_id) return false;
   const { scope } = learning;
   if (scope.kind === 'global') return true;
-  return scope.kind === 'formato' ? scope.value === target.format : scope.value === target.service;
+  if (scope.kind === 'formato') return scope.value === target.format;
+  return Boolean(target.service) && sameService(scope.value, target.service as string);
+}
+
+/** El nombre de un servicio es texto libre: dos que llevan a la misma ficha son el mismo. */
+const sameService = (one: string, other: string) => one === other || (serviceSheetName(one) !== null && serviceSheetName(one) === serviceSheetName(other));
+
+/** Los servicios de los que puede aprender un perfil: los que nombran sus piezas, los que tienen ficha y los de su lista anterior. */
+export function servicesOf({ store, workspace }: Pick<Context, 'store' | 'workspace'>, profile: ProfileIdentity): string[] {
+  const named = [
+    ...workspace.taxonomy(profile).services,
+    ...store.listItems().flatMap(({ profile_id, service }) => (profile_id === profile.id && service ? [service] : [])),
+    ...workspace.files(profile.id).list('servicios').map((name) => name.replace(/\.md$/, '')),
+  ];
+  return named.filter((name, index) => named.findIndex((other) => sameService(name, other)) === index).sort((a, b) => a.localeCompare(b, 'es'));
 }
 
 /** Los aprendizajes de la base de antes: una regla por línea de lista. */
@@ -127,7 +142,7 @@ function scopeOf(ctx: Ctx, profile: ProfileIdentity | null, kind: unknown, value
   const text = clean(value);
   if (kind === 'global') return GLOBAL;
   if (kind === 'formato' && isFormat(text)) return { kind, value: text };
-  if (kind === 'servicio' && profile && ctx.workspace.taxonomy(profile).services.includes(text)) return { kind, value: text };
+  if (kind === 'servicio' && profile && servicesOf(ctx, profile).some((service) => sameService(service, text))) return { kind, value: text };
   throw new LearningError(
     `Alcance inválido: ${LEARNING_SCOPES.join(', ')}; el formato es uno de ${FORMATS.join(', ')} y el servicio, uno de los de su perfil.`,
     400,

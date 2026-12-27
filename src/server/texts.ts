@@ -20,7 +20,7 @@ const ANSWER = {
   copy: { ...string, description: 'El texto completo, listo para publicarse.' },
   first_comment: { ...string, description: 'El primer comentario; vacío si no lleva.' },
   motivo: { ...string, description: 'En una o dos frases, para la persona: qué decidiste.' },
-  aclaracion: { ...string, description: 'Una pregunta concreta si el encargo no alcanza para escribir; si alcanza, cadena vacía.' },
+  aclaracion: { ...string, description: 'Una pregunta concreta si el encargo no alcanza para escribir o si el texto depende de un dato que nadie ha dado, como una cifra o un precio; si no, cadena vacía.' },
   fuentes: SOURCES_SCHEMA,
 };
 const TEXT_SCHEMA = schemaOf({ title: { ...string, description: 'Un título corto para reconocer la pieza; no se publica.' }, ...ANSWER });
