@@ -2199,6 +2199,25 @@ export type ConnectionCard = {
   /** Por qué no terminó el último intento. La cuenta sigue como estaba. */
   error: string | null;
 };
+/** La preproducción de un video en un hilo, con la pieza como está ahora. */
+export type PreproductionCard = {
+  type: 'preproduccion';
+  id: string;
+  piece: CardPiece;
+  /** De qué contenido es lo que se muestra: se aprueba ese o ninguno. */
+  version: string;
+  /** `esperando`: aprobada, solo le falta el material de la persona. `lista`: ya tiene su primera versión. */
+  status: 'escribiendo' | 'por-aprobar' | 'esperando' | 'produciendo' | 'lista' | 'fallo';
+  guion: string;
+  tomas: string;
+  parts: Propuesta;
+  /** Lo que pone la persona, como su voz en off; null si no pone nada. */
+  material: { kind: MaterialNeed; ready: boolean } | null;
+  /** El paso en que va, si alguien trabaja en ella. */
+  step: string | null;
+  error: string | null;
+  copy: CopyRef | null;
+};
 /** Lo que un hilo muestra junto a un mensaje. La interfaz solo conoce estos tipos: el agente nunca envía interfaz. */
 export type Card =
   | (Pick<Assignment, 'id' | 'kind' | 'brief' | 'status' | 'question' | 'note' | 'error'> & {
@@ -2222,6 +2241,7 @@ export type Card =
       work: { busy: boolean; error: string | null; notices: string[] } | null;
     })
   | ConnectionCard
+  | PreproductionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */
   | { type: 'resultados'; status?: undefined; piece?: undefined; id: string; report: import('./reports.ts').ResultsReport; suggestion: string | null };
 

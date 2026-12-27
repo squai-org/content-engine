@@ -52,7 +52,7 @@ function pieceEntry(ctx: Context, item: Item): Entry {
     title,
     detail: `${format} · ${status}`,
     owner: 'perfil',
-    content: JSON.stringify({ title, message, format, pillar, service, status, scheduled_at, slides: spec?.slides, script: spec?.script, copies }),
+    content: JSON.stringify({ title, message, format, pillar, service, status, scheduled_at, slides: spec?.slides, script: spec?.script, propuesta: spec?.propuesta, copies }),
   };
 }
 

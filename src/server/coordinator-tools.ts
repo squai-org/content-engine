@@ -14,6 +14,7 @@ import { checkLinks, type Page, sentLink } from './links.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { createPieces } from './plans.ts';
+import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { channelOfPiece } from './texts.ts';
 
@@ -246,6 +247,18 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     run(turn, args) {
       return proposed(turn, 'producir', args);
     },
+  },
+  {
+    name: 'mostrar_preproduccion',
+    description:
+      'Muestra en el hilo el guion y la propuesta de un video, con el botón para aprobarlos, o cómo va su producción si ya se aprobaron. La persona aprueba en esa tarjeta: aquí no se aprueba nada.',
+    inputSchema: {
+      type: 'object',
+      properties: { pieza: { ...string, description: 'El id de la pieza.' } },
+      required: ['pieza'],
+      additionalProperties: false,
+    },
+    run: (turn, { pieza }) => preproduction.show(turn.run.ctx, originOf(turn), String(pieza)),
   },
   {
     name: 'proponer_publicacion',
