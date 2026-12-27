@@ -182,8 +182,9 @@ test('dos perfiles con un servicio del mismo nombre: cada especialista recibe so
   // Quien piensa ideas sabe que su estrategia y sus fichas existen, y las abre si le sirven.
   let opened: any;
   agents.planner = async (input) => {
-    const [, id] = /"id":"([^"]*taller[^"]*)"/.exec(input.prompt) ?? [];
-    opened = await useTool(input, 'abrir', { id });
+    assert.match(input.prompt, /No tiene estrategia\. Fichas de servicio: taller\./);
+    const { resultados } = await useTool(input, 'buscar', { texto: 'taller' });
+    opened = await useTool(input, 'abrir', { id: resultados[0].id });
     return { aclaracion: '¿Qué precio tiene el taller de enero? La ficha no lo dice.', idea: null, motivo: '', referencias: [], fuentes: [] };
   };
   const { cards } = await say(beta, 'Una idea del taller de enero con su precio', 'encargar_idea', { encargo: 'El taller de enero con su precio', referencias: [] });

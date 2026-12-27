@@ -94,9 +94,9 @@ test('una pieza nace de un video sin título: el planner por pieza la completa, 
   assert.equal(ctx.store.listPublications(nueva.id)[0].copy, 'Copy que propone el planner desde el video.');
   assert.ok(events(ctx, nueva.id).some((event) => event.startsWith('planner: ')));
 
-  // El planner recibe la transcripción con tiempos, la estrategia, la taxonomía y solo los huecos libres.
+  // El planner recibe la transcripción con tiempos, la estrategia y solo los huecos libres, sin listas que llenar.
   assert.match(prompts[0], /1\.00\tSabes/);
-  assert.match(prompts[0], /Pilares:/);
+  assert.doesNotMatch(prompts[0], /Pilares:|Ganchos:/);
   assert.match(prompts[0], /miércoles 2026-11-18 09:00: 2026-11-18T14:00:00\.000Z/);
   assert.doesNotMatch(prompts[0], /lunes 2026-11-16 09:00/, 'el lunes ya está ocupado');
 

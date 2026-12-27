@@ -127,11 +127,16 @@ export function catalogSize(ctx: Context, profile: string): string {
   return SECTIONS.map((section) => `${section}: ${all.filter((entry) => entry.section === section).length}`).join(', ');
 }
 
-/** La estrategia y las fichas de servicio que tiene el perfil, para que quien piensa ideas sepa que existen. No llevan su texto. */
-export const editorialReferences = (ctx: Context, profile: string): { id: string; title: string }[] =>
-  catalog(ctx, profile)
-    .filter(({ file, content }) => content.trim() && (file?.kind === 'servicios' || (file?.kind === 'bases' && file.name === 'estrategia.md')))
-    .map(({ id, title }) => ({ id, title }));
+/** Qué tiene el perfil para orientar una idea, sin su texto. Con muchas fichas solo dice cuántas: el mensaje no crece con el catálogo. */
+export function editorialReferences(ctx: Context, profile: string): string {
+  const written = catalog(ctx, profile).filter(({ content }) => content.trim());
+  const strategy = written.find(({ file }) => file?.kind === 'bases' && file.name === 'estrategia.md');
+  const sheets = written.filter(({ file }) => file?.kind === 'servicios').map(({ title }) => title);
+  return [
+    strategy ? `Estrategia: ${strategy.id}.` : 'No tiene estrategia.',
+    sheets.length ? `Fichas de servicio: ${sheets.length > PAGE ? sheets.length : sheets.join(', ')}. Búscalas por el nombre del servicio.` : 'No tiene fichas de servicio.',
+  ].join(' ');
+}
 
 /** Los materiales de esos id que el perfil tiene ahora, con su versión. */
 export function identify(ctx: Context, profile: string, ids: string[]): Opened[] {
