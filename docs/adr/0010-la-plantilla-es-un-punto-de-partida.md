@@ -29,3 +29,4 @@ El ADR 0009 dejó al productor componer las láminas en la carpeta de la pieza, 
 - Las piezas de antes siguen como estaban. Una aprobada con su foto de Pexels se compone con esa foto, y sus versiones se reproducen con su plantilla.
 - El resaltado obligatorio del título en los posts con foto deja de comprobarse. Lo que diga el sistema de diseño lo lee el productor como cualquier otra regla de la marca.
 - La cantidad de láminas y los emojis siguen en el código hasta [#247](https://github.com/squai-org/content-engine/issues/247).
+- Una story se planifica aunque el perfil no tenga una plantilla de story. La actualización 219 del workspace quita esa regla de la estrategia de cada perfil y de `estrategia-parrilla` si está como se entregó. Si alguien cambió la frase no la toca, y se corrige desde el chat.

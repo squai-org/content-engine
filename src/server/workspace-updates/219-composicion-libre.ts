@@ -24,6 +24,27 @@ const FIXED: [string, string][] = [
 ];
 const PHOTO_REFERENCES = /\/skills\/post-foto-[^/]+\/references\/[^/]+\.md$/;
 
+/**
+ * La regla que impedía planificar stories sin una plantilla. En la estrategia de cada perfil se va la línea entera, en las
+ * tres formas en que se entregó; el ritmo y el uso de la story ya están en sus otras líneas. En la parrilla queda para qué
+ * se planifica. Una frase que la persona cambió no se toca.
+ */
+const STRATEGY = /^bases\/perfiles\/[^/]+\/estrategia\.md$/;
+const STORY_RULES = [
+  '- **Sin una plantilla de story en `templates/` no se planifica**; esa semana quedan 4 piezas del motor.',
+  '- **Sin una plantilla de story en `templates/` no se planifica** (en diciembre de 2026 producción no la tiene).',
+  '- Hoy story no tiene plantilla: **no se planifica hasta que la tenga.**',
+];
+const WEEKLY_PLAN = /\/skills\/estrategia-parrilla\/SKILL\.md$/;
+const STORY_STEP = /Story no se planifica mientras no haya una plantilla para story\. Cuando la haya, (?:úsala|(solo)) para /;
+
+/** El documento sin esa regla, si es de los que la traían. */
+function withStories(path: string, text: string): string {
+  if (STRATEGY.test(path)) return text.split('\n').filter((line) => !STORY_RULES.includes(line.trimEnd())).join('\n');
+  if (WEEKLY_PLAN.test(path)) return text.replace(STORY_STEP, (_, only) => `Story se planifica ${only ? 'solo ' : ''}para `);
+  return text;
+}
+
 const COORDINATOR = '.claude/agents/coordinador.md';
 const HEADING = '## Lo que se ve en una pieza';
 const SECTION = `${HEADING}
@@ -47,7 +68,9 @@ function withPhotoNote(text: string): string {
   return text.replace(/^# .+$/m, (title) => `${title}${eol}${eol}${PHOTO_NOTE.replaceAll('\n', eol)}`);
 }
 
-/** Las instrucciones dejan de pedir una plantilla, y el coordinador aprende a cambiar y recuperar lo que se ve. */
+const CHANGED = [PHOTO_SKILL, PHOTO_REFERENCES, STRATEGY, WEEKLY_PLAN];
+
+/** Las instrucciones dejan de pedir una plantilla, también para planificar una story, y el coordinador aprende a cambiar y recuperar lo que se ve. */
 export const composicionLibre: WorkspaceUpdate = {
   number: 219,
   title: 'La plantilla es un punto de partida; desde el chat se cambia y se recupera lo que se ve en una pieza',
@@ -56,8 +79,9 @@ export const composicionLibre: WorkspaceUpdate = {
     const freed = design && replaced(design, TEMPLATE_FIRST);
     if (freed && freed !== design) write(DESIGN_SKILL, freed);
     for (const path of [...list('.claude/skills'), ...list('bases/perfiles')]) {
-      const before = PHOTO_SKILL.test(path) || PHOTO_REFERENCES.test(path) ? read(path) : null;
-      const after = before && (PHOTO_SKILL.test(path) ? withPhotoNote(before) : replaced(before, FIXED));
+      if (!CHANGED.some((one) => one.test(path))) continue;
+      const before = read(path);
+      const after = before && (PHOTO_SKILL.test(path) ? withPhotoNote(before) : PHOTO_REFERENCES.test(path) ? replaced(before, FIXED) : withStories(path, before));
       if (after && after !== before) write(path, after);
     }
     const coordinator = read(COORDINATOR);

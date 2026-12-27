@@ -348,6 +348,46 @@ test('la actualización 219 quita la plantilla como primer paso, aclara la guía
   assert.deepEqual([read(design), read(photo)], before);
 });
 
+test('la actualización 219 deja planificar stories sin plantilla en la estrategia y en la parrilla, sin tocar lo demás ni una frase cambiada', () => {
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 219);
+  const strategy = 'bases/perfiles/squai/estrategia.md';
+  const plan = '.claude/skills/estrategia-parrilla/SKILL.md';
+  const RULE = '- **Sin una plantilla de story en `templates/` no se planifica**; esa semana quedan 4 piezas del motor.';
+  const STEP = 'Story no se planifica mientras no haya una plantilla para story. Cuando la haya, ';
+  /** Lo que queda en la estrategia y en la parrilla tras aplicarla sobre estos textos, y tras deshacerla. */
+  const run = (edit: (text: string) => string) => {
+    const { ctx } = setup(async () => null);
+    const at = (path: string) => join(ctx.workspace.root, path);
+    const read = () => [strategy, plan].map((path) => readFileSync(at(path), 'utf8'));
+    for (const path of [strategy, plan]) writeFileSync(at(path), edit(readFileSync(at(path), 'utf8')));
+    const before = read();
+    applyWorkspaceUpdates(ctx, update);
+    const after = read();
+    revertWorkspaceUpdate(ctx, 219);
+    assert.deepEqual(read(), before, 'se puede deshacer');
+    return { before, after };
+  };
+  const shipped = run((text) => text);
+  assert.ok(shipped.before[0].includes(RULE) && shipped.before[1].includes(STEP));
+  assert.equal(shipped.after[0], shipped.before[0].replace(`${RULE}\n`, ''), 'solo se va esa línea');
+  assert.equal(shipped.after[1], shipped.before[1].replace(`${STEP}úsala para`, 'Story se planifica para'));
+
+  const crlf = run((text) => text.replaceAll('\n', '\r\n'));
+  assert.deepEqual(crlf.after, shipped.after.map((text) => text.replaceAll('\n', '\r\n')));
+
+  // Las otras dos formas en que se llegó a entregar esa regla.
+  const first = run((text) => text.replace(RULE, '- Hoy story no tiene plantilla: **no se planifica hasta que la tenga.**'));
+  assert.equal(first.after[0], shipped.after[0]);
+  const second = run((text) => text
+    .replace('; esa semana quedan 4 piezas del motor.', ' (en diciembre de 2026 producción no la tiene).')
+    .replace(`${STEP}úsala para lo que la estrategia le asigne.`, `${STEP}solo para recordar el cierre de inscripciones de One.`));
+  assert.equal(second.after[0], shipped.after[0]);
+  assert.match(second.after[1], /   - Story se planifica solo para recordar el cierre de inscripciones de One\./);
+
+  const edited = run((text) => text.replace('esa semana quedan 4 piezas del motor.', 'esa semana decide Sebas.').replace(STEP, 'Story solo con plantilla. '));
+  assert.deepEqual(edited.after, edited.before, 'lo que cambió la persona se queda');
+});
+
 /** Una pieza de Squai que también sale en el LinkedIn de Acme, cuyo copy escribe otro encargo. */
 async function shared(compose?: (turn: Turn) => object | void) {
   const env = world(compose);
