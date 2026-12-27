@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
 import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import { absoluteRule, deniedReads, memoryFolder } from './isolation.ts';
+import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
 import type { McpServer } from './mcp.ts';
 
@@ -235,12 +235,12 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
  * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta aparte: como nada
- * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo sus borradores.
+ * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo la carpeta donde escribe.
  */
 function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
   const own = tools.filter((tool) =>
     writable ? (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool) : SAFE_TOOLS.includes(tool));
-  const available = drafts ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
+  const available = drafts || (writable && closed) ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
   const folder = [writable, drafts].flatMap((dir) => (dir ? [absoluteRule(dir)] : []));
   return {
     available,
@@ -353,8 +353,8 @@ export function claudeArgs(
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
-    // Claude Code deja leer toda su carpeta de trabajo: a quien solo escribe borradores se le niega entera.
-    ...(noTools && drafts && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
+    // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
+    ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
@@ -381,8 +381,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
-      const memory = memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, definition, helpers, denied: deniedReads(cwd, input.profile), memory }, maxBudgetUsd);
+      const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
+      const args = claudeArgs({ ...input, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
       const env = {
         ...process.env,

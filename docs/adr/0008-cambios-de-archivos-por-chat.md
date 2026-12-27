@@ -8,7 +8,7 @@ El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspe
 
 ## Decisión
 
-- **Una acción, `archivo`, y una herramienta, `proponer_cambio`.** Nombra el archivo con el id que devuelven `buscar` y `abrir`, y lleva el fragmento de antes y el nuevo, o el número de la versión a la que vuelve. Un tipo nuevo en `KINDS` se encuentra, se abre, se cambia y se restaura sin tocar nada más.
+- **Una acción, `archivo`, y una herramienta, `proponer_cambio`.** Nombra el archivo con el id que devuelven `buscar` y `abrir`, y lleva el fragmento de antes y el nuevo, o el número de la versión a la que vuelve. Un tipo nuevo en `KINDS` se encuentra, se abre, se cambia y se restaura sin tocar nada más, salvo que rija de otra forma: las notas de la memoria se borran y valen también para las piezas en curso ([ADR 0011](0011-memoria-por-perfil.md)).
 - **El perfil del hilo decide qué se alcanza.** El archivo se resuelve en ese perfil y en lo General ([ADR 0007](0007-aislamiento-por-perfil.md)); el de otro perfil no se puede nombrar. Un archivo General no puede citar un recurso que solo tiene un perfil.
 - **La persona ve a quién afecta antes de confirmar.** Lo dice el servidor, no el agente.
 - **Se comprueba al proponer y otra vez al confirmar.** Un archivo vacío, un agente que Claude Code no cargaría, un bloque de valores mal formado, una plantilla sin tamaño ni formatos o un manifiesto con algo que se omitiría sin avisar se rechazan con su motivo. Si son varios archivos, cambian todos o ninguno.
@@ -22,6 +22,6 @@ El chat solo podía cambiar la marca, con una lista cerrada de documentos y aspe
 
 ## Consecuencias
 
-- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Borrar un archivo, tampoco. Los sonidos y los recursos que ya están en la Biblioteca se siguen gestionando ahí: por chat solo se guarda uno nuevo.
+- Crear un agente o una skill no se hace con esta acción: es de [#214](https://github.com/squai-org/content-engine/issues/214) y [#212](https://github.com/squai-org/content-engine/issues/212). Borrar un archivo, tampoco, salvo una nota de la memoria ([ADR 0011](0011-memoria-por-perfil.md)). Los sonidos y los recursos que ya están en la Biblioteca se siguen gestionando ahí: por chat solo se guarda uno nuevo.
 - Si un cambio deja al coordinador sin poder responder, el chat no sirve para deshacerlo. Mientras exista, se restaura en Mantenimiento; [#230](https://github.com/squai-org/content-engine/issues/230) necesita otra salida antes de retirarlo.
 - Las propuestas de marca que quedaron por confirmar en la versión anterior caducan: se piden otra vez.

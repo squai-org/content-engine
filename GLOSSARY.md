@@ -30,7 +30,7 @@ _Avoid_: pase visual, plantilla llena
 
 **Sesión de la pieza**:
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
-_Avoid_: memoria, hilo (que es lo que ve la persona)
+_Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
 **Skill necesaria**:
 La skill sin la que un video no se puede hacer: `propuesta-de-composicion` para preproducirlo, `composicion-hyperframes` y `audio-de-la-pieza` para componerlo y, si lleva grabación, `edicion-hyperframes`. Si falta una, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla desde Biblioteca; no hay otra vía que la sustituya. Al recuperarla se vuelve a intentar.
@@ -76,7 +76,7 @@ Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
-Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, del agente `memoria` para ordenar las notas de los perfiles, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
 **Costo de la ejecución**:
@@ -88,7 +88,7 @@ La regla que encola una ejecución sola: cuando una pieza entra a un estado o ca
 _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
-El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render.
+El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
@@ -184,7 +184,7 @@ Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurr
 _Avoid_: sugerencia, permiso
 
 **Cambio de un archivo**:
-La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
 **Salida**:
@@ -302,8 +302,16 @@ _Avoid_: lista de bases, contexto (a secas), config de agentes
 Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último del perfil elegido y deja abrir los anteriores. Sin cuentas conectadas se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
 
+**Memoria del perfil**:
+Las notas que Claude lleva de un perfil, una por tema, y su índice, que reciben las ejecuciones de ese perfil. Salen de **hechos** que anota el servidor (qué corrigió, aprobó o descartó la persona y qué midieron sus publicaciones), cada uno con su pieza; el agente `memoria` los ordena sin pedir aprobación: une notas, retira las que no aplican, y ese **orden** se puede deshacer. Orientan y no mandan: una regla que debe cumplirse va en la marca. Se ven en Memoria, en la Biblioteca, y se corrigen o borran en el chat; lo que la persona quita no vuelve. Cada perfil tiene la suya y ningún otro la lee. Ver [ADR 0011](docs/adr/0011-memoria-por-perfil.md).
+_Avoid_: aprendizaje (lo aprueba la persona y se inyecta entero), sesión, historial
+
+**Hipótesis**:
+Una nota de la **memoria del perfil** sobre qué pudo influir en un resultado, con la fecha de la lectura y su muestra (cuántas publicaciones). Se muestra siempre como sospecha sin confirmar, y cualquier resultado con cifras tiene que ser una.
+_Avoid_: aprendizaje, conclusión
+
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
 _Avoid_: lección, regla aprendida, feedback
 
 **Evaluación creativa**:

@@ -283,7 +283,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   {
     name: 'proponer_cambio',
     description:
-      'Prepara un cambio permanente en uno o varios archivos y se lo muestra a la persona para que lo confirme. No lo aplica. Sirve para cualquier archivo que devuelvan `buscar` y `abrir`: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. También vuelve a una versión guardada. Abre antes cada archivo: `anterior` debe ser su texto exacto.',
+      'Prepara un cambio permanente en uno o varios archivos y se lo muestra a la persona para que lo confirme. No lo aplica. Sirve para cualquier archivo que devuelvan `buscar` y `abrir`: documentos, fichas, research y notas de la memoria del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. También vuelve a una versión guardada. Abre antes cada archivo: `anterior` debe ser su texto exacto.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -300,8 +300,9 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
               seccion: { ...string, description: 'Al añadir, el título de la sección a la que pertenece; vacío para el final del documento.' },
               instruccion: { ...string, description: 'El texto nuevo; vacío para quitar `anterior`.' },
               restaurar: { type: 'integer', description: 'El número de la versión de `historial` a la que vuelve el archivo entero, con los demás campos vacíos; 0 para cambiar el texto.' },
+              borrar: { type: 'boolean', description: 'true quita entera una nota de la memoria, con los demás campos vacíos. Solo sirve para notas.' },
             },
-            required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar'],
+            required: ['archivo', 'anterior', 'seccion', 'instruccion', 'restaurar', 'borrar'],
             additionalProperties: false,
           },
         },
@@ -311,6 +312,20 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'archivo', args);
+    },
+  },
+  {
+    name: 'proponer_deshacer_memoria',
+    description:
+      'Claude ordena solo sus notas de la memoria: une las repetidas y retira las que ya no aplican. Prepara deshacer una de esas veces y se lo muestra a la persona para que lo confirme.',
+    inputSchema: {
+      type: 'object',
+      properties: { orden: { type: 'integer', description: 'El número del orden; 0 para el último.' } },
+      required: ['orden'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'deshacer-memoria', args);
     },
   },
   {

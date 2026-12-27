@@ -11,6 +11,8 @@ import type { ConversationView, ItemView } from '../src/server/domain.ts';
 import { INITIAL_FILES } from '../src/server/initial-files.ts';
 import { deniedReads } from '../src/server/isolation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import * as memory from '../src/server/memory.ts';
+import { tick } from '../src/server/memory-run.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { insights, linkedinAccount, login, proposal, reelProposal, setup, slide, useTool, VIDEO_HTML } from './support.ts';
 
@@ -74,6 +76,7 @@ async function scene() {
     }
     if ('aclaracion' in asked) return { title: `Texto. ${said}`, copy: `Texto. ${said}`, first_comment: said, motivo: said, aclaracion: '' };
     if ('text' in asked) return { ...idea, title: `De la foto. ${said}`, format: 'story', kicker: '', text: 'Así [[trabajamos]]', body: said, cta_word: '', copies };
+    if ('retiradas' in asked) return { resumen: said, retiradas: [] };
     if ('observaciones' in asked) return { observaciones: [said] };
     if ('propuesta' in asked) return { ...reelProposal, copies, cta_word: '' };
     // La búsqueda de sonidos y la escucha del MP4 toman la respuesta de siempre (support.ts).
@@ -108,6 +111,8 @@ async function scene() {
         files.write(kind, name, `${text}\n`, 'archivos');
       }
     }
+    // Una nota con el señuelo y otra que se borró: tampoco se lee la de otro en el historial.
+    memory.saveByPerson(ctx, id, [{ name: 'dato.md', before: null, after: `El dato es ${word}` }], 'chat');
     files.write('informes', '2026-11-09.md', `# Informe\n\n${word}`, 'informe');
     ctx.store.addLearning({ profile_id: id, text: `Menciona ${word} al cierre`, item_id: null, scope: { kind: 'global', value: '' }, status: 'aprobado' });
     ctx.store.createItem({ profile_id: id, title: `Pieza vieja de ${word}`, message: word, format: 'post' });
@@ -121,7 +126,7 @@ async function scene() {
     return data as T;
   };
   const drain = async () => {
-    for (const lane of [undefined, 'chat', 'encargo'] as const) while (await ctx.queue.work(lane));
+    for (const lane of [undefined, 'chat', 'encargo', 'memoria'] as const) while (await ctx.queue.work(lane));
   };
   const threads: Record<string, string> = {};
   const say = async (profile: string, text: string, next: typeof turn) => {
@@ -132,11 +137,11 @@ async function scene() {
     await drain();
     return api<ConversationView>('GET', `${base}/${view.id}`);
   };
-  return { ctx, seen, api, drain, say, root };
+  return { ctx, clock, seen, api, drain, say, root };
 }
 
 test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ningún agente ni a lo que responde', async () => {
-  const { ctx, seen, api, drain, say } = await scene();
+  const { ctx, clock, seen, api, drain, say } = await scene();
   ctx.store.setPlannerProfiles(['ana', 'bruno']);
   ctx.store.enqueue('plan', 'planner', null);
   await drain();
@@ -181,9 +186,14 @@ test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ning�
     assert.equal((corrected.messages.at(-1)!.cards[0] as { status: string }).status, 'hecho', JSON.stringify(corrected.messages.at(-1)));
   }
 
+  // Lo que pasó con sus piezas se anota en la memoria de cada uno.
+  clock.advance(2 * 60 * 60 * 1000);
+  tick(ctx);
+  await drain();
+
   const runs = seen.filter(({ profile }) => profile !== null);
   const label = ({ agent, profile }: (typeof seen)[number]) => `${agent} de ${profile}`;
-  assert.deepEqual([...new Set(runs.map(label))].sort(), ['coordinador', 'critico', 'planner', 'productor', 'revisor'].flatMap((agent) => [`${agent} de ana`, `${agent} de bruno`]).sort());
+  assert.deepEqual([...new Set(runs.map(label))].sort(), ['coordinador', 'critico', 'memoria', 'planner', 'productor', 'revisor'].flatMap((agent) => [`${agent} de ana`, `${agent} de bruno`]).sort());
   for (const entry of runs) {
     const own = [DECOYS[entry.profile as string]];
     assert.deepEqual(entry.prompt.filter((word) => !own.includes(word)), [], `prompt del ${label(entry)}`);

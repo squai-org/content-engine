@@ -13,7 +13,7 @@ Los agentes son los mismos para todos los perfiles y corren en un solo workspace
 - **Una consulta de perfil exige el perfil.** Sin él la API responde 400. Squai no es el valor por defecto.
 - **Un aprendizaje es de un perfil.** Los que valían para varios o para todos se copiaron a cada uno, con `copied_from` hacia el original. Un perfil nuevo no hereda ninguno. Un aprendizaje no se promueve a una skill General.
 - **El texto para la cuenta de otro perfil es un encargo aparte.** Corre después de terminada la pieza, con el perfil de esa cuenta: recibe la pieza (láminas o guion y el texto con que sale en la cuenta de su dueño) y los documentos, aprendizajes y permisos de ese perfil. El productor y el revisor de la pieza no ven esas cuentas. Si el encargo falla, la pieza llega a revisión con un aviso y no se aprueba sin ese texto.
-- **La memoria de Claude está apagada salvo con carpeta propia.** Se activa solo si existe `bases/perfiles/<perfil>/memoria`. Al arrancar se compara la carpeta que informa Claude Code con la esperada; si no coinciden, la ejecución se corta. Este ADR no crea esas carpetas: eso es de [#250](https://github.com/squai-org/content-engine/issues/250).
+- **La memoria de Claude está apagada salvo con carpeta propia.** Se activa solo si existe `bases/perfiles/<perfil>/memoria`. Al arrancar se compara la carpeta que informa Claude Code con la esperada; si no coinciden, la ejecución se corta. Quién las crea y qué guardan está en el [ADR 0011](0011-memoria-por-perfil.md).
 - **Un informe por perfil**, con todas sus cuentas conectadas y su planificación, en su carpeta.
 
 ## Alternativas

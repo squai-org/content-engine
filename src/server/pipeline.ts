@@ -5,6 +5,7 @@ import { purgeAttachments } from './attachments.ts';
 import type { Context } from './context.ts';
 import { DAY_MS, freeSlots, type Slot } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import * as memory from './memory-run.ts';
 import { queueReading } from './resource-reading.ts';
 import { purgeUploads } from './video-uploads.ts';
 
@@ -48,6 +49,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
     details: { commit: ctx.config.commit },
   });
   lifecycle.recover(ctx);
+  memory.recover(ctx);
   queueReading(ctx);
   purgeAttachments(ctx);
   purgeUploads(ctx);
@@ -68,12 +70,22 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
       console.error(message(error));
     }
   }, 500);
+  // Ordenar la memoria tampoco hace esperar a nadie.
+  const notes = setInterval(async () => {
+    if (paused()) return;
+    try {
+      await ctx.queue.work('memoria');
+    } catch (error) {
+      console.error(message(error));
+    }
+  }, 3000);
   const scheduler = setInterval(async () => {
     if (ticking) return;
     ticking = true;
     try {
       tickWeekly(ctx);
       await lifecycle.publishDue(ctx);
+      memory.tick(ctx);
     } catch (error) {
       console.error(message(error));
     } finally {
@@ -94,6 +106,7 @@ export function startPipeline(ctx: Context, paused: () => boolean = () => false)
   return () => {
     clearInterval(worker);
     clearInterval(chat);
+    clearInterval(notes);
     clearInterval(scheduler);
     clearInterval(retention);
   };

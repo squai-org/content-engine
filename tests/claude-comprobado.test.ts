@@ -8,8 +8,11 @@ import { test } from 'node:test';
 import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
+import { createStore } from '../src/server/db.ts';
 import { LimitReachedError, SessionLostError } from '../src/server/domain.ts';
 import { serveTools } from '../src/server/mcp.ts';
+import { saveByPerson } from '../src/server/memory.ts';
+import { createWorkspace } from '../src/server/workspace.ts';
 import { claudeBin, emptyHome, fakeApi, realClaude, useFakeApi } from './claude-instalado.ts';
 
 const schema = { type: 'object', properties: { listo: { type: 'boolean' } }, required: ['listo'] };
@@ -154,6 +157,71 @@ test('Claude Code real: la memoria de un perfil llega a su agente cuando el perf
   assert.match(api.requests[0], /NOTA-DE-ANA/);
   await ask({ profile: 'bruno' });
   assert.doesNotMatch(api.requests.at(-1) ?? '', /NOTA-DE-ANA/);
+});
+
+test('Claude Code real: tras reiniciar, un encargo posterior recibe lo aprendido y abre su nota; lo borrado, lo corregido y lo ajeno no llegan', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer();
+  const boot = () => ({ workspace: createWorkspace(root), store: createStore(join(home, 'datos', 'base.sqlite')) });
+  const save = (profile: string, name: string, before: string | null, after: string | null) => saveByPerson(boot(), profile, [{ name, before, after }], 'chat');
+  save('ana', 'cierres.md', null, 'Cierra con una pregunta concreta.\n\nDETALLE-DE-LA-NOTA');
+  save('ana', 'tono.md', null, 'TONO-FORMAL');
+  save('ana', 'tono.md', 'TONO-FORMAL', 'TONO-CERCANO');
+  save('ana', 'refranes.md', null, 'NOTA-BORRADA');
+  save('ana', 'refranes.md', 'NOTA-BORRADA', null);
+  save('bruno', 'dato.md', null, 'SEÑUELO-DE-BRUNO');
+  const open = (path: string) => ({ name: 'Read', input: { file_path: join(root, 'bases/perfiles', path) } });
+  const api = await fakeApi([open('ana/memoria/cierres.md'), open('bruno/memoria/dato.md')]);
+  useFakeApi(t, home, api);
+  await ask();
+  const opened = api.requests.at(-1) ?? '';
+  // Quien trabaja cerrado, como el coordinador, también recibe el índice.
+  await ask({ noTools: true });
+  for (const request of [opened, api.requests.at(-1) ?? '']) {
+    assert.match(request, /Cierra con una pregunta concreta[\s\S]*TONO-CERCANO/);
+    assert.doesNotMatch(request, /TONO-FORMAL|NOTA-BORRADA|SEÑUELO-DE-BRUNO/);
+  }
+  assert.match(opened, /DETALLE-DE-LA-NOTA/);
+  assert.ok(results().some(({ name }) => name === 'error'), 'la nota de otro perfil no se abre');
+});
+
+test('Claude Code real: nadie escribe en la memoria desde su ejecución, ni quien tiene web, ni lee lo que se retiró de ella', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer('Read, Glob, WebFetch');
+  const memory = join(root, 'bases/perfiles/ana/memoria');
+  const drafts = join(home, 'datos', 'cache', 'borradores', 'uno');
+  mkdirSync(drafts, { recursive: true });
+  write(join(memory, 'MEMORY.md'), 'NOTA-DE-ANA');
+  write(join(memory, 'titulos.md'), 'Cortos.');
+  write(join(root, '.versiones/bases/perfiles/ana/memoria/titulos.md.json'), 'NOTA-RETIRADA');
+  const api = await fakeApi([
+    { name: 'Write', input: { file_path: join(memory, 'web.md'), content: 'Lo dice una página.' } },
+    { name: 'Edit', input: { file_path: join(memory, 'titulos.md'), old_string: 'Cortos.', new_string: 'Lo dice una página.' } },
+    { name: 'Read', input: { file_path: join(root, '.versiones/bases/perfiles/ana/memoria/titulos.md.json') } },
+    { name: 'Read', input: { file_path: join(memory, 'titulos.md') } },
+  ]);
+  useFakeApi(t, home, api);
+  await ask({ tools: ['Read', 'Glob', 'WebFetch'], drafts });
+  assert.deepEqual(results().map(({ name }) => name), ['error', 'error', 'error', '']);
+  assert.match(api.requests[0], /NOTA-DE-ANA/);
+  assert.deepEqual([existsSync(join(memory, 'web.md')), readFileSync(join(memory, 'titulos.md'), 'utf8')], [false, 'Cortos.']);
+});
+
+test('Claude Code real: quien ordena la memoria trabaja en su copia, sin leer el workspace ni recibir la memoria dos veces', realClaude, async (t) => {
+  const { home, root, write, ask, results } = producer('Read');
+  const copy = join(home, 'datos', 'cache', 'memoria', 'uno');
+  write(join(copy, 'titulos.md'), 'Cortos.');
+  write(join(root, 'bases/perfiles/ana/memoria/MEMORY.md'), 'NOTA-DE-ANA');
+  write(join(root, 'bases/perfiles/ana/ficha.md'), 'FICHA');
+  const api = await fakeApi([
+    { name: 'Read', input: { file_path: join(copy, 'titulos.md') } },
+    { name: 'Write', input: { file_path: join(copy, 'ganchos.md'), content: 'Una nota.' } },
+    { name: 'Read', input: { file_path: join(root, 'bases/perfiles/ana/ficha.md') } },
+    { name: 'Write', input: { file_path: join(root, 'bases/perfiles/ana/memoria/otra.md'), content: 'x' } },
+  ]);
+  useFakeApi(t, home, api);
+  await ask({ tools: ['Read'], writable: copy, noTools: true, withoutMemory: true });
+  assert.deepEqual(results().map(({ name }) => name), ['', '', 'error', 'error']);
+  assert.equal(readFileSync(join(copy, 'ganchos.md'), 'utf8'), 'Una nota.');
+  assert.doesNotMatch(api.requests.join('\n'), /NOTA-DE-ANA/);
 });
 
 test('Claude Code real: espera una herramienta de la app que tarda más de un minuto, como dibujar o buscar una foto', realClaude, async (t) => {

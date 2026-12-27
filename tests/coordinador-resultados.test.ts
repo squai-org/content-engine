@@ -91,16 +91,23 @@ test('el coordinador consulta resultados, los muestra con su fuente y solo sugie
   assert.deepEqual(ctx.store.coordination.assignments(id), []);
   assert.deepEqual(ctx.store.coordination.proposals(id), []);
   assert.deepEqual(ctx.store.listJobs().map(({ action }) => action), ['chat']);
+  // Lo medido espera en la memoria del perfil para compararlo con lo que se hizo.
+  const facts = ctx.store.memory.facts('squai', 10);
+  assert.deepEqual(facts.map(({ kind }) => kind), ['metricas']);
+  assert.match(JSON.stringify(facts), /Con cero/);
+  assert.doesNotMatch(JSON.stringify(facts), /Ajena|Sin medición/);
 });
 
 test('la consulta acota por pieza e intervalo, no alcanza a otro perfil y el hilo recuerda la sugerencia', async () => {
-  const { ask, zero, other } = await scene();
+  const { ctx, ask, zero, other } = await scene();
   const errors: string[] = [];
   const cards = await ask('Solo la pieza con cero', async (input) => {
     errors.push((await useTool(input, 'consultar_resultados', { pieza: other.id })).error);
     errors.push((await useTool(input, 'consultar_resultados', { desde: '2026-11-30', hasta: '2026-11-01' })).error);
     await useTool(input, 'consultar_resultados', { pieza: `piezas:${zero.id}`, sugerencia: SUGGESTION });
   });
+  await ask('Solo ese día', (input) => useTool(input, 'consultar_resultados', { desde: '2026-11-25', hasta: '2026-11-25' }));
+  assert.deepEqual(ctx.store.memory.facts('squai', 10), [], 'una consulta acotada no gasta la comparación de la semana');
   assert.deepEqual(errors, ['Pieza no encontrada.', 'La fecha inicial debe ser anterior o igual a la final.']);
   assert.deepEqual(cards.map(({ report }) => report.sources.flatMap(({ publications }) => publications.map(({ title }) => title))), [['Con cero']]);
 });

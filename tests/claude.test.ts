@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import type { AgentEvent } from '../src/server/agents.ts';
 import type { Usage } from '../src/server/domain.ts';
 import { agentEvents, claudeArgs, claudeExecutor, claudeStream } from '../src/server/claude.ts';
-import { deniedReads } from '../src/server/isolation.ts';
+import { deniedReads, deniedWrites } from '../src/server/isolation.ts';
 import { loadConfig } from '../src/server/config.ts';
 import { LimitReachedError, ProviderAuthError, SAFE_TOOLS } from '../src/server/domain.ts';
 
@@ -201,7 +201,7 @@ test('claudeExecutor lanza claude con el prompt tal cual y lee su stream en troz
   const [echo, ...rest] = events;
   const args = JSON.parse(echo.body) as string[];
   assert.deepEqual(args.slice(0, 4), ['-p', 'structured-output', '--agent', 'planner']);
-  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'], denied: deniedReads(workspace, 'squai') }, 3));
+  assert.deepEqual(args, claudeArgs({ agent: 'planner', prompt: 'structured-output', schema: SCHEMA, tools: ['Read', 'WebSearch'], denied: [...deniedReads(workspace, 'squai'), ...deniedWrites('squai')] }, 3));
   assert.deepEqual(args.slice(args.indexOf('--allowedTools')), ['--allowedTools', 'Read(./**)', 'WebSearch']);
   assert.deepEqual(
     rest.map((event) => event.kind),
