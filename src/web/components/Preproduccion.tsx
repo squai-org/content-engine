@@ -29,7 +29,7 @@ function materialNote({ status, material }: Preproduction): string | null {
   }
   if (status !== 'por-aprobar') return null;
   if (!ready) return `Al aprobarlo queda esperando ${MISSING[kind]}.`;
-  return kind === 'voz' ? 'Se narra con la voz en off que ya subiste.' : 'Se compone sobre lo que ya grabaste.';
+  return kind === 'voz' ? 'Va con la voz en off que ya subiste.' : 'Se compone sobre lo que ya grabaste.';
 }
 
 function workNote({ status, progress }: Preproduction): string {

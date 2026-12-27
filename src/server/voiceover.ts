@@ -52,12 +52,12 @@ export const changeVoice: ActionKind<Payload> = {
     if (replans && !undecided(ctx, item)) throw new InputError(`«${item.title}» no puede cambiar de narración ahora: está en ${item.status}.`, 409);
     if (voice === 'adjunta' && !adjunto) throw new InputError('Falta el id del adjunto con la voz.');
     const audio = voice === 'adjunta' ? audioOf(ctx, profile, String(adjunto)) : null;
-    const title = { adjunta: `Usar «${audio?.name}» como voz en off de «${item.title}»`, 'por-subir': `Narrar «${item.title}» con tu voz en off`, 'sin-voz': `Producir «${item.title}» sin voz en off` }[voice];
+    const title = { adjunta: `Usar «${audio?.name}» como voz en off de «${item.title}»`, 'por-subir': `Contar con tu voz en off en «${item.title}»`, 'sin-voz': `Producir «${item.title}» sin voz en off` }[voice];
     return {
       payload: { profile, item: item.id, voice, attachment: audio && String(adjunto) },
       target: item.id,
       item_id: item.id,
-      summary: { title, detail: effect(item, voice, replans), confirm: { adjunta: 'Usar esta voz', 'por-subir': 'Narrar con mi voz', 'sin-voz': 'Dejar sin voz' }[voice] },
+      summary: { title, detail: effect(item, voice, replans), confirm: { adjunta: 'Usar esta voz', 'por-subir': 'Grabar mi voz', 'sin-voz': 'Dejar sin voz' }[voice] },
     };
   },
   version: versionOfPiece,
