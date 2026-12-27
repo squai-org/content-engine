@@ -18,6 +18,7 @@ export const SLIDES_SKILL = 'composicion-de-laminas';
 /** El servidor con que el productor mira sus láminas: `mcp__laminas__ver`. */
 export const SLIDES_SERVER = 'laminas';
 const SLIDE = /^lamina-(\d+)\.html$/;
+export const isSlide = (path: string) => SLIDE.test(path);
 export const slideFile = (number: number) => `lamina-${number}.html`;
 export const slideFiles = (count: number) => Array.from({ length: count }, (_, index) => slideFile(index + 1));
 
@@ -197,12 +198,12 @@ const EMBEDDED = /data:([\w.+/-]+);base64,([A-Za-z0-9+/=]{2000,})/g;
 
 /**
  * Deja en la carpeta las láminas de una pieza de antes, hecha con plantilla, como se dibujaron: de ellas parte su
- * corrección. `except`: la que no se toca.
+ * corrección. `except`: las que no se tocan.
  */
-export function writePages(dir: string, pages: string[], except?: number): void {
+export function writePages(dir: string, pages: string[], except: number[] = []): void {
   const fonts = existsSync(join(dir, FONTS)) ? FONTS : '';
   pages.forEach((html, index) => {
-    if (index + 1 === except) return;
+    if (except.includes(index + 1)) return;
     write(join(dir, slideFile(index + 1)), offline(html, fonts).replace(EMBEDDED, (whole, mime: string, data: string) => {
       const extension = EXTENSION[mime.toLowerCase()];
       if (!extension) return whole;

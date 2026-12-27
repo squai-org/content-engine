@@ -70,7 +70,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
 | Un texto aprobado que no se ve en su lámina se le avisa una vez; no la detiene | `src/server/laminas.ts` · `missingTexts` | Permiso: la persona aprobó esas palabras |
-| Al cambiar solo la composición se conservan los textos y el copy que tenía la pieza | `src/server/agents.ts` · `CHANGE_BRIEF` | Permiso: la persona no pidió otras palabras |
+| Al cambiar solo la composición se conservan los textos y el copy que tenía la pieza | `src/server/agents.ts` · `changeBrief` | Permiso: la persona no pidió otras palabras |
 | La mirada nueva viene apagada y da un solo turno más | `src/server/agents.ts` · `freshLook` | Costo |
 
 ## Lo que recibe

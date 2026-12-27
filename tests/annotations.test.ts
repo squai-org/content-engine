@@ -83,7 +83,7 @@ test('una anotación libre de antes sigue funcionando como general', async () =>
   assert.match(prompts[1], /- General: Quita revolución\./);
 });
 
-test('si el revisor cambia una lámina no anotada queda un aviso en el historial', async () => {
+test('si el revisor cambia una lámina no anotada, esa lámina sigue como estaba', async () => {
   let calls = 0;
   const { ctx, patch, read } = await inReview(async () => {
     calls += 1;
@@ -95,11 +95,10 @@ test('si el revisor cambia una lámina no anotada queda un aviso en el historial
   });
   await patch({ status: 'ajustes', annotations: [{ target: 2, text: 'Otro título.' }] });
   await ctx.queue.work();
-  const warnings = (await read()).events?.filter((event) => event.kind === 'aviso') ?? [];
-  assert.deepEqual(
-    warnings.map((event) => event.detail),
-    ['Cambió el texto de láminas sin anotación: 3.'],
-  );
+  const item = await read();
+  assert.equal(item.spec?.slides[1].title, 'Título nuevo');
+  assert.deepEqual(item.spec?.slides[2], { ...fourSlides.slides[2], source: item.spec?.slides[2].source, note: item.spec?.slides[2].note });
+  assert.equal(item.events?.some((event) => event.kind === 'aviso'), false);
 });
 
 test('sin cambios fuera de lo anotado no hay aviso', async () => {

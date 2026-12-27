@@ -344,6 +344,7 @@ CREATE TABLE IF NOT EXISTS item_versions (
   insumos TEXT,
   music_id TEXT,
   replay TEXT,
+  assets TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   PRIMARY KEY (item_id, iteration)
 );
@@ -668,6 +669,9 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'finished_at', 'TEXT', () => db.exec("UPDATE items SET finished_at = updated_at WHERE status = 'publicada'"));
   addColumn(db, 'items', 'cleaned_at', 'TEXT');
   addColumn(db, 'item_versions', 'replay', 'TEXT');
+  // De las versiones de antes solo quedan los archivos de la que está en uso.
+  addColumn(db, 'item_versions', 'assets', "TEXT NOT NULL DEFAULT '[]'", () =>
+    db.exec('UPDATE item_versions SET assets = (SELECT assets FROM items WHERE id = item_id) WHERE iteration = (SELECT iteration FROM items WHERE id = item_id)'));
   // Cada pieza de antes queda de squai, con su publicación en el Instagram de squai: el copy, el primer
   // comentario y el permalink de la pieza, y publicada si la pieza ya lo estaba.
   addColumn(db, 'items', 'profile_id', `TEXT NOT NULL DEFAULT '${SQUAI.id}'`, () => {
@@ -1009,14 +1013,15 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     },
 
     /** Guarda el plan final de una versión con los insumos con que se produjo; la misma versión dos veces no se duplica. */
-    addItemVersion(itemId: string, version: Omit<ItemVersion, 'created_at'>): void {
-      db.prepare('INSERT OR REPLACE INTO item_versions (item_id, iteration, spec, insumos, music_id, replay, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    addItemVersion(itemId: string, version: Omit<ItemVersion, 'created_at' | 'assets'> & { assets?: string[] }): void {
+      db.prepare('INSERT OR REPLACE INTO item_versions (item_id, iteration, spec, insumos, music_id, replay, assets, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
         itemId,
         version.iteration,
         JSON.stringify(version.spec),
         version.insumos,
         version.music_id,
         version.replay,
+        JSON.stringify(version.assets ?? []),
         now(),
       );
     },
@@ -1041,8 +1046,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
 
     /** Las versiones guardadas de la pieza, de la primera a la última. */
     listItemVersions(itemId: string): ItemVersion[] {
-      return (db.prepare('SELECT iteration, spec, insumos, music_id, replay, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
-        .map((row) => ({ ...(row as unknown as ItemVersion), spec: JSON.parse(row.spec as string) as Spec }));
+      return (db.prepare('SELECT iteration, spec, insumos, music_id, replay, assets, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
+        .map((row) => ({ ...(row as unknown as ItemVersion), spec: JSON.parse(row.spec as string) as Spec, assets: JSON.parse(row.assets as string) as string[] }));
     },
 
     listEvents(itemId: string): ItemEvent[] {

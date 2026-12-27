@@ -266,14 +266,19 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
   },
   {
     name: 'proponer_ajuste',
-    description: 'Prepara un cambio solo para una pieza y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
+    description: 'Prepara un cambio solo para una pieza, o para algunas de sus láminas, y se lo muestra a la persona para que lo confirme. No cambia la marca ni otras piezas.',
     inputSchema: {
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
         indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`.' },
+        laminas: {
+          type: 'array',
+          items: { type: 'integer', minimum: 1 },
+          description: 'Los números de las láminas que cambian, si la persona habla de algunas: las demás no se tocan. Vacío si habla de toda la pieza, o si quiere quitar, sumar o mover láminas.',
+        },
       },
-      required: ['pieza', 'indicacion'],
+      required: ['pieza', 'indicacion', 'laminas'],
       additionalProperties: false,
     },
     run(turn, args) {

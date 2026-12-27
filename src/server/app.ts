@@ -412,6 +412,7 @@ export function createApp(ctx: Context): Hono {
       events: store.listEvents(item.id),
       jobs: store.listItemJobs(item.id),
       cost: store.itemUsage(item.id),
+      looks: lifecycle.looks(ctx, item),
     } satisfies ItemView);
   });
 
