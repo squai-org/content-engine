@@ -95,6 +95,7 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
     );
   }
   const here = channelId(publication);
+  const channels = item.active_channels.map((entry) => ({ value: channelId(entry), label: `${entry.profile_name} en ${NETWORK_LABEL[entry.network]}` }));
   const path = `/items/${id}/publications/${here}`;
   const versions = (item.copy_versions ?? []).filter((entry) => channelId(entry) === here);
   const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
@@ -158,11 +159,12 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
       {publication.withdrawn && !sent && (
         <p className="sq-visor-detalle cuerpo">Falta aprobar lo que sale en este canal. No sale hasta que lo apruebes.</p>
       )}
-      {publications.length > 1 && (
+      {channels.length === 1 && <p className="sq-visor-detalle cuerpo">{channels[0].label}</p>}
+      {channels.length > 1 && (
         <Selector
           label="Canal"
           value={here}
-          options={item.active_channels.map((entry) => ({ value: channelId(entry), label: `${entry.profile_name} en ${NETWORK_LABEL[entry.network]}` }))}
+          options={channels}
           onChange={(value) => {
             setChannel(value);
             setPicked(null);

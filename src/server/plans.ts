@@ -148,12 +148,6 @@ function readChoice(value: unknown): Choice {
   return { number: Number(numero), format, note: typeof indicacion === 'string' ? indicacion.trim() : '' };
 }
 
-/** Lo que hoy impide producir una pieza de ese formato en el perfil; vacío si nada. */
-function missingFor(ctx: Context, profile: string): (format: Format) => string {
-  const missing = ctx.workspace.profile(profile).missingTemplates().map(({ format }): Format => format);
-  return (format) => (missing.includes(format) ? `Hoy no se puede producir: el perfil no tiene una plantilla de ${format}. Se guarda como idea.` : '');
-}
-
 /** La pieza de una idea elegida. `before`: ya existía. `note`: lo que quien la pidió tiene que saber. */
 export type Chosen = { piece: Item; before: boolean; note: string };
 
@@ -168,7 +162,6 @@ export function createPieces(ctx: Context, profile: string, id: string, choices:
   if (!assignment.plan?.ideas.length || !target) throw new InputError('Ese encargo no tiene ideas para elegir.', 409);
   if (!Array.isArray(choices) || !choices.length) throw new InputError('Elige al menos una idea.');
   const { conversation_id, message_id } = assignment;
-  const missing = missingFor(ctx, profile);
   const pieces: Chosen[] = [];
   ctx.store.coordination.changePlan(id, (saved) => {
     const ideas = [...saved.ideas];
@@ -189,7 +182,7 @@ export function createPieces(ctx: Context, profile: string, id: string, choices:
         };
         const { created, rejected } = createIdeas(ctx, target, [idea], { conversation_id, message_id });
         if (!created.length) throw new InputError(`La idea ${number} no se pudo crear: ${rejected.join('; ')}.`);
-        pieces.push({ piece: created[0], before: false, note: missing(created[0].format) });
+        pieces.push({ piece: created[0], before: false, note: '' });
       }
       ideas[number - 1] = { ...chosen, item_id: pieces[pieces.length - 1].piece.id };
     }
@@ -206,7 +199,6 @@ export function planView(ctx: Context, { profile_id, conversation_id }: Assignme
   const day = new Intl.DateTimeFormat('es', { timeZone: 'UTC', day: 'numeric', month: 'long' });
   const moment = new Intl.DateTimeFormat('es', { timeZone: timezone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' });
   const items = piecesOf(ctx, profile_id);
-  const missing = missingFor(ctx, profile_id);
   const minute = (iso: unknown) => String(iso ?? '').slice(0, 16);
   const local = (iso: string) => localClock(new Date(iso), timezone);
   const views = ideas.map((each, index): PlanView['ideas'][number] => {
@@ -228,7 +220,6 @@ export function planView(ctx: Context, { profile_id, conversation_id }: Assignme
       when: at && moment.format(new Date(at)),
       reason,
       clashes,
-      missing: piece ? '' : missing(idea.format as Format),
       piece: piece && cardPiece(piece),
     };
   });

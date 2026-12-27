@@ -219,7 +219,7 @@ test('un perfil vacío también se planea: nada de otra marca, ni ritmo supuesto
   await say('Una campaña de lanzamiento', [['encargar_plan', { encargo: 'Campaña de lanzamiento', referencias: [] }]], { profile: id, fresh: true });
   const { prompt } = asked.at(-1)!;
   assert.match(prompt, /no ha dicho qué ritmo ni qué horarios prefiere/);
-  assert.match(prompt, /Sin plantilla guardada en este perfil: [^\n]*post[^\n]*Se pueden proponer igual/);
+  assert.doesNotMatch(prompt, /plantilla/i, 'no tenerla no es un límite');
   assert.match(prompt, /texto \(solo palabras, para LinkedIn\)/);
   assert.doesNotMatch(prompt, /Squai|SECRETO-ANA|Ya programada/);
   const [card] = await cards(id);
@@ -410,7 +410,7 @@ test('con las automatizaciones de fábrica la tarjeta avisa que se producen sola
   assert.match(asked.at(-1)!.prompt, /"se_producen_solas_al_crearlas":true/);
 });
 
-test('el coordinador recibe por qué se propuso cada idea, sus choques, qué le falta y con qué versión se planeó', async () => {
+test('el coordinador recibe por qué se propuso cada idea, sus choques y con qué versión se planeó', async () => {
   const { ctx, agents, asked, say, cards } = await scene();
   const { id } = profiles.create(ctx, { name: 'Nueva', type: 'empresa' });
   ctx.workspace.profile(id).write('bases', 'estrategia.md', STRATEGY, 'archivos');
@@ -422,13 +422,13 @@ test('el coordinador recibe por qué se propuso cada idea, sus choques, qué le 
   await say('Un plan', [['encargar_plan', { encargo: 'Un plan', referencias: [] }]], { profile: id, fresh: true });
   const [{ id: plan }] = await cards(id);
   const [created] = await say('La primera', [['crear_piezas', { plan, ideas: [{ numero: 1, formato: '', indicacion: '' }] }]], { profile: id });
-  assert.match(created[0].aviso, /no tiene una plantilla de post/);
+  assert.ok(!created[0].aviso, 'ninguna pieza espera una plantilla');
   ctx.store.deleteItem(created[0].pieza);
   await say('¿Por qué la segunda?', [], { profile: id });
   const { prompt } = asked.at(-1)!;
   assert.match(prompt, /"titulo":"Estrategia","relacion":"Dice los pilares","version":\d+/);
-  assert.match(prompt, /"numero":1[^\n]*?"falta_para_producirla":"Hoy no se puede producir[^"]*","pieza":null/, 'una pieza borrada deja la idea libre');
-  assert.match(prompt, /"numero":2[^\n]*?"por_que":"Porque Dos\.","choques":\["La idea 1 tiene la misma hora\."\],"falta_para_producirla":""/);
+  assert.match(prompt, /"numero":1[^\n]*?"pieza":null/, 'una pieza borrada deja la idea libre');
+  assert.match(prompt, /"numero":2[^\n]*?"por_que":"Porque Dos\.","choques":\["La idea 1 tiene la misma hora\."\]/);
 });
 
 test('una fuente solo se cita si es la página que se leyó, aunque los resultados lleguen en otro orden', async () => {

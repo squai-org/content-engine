@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { api, type Card, type CopyRef, STATUS_LABEL } from '../api.ts';
+import { api, type Card, type CopyRef, type Status, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
@@ -35,7 +35,7 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 
 /** Si algo del hilo sigue avanzando sin la persona. */
 export const working = (card: Card) =>
-  card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && card.status === 'confirmando';
+  card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
 export type OpenPiece = (item: string, copy?: CopyRef | null) => void;
@@ -100,6 +100,12 @@ function Frame({ title, badge: [word, tone], error, acts, piece, copy, openLabel
   );
 }
 
+/** Las etapas que se dicen sin «en»: «Pieza programada». */
+const PLAIN_STAGES: Status[] = ['esperando-material', 'produciendo', 'aprobada', 'publicando', 'publicada'];
+/** En qué va la pieza, como «Pieza en revisión». */
+const stage = ({ status }: NonNullable<Card['piece']>) =>
+  `Pieza ${PLAIN_STAGES.includes(status) ? '' : 'en '}${STATUS_LABEL[status].toLowerCase().replace(/^en /, '')}`;
+
 /** Los materiales que se usaron, con su versión, y su relación con el pedido. */
 export function Usados({ used }: Pick<Assignment, 'used'>) {
   return (
@@ -122,7 +128,8 @@ type Props = { card: Card; profile: string; onOpen: OpenPiece; onDone: () => voi
 export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   const [marked, setMarked] = useState<number[]>([]);
   if (card.type === 'propuesta') {
-    const { id, summary, status, error, outcome, piece, copy } = card;
+    const { id, summary, status, error, outcome, piece, copy, work } = card;
+    const done = piece && work && !work.busy;
     const path = `/profiles/${profile}/proposals/${id}`;
     const acts: Act[] =
       status === 'propuesta'
@@ -132,8 +139,10 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           ]
         : [];
     return (
-      <Frame title={summary.title} badge={PROPOSAL_STATUS[status]} error={error} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
-        <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>
+      <Frame title={summary.title} badge={work?.busy ? PROPOSAL_STATUS.confirmando : PROPOSAL_STATUS[status]} error={error ?? work?.error ?? null} acts={acts} piece={piece} copy={copy} openLabel={copy ? 'Revisar pieza' : undefined} onOpen={onOpen} onDone={onDone}>
+        {!done && <p className="sq-tarjeta-pedido cuerpo">{outcome ?? summary.detail}</p>}
+        {work?.notices.map((notice) => <p key={notice} className="sq-tarjeta-pedido cuerpo">{notice}</p>)}
+        {done && <p className="nota">{stage(piece)}</p>}
         {status === 'propuesta' && summary.output && <Salida output={summary.output} />}
       </Frame>
     );
@@ -159,7 +168,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
       {status === 'hecho' ? (
         <>
           {plan ? <Plan plan={plan} summary={note} chosen={chosen} onChoose={setMarked} onOpen={onOpen} /> : <p className="cuerpo">{note}</p>}
-          {!plan && <p className="nota">{piece ? `Pieza en ${STATUS_LABEL[piece.status].toLowerCase().replace(/^en /, '')}` : 'La pieza ya no está en este perfil.'}</p>}
+          {!plan && <p className="nota">{piece ? stage(piece) : 'La pieza ya no está en este perfil.'}</p>}
           {used.length > 0 && <Usados used={used} />}
         </>
       ) : status === 'aclaracion' ? (

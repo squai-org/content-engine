@@ -20,12 +20,9 @@ import {
   type AgentSettings,
   EFFORTS,
   FORMATS,
-  TEMPLATE_FORMATS,
-  templateNeed,
   type FileVersion,
   InputError,
   type Insumos,
-  type MissingTemplate,
   needLabel,
   type ProfileIdentity,
   profileDir,
@@ -83,7 +80,7 @@ const PROFILE = profileDir(SQUAI.id);
 /** Las skills de los templates del perfil; las genéricas de formato siguen en `.claude/skills`. */
 const PROFILE_SKILLS = `${PROFILE}/skills`;
 export const SKILLS = '.claude/skills';
-/** Lo que un perfil nuevo puede copiar de otro para no nacer bloqueado: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
+/** Lo que un perfil nuevo puede copiar de otro para no empezar de cero: templates con sus tokens, sistemas de diseño y de video, y las skills de sus templates. */
 /** Los personajes de marca del perfil: los arma el motion con las partes de Open Peeps. */
 const BRAND_CHARACTERS_FILE = 'personajes.md';
 const COPIED = [BRAND_CHARACTERS_FILE, 'templates', 'skills', 'sistema-de-diseno.md', 'sistema-de-video.md'];
@@ -473,14 +470,19 @@ function readJson<T>(path: string, fallback: T): T {
   }
 }
 
+/** Lo que mide una página, si lo dice: `<meta name="size" content="1080x1350">`. */
+export function pageSize(html: string): { width: number; height: number } | null {
+  const [, width, height] = /<meta name="size" content="(\d+)x(\d+)"/.exec(html) ?? [];
+  return width ? { width: Number(width), height: Number(height) } : null;
+}
+
 export function templateMeta(html: string): Omit<TemplateInfo, 'name'> | null {
-  const size = /<meta name="size" content="(\d+)x(\d+)"/.exec(html);
+  const size = pageSize(html);
   const formats = /<meta name="formats" content="([^"]+)"/.exec(html);
   if (!size || !formats) return null;
   const engine = /<meta name="engine" content="([^"]+)"/.exec(html)?.[1] as Engine | undefined;
   return {
-    width: Number(size[1]),
-    height: Number(size[2]),
+    ...size,
     formats: formats[1].split(',').map((format) => format.trim()),
     engine: engine && ENGINES.includes(engine) ? engine : 'nativo',
     footage: /<meta name="footage" content="si"/.test(html),
@@ -879,7 +881,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       return meta ? { name, ...meta } : null;
     }
 
-    /** Solo post y carrusel eligen diseño. Una foto de fondo requiere una plantilla con foto. */
+    /** Las plantillas de un post o un carrusel, los únicos formatos que las tienen. Con `backdrop`, solo las que llevan foto. */
     function templatesFor({ format, footage = false, backdrop = false }: TemplateNeed): TemplateInfo[] {
       if (format !== 'post' && format !== 'carrusel') return [];
       return list('templates')
@@ -887,12 +889,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         .filter((info): info is TemplateInfo =>
           info !== null && info.engine === 'nativo' && info.formats.includes(format) &&
           info.footage === footage && (!info.photo || format === 'post') && (!backdrop || info.photo));
-    }
-
-    function missingTemplates(): MissingTemplate[] {
-      return TEMPLATE_FORMATS.map((format) => templateNeed({ format, footage: '' }))
-        .filter((need) => templatesFor(need).length === 0)
-        .map(({ format, footage = false }) => ({ format, footage }));
     }
 
     /** El índice del histórico del perfil: apunta al último research y lista todos, del más nuevo al más viejo. */
@@ -926,7 +922,6 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         return filesUnder(root, VIDEO_ASSETS).map(path => path.slice(VIDEO_ASSETS.length + 1)).filter(path => VIDEO_ASSET.test(path)).sort();
       },
       templatesFor,
-      missingTemplates,
       writeResearchIndex,
 
       /** Guarda con `put` lo que lee la producción del perfil y devuelve sus huellas por `tipo/nombre`. */

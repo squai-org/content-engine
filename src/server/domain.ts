@@ -22,20 +22,16 @@ export type Format = (typeof FORMATS)[number];
 /** El formato sale como video: el reel grabado y el motion. */
 export const isVideoFormat = (format: Format): boolean => format === 'reel' || format === 'motion';
 
-/** El formato lleva una pieza visual con su plantilla: todos menos el texto, que es solo copy. */
+/** El formato lleva una pieza visual: todos menos el texto, que es solo copy. */
 export const isVisual = (format: Format): boolean => format !== 'texto';
 
-/** Un formato para el que no hay plantilla utilizable; `footage` es la de video grabado (el reel). */
-export type MissingTemplate = { format: Format; footage: boolean };
-export const TEMPLATE_FORMATS = ['post', 'carrusel'] as const;
-
 /**
- * La plantilla que necesita una pieza: la de su formato; con `footage`, la de video grabado (el reel); con
- * `backdrop`, una con foto de fondo porque la persona subió la foto (post).
+ * Qué plantillas se buscan: las de un formato; con `footage`, las de video grabado; con `backdrop`, las que llevan foto de
+ * fondo. Ninguna pieza nueva la necesita: con ella se redibujan las que se hicieron con plantilla.
  */
 export type TemplateNeed = { format: Format; footage?: boolean; backdrop?: boolean };
 
-/** La plantilla que falta, para el mensaje: "post con foto de fondo". */
+/** Lo que se buscaba entre las plantillas, para el mensaje: "post con foto de fondo". */
 export const needLabel = ({ format, footage, backdrop }: TemplateNeed): string =>
   `${format}${footage ? ' con video grabado' : backdrop ? ' con foto de fondo' : ''}`;
 
@@ -154,9 +150,10 @@ export function isPieceAction(action: Action): action is PieceAction {
   return action === 'produce' || action === 'revise';
 }
 
-export const SLIDE_ALIGNS = ['left', 'right', 'center'] as const;
-export type SlideAlign = (typeof SLIDE_ALIGNS)[number];
-/** Una lámina. `photo`, `align` y `position` son de las plantillas con foto de fondo: la foto, de qué lado va el texto y qué parte de la foto se ve. */
+/**
+ * Una lámina: los textos que lee y aprueba la persona. Cómo se ve está en la carpeta de la pieza. Lo demás es de las piezas de
+ * antes, que se dibujaban con una plantilla: la foto, de qué lado iba el texto y qué parte de la foto se veía.
+ */
 export type Slide = {
   kicker: string;
   title: string;
@@ -164,7 +161,7 @@ export type Slide = {
   note?: string;
   source?: string;
   photo?: string;
-  align?: SlideAlign;
+  align?: 'left' | 'right' | 'center';
   position?: string;
   /** Story de foto: dónde va el texto sobre la foto, en px del lienzo 1080×1920, y su tono (claro sobre panel oscuro u oscuro sobre panel claro). */
   box?: Box;
@@ -449,7 +446,7 @@ export const preproductionRequired = (item: MaterialOf): boolean =>
   materialNeed(item) !== null || carriesMusic(item);
 
 /**
- * Criterios del diseño para post o carrusel. Los demás formatos se componen sin elegir plantilla.
+ * La plantilla con que se dibujaba una pieza antes de componerse en su carpeta.
  */
 export const templateNeed = (item: MaterialOf): TemplateNeed => ({
   format: producedAs(item),
@@ -578,8 +575,6 @@ export type Allowed = {
 /** Una pieza tal como la entrega la API. */
 export type ItemView = Item & {
   allowed: Allowed;
-  /** No hay plantilla utilizable para producir la pieza: la producción no se encola. */
-  missing_template: boolean;
   /**
    * Las versiones guardadas con su plan y sus insumos, de la primera a la última: las que se reproducen sin Claude. Una
    * pieza aprobada antes de conservar sus insumos no tiene; produce y ajusta con el perfil actual (`perfil_actual`).
@@ -1579,7 +1574,7 @@ export function visualEmojiViolations(text: string, rules: DesignRules): string[
   return [rules.visualEmojis ? `La pieza visual admite máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}.` : 'La pieza visual no admite emojis.'];
 }
 
-/** Las reglas de la pieza visual: los emojis y la cantidad de láminas del formato, y un título por lámina. */
+/** Las reglas de la pieza visual: los emojis y la cantidad de láminas del formato. Qué dice cada una lo decide quien la escribe. */
 export function slideViolations(format: Format, slides: Slide[], rules: DesignRules): string[] {
   const visualText = slides
     .map((slide) => `${slide.kicker} ${slide.title} ${slide.body} ${slide.note ?? ''} ${slide.source ?? ''}`)
@@ -1594,71 +1589,22 @@ export function slideViolations(format: Format, slides: Slide[], rules: DesignRu
     );
   }
   if (format === 'texto' && slides.length) problems.push('Un texto es solo copy: no lleva láminas.');
-  if (slides.some((slide) => !slide.title.trim())) problems.push('Cada lámina necesita título.');
   return problems;
 }
 
 /** La única fuente de fotos que no sube la persona: su licencia permite publicarlas. */
 export const PEXELS_PHOTO = /^https:\/\/images\.pexels\.com\/photos\/\d+\//;
-const PHOTO_POSITION = /^(?:center|(\d{1,3})% center)$/;
 
 /**
- * Reglas de las láminas de una plantilla con foto de fondo: alineación, posición de la foto, foto de
- * Pexels (o, en su lugar, la foto de fondo subida: `backdrop`) y el resaltado del título del sistema de diseño.
+ * Las reglas de copy y láminas que llegan al agente: las mismas con las que el servidor valida.
  */
-export function photoViolations(slides: Slide[], backdrop: boolean, rules: DesignRules): string[] {
-  const problems: string[] = [];
-  for (const slide of slides) {
-    if (!slide.align || !SLIDE_ALIGNS.includes(slide.align)) {
-      problems.push(`La lámina necesita alineación: ${SLIDE_ALIGNS.join(', ')}.`);
-    }
-    const percent = PHOTO_POSITION.exec(slide.position ?? '')?.[1];
-    if (!PHOTO_POSITION.test(slide.position ?? '') || (percent !== undefined && Number(percent) > 100)) {
-      problems.push('La posición de la foto es "center" o "N% center" (N de 0 a 100).');
-    }
-    if (!backdrop && !PEXELS_PHOTO.test(slide.photo ?? '')) {
-      problems.push('La foto es una URL images.pexels.com/photos/<id>/... que apareció en los resultados.');
-    }
-    problems.push(...highlightViolations(slide.title, rules));
-  }
-  return problems;
-}
-
-/** Cuántos resaltados lleva el título con foto y de cuántas palabras, como se los pide la regla. */
-function highlightRule(rules: DesignRules): string {
-  const { highlights, highlightWords } = rules;
-  const amount = highlights === 1 ? 'un solo resaltado' : `${highlights} resaltados`;
-  return `${amount} de ${highlightWords.min} a ${highlightWords.max} palabras`;
-}
-
-/** El título de una lámina con foto lleva los resaltados del sistema de diseño, cada uno de las palabras que dice. */
-function highlightViolations(title: string, rules: DesignRules): string[] {
-  const highlights = [...title.matchAll(/\[\[(.+?)\]\]/g)];
-  if (highlights.length !== rules.highlights) {
-    return [`El título lleva ${rules.highlights === 1 ? 'un solo resaltado' : `${rules.highlights} resaltados`}, escrito [[así]].`];
-  }
-  const { min, max } = rules.highlightWords;
-  if (highlights.some(([, text]) => {
-    const count = text.trim().split(/\s+/).length;
-    return count < min || count > max;
-  })) {
-    return [`El resaltado del título es de ${min} a ${max} palabras.`];
-  }
-  return [];
-}
-
-/**
- * Las reglas de copy y láminas que llegan al agente: las mismas con las que el servidor valida. `photo`
- * suma la del título con foto, para los formatos que pueden llevarla.
- */
-export function designBrief(format: Format, rules: DesignRules, photo: boolean): string {
+export function designBrief(format: Format, rules: DesignRules): string {
   const count = rules.slides[format];
   return [
     'Reglas del sistema de diseño:',
     `- El copy lleva ${rules.copyEmojis ? `máximo ${counted(rules.copyEmojis, 'un emoji', 'emojis')}` : 'ningún emoji'}.`,
     format === 'texto' ? '' : `- La pieza visual ${rules.visualEmojis ? `lleva máximo ${counted(rules.visualEmojis, 'un emoji', 'emojis')}` : 'no lleva emojis'}.`,
     count ? `- Un ${format} lleva ${count.min === count.max ? counted(count.min, 'una lámina', 'láminas') : `de ${count.min} a ${count.max} láminas`}.` : '',
-    photo ? `- Con plantilla de foto de fondo, el título lleva ${highlightRule(rules)}, escrito [[así]].` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -1778,10 +1724,10 @@ export const SISTEMA_DE_VIDEO: ValueSchema = {
 const SLIDE_FORMATS: readonly Format[] = FORMATS.filter((format) => format !== 'texto');
 
 /**
- * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de la pieza
- * visual, las láminas de cada formato y el resaltado del título con foto. Los límites de cada red siguen en el código.
- * Las medidas `story_foto.*` ya no se leen, porque el productor compone la story mirándola; se aceptan porque los
- * documentos de antes las traen. Lo mismo pasa con `cta.*`: qué pide una pieza lo decide una skill de su perfil.
+ * El bloque de valores del sistema de diseño de cada perfil (`sistema-de-diseno.md`): los emojis del copy y de
+ * la pieza visual, las láminas de cada formato. Los límites de cada red siguen en el código. `titulo_con_foto.*` y `story_foto.*` ya no se
+ * leen, porque el productor compone mirando la pieza, ni `cta.*`, porque qué pide una pieza lo decide una skill de su perfil;
+ * se aceptan porque los documentos de antes las traen.
  */
 export const SISTEMA_DE_DISENO: ValueSchema = {
   document: 'sistema-de-diseno.md',
@@ -1803,11 +1749,8 @@ export const SISTEMA_DE_DISENO: ValueSchema = {
         problems.push(`laminas.${format} no es un formato con láminas: ${SLIDE_FORMATS.join(', ')}.`);
       }
     }
-    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos', 'titulo_con_foto.resaltados']) {
+    for (const key of ['copy.emojis_maximos', 'visual.emojis_maximos']) {
       if (values.has(key) && (!Number.isInteger(values.number(key)) || values.number(key) < 0)) problems.push(`${key} es un entero desde 0.`);
-    }
-    if (values.has('titulo_con_foto.palabras_por_resaltado') && values.range('titulo_con_foto.palabras_por_resaltado').min < 1) {
-      problems.push('titulo_con_foto.palabras_por_resaltado empieza en 1 palabra o más.');
     }
     return problems;
   },
@@ -1819,8 +1762,6 @@ export type DesignRules = {
   visualEmojis: number;
   /** Las láminas de cada formato que el documento limita; el que no aparece no tiene límite. */
   slides: Partial<Record<Format, Range>>;
-  highlights: number;
-  highlightWords: Range;
 };
 
 export function designRules(values: Values): DesignRules {
@@ -1830,8 +1771,6 @@ export function designRules(values: Values): DesignRules {
     copyEmojis: values.number('copy.emojis_maximos'),
     visualEmojis: values.number('visual.emojis_maximos'),
     slides: Object.fromEntries(formats.map((format) => [format, values.range(`laminas.${format}`)])),
-    highlights: values.number('titulo_con_foto.resaltados'),
-    highlightWords: values.range('titulo_con_foto.palabras_por_resaltado'),
   };
 }
 
@@ -2227,8 +2166,6 @@ export type PlanView = Pick<Plan, 'hypotheses'> & {
     reason: string;
     /** Lo que ya tiene fecha ese día y las ideas del plan a la misma hora. */
     clashes: string[];
-    /** Lo que hoy impide producirla; vacío si nada. */
-    missing: string;
     piece: CardPiece | null;
   }[];
 };
@@ -2285,8 +2222,10 @@ export type Card =
   | (Pick<ActionProposal, 'id' | 'kind' | 'summary' | 'status' | 'error' | 'outcome'> & {
       type: 'propuesta';
       piece: CardPiece | null;
-      /** El texto de su salida, para revisarla en el visor. */
+      /** El texto de su salida o de la pieza que hizo, para revisarla en el visor. */
       copy: CopyRef | null;
+      /** Cómo va la pieza que se puso a trabajar al confirmarla, y lo que hay que saber de ella, como algo que no se pudo cumplir. */
+      work: { busy: boolean; error: string | null; notices: string[] } | null;
     })
   | ConnectionCard
   /** Lo que se leyó al responder. `suggestion` es un encargo que solo se ofrece. */

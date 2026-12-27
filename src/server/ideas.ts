@@ -19,7 +19,6 @@ import {
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import { type Assignment, FORMATS, InputError, type Item, localClock, type UsedReference } from './domain.ts';
-import type { ProfileFiles } from './insumos.ts';
 import { recentPieces } from './recientes.ts';
 import { answersOnly, type CitedSource, SOURCES_SCHEMA, WEB_BRIEF, webSources } from './web-sources.ts';
 
@@ -57,15 +56,11 @@ const IDEA_SCHEMA = schemaOf({
 });
 type Answer = Cited & { aclaracion?: string; idea?: Record<string, unknown> | null; motivo?: string };
 
-/** Los formatos que admite una pieza y lo que cada uno necesita de verdad. Tener o no una plantilla no es un límite. */
-function limitsBrief(files: ProfileFiles): string {
-  const missing = [...new Set(files.missingTemplates().map(({ format }) => format))];
-  return [
-    `Formatos: ${formatsBrief([...FORMATS])}. La nota de cada uno es lo que exige producirlo o la red donde sale.`,
-    missing.length ? `Sin plantilla guardada en este perfil: ${missing.join(', ')}. Se pueden proponer igual, con una composición nueva descrita en \`message\`. Hoy esa pieza queda como idea hasta que haya una plantilla: es un límite de producción y no una decisión de diseño.` : '',
-    'Si el encargo pide un texto o nombra un formato, respétalo: no lo cambies por otro.',
-  ].filter(Boolean).join('\n');
-}
+/** Los formatos que admite una pieza y lo que cada uno necesita de verdad. */
+const LIMITS = [
+  `Formatos: ${formatsBrief([...FORMATS])}. La nota de cada uno es lo que exige producirlo o la red donde sale.`,
+  'Si el encargo pide un texto o nombra un formato, respétalo: no lo cambies por otro.',
+];
 
 /** Lo que recibe el planner para pensar ideas de un perfil: el encargo, qué puede consultar y qué manda y qué solo orienta. */
 export function planningBrief(run: Run, { profile_id, brief, refs }: Assignment, { profile, files, ...target }: PlanTarget): string[] {
@@ -87,7 +82,7 @@ export function planningBrief(run: Run, { profile_id, brief, refs }: Assignment,
     recentPieces(ctx, profile_id, { open: 'abrir' }).text,
     section('Títulos recientes del perfil', recent.map(({ title }) => title).join('\n')),
     section('Preferencias y ejemplos del perfil', ['Orientan y no obligan: el encargo manda, y lo que esté vacío se deja vacío.', ...taxonomyBrief(ctx.workspace.taxonomy(profile))].join('\n')),
-    section('Límites de producción', [limitsBrief(files), durationBrief(files), plannableChannelsBrief({ profile, files, ...target })].filter(Boolean).join('\n')),
+    section('Límites de producción', [...LIMITS, durationBrief(files), plannableChannelsBrief({ profile, files, ...target })].filter(Boolean).join('\n')),
     `Ahora es ${clock.date} ${clock.time} en ${ctx.config.timezone}. Si el encargo pide fecha, scheduled_at va en ISO 8601 con el desfase de esa zona.`,
   ].filter(Boolean);
 }

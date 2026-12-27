@@ -6,8 +6,9 @@
 import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
+import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, type CopyRef, InputError, type Item, NETWORK_LABEL } from './domain.ts';
+import { type ActionProposal, type Card, type CopyRef, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
@@ -35,6 +36,8 @@ export type ActionKind<P = unknown> = {
    * se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    */
   run(ctx: Context, payload: P, id: string): string | Promise<string>;
+  /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */
+  tracksPiece?: true;
 };
 
 /** Lo que una persona ve de una pieza al decidir: cambia con su contenido o su estado, no con sus métricas. */
@@ -49,12 +52,23 @@ function ownPiece(ctx: Context, profile: string, id: unknown): Item | null {
   return item?.profile_id === profile ? item : null;
 }
 
+function requirePiece(ctx: Context, profile: string, id: unknown): Item {
+  const item = ownPiece(ctx, profile, id);
+  if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+  return item;
+}
+
+/** La versión de una acción sobre una pieza. */
+function versionOfPiece(ctx: Context, profile: string, { item: id }: { item: string }): string | null {
+  const item = ownPiece(ctx, profile, id);
+  return item && pieceVersion(ctx, item);
+}
+
 const produce: ActionKind<{ item: string }> = {
+  tracksPiece: true,
   prepare(ctx, profile, { pieza }) {
-    const item = ownPiece(ctx, profile, pieza);
-    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
-    const { missing_template, allowed } = lifecycle.view(ctx, item);
-    if (missing_template) throw new InputError('Al perfil le falta la plantilla de ese formato.', 409);
+    const item = requirePiece(ctx, profile, pieza);
+    const { allowed } = lifecycle.view(ctx, item);
     const working = ctx.store.latestJob(item.id);
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
@@ -66,10 +80,7 @@ const produce: ActionKind<{ item: string }> = {
       summary: { title: `Producir «${item.title}»`, detail: 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.', confirm: 'Producir' },
     };
   },
-  version(ctx, profile, { item: id }) {
-    const item = ownPiece(ctx, profile, id);
-    return item && pieceVersion(ctx, item);
-  },
+  version: versionOfPiece,
   run(ctx, { item }) {
     lifecycle.requestRun(ctx, 'produce', item);
     return 'La producción está en marcha.';
@@ -105,9 +116,9 @@ function adjustable(ctx: Context, item: Item): 'version' | 'mensaje' | null {
 
 /** Lo que se pide solo para una pieza: queda en su versión de trabajo y no toca la marca. */
 const adjust: ActionKind<{ item: string; text: string }> = {
+  tracksPiece: true,
   prepare(ctx, profile, { pieza, indicacion }) {
-    const item = ownPiece(ctx, profile, pieza);
-    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
     if (!text) throw new InputError('Falta la indicación para la pieza.');
     if (!adjustable(ctx, item)) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
@@ -124,10 +135,7 @@ const adjust: ActionKind<{ item: string; text: string }> = {
       },
     };
   },
-  version(ctx, profile, { item: id }) {
-    const item = ownPiece(ctx, profile, id);
-    return item && pieceVersion(ctx, item);
-  },
+  version: versionOfPiece,
   run(ctx, { item: id, text }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
@@ -146,8 +154,7 @@ const adjust: ActionKind<{ item: string; text: string }> = {
 
 const restore: ActionKind<CopyRef & { item: string; working: number | null }> = {
   prepare(ctx, profile, { pieza, canal, version }) {
-    const item = ownPiece(ctx, profile, pieza);
-    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const item = requirePiece(ctx, profile, pieza);
     const channel = channelOfPiece(ctx, item.id, canal);
     const { base: current } = lifecycle.copyToCorrect(ctx, item.id, channel.profile_id, channel.network, null);
     const number = Number(version) || current.base;
@@ -166,17 +173,57 @@ const restore: ActionKind<CopyRef & { item: string; working: number | null }> = 
       },
     };
   },
-  version(ctx, profile, { item: id }) {
-    const item = ownPiece(ctx, profile, id);
-    return item && pieceVersion(ctx, item);
-  },
+  version: versionOfPiece,
   run(ctx, { item, profile_id, network, number, working }) {
     lifecycle.restoreCopy(ctx, item, profile_id, network, number, working);
     return `La versión ${number} está en uso.`;
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, publicar: confirmOutput };
+/** Las versiones guardadas que se pueden volver a dibujar, y la última que se veía distinta de la de ahora. */
+function visualVersions(ctx: Context, item: Item): { numbers: number[]; previous: number | undefined } {
+  const numbers = lifecycle.redrawable(ctx, item);
+  // Tras un fallo, la última que salió bien es la que está en pantalla.
+  if (item.status === 'error') return { numbers, previous: numbers.at(-1) };
+  const folder = compositionFolder(ctx.config);
+  const print = (iteration: number) => folder.visualPrint(item.id, iteration) ?? String(iteration);
+  return { numbers, previous: numbers.filter((number) => number < item.iteration && print(number) !== print(item.iteration)).at(-1) };
+}
+
+const spokenList = new Intl.ListFormat('es');
+
+/** Las láminas y el copy de una versión guardada vuelven como versión nueva: ninguna se pierde. */
+const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
+  tracksPiece: true,
+  prepare(ctx, profile, { pieza, version }) {
+    const item = requirePiece(ctx, profile, pieza);
+    if (!isVisual(item.format)) throw new InputError(`«${item.title}» solo lleva texto: para eso está \`proponer_version\`.`, 409);
+    const { numbers, previous } = visualVersions(ctx, item);
+    if (!numbers.length) throw new InputError(`«${item.title}» no guarda versiones que se puedan recuperar.`, 409);
+    const iteration = Number(version) || previous;
+    if (!iteration) throw new InputError('La pieza no tiene una versión anterior que se vea distinta.', 409);
+    if (iteration === item.iteration && item.status !== 'error') throw new InputError('Esa versión ya está en uso.', 409);
+    if (!numbers.includes(iteration)) throw new InputError(`La pieza guarda las versiones ${spokenList.format(numbers.map(String))}.`, 404);
+    if (!lifecycle.canReproduce(item)) throw new InputError(`«${item.title}» no puede volver a otra versión ahora: está en ${item.status}.`, 409);
+    return {
+      payload: { item: item.id, iteration },
+      target: item.id,
+      item_id: item.id,
+      summary: {
+        title: `Volver a la versión ${iteration} de «${item.title}»`,
+        detail: `La pieza vuelve a verse como en la versión ${iteration}, con sus textos y su copy.${iteration === item.iteration ? '' : ` La versión ${item.iteration} se conserva.`}`,
+        confirm: 'Usar esta versión',
+      },
+    };
+  },
+  version: versionOfPiece,
+  run(ctx, { item, iteration }) {
+    lifecycle.reproduceVersion(ctx, item, iteration);
+    return `La versión ${iteration} se está dibujando de nuevo.`;
+  },
+};
+
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -233,8 +280,35 @@ export function discard(ctx: Context, profile: string, id: string): Card {
   return card(ctx, own(ctx, profile, id));
 }
 
-export function card(ctx: Context, { id, kind, summary, status, error, outcome, profile_id, item_id }: ActionProposal): Card {
+/** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
+export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
+  const { status, kind, confirmed_at } = proposal;
+  if (status !== 'confirmada' || !confirmed_at || !ACTION_KINDS[kind]?.tracksPiece) return null;
+  // Una indicación para una idea queda guardada: nadie se puso a trabajar.
+  const job = ctx.store.latestJob(item.id);
+  if (!job || job.created_at < confirmed_at) return null;
+  // Lo que pasó después de confirmar la siguiente es de esa.
+  const until = ctx.store.coordination.nextConfirmed(proposal);
+  if (!until && lifecycle.busy(ctx, item.id)) return { busy: true, error: null, notices: [] };
+  const notices = ctx.store.listEvents(item.id).filter(({ kind, at }) => kind === 'aviso' && at >= confirmed_at && (!until || at < until)).map(({ detail }) => detail);
+  return { busy: false, error: until ? null : item.error, notices };
+}
+
+/** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */
+function reviewable(ctx: Context, item: Item): CopyRef | null {
+  if (!isVisual(item.format) || !item.iteration) return null;
+  const written = ctx.store.listPublications(item.id).filter(({ copy_version }) => copy_version !== null);
+  const text = written.find(({ profile_id }) => profile_id === item.profile_id) ?? written[0];
+  return text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
+}
+
+export function card(ctx: Context, proposal: ActionProposal): Card {
+  const { id, kind, summary, status, error, outcome, profile_id, item_id } = proposal;
   const text = summary.output?.destinations.find(({ copy_version }) => copy_version !== null);
-  const copy = text ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number } : null;
-  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy };
+  const item = ownPiece(ctx, profile_id, item_id);
+  const work = item && workOf(ctx, proposal, item);
+  const copy = text
+    ? { profile_id: text.profile_id, network: text.network, number: text.copy_version as number }
+    : item && work && !work.busy ? reviewable(ctx, item) : null;
+  return { type: 'propuesta', id, kind, summary, status, error, outcome, piece: pieceOf(ctx, profile_id, item_id), copy, work };
 }

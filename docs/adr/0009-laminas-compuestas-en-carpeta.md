@@ -35,4 +35,4 @@ El [ADR 0005](0005-video-con-composicion-nativa.md) dejó al productor escribir 
 - Las piezas anteriores se siguen viendo y reproduciendo con su plantilla. Corregir su aspecto las lleva a la carpeta como se dibujaron, con lo que hacían sus scripts ya resuelto, y toman las instrucciones de ahora con la marca con que se aprobaron.
 - Un archivo de agente o skill editado en el servidor no se reescribe: la actualización 249 solo cambia los de fábrica. «Actualizaciones del workspace», en Archivos, dice cuáles cambió.
 - El límite de escritura, los subagentes y las sesiones dependen de cómo Claude Code los aplica. `npm run comprobar-claude` lo comprueba sin gastar con el CLI instalado. Hay que correrlo antes de cambiar la versión.
-- La preproducción todavía pide plantilla, alineación y posición, y un formato sin plantilla no se produce: eso cambia en [#219](https://github.com/squai-org/content-engine/issues/219).
+- La preproducción pedía plantilla, alineación y posición, y un formato sin plantilla no se producía: lo cambió el [ADR 0010](0010-la-plantilla-es-un-punto-de-partida.md).

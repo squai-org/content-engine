@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as automations from './automations.ts';
 import type { Context } from './context.ts';
@@ -41,7 +41,6 @@ import {
   type Network,
   type Publication,
   isRecompose,
-  needLabel,
   RECOMPOSE,
   isPieceAction,
   onlyCopy,
@@ -49,7 +48,6 @@ import {
   type RegenerationTarget,
   type Spec,
   type Status,
-  templateNeed,
   CANVAS,
   composesOnPhoto,
   publishesPhotoAsIs,
@@ -149,15 +147,6 @@ function tryQueueRun(ctx: Context, action: PieceAction, item: Item): Job | null 
   }
 }
 
-/** El motivo por el que la pieza no se puede producir, o null si su perfil dueño tiene una plantilla utilizable. */
-function missingTemplate(ctx: Pick<Context, 'workspace' | 'config'>, item: Item): string | null {
-  // La story de foto no usa plantilla: el productor compone el texto sobre la foto.
-  if (item.format !== 'post' && item.format !== 'carrusel') return null;
-  const need = templateNeed(item);
-  if (perfilDePieza(ctx, item).templatesFor(need).length) return null;
-  return `Formato sin plantilla: el perfil ${item.profile_id} no tiene una plantilla para ${needLabel(need)}.`;
-}
-
 function agentFor(ctx: Context, action: Action): string {
   const agent = automations.agentFor(ctx.store, action);
   if (!agent) throw new LifecycleError('Sin agente para la acción.', 400);
@@ -204,8 +193,6 @@ function queueRun(
   }
   // Corregir solo el copy de un video no compone de nuevo.
   if (!(action === 'revise' && (target === 'copy' || (target === null && onlyCopy(item.annotations))))) item = requireVideoSkills(ctx, item);
-  const noTemplate = action === 'produce' ? missingTemplate(ctx, item) : null;
-  if (noTemplate) throw new LifecycleError(noTemplate, 400);
   // Lo aprobado se produce sobre el material: sin él, la pieza espera en lugar de producirse con otra cosa.
   if (action === 'produce' && !preproducing(item) && missingMaterial(item)) {
     throw new LifecycleError(`La pieza espera su material: sube ${MATERIAL_NAME[materialNeed(item) as MaterialNeed]} para producirla.`, 409);
@@ -330,8 +317,6 @@ function approvable(ctx: Context, id: string): Item {
   if (busy(ctx, id)) throw new LifecycleError('La preproducción todavía se está escribiendo.', 409);
   if (!item.spec) throw new LifecycleError('La pieza todavía no tiene una preproducción que aprobar.', 409);
   requireVideoSkills(ctx, item);
-  const noTemplate = missingTemplate(ctx, item);
-  if (noTemplate) throw new LifecycleError(noTemplate, 400);
   return item;
 }
 
@@ -578,7 +563,7 @@ function requireGuestCopies(ctx: Context, item: Item): void {
 }
 
 /** Si la pieza tiene una ejecución en cola o corriendo. */
-function busy(ctx: Pick<Context, 'store'>, id: string): boolean {
+export function busy(ctx: Pick<Context, 'store'>, id: string): boolean {
   const job = ctx.store.latestJob(id);
   return job?.status === 'queued' || job?.status === 'running';
 }
@@ -611,13 +596,10 @@ export function allowed(item: Item, working = false): Allowed {
 
 /** La pieza tal como la entrega la API: con lo que permite su estado. */
 export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item: Item): ItemView {
-  const noTemplate = missingTemplate(ctx, item) !== null;
-  const can = allowed(item, busy(ctx, item.id));
   const name = (profile: string) => ctx.store.getProfile(profile)?.name ?? profile;
   return {
     ...item,
-    allowed: noTemplate ? { ...can, runs: can.runs.filter((action) => action !== 'produce') } : can,
-    missing_template: noTemplate,
+    allowed: allowed(item, busy(ctx, item.id)),
     versions: item.cleaned_at ? [] : ctx.store.listItemVersions(item.id).filter((version) => version.insumos !== null).map(({ iteration, created_at }) => ({ iteration, created_at })),
     perfil_actual: item.approved_at !== null && item.insumos === null && item.cleaned_at === null,
     duration_range: durationRange(ctx, item),
@@ -686,6 +668,22 @@ export function regenerate(ctx: Context, id: string, target: RegenerationTarget)
   return job;
 }
 
+/** Las versiones guardadas que todavía se pueden volver a dibujar, de la primera a la última. */
+export function redrawable(ctx: Context, item: Item): number[] {
+  if (item.cleaned_at) return [];
+  const folder = compositionFolder(ctx.config);
+  const media = mediaFolder(ctx.config);
+  return ctx.store.listItemVersions(item.id).filter(({ iteration, insumos, spec }) => {
+    if (!insumos) return false;
+    if (durationKey(item) !== null) return folder.deliveredVideo(item.id, iteration) !== null || existsSync(media.path(media.version(item.id, iteration).video));
+    // Las de antes de componer en carpeta se dibujan con su plantilla o con la caja de su texto.
+    return folder.delivery(item.id, iteration) !== null || !!spec.template || !!spec.slides[0]?.box;
+  }).map(({ iteration }) => iteration);
+}
+
+/** Si la pieza puede volver ahora a una versión guardada. */
+export const canReproduce = ({ status }: Pick<Item, 'status'>): boolean => status === 'revision' || status === 'error';
+
 /**
  * Encola la reproducción de una versión guardada de la pieza: su plan final con sus insumos, sin Claude ni selección
  * nueva. Va como producción con destino, la versión: corre desde revisión o error como cualquier producción.
@@ -694,7 +692,7 @@ export function reproduceVersion(ctx: Context, id: string, iteration: number): J
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (item.cleaned_at) throw new LifecycleError(`La pieza terminó y el ${item.cleaned_at.slice(0, 10)} se borraron sus insumos: sus versiones ya no se reproducen.`, 409);
-  if (item.status !== 'revision' && item.status !== 'error') throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
+  if (!canReproduce(item)) throw new LifecycleError('Solo se reproduce una versión de una pieza en revisión o en error.', 409);
   const version = ctx.store.listItemVersions(id).find((entry) => entry.iteration === iteration);
   if (!version?.insumos) throw new LifecycleError(`La pieza no tiene la versión ${iteration} con sus insumos.`, 404);
   const job = queueRun(ctx, 'produce', item, iteration);

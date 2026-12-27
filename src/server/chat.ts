@@ -279,8 +279,8 @@ function plannedText(ctx: Context, assignment: Assignment): object {
     periodo: period,
     horarios_preferidos_libres: free,
     se_producen_solas_al_crearlas: produces,
-    ideas: ideas.map(({ number, title, message, format, when, reason, clashes, missing, piece }) => ({
-      numero: number, titulo: title, de_que_trata: message, formato: format, fecha: when, por_que: reason, choques: clashes, falta_para_producirla: missing, pieza: piece?.id ?? null,
+    ideas: ideas.map(({ number, title, message, format, when, reason, clashes, piece }) => ({
+      numero: number, titulo: title, de_que_trata: message, formato: format, fecha: when, por_que: reason, choques: clashes, pieza: piece?.id ?? null,
     })),
   };
 }
@@ -296,9 +296,13 @@ function workText(ctx: Context, profile: string, id: string): string {
       const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
-    ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
-      item_id && !assignments.pieceOf(ctx, profile, item_id) ? [] : [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error } }],
-    ),
+    ...coordination.proposals(id).flatMap((proposal) => {
+      const { id, kind, summary, status, error, item_id, created_at } = proposal;
+      const item = item_id === null ? null : ownPiece(ctx, profile, item_id);
+      if (item_id && !item) return [];
+      const avisos = item ? proposals.workOf(ctx, proposal, item)?.notices : undefined;
+      return [{ created_at, line: { propuesta: id, tipo: kind, titulo: summary.title, estado: status, error, pieza: item_id, avisos: avisos?.length ? avisos : undefined } }];
+    }),
   ].sort((a, b) => a.created_at.localeCompare(b.created_at));
   // Para que «hazlo» tenga a qué referirse aunque se pierda la sesión.
   const suggested = coordination.results(id).flatMap(({ suggestion }) => (suggestion ? [JSON.stringify({ sugerido_sin_encargar: suggestion })] : []));

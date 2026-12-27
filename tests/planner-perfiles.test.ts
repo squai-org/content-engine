@@ -110,7 +110,7 @@ test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomí
   ]);
 });
 
-test('una idea con un formato sin template en su perfil dueño se descarta, y el prompt solo ofrece los que tiene', async () => {
+test('a un perfil sin plantillas se le ofrecen y se le crean los mismos formatos que a los demás', async () => {
   const { plans, executor } = planner((profile) => ({
     items: [idea(`Post de ${profile}`, { format: 'post' }), idea(`Motion de ${profile}`, { format: 'motion' })],
     research: '',
@@ -123,11 +123,8 @@ test('una idea con un formato sin template en su perfil dueño se descarta, y el
   await plan(ctx);
 
   const anaPrompt = plans.find((entry) => entry.profile === ana)?.prompt ?? '';
-  assert.match(anaPrompt, /\nFormatos: reel \([^)]+\), motion \(video animado[^\n]+\)\.\n/);
-  assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Post de squai', `Motion de ${ana}`, 'Motion de squai'].sort());
-  const job = ctx.store.listJobs().find((entry) => entry.action === 'plan');
-  const discarded = ctx.store.listJobEvents(job?.id as string).find((event) => event.name === 'Ideas descartadas de Ana');
-  assert.match(discarded?.body ?? '', new RegExp(`"Post de ${ana}" con formato "post", sin template en Ana`));
+  assert.match(anaPrompt, /\nFormatos: post, carrusel, reel \([^)]+\), motion \(video animado[^\n]+\)/);
+  assert.deepEqual(ctx.store.listItems().map((item) => item.title).sort(), ['Post de squai', `Post de ${ana}`, `Motion de ${ana}`, 'Motion de squai'].sort());
 });
 
 test('el research de cada perfil se guarda en su carpeta y solo llega a sus propias ideas', async () => {

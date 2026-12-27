@@ -165,7 +165,7 @@ export function captureInsumos(ctx: CaptureContext, item: Item): { hash: string;
   const put = (content: string | Uint8Array) => folder.put(content);
   const live = ctx.workspace.profile(item.profile_id);
   const { files, profile_skills } = live.snapshot(put);
-  const texts = [JSON.stringify(item.spec ?? {}), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
+  const texts = [JSON.stringify([item.spec, item.message, item.annotations]), ...Object.values(files).map((hash) => folder.get(hash)?.toString('utf8') ?? '')];
   const library = new Set(live.resources.list().map(resourceKey));
   const resources: Record<string, InsumoRecurso> = {};
   const missing: string[] = [];

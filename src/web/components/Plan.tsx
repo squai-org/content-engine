@@ -17,7 +17,7 @@ type Props = {
 
 /** Una idea del plan: se marca para crearla o, si ya es una pieza, se abre. */
 function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: boolean; onCheck: (checked: boolean) => void; onOpen: Props['onOpen'] }) {
-  const { number, title, message, format, when, reason, clashes, missing, piece } = idea;
+  const { number, title, message, format, when, reason, clashes, piece } = idea;
   const name = <strong>{`${number}. ${title}`}</strong>;
   return (
     <li className={piece ? 'sq-plan-idea' : 'sq-plan-idea sq-plan-idea-con-casilla'}>
@@ -31,7 +31,7 @@ function Propuesta({ idea, checked, onCheck, onOpen }: { idea: Idea; checked: bo
       <p className="nota">{[FORMAT_LABEL[format], when].filter(Boolean).join(' · ')}</p>
       {message && <p className="cuerpo">{message}</p>}
       {reason && <p className="nota">{reason}</p>}
-      {[...clashes, missing].filter(Boolean).map((clash) => (
+      {clashes.map((clash) => (
         <p key={clash} className="sq-plan-choque nota">
           {clash}
         </p>

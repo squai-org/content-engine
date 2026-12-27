@@ -183,7 +183,7 @@ test('la taxonomía guardada pasa al perfil squai al arrancar, una sola vez', as
   assert.deepEqual((await status()).pillars, ['Nuevo']);
 });
 
-test('productor y revisor reciben del perfil squai las mismas bases, fichas, skills y templates que antes', async () => {
+test('productor y revisor reciben del perfil squai las mismas bases, fichas y skills que antes', async () => {
   const inputs: ExecutorInput[] = [];
   const { ctx } = setup(async (input) => {
     inputs.push(input);
@@ -204,6 +204,5 @@ test('productor y revisor reciben del perfil squai las mismas bases, fichas, ski
     assert.match(input.prompt, /<skill nombre="carrusel-squai">/, input.agent);
     // La skill del template que el agente precargaba desde su frontmatter llega ahora desde el perfil.
     assert.match(input.prompt, /<skill nombre="post-foto-squai">/, input.agent);
-    assert.match(input.prompt, /Templates disponibles[^\n]*carrusel-squai\.html/, input.agent);
   }
 });
