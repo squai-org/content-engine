@@ -25,7 +25,7 @@ test('Dar de alta un perfil desde el chat, corregir, cancelar, confirmar y cambi
   const say = async (text: string) => {
     await page.getByRole('textbox').last().fill(text);
     await page.getByRole('button', { name: 'Enviar' }).click();
-    await page.getByText(text).last().waitFor();
+    await page.getByRole('log', { name: 'Mensajes' }).getByText(text).last().waitFor();
     await ctx.queue.work('chat');
   };
   const propose = (nombre: string) => {
