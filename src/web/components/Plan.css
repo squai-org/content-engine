@@ -1,0 +1,61 @@
+.sq-plan-resumen,
+.sq-plan-ideas,
+.sq-plan-idea,
+.sq-plan-supuestos {
+  display: grid;
+  gap: var(--espacio-8);
+}
+
+.sq-plan-resumen {
+  color: var(--texto-2);
+}
+
+.sq-plan-resumen :is(h1, h2, h3, h4) {
+  margin: 0;
+  color: var(--texto-1);
+  font: 600 14px/20px var(--font-texto);
+}
+
+.sq-plan-resumen :is(ul, ol) {
+  margin: 0;
+  padding-left: var(--espacio-24);
+}
+
+.sq-tarjeta .sq-plan-supuestos > p {
+  color: var(--texto-1);
+}
+
+.sq-plan-supuestos > ul {
+  margin: 0;
+  padding-left: var(--espacio-16);
+  color: var(--texto-2);
+}
+
+.sq-plan-ideas {
+  gap: var(--espacio-16);
+  margin: var(--espacio-8) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-plan-idea {
+  gap: var(--espacio-4);
+}
+
+.sq-tarjeta p.sq-plan-titulo {
+  color: var(--texto-1);
+}
+
+/* El detalle queda bajo el título y no bajo la casilla. */
+.sq-plan-idea-con-casilla > :not(.sq-casilla) {
+  margin-left: var(--espacio-32);
+}
+
+.sq-tarjeta p.sq-plan-choque {
+  color: var(--advertencia);
+}
+
+.sq-plan-idea > .sq-boton {
+  justify-self: start;
+  margin-left: calc(-1 * var(--espacio-16));
+}

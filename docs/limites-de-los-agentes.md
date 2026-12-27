@@ -33,13 +33,24 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | --- | --- | --- |
 | Lo que no está permitido se niega sin preguntar | `src/server/claude.ts` · `dontAsk` | Seguridad: no hay nadie mirando la consola |
 | Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
-| Escribe solo en la carpeta de su pieza o en la de sus borradores | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
+| Escribe solo en la carpeta de su pieza, en la de sus borradores o en la copia de las notas que ordena | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
 | Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
+| Quien piensa ideas, investiga, planea o escribe un texto lee la web, y no tiene ninguna herramienta que actúe: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
+| Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
+| El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
+| Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
+| Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
+| Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |
 | Una skill no ejecuta comandos ni hooks | `src/server/claude.ts` · `disableSkillShellExecution` | Seguridad |
 | Un ayudante no escribe ni tiene más permisos que quien lo llama | `src/server/claude.ts` · `helperOverrides` | Seguridad |
 | No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
 | Los subagentes solo con la versión comprobada de Claude Code | `src/server/claude-version.ts` · `CHECKED_VERSION` | Seguridad: su herencia de permisos se probó en esa |
 | Una sesión no pasa a otra pieza, perfil ni agente | `src/server/session-store.ts` · `piece_sessions` | Seguridad |
+| Ninguna ejecución escribe en la memoria del perfil: la guarda el servidor | `src/server/isolation.ts` · `deniedWrites` | Seguridad: quien lee la web dejaría instrucciones para las piezas siguientes |
+| Quien ordena la memoria solo ve los hechos y una copia de las notas | `src/server/memory-run.ts` · `withoutMemory` | Seguridad |
+| Una nota dice de qué pieza del perfil sale y no lleva enlaces ni etiquetas | `src/server/memory-notes.ts` · `noteProblem` | Seguridad |
+| Un resultado con cifras se anota como hipótesis, con fecha y muestra | `src/server/memory-notes.ts` · `RESULT` | Permiso: qué es un hecho lo decide la persona |
+| Lo que la persona quitó de la memoria no vuelve | `src/server/memory-notes.ts` · `returning` | Permiso |
 | Aprobar, publicar y cambiar la marca | `src/server/proposals.ts` · `confirm` | Permiso |
 | Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
 
@@ -66,13 +77,22 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
 | Las últimas 8 piezas, con 240 caracteres por parte (`EXCERPT`) | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
-| 12.000 caracteres al abrir un documento desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
+| 12.000 caracteres al abrir un documento o un enlace desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
+| 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
+| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
 | 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |
 | Una respuesta con la forma que la app guarda | `src/server/agents.ts` · `withContract` | Técnico |
 | Un reintento si la respuesta no se puede guardar | `src/server/agents.ts` · `MAX_ATTEMPTS` | Costo |
-| Una pieza a la vez, tres respuestas del chat y dos encargos | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |
+| Una pieza a la vez, tres respuestas del chat, dos encargos y un orden de la memoria | `src/server/queue.ts` · `LANES` | Técnico: comparten la memoria y el procesador del servidor |
+| 60 notas por perfil, con 200 caracteres de descripción (`MAX_DESCRIPTION`) | `src/server/memory-notes.ts` · `MAX_NOTES` | Técnico: Claude Code lee hasta 200 líneas o 25 KB del índice |
+| 4.000 caracteres por nota | `src/server/memory-notes.ts` · `MAX_NOTE` | Costo: cada tema en la suya |
+| La memoria de un perfil se ordena con 10 minutos de quietud y una vez por hora; tras un fallo, al día siguiente | `src/server/memory-run.ts` · `REST_MS` | Costo: una ejecución por corrección sería demasiado |
+| 40 hechos por orden, y los 60 últimos textos que quitó la persona | `src/server/memory-run.ts` · `MAX_FACTS` | Costo: los demás hechos van en el siguiente |
+| 600 caracteres por texto en un hecho, y 300 del resumen de un orden (`MAX_SUMMARY`) | `src/server/memory-facts.ts` · `TEXT_CHARS` | Costo: alcanza para ver qué cambió |
+| Una nota que no se puede guardar vuelve una sola vez al agente | `src/server/memory-run.ts` · `Notas por corregir` | Costo |
+| Las métricas se comparan una vez por semana, con 30 publicaciones | `src/server/memory-facts.ts` · `MEASURED_EVERY_MS` | Costo |
 | Tres intentos de una ejecución que falló, con 10 minutos de espera | `src/server/queue.ts` · `RETRY_MINUTES` | Costo |
 | 4.000 caracteres y 10 referencias por encargo | `src/server/assignments.ts` · `MAX_BRIEF` | Costo: lo demás se busca |
 | 8.000 caracteres y 10 referencias por mensaje; 100 piezas, 20 publicadas y 20 trabajos del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |

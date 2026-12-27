@@ -48,6 +48,7 @@ import { createSessions, SESSIONS_SCHEMA } from './session-store.ts';
 import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
+import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
 import { type Lane, laneActions } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -609,6 +610,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.exec(COORDINATION_SCHEMA);
   db.exec(CONNECTIONS_SCHEMA);
   db.exec(COPY_SCHEMA);
+  db.exec(MEMORY_SCHEMA);
   // Una base de antes de las publicaciones: la pieza todavía guarda su copy.
   const legacy = hasColumn(db, 'items', 'copy');
   if (legacy) addColumn(db, 'items', 'first_comment', "TEXT NOT NULL DEFAULT ''");
@@ -687,6 +689,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'publications', 'approved_account', 'TEXT');
   addColumn(db, 'publications', 'copy_version', 'INTEGER', () => firstCopies(db));
   addColumn(db, 'assignments', 'target', 'TEXT');
+  addColumn(db, 'assignments', 'plan', 'TEXT');
   for (const column of [...USAGE_SUMS, 'session_id']) {
     const type = column === 'session_id' ? "TEXT NOT NULL DEFAULT ''" : column === 'cost_usd' ? 'REAL NOT NULL DEFAULT 0' : 'INTEGER NOT NULL DEFAULT 0';
     addColumn(db, 'jobs', column, type);
@@ -1058,7 +1061,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         if (pending) return null;
       }
       // Una lectura en cola ya recogerá todos los recursos pendientes; la que está corriendo quizá no vio el nuevo.
-      if (action === 'describe' && db.prepare(`SELECT id FROM jobs WHERE action = 'describe' AND status = 'queued'`).get()) return null;
+      // La memoria recoge igual todos los perfiles con hechos por anotar.
+      if ((action === 'describe' || action === 'memoria') && db.prepare(`SELECT id FROM jobs WHERE action = ? AND status = 'queued'`).get(action)) return null;
       const id = randomUUID();
       const at = now();
       db.prepare(
@@ -1587,6 +1591,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     connections: createConnections(db, now),
     /** Las versiones del texto de cada canal de una pieza. */
     copies: createCopies(db, now),
+    /** Los hechos, lo quitado y los órdenes de la memoria de cada perfil. */
+    memory: createMemory(db, now),
 
     close(): void {
       db.close();

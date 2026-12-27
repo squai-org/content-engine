@@ -13,6 +13,7 @@ import { startPipeline } from './pipeline.ts';
 import { createContext } from './wiring.ts';
 import { downloadPhoto, downloadSound, mediaTools, folderRenderer } from './engines.ts';
 import { mediaFolder } from './media.ts';
+import { pageReader } from './links.ts';
 import { createLogger } from './logger.ts';
 import { createMonitor } from './monitor.ts';
 import { chromiumRenderer, pageSettler, slidesRenderer } from './render.ts';
@@ -42,6 +43,7 @@ const ctx = createContext({
   settlePages: pageSettler(config.chromiumPath),
   photos: downloadPhoto,
   soundSource: downloadSound,
+  readPage: pageReader(),
   media: mediaTools(config),
   networks: {
     instagram: graphInstagram({ config, store, now, log }),

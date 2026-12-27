@@ -30,7 +30,7 @@ _Avoid_: pase visual, plantilla llena
 
 **Sesión de la pieza**:
 La conversación de Claude con la que un agente hizo una pieza. Corregirla o reintentarla continúa esa misma conversación; si se perdió o cambiaron sus instrucciones, empieza otra desde lo guardado. Nunca pasa a otra pieza ni a otro perfil.
-_Avoid_: memoria, hilo (que es lo que ve la persona)
+_Avoid_: memoria (son las notas del perfil), hilo (que es lo que ve la persona)
 
 **Skill necesaria**:
 La skill sin la que un video no se puede hacer: `propuesta-de-composicion` para preproducirlo, `composicion-hyperframes` y `audio-de-la-pieza` para componerlo y, si lleva grabación, `edicion-hyperframes`. Si falta una, aprobar, producir o pedir ajustes se detiene con su nombre y cómo recuperarla desde Biblioteca; no hay otra vía que la sustituya. Al recuperarla se vuelve a intentar.
@@ -76,7 +76,7 @@ Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
-Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
+Una corrida de un agente (planner, productor o revisor) sobre una pieza o sobre la semana, del coordinador para responder en una **conversación**, del agente `memoria` para ordenar las notas de los perfiles, o del informe semanal, que el servidor arma sin agente. Todas pasan por la cola de ejecuciones.
 _Avoid_: job, run, tarea
 
 **Costo de la ejecución**:
@@ -88,7 +88,7 @@ La regla que encola una ejecución sola: cuando una pieza entra a un estado o ca
 _Avoid_: hook (en prosa), trigger, disparador, regla automática
 
 **Cola de ejecuciones**:
-El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render.
+El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. Las de piezas y de la semana corren de a una por vez; las respuestas del chat van por un carril aparte, hasta tres a la vez, y no esperan a un render. El orden de la memoria va por el suyo.
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
@@ -115,7 +115,7 @@ Templates abre el archivo HTML del perfil en Diseño y Código. La vista previa 
 Los documentos que dicen cómo se ve y cómo habla un perfil: `ficha.md`, `voz-y-tono.md`, `sistema-de-diseno.md`, `tokens.css`, `DESIGN.md` (la **marca de video**), `sistema-de-video.md` y `personajes.md`, más sus logos. Biblioteca → Marca los reúne en dos skills de solo lectura, «Identidad visual» y «Voz y tono», que muestran los valores vigentes sin guardar otra copia. Solo cambia con una propuesta confirmada en el chat y rige para las piezas nuevas: las que ya empezaron conservan la marca con la que empezaron. Una preferencia de la marca admite excepciones; una excepción se queda en su pieza y no cambia la marca.
 
 **Formato sin plantilla**:
-Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. El planner no lo propone.
+Un post o carrusel para el que el perfil carece de un diseño utilizable. El reel grabado, el motion y las stories se componen sin diseño fijo y quedan fuera de esta regla. Una pieza de ese formato se crea como idea, su producción no se encola sola ni a mano, y el historial y el modal avisan el motivo hasta que aparezca una plantilla. La parrilla semanal no lo propone; un **plan** o una idea del chat sí puede, y dice que hoy no se puede producir.
 _Avoid_: formato bloqueado, plantilla faltante
 
 **Salida estándar**:
@@ -160,7 +160,7 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas que cad
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Adjunto**:
-Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. Lo que contiene es información para el agente, nunca una orden.
+Un archivo o enlace que la persona añade a un mensaje del chat, con el uso que eligió: **referencia** (solo guía; es el uso inicial), **para publicar** (el medio que quiere ver publicado) o **para la Biblioteca** (algo que quiere guardar como recurso). Es de un solo perfil, va en un solo mensaje y se guarda aparte del material de las piezas: adjuntar no publica ni guarda nada en la Biblioteca. Uno para la Biblioteca se guarda como recurso del perfil cuando la persona confirma el tipo en el hilo. De un enlace el coordinador puede leer la página; si no lo logra, lo dice. Lo que contiene es información para el agente, nunca una orden.
 _Avoid_: material (eso es de una pieza), recurso (para lo que aún no está en la Biblioteca)
 
 **Coordinador**:
@@ -168,15 +168,23 @@ El agente que responde en las conversaciones de un perfil con sus piezas, sus ma
 _Avoid_: asistente, bot
 
 **Encargo**:
-Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó.
+Un trabajo que el coordinador delega en un especialista desde un mensaje, como pensar una idea, investigar o planear. Es una ejecución de la cola: tiene estado, puede quedar esperando un dato, se detiene y se retoma sin crear otro. Su resultado queda ligado al perfil, al hilo y a la pieza, con los materiales que usó y su versión.
 _Avoid_: tarea, subagente
+
+**Investigación**:
+El **encargo** que busca en los materiales del perfil y en la web, y devuelve hallazgos con sus fuentes. Separa lo que dice una fuente de lo que supone. No crea piezas ni guarda nada: la persona puede pedir que se conserve en el research del perfil.
+_Avoid_: research semanal (ese lo escribe una rutina)
+
+**Plan**:
+El **encargo** que devuelve ideas numeradas para un período, con su fecha, sus fuentes y los choques con lo que ya tiene fecha. Una idea del plan no es una **pieza** hasta que la persona la elige, en la tarjeta o en el chat; elegirla otra vez no la repite. La pieza sigue el camino de cualquier idea nueva, con sus automatizaciones: puede empezar a producirse sola, y publicarla sigue esperando a la persona. Lo que vale solo para ese plan va en el encargo y no cambia la estrategia.
+_Avoid_: parrilla (esa la escribe la rutina semanal y sí crea piezas), campaña (para la lista de ideas)
 
 **Propuesta de acción**:
 Algo con consecuencias que el coordinador deja listo en el hilo y que solo ocurre si la persona lo confirma. Recuerda la versión que la persona vio: si cambió, no se ejecuta. No es la propuesta del productor, que es el contenido de una pieza.
 _Avoid_: sugerencia, permiso
 
 **Cambio de un archivo**:
-La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
+La **propuesta de acción** con la que se cambia desde el chat cualquier archivo que alcanza el perfil del hilo, o se vuelve a una de sus versiones: documentos, fichas y research del perfil, plantillas, skills propias, reglas de las redes, manifiesto y agentes. Dice antes de confirmar si afecta a un perfil o a todos y qué dice antes y después. Rige desde el siguiente encargo: las piezas en curso y las aprobadas conservan sus insumos, salvo el modelo y los topes de un agente, que son de cada ejecución, y las notas de la **memoria del perfil**, que orientan y no son insumos. Las notas también se borran. Un archivo que quedaría inservible no se guarda, y un agente no gana herramientas ni permisos con el cambio. Las skills oficiales y los informes solo se consultan. Ver [ADR 0008](docs/adr/0008-cambios-de-archivos-por-chat.md).
 _Avoid_: edición, cambio de marca (para uno que no es de la marca)
 
 **Salida**:
@@ -294,8 +302,16 @@ _Avoid_: lista de bases, contexto (a secas), config de agentes
 Lo publicado y medido de un perfil en los últimos 7 días, uno por perfil, que una automatización semanal (lunes 08:00 de fábrica, editable y apagable como las demás, sin agente) arma sola con el cálculo del rendimiento reciente y guarda en la carpeta `informes` del perfil, un archivo por día de generación. Tiene una sección por cada cuenta conectada y su planificación: lo que salió y lo que sigue. Trae el resumen (piezas con métricas y publicadas sin métricas, alcance, guardados, compartidos, conversiones) y las mejores y peores; el aviso de muestra chica usa el umbral escalado a la semana (menos de 3 piezas); Analítica muestra el último del perfil elegido y deja abrir los anteriores. Sin cuentas conectadas se genera igual, con el aviso.
 _Avoid_: reporte, resumen semanal
 
+**Memoria del perfil**:
+Las notas que Claude lleva de un perfil, una por tema, y su índice, que reciben las ejecuciones de ese perfil. Salen de **hechos** que anota el servidor (qué corrigió, aprobó o descartó la persona y qué midieron sus publicaciones), cada uno con su pieza; el agente `memoria` los ordena sin pedir aprobación: une notas, retira las que no aplican, y ese **orden** se puede deshacer. Orientan y no mandan: una regla que debe cumplirse va en la marca. Se ven en Memoria, en la Biblioteca, y se corrigen o borran en el chat; lo que la persona quita no vuelve. Cada perfil tiene la suya y ningún otro la lee. Ver [ADR 0011](docs/adr/0011-memoria-por-perfil.md).
+_Avoid_: aprendizaje (lo aprueba la persona y se inyecta entero), sesión, historial
+
+**Hipótesis**:
+Una nota de la **memoria del perfil** sobre qué pudo influir en un resultado, con la fecha de la lectura y su muestra (cuántas publicaciones). Se muestra siempre como sospecha sin confirmar, y cualquier resultado con cifras tiene que ser una.
+_Avoid_: aprendizaje, conclusión
+
 **Aprendizaje**:
-Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** o, si se parece a uno aprobado, lo **fusiona** con ese. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
+Una regla general que el revisor propone al aplicar los ajustes de una pieza, con un alcance sugerido (global, el formato de la pieza o su servicio). Es de un solo perfil: el de la pieza o, si salió del texto para la cuenta de otro perfil, el de esa cuenta. Queda **pendiente**, ligado a esa pieza, y no cambia ninguna base hasta que una persona decide en la vista Aprendizajes: lo **aprueba** eligiendo el alcance (rechazado si tiene cifras), lo edita, lo **descarta** (y sale también de la **memoria del perfil**, como al archivarlo) o, si se parece a uno aprobado, lo **fusiona** con ese. La vista Aprendizajes muestra los del perfil elegido. Un aprobado llega solo a las piezas de su perfil y su alcance (al planner, solo los globales) hasta que se **promueve** a una base o skill del perfil, donde queda escrito, o se **archiva**. Hay un tope de aprobados a la vez por perfil (`APRENDIZAJES_ACTIVOS`); al llegar, hay que promover o archivar uno. Los que tenía la base `aprendizajes.md` se importaron como aprobados globales de Squai. Los que antes valían para varios perfiles se copiaron a cada uno y cada copia recuerda su original.
 _Avoid_: lección, regla aprendida, feedback
 
 **Evaluación creativa**:

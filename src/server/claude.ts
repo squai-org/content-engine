@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
 import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
-import { absoluteRule, deniedReads, memoryFolder } from './isolation.ts';
+import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
 import type { McpServer } from './mcp.ts';
 
@@ -19,6 +19,7 @@ const MAX_RESULT_CHARS = 6000;
 type Block = {
   type?: string;
   id?: string;
+  tool_use_id?: string;
   text?: string;
   thinking?: string;
   name?: string;
@@ -89,12 +90,13 @@ export function agentEvents(line: StreamLine): AgentEvent[] {
     } else if (line.type === 'assistant' && block.type === 'thinking' && block.thinking?.trim()) {
       events.push({ kind: 'thinking', name: '', body: block.thinking });
     } else if (line.type === 'assistant' && block.type === 'tool_use') {
-      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}) });
+      events.push({ kind: 'tool', name: block.name ?? '', body: JSON.stringify(block.input ?? {}), ...(block.id ? { call: block.id } : {}) });
     } else if (line.type === 'user' && block.type === 'tool_result') {
       events.push({
         kind: 'tool_result',
         name: block.is_error ? 'error' : '',
         body: blockText(block.content).slice(0, MAX_RESULT_CHARS),
+        ...(block.tool_use_id ? { call: block.tool_use_id } : {}),
       });
     }
   }
@@ -233,12 +235,12 @@ const READ_TOOLS = ['Read', 'Glob', 'Grep'];
  * Qué puede hacer la ejecución: `dontAsk` niega sin preguntar todo lo que estas reglas no permiten, así que nada suelto
  * da lectura del disco. Lee el workspace, menos lo que se le niega, y las carpetas de su pieza. Con `writable` compone en
  * esa carpeta: Write y Edit solo ahí, sin red ni consola. Con `drafts` escribe borradores en una carpeta aparte: como nada
- * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo sus borradores.
+ * de ahí se dibuja, se ejecuta ni se entrega, conserva la web que tenga su archivo. `closed`: no lee el workspace, solo la carpeta donde escribe.
  */
 function permissions(tools: string[], readable: string[], { writable, drafts, closed }: { writable?: string; drafts?: string; closed?: boolean }): { available: string[]; rules: string[] } {
   const own = tools.filter((tool) =>
     writable ? (SAFE_TOOLS.includes(tool) || WRITE_TOOLS.includes(tool)) && !NETWORK_TOOLS.includes(tool) : SAFE_TOOLS.includes(tool));
-  const available = drafts ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
+  const available = drafts || (writable && closed) ? [...new Set([...own, 'Read', ...WRITE_TOOLS])] : own;
   const folder = [writable, drafts].flatMap((dir) => (dir ? [absoluteRule(dir)] : []));
   return {
     available,
@@ -290,15 +292,16 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
   // Sin `tools` declaradas en el frontmatter rige el conjunto SAFE_TOOLS completo.
   const folders = [...dirs, ...(skills ? [skills.folder] : [])];
-  const { available, rules } = permissions(noTools ? [] : tools.length ? tools : SAFE_TOOLS, folders, { writable, drafts, closed: noTools });
+  const declared = tools.length ? tools : SAFE_TOOLS;
+  const { available, rules } = permissions(noTools ? declared.filter((tool) => web && NETWORK_TOOLS.includes(tool)) : declared, folders, { writable, drafts, closed: noTools });
   const written = [writable, drafts].filter((dir) => dir !== undefined);
-  // `noTools` quita las herramientas del CLI, no los servidores que pasa esta ejecución.
+  // `noTools` quita las herramientas del CLI, menos las de la web si las pide, y no los servidores que pasa esta ejecución.
   const mcp = servers;
   const help = noTools ? [] : Object.keys(helpers).map((name) => `Agent(${name})`);
   const redefined = instructions ?? (writable || drafts || mcp.length || help.length ? definition : undefined);
@@ -350,8 +353,8 @@ export function claudeArgs(
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
-    // Claude Code deja leer toda su carpeta de trabajo: a quien solo escribe borradores se le niega entera.
-    ...(noTools && drafts && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
+    // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
+    ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
@@ -378,8 +381,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         return;
       }
       const definition = input.writable || input.drafts || input.servers?.length || asked.length ? read(input.agent) : undefined;
-      const memory = memoryFolder(cwd, input.profile);
-      const args = claudeArgs({ ...input, definition, helpers, denied: deniedReads(cwd, input.profile), memory }, maxBudgetUsd);
+      const memory = input.withoutMemory ? null : memoryFolder(cwd, input.profile);
+      const args = claudeArgs({ ...input, definition, helpers, denied: [...deniedReads(cwd, input.profile), ...deniedWrites(input.profile)], memory }, maxBudgetUsd);
       // La variable apaga también la memoria que declare un agente en su archivo, y manda sobre los ajustes.
       const env = {
         ...process.env,

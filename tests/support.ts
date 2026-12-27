@@ -21,6 +21,7 @@ import {
 } from '../src/server/domain.ts';
 import { readValues } from '../src/server/valores.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
+import type { PageReader } from '../src/server/links.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { createLogger } from '../src/server/logger.ts';
 import { createMonitor } from '../src/server/monitor.ts';
@@ -180,6 +181,7 @@ export function setup(
   ports: {
     photos?: Photos;
     soundSource?: SoundSource;
+    readPage?: PageReader;
     frames?: MediaTools['frames'];
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
@@ -258,6 +260,7 @@ export function setup(
     },
     photos: ports.photos ?? (async () => PHOTO),
     soundSource: ports.soundSource ?? (async () => { throw new Error('Sin fuente de sonidos.'); }),
+    readPage: ports.readPage ?? (async () => { throw new InputError('No se pudo abrir la página.'); }),
     media: {
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',

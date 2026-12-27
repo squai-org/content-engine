@@ -696,6 +696,8 @@ export function createApp(ctx: Context): Hono {
     const readOnly = READ_ONLY[kind];
     if (readOnly) throw new InputError(readOnly);
     if (isBrandFile(kind, name)) throw new InputError(BRAND_IN_CHAT, 403);
+    // Al quitar algo de una nota también se recuerda que no vuelva, y el índice se rehace.
+    if (kind === 'memoria') throw new InputError('Las notas de la memoria se corrigen y se borran en el chat.', 403);
   };
 
   app.put('/api/files/:kind/:name', async (c) => {

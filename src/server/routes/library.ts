@@ -14,6 +14,7 @@ import {
   resourceKey,
   type VisualResource,
 } from '../domain.ts';
+import { noteDetail, readNote } from '../memory-notes.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -41,7 +42,7 @@ const DOCUMENTS: [Kind, string, 'perfil' | 'todos'][] = [
 /** Cómo se llama un archivo de cada tipo en una frase; uno sin nombre propio usa el de su carpeta. */
 const KIND_LABEL: Partial<Record<Kind, string>> = {
   ...Object.fromEntries(DOCUMENTS),
-  bases: 'Documento', templates: 'Plantilla', skills: 'Skill', agents: 'Agente',
+  bases: 'Documento', templates: 'Plantilla', skills: 'Skill', agents: 'Agente', memoria: 'Nota de memoria',
 };
 
 /** El nombre de un archivo para la persona: «Guía de voz y tono», «Ficha de servicio squai-pro». */
@@ -114,6 +115,10 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     add('recursos', `sound/${sound.id}`, sound.title, 'general', { type: 'audio', url: sound.url }, 'Sonido');
   }
 
+  for (const name of profile ? files.list('memoria') : []) {
+    const note = readNote(name, files.read('memoria', name) ?? '');
+    file('memoria', 'memoria', name, note.title, noteDetail(note));
+  }
   for (const learning of store.listLearnings('aprobado')) {
     if (learning.profile_id !== profile?.id) continue;
     add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: learning.text });

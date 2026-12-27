@@ -144,10 +144,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'memoria'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo y `encargo` es lo que el chat delega. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo, `encargo` es lo que el chat delega y `memoria` ordena las notas de los perfiles. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'memoria'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -1209,7 +1209,8 @@ export type VersionOrigin =
   | 'plantilla'
   | 'skills'
   | 'marca'
-  | 'chat';
+  | 'chat'
+  | 'memoria';
 /** De qué perfil y qué versión de su archivo salió una copia; sin `version` si el original no tenía historial. */
 export type VersionSource = { profile: string; version?: number };
 /** Las etiquetas de un tema de la biblioteca de sonidos: el enlace de origen respalda la licencia. */
@@ -1664,6 +1665,11 @@ export function designBrief(format: Format, rules: DesignRules, photo: boolean):
 }
 
 /** El texto sin tildes ni otras marcas diacríticas: "Situación" → "Situacion". */
+const METRIC_NAMES = { likes: 'me_gusta', comments: 'comentarios', reach: 'alcance', saved: 'guardados', shares: 'compartidos', views: 'visualizaciones', conversions: 'conversiones' };
+/** Las métricas con el nombre que lee un agente. */
+export const namedMetrics = <T>(metrics: Partial<Record<keyof typeof METRIC_NAMES, T>>) =>
+  Object.fromEntries(Object.entries(metrics).map(([key, value]) => [METRIC_NAMES[key as keyof typeof METRIC_NAMES], value]));
+
 export function withoutAccents(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '');
 }
@@ -2082,7 +2088,7 @@ export type AttachmentUse = (typeof ATTACHMENT_USES)[number];
 export const MAX_ATTACHMENTS = 10;
 /** Lo máximo de cualquier adjunto. Cloudflare rechaza peticiones de más de 100 MB; pasar de ahí pide carga por partes (#204). */
 export const ATTACHMENT_MAX_MB = 95;
-export const LINK_NOTICE = 'El agente recibe la dirección, pero no abre la página.';
+export const LINK_NOTICE = 'El agente puede leer la página. Si no lo logra, te lo dirá.';
 /** Un archivo o enlace que la persona adjuntó en el chat de un perfil. En un enlace, `name` es la dirección. */
 export type Attachment = {
   id: string;
@@ -2136,8 +2142,22 @@ export type ConversationView = Pick<Conversation, 'id' | 'profile_id' | 'title'>
   })[];
 };
 
-/** Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. */
-export type UsedReference = { id: string; title: string; version: string; reason: string };
+/**
+ * Un material que se abrió para un trabajo: la versión leída y su relación con el pedido. `saved`, el número de esa versión
+ * en el historial del archivo; `url`, si es una página de la web.
+ */
+export type UsedReference = { id: string; title: string; version: string; reason: string; saved?: number; url?: string };
+/** Una idea de un plan. Solo es una pieza cuando la persona la elige: `item_id`. */
+export type PlanIdea = { idea: Record<string, unknown>; reason: string; item_id: string | null };
+/** Lo que devuelve una investigación o un plan. Una investigación no tiene período ni ideas. */
+export type Plan = {
+  /** Los días que planea, AAAA-MM-DD; vacíos si no planea ninguno. */
+  from: string;
+  to: string;
+  /** Lo que se supuso sin una fuente. */
+  hypotheses: string[];
+  ideas: PlanIdea[];
+};
 /** Un trabajo que el coordinador delegó en un especialista desde un mensaje. Su ejecución está en la cola. */
 export type Assignment = {
   id: string;
@@ -2156,7 +2176,9 @@ export type Assignment = {
   /** Lo que el especialista necesita saber para seguir. */
   question: string | null;
   item_id: string | null;
-  /** La relación del resultado con el pedido, en palabras del especialista. */
+  /** Lo que encontró o propuso, si el encargo era investigar o planear. */
+  plan: Plan | null;
+  /** La relación del resultado con el pedido, en palabras del especialista. De una investigación o un plan, su resumen. */
   note: string;
   used: UsedReference[];
   error: string | null;
@@ -2186,7 +2208,30 @@ export type ActionProposal = {
   confirmed_at: string | null;
   created_at: string;
 };
-type CardPiece = { id: string; title: string; status: Status };
+export type CardPiece = { id: string; title: string; status: Status };
+export const cardPiece = ({ id, title, status }: Item): CardPiece => ({ id, title, status });
+/** Una investigación o un plan como lo muestra el hilo, con la agenda y las piezas de ahora. */
+export type PlanView = Pick<Plan, 'hypotheses'> & {
+  /** Los días que cubre, como los lee una persona; vacío en una investigación. */
+  period: string;
+  /** Los horarios preferidos del perfil que siguen libres en esos días. */
+  free: string[];
+  /** Si una pieza nueva empieza a producirse sola, según las automatizaciones. */
+  produces: boolean;
+  ideas: {
+    number: number;
+    title: string;
+    message: string;
+    format: Format;
+    when: string;
+    reason: string;
+    /** Lo que ya tiene fecha ese día y las ideas del plan a la misma hora. */
+    clashes: string[];
+    /** Lo que hoy impide producirla; vacío si nada. */
+    missing: string;
+    piece: CardPiece | null;
+  }[];
+};
 /** Una conexión mostrada en un hilo: desde qué mensaje se pidió y qué se autorizó. */
 export type Connection = {
   id: string;
@@ -2233,6 +2278,7 @@ export type Card =
       piece: CardPiece | null;
       /** La versión de texto que escribió, para abrirla en el visor. */
       copy: CopyRef | null;
+      plan: PlanView | null;
       /** `changed`: el material cambió o ya no está desde que se usó. */
       used: (UsedReference & { changed: boolean })[];
     })

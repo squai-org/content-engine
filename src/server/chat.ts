@@ -13,6 +13,7 @@ import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
 import type { Question } from './conversations.ts';
 import {
+  type Assignment,
   type Card,
   type Conversation,
   type ConversationView,
@@ -31,7 +32,9 @@ import {
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
+import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
+import { planView } from './plans.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
 
@@ -244,6 +247,9 @@ function withdrawn(ctx: Context, profile: string, history: Message[]): (message:
  */
 function historyText(ctx: Context, profile: string, history: Message[]): string {
   const gone = withdrawn(ctx, profile, history);
+  // Lo que el agente contó de una nota que la persona quitó volvería por aquí.
+  const forgotten = ctx.store.memory.forgotten(profile);
+  const quoted = ({ author, text }: Message) => author !== 'persona' && ideas(text).some((idea) => repeats(idea, forgotten));
   const kept: string[] = [];
   let size = 0;
   let missing = 0;
@@ -251,7 +257,7 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
     const unread = message.status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' } : {};
     const adjuntos = message.attachments.map((attachment) => ({ ...attachmentLabel(attachment), ...unread }));
     const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(adjuntos.length ? { adjuntos } : {}) });
-    if (gone(message)) missing += 1;
+    if (gone(message) || quoted(message)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
       break;
@@ -263,14 +269,31 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
   return [...(missing ? [`Faltan ${missing} mensajes anteriores.`] : []), ...kept].join('\n');
 }
 
+/** Un plan como lo ve la persona en su tarjeta, con el número con que nombra cada idea. */
+function plannedText(ctx: Context, assignment: Assignment): object {
+  if (!assignment.plan) return {};
+  const { period, free, produces, hypotheses, ideas } = planView(ctx, assignment, assignment.plan);
+  if (!ideas.length) return { hipotesis: hypotheses };
+  return {
+    hipotesis: hypotheses,
+    periodo: period,
+    horarios_preferidos_libres: free,
+    se_producen_solas_al_crearlas: produces,
+    ideas: ideas.map(({ number, title, message, format, when, reason, clashes, missing, piece }) => ({
+      numero: number, titulo: title, de_que_trata: message, formato: format, fecha: when, por_que: reason, choques: clashes, falta_para_producirla: missing, pieza: piece?.id ?? null,
+    })),
+  };
+}
+
 /** Cómo va lo que el hilo encargó y propuso, con lo que se usó y por qué: el coordinador responde desde aquí. */
 function workText(ctx: Context, profile: string, id: string): string {
   const { coordination } = ctx.store;
   const work = [
-    ...coordination.assignments(id).map(({ id, kind, brief, status, question, item_id, note, used, error, created_at }) => {
+    ...coordination.assignments(id).map((assignment) => {
+      const { id, kind, brief, status, question, item_id, note, used, error, created_at } = assignment;
       const piece = assignments.pieceOf(ctx, profile, item_id);
       // Lo que salió de una pieza que el perfil ya no tiene no vuelve al proveedor.
-      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason }) => ({ titulo: title, relacion: reason })) };
+      const known = item_id && !piece ? {} : { pedido: brief, motivo: note, usado: used.map(({ title, reason, saved, url }) => ({ titulo: title, relacion: reason, version: saved, enlace: url })), ...plannedText(ctx, assignment) };
       return { created_at, line: { encargo: id, tipo: kind, estado: status, pregunta: question, error, pieza: piece?.id ?? null, ...known } };
     }),
     ...coordination.proposals(id).flatMap(({ id, kind, summary, status, error, item_id, created_at }) =>
@@ -305,7 +328,9 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
-  const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
+  // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
+  const memory = String(ctx.store.memory.epoch(profile));
+  const context = createHash('sha256').update([instructions, memory, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);
@@ -371,7 +396,7 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const { conversation: thread, message } = turn;
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
-  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), earlier: [] };
+  const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), pages: new Map(), earlier: [] };
   const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
   try {
     const { reply, context, spent_usd } = await consult(work, server, thread);
