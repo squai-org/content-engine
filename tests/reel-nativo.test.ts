@@ -31,7 +31,6 @@ const pieza = {
   situation: '',
   scheduled_at: '2026-11-18T09:00:00-05:00',
   script: 'Sabes qué es un agente. Es un proceso con inteligencia artificial que decide solo.',
-  cta_word: '',
   copies: copies('Copy del planner.'),
 };
 

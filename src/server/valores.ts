@@ -158,3 +158,8 @@ export function addValues(text: string, lines: string): string {
   return `---\n${[block.replace(/\r\n/g, '\n').replace(/\n+$/, ''), ...missing].filter(Boolean).join('\n')}\n---\n${rest}`;
 }
 
+/** Unas líneas de valores, o el documento que las trae en su bloque, sin la de `key`. */
+export function withoutValue(text: string, key: string): string {
+  return text.split('\n').filter((line) => ENTRY.exec(line.trim())?.[1] !== key).join('\n');
+}
+

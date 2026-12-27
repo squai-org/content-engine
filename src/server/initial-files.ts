@@ -1,7 +1,7 @@
 // Solo se crea lo que falta. La composición de video vive en el motor y no requiere archivos en Templates.
 
 import { MAX_CAPTION, profileDir, SQUAI } from './domain.ts';
-import { addValues } from './valores.ts';
+import { addValues, withoutValue } from './valores.ts';
 import { assetText } from './workspace-updates/assets.ts';
 import { DESIGN_VALUES } from './workspace-updates/116-valores-del-diseno.ts';
 import { initialComponents } from './workspace-updates/130-biblioteca-de-graficos.ts';
@@ -45,7 +45,7 @@ export function profileFiles(id: string): Record<string, string> {
     [`${dir}/voz-y-tono.md`]: base('Voz y tono', 'Cómo habla el perfil: personalidad, vocabulario y tono según el momento del lector.'),
     [`${dir}/icp.md`]: base('Cliente ideal', 'A quién le habla el perfil, qué vive y qué le preocupa.'),
     [`${dir}/research.md`]: base('Research', 'Fuentes y hallazgos que respaldan el contenido.'),
-    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), DESIGN_VALUES),
+    [`${dir}/sistema-de-diseno.md`]: addValues(base('Sistema de diseño', 'Qué template usar para cada forma de contenido.'), withoutValue(DESIGN_VALUES, 'cta.piezas_sin_repetir_palabra')),
     [`${dir}/sistema-de-video.md`]: currentVideoSystem(factoryVideoSystem()),
     // Los personajes de marca son de Squai: otro perfil no los hereda.
     ...(id === SQUAI.id && { [`${dir}/personajes.md`]: PERSONAJES }),
@@ -127,11 +127,11 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 
 ## planner
 
-- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, sistema-de-video.md, aprendizajes.md
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, sistema-de-video.md, aprendizajes.md, llamada-a-la-accion
 
 ## productor
 
-- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md, llamada-a-la-accion
 - reel: sistema-de-video.md
 - motion: sistema-de-video.md
 - reel-grabado: sistema-de-video.md, diseno-sonoro
@@ -141,7 +141,7 @@ Dice qué bases y qué skills recibe cada agente según el formato de la pieza. 
 
 ## revisor
 
-- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md
+- todos: voz-y-tono.md, estrategia.md, icp.md, research.md, sistema-de-diseno.md, aprendizajes.md, llamada-a-la-accion
 - reel: sistema-de-video.md
 - motion: sistema-de-video.md
 - reel-grabado: sistema-de-video.md, diseno-sonoro
@@ -159,6 +159,6 @@ Reglas de la red, iguales para todos los perfiles que publican en ella.
 - Formatos: post, carrusel, reel y story.
 - El copy tiene máximo ${MAX_CAPTION} caracteres y 30 hashtags.
 - Antes de "más" se ven las primeras líneas: ahí va lo que engancha.
-- Los enlaces del copy no se pueden abrir: la llamada a la acción es escribir la palabra de CTA por mensaje directo.
+- Un enlace escrito en el copy sale como texto: no cuentes con que se pueda tocar.
 `,
 };

@@ -15,7 +15,7 @@ import { mediaFolder } from '../src/server/media.ts';
 import { proposal, setup, slide } from './support.ts';
 
 type Producer = (dir: string, turn: number, input: ExecutorInput) => object | void;
-const answer = { slides: proposal.slides, copies: proposal.copies, cta_word: proposal.cta_word, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
+const answer = { slides: proposal.slides, copies: proposal.copies, rules: [], revision: 'ok', learning: '', learning_scope: 'formato' };
 const write = (dir: string, number: number, text: string) => writeFileSync(join(dir, `lamina-${number}.html`), `<!doctype html><html><body>${text}</body></html>`);
 const read = (dir: string, number: number) => readFileSync(join(dir, `lamina-${number}.html`), 'utf8');
 const words = (index: number) => [proposal.slides[index].kicker, proposal.slides[index].title, proposal.slides[index].body].join(' ').replace(/\[\[|\]\]/g, '');

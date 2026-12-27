@@ -78,7 +78,7 @@ test('la actualización 117 agrega las skills al manifiesto sin tocar lo demás 
 /** Cuántas veces aparece `text` en `prompt`: una regla que llega por su skill no se repite fuera de ella. */
 const count = (prompt: string, text: string) => prompt.split(text).length - 1;
 
-test('cada agente recibe por sus skills la palabra de CTA y el rendimiento', async () => {
+test('cada agente recibe por sus skills las fichas y el rendimiento', async () => {
   const { ctx, prompts } = await withRules((agent) =>
     agent === 'planner' ? { items: [], research: '' } : agent === 'productor' ? structuredClone(reelProposal) : { ...proposal, learning: '' },
   );
@@ -94,6 +94,5 @@ test('cada agente recibe por sus skills la palabra de CTA y el rendimiento', asy
   assert.equal(count(planner, 'Repite los ángulos de las mejores'), 1);
 
   const producer = of('productor');
-  assert.match(producer, /<skill nombre="palabra-de-cta">/);
-  assert.equal(count(producer, 'se la piden al lector'), 1);
+  assert.match(producer, /<skill nombre="fichas-de-servicio">/);
 });

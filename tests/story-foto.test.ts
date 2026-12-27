@@ -18,7 +18,6 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 /** Lo que escribe el productor en la preproducción de una story de foto: una lámina, sin plantilla. */
 const storyProposal = {
   copies: copies('Una foto del equipo.\n\nEscríbenos.'),
-  cta_word: 'EQUIPO',
   template: '',
   slides: [{ kicker: '', title: 'Así trabajamos en [[equipo]]', body: 'Sin humo.' }],
   script: '',

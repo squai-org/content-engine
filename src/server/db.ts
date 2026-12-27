@@ -401,7 +401,6 @@ const ITEM_COLUMNS = [
   'cta',
   'hook',
   'situation',
-  'cta_word',
   'conversions',
   'scheduled_at',
   'spec',
@@ -559,6 +558,45 @@ function splitLearnings(db: DatabaseSync): void {
   }
 }
 
+/**
+ * Hasta #246 la pieza guardaba aparte la palabra que pedía por mensaje directo. El copy, que ya la lleva escrita, no cambia:
+ * la palabra se copia a su respaldo y la columna sale en la misma transacción.
+ */
+function retireCtaWords(db: DatabaseSync): void {
+  if (!hasColumn(db, 'items', 'cta_word')) return;
+  db.exec('BEGIN');
+  try {
+    db.exec('CREATE TABLE IF NOT EXISTS retired_cta_words (item_id TEXT PRIMARY KEY, word TEXT NOT NULL)');
+    // Si la columna volvió con la versión anterior, manda lo que tenga ahora: una palabra borrada allí no reaparece.
+    db.exec('DELETE FROM retired_cta_words');
+    db.exec("INSERT INTO retired_cta_words (item_id, word) SELECT id, cta_word FROM items WHERE cta_word != ''");
+    db.exec('ALTER TABLE items DROP COLUMN cta_word');
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+/**
+ * Devuelve la columna con lo respaldado, para volver a la versión anterior de la app: ver docs/transicion-editorial.md.
+ * Es lo último antes de instalarla, porque abrir la base con esta versión la vuelve a retirar. Dice cuántas recuperó.
+ */
+export function restoreCtaWords(path: string): number {
+  const db = new DatabaseSync(path);
+  try {
+    let restored = 0;
+    addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''", () => {
+      if (!hasColumn(db, 'retired_cta_words', 'word')) return;
+      const { changes } = db.prepare('UPDATE items SET cta_word = word FROM retired_cta_words WHERE item_id = items.id').run();
+      restored = Number(changes);
+    });
+    return restored;
+  } finally {
+    db.close();
+  }
+}
+
 /** Lo que la pieza guardaba antes de tener publicaciones: ahora vive en cada publicación. */
 const LEGACY_ITEM_COLUMNS = ['copy', 'first_comment', 'permalink', 'network'];
 
@@ -592,7 +630,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   addColumn(db, 'items', 'keep_visible', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'items', 'conversation_id', 'TEXT');
   addColumn(db, 'items', 'message_id', 'INTEGER');
-  addColumn(db, 'items', 'cta_word', "TEXT NOT NULL DEFAULT ''");
+  retireCtaWords(db);
   addColumn(db, 'items', 'conversions', 'INTEGER');
   // Las anotaciones libres de antes pasan a ser una anotación general. notes queda sin uso.
   addColumn(db, 'items', 'annotations', "TEXT NOT NULL DEFAULT '[]'", () => {
@@ -835,17 +873,6 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
         .prepare('SELECT title FROM items WHERE profile_id = ? ORDER BY created_at DESC LIMIT ?')
         .all(profile, limit) as Row[];
       return rows.map((row) => row.title as string);
-    },
-
-    /** Las palabras de CTA de las `limit` piezas con fecha más recientes del perfil, sin contar `exceptId`. */
-    recentCtaWords(profile: string, exceptId: string, limit: number): string[] {
-      const rows = db
-        .prepare(
-          `SELECT cta_word FROM items WHERE profile_id = ? AND id != ? AND cta_word != '' AND scheduled_at IS NOT NULL
-           ORDER BY scheduled_at DESC LIMIT ?`,
-        )
-        .all(profile, exceptId, limit) as Row[];
-      return rows.map((row) => row.cta_word as string);
     },
 
     /** Las piezas en `status` con fecha hasta `untilIso`, la más antigua primero. */

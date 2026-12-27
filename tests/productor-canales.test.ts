@@ -46,7 +46,6 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     forJose(input) ? answer({ [JOSE]: 'Copy de José.' }) : answer({ [MARCA]: 'Copy de la marca.', [JOSE]: 'Colado por el productor de Squai.' }));
   ctx.workspace.files('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI.\n', 'archivos');
   ctx.workspace.files('jose-rico').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE JOSÉ.\n', 'archivos');
-  ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctas: ['Diagnóstico'], ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
   const item = lifecycle.create(ctx, { title: 'Amplificada', format: 'carrusel', cta: 'Diagnóstico' }, AMPLIFICADA);
   await ctx.queue.work();
 
@@ -65,8 +64,9 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
   // La pieza terminada: sus láminas y el texto con que sale en la cuenta de su dueño.
   assert.match(guest.prompt, /La IA no piensa por ti/);
   assert.match(guest.prompt, /Copy de la marca\./);
-  const word = ctx.store.getItem(item.id)?.cta_word;
-  assert.ok(word && guest.prompt.includes(`La palabra de CTA de la pieza es ${word}:`), 'la palabra que quedó en esta versión');
+  // La llamada a la acción de Squai no es la de José: la suya sale de su estrategia y su skill.
+  assert.match(own.prompt, /Diagnóstico/);
+  assert.doesNotMatch(guest.prompt, /Diagnóstico/);
   assert.ok(!guest.servers?.length, 'no recibe la búsqueda de recursos del dueño');
 
   assert.deepEqual(copiesOf(ctx, item.id), {
@@ -74,12 +74,10 @@ test('el copy para la cuenta de otro perfil lo escribe un encargo aparte, con la
     [JOSE]: ['Copy de José.', `Primer comentario de ${JOSE}`],
   });
 
-  // Otro copy trae otra palabra: el encargo recibe la de esta versión, no la anterior.
+  // Regenerar el copy repite también el encargo de la otra cuenta.
   lifecycle.regenerate(ctx, item.id, 'copy');
   await ctx.queue.work();
-  const next = ctx.store.getItem(item.id)?.cta_word;
-  assert.notEqual(next, word);
-  assert.ok(forJose(inputs.at(-1)!) && inputs.at(-1)!.prompt.includes(`La palabra de CTA de la pieza es ${next}:`));
+  assert.ok(forJose(inputs.at(-1)!));
 });
 
 test('un ajuste dirigido a la cuenta de otro perfil lo hace su encargo: el revisor de la pieza no corre y lo demás no cambia', async () => {

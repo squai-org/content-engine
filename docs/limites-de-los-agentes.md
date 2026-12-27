@@ -116,13 +116,16 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 - El título obligatorio en cada lámina y el resaltado obligatorio del post con foto.
 - Con una foto propia, ofrecer solo las plantillas con foto.
 
+## Retirados en el [#246](https://github.com/squai-org/content-engine/issues/246)
+
+- Una sola palabra de CTA por mensaje directo, en mayúsculas y sin repetir las últimas. Qué pide cada pieza lo decide la skill `llamada-a-la-accion` del perfil, y el servidor no lo revisa.
+
 ## Sin motivo de los cuatro: pendientes de retirar
 
-Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247) y el [#246](https://github.com/squai-org/content-engine/issues/246).
+Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247).
 
 | Límite | Dónde |
 | --- | --- |
 | Cantidad de láminas y emojis | `src/server/domain.ts` · `slideViolations` |
-| Una palabra de CTA por mensaje directo, sin repetir las últimas | `src/server/domain.ts` · `ctaWordViolations` |
 | La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
 | Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |

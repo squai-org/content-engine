@@ -57,21 +57,6 @@ test('el planner de un perfil no recibe títulos, fechas ni rendimiento de otro'
   }
 });
 
-test('las palabras de CTA que no se repiten son las del perfil de la pieza', async () => {
-  const { ctx, inputs } = await twoProfiles();
-  for (const profile of ['ana', 'bruno']) {
-    ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(profiles.owner(ctx, profile)), ctas: ['Lista'], ctasWithWord: ['Lista'] }, 'archivos', profiles.owner(ctx, profile));
-    const { id } = piece(ctx, profile, 'Vieja', NOW);
-    while (await ctx.queue.work());
-    ctx.store.updateItem(id, { cta_word: `SOLO${profile.toUpperCase()}` });
-  }
-  lifecycle.create(ctx, { title: 'Nueva', format: 'post', profile_id: 'ana', cta: 'Lista' }, [{ profile_id: 'ana', network: 'instagram' }]);
-  while (await ctx.queue.work());
-  const { prompt } = inputs.find((input) => input.prompt.includes('"titulo": "Nueva"')) as ExecutorInput;
-  assert.match(prompt, /No repitas[^\n]+SOLOANA/);
-  assert.doesNotMatch(prompt, /SOLOBRUNO/);
-});
-
 test('el siguiente horario libre es del perfil: sus horarios y sus piezas', async () => {
   const { ctx, call } = await twoProfiles();
   const slots = (time: string) => ({ pieces: 1, slots: [{ weekday: 1, time }] });

@@ -93,10 +93,6 @@ if (audio) {
       referencias: read && !vague ? [{ id: read.id, motivo: 'Marca de qué habla el perfil' }] : [],
     });
   }
-  // La regla de CTA no admite repetir la palabra entre piezas: cada respuesta trae una distinta.
-  if (typeof answer.cta_word === 'string' && answer.cta_word) {
-    answer.cta_word += Array.from({ length: 4 }, () => String.fromCharCode(65 + Math.floor(Math.random() * 26))).join('');
-  }
   line({ type: 'assistant', message: { content: [{ type: 'text', text: `claude falso: respuesta guardada de ${agent}` }] }, session_id: 'verify' });
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, session_id: 'verify', total_cost_usd: 0, usage,
     result: 'Respuesta guardada.', structured_output: answer });

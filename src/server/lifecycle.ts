@@ -41,7 +41,6 @@ import {
   type Network,
   type Publication,
   isRecompose,
-  normalizeCtaWord,
   RECOMPOSE,
   isPieceAction,
   onlyCopy,
@@ -248,14 +247,14 @@ export async function createFromMaterial(
 
 /**
  * Lo que completa el planner por pieza desde el material: los campos y la fecha, el guion (o el texto sobre la
- * foto), la palabra de CTA y un copy por canal.
+ * foto) y un copy por canal.
  */
-export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copies: ChannelCopy[] };
+export type PiecePlan = { fields: ItemPatch; spec: Spec; copies: ChannelCopy[] };
 
 /** Guarda lo que completó el planner por pieza: la pieza queda en preproducción, lista para que la persona la apruebe. */
 export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
-  const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec });
+  const saved = ctx.store.updateItem(item.id, { ...plan.fields, spec: plan.spec });
   facts.drafted(ctx, saved);
   saveCopies(ctx, item.id, plan.copies);
   const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
@@ -344,7 +343,6 @@ export async function approveAsIs(ctx: Context, id: string): Promise<Item> {
   // Se guarda la versión antes de aprobar: si la lámina no se arma, la pieza sigue en preproducción sin aprobar.
   const version = await recordVersion(ctx, { ...item, insumos }, {
     copies: [],
-    cta_word: item.cta_word,
     spec: { ...(item.spec as Spec), slides: [] },
     render: async (files) => {
       const assets = files.images(1);
@@ -357,7 +355,7 @@ export async function approveAsIs(ctx: Context, id: string): Promise<Item> {
   return enter(ctx, markApproved(ctx, version, 'la persona', 'revision', insumos), 'revision');
 }
 
-/** Lo que escribe el productor en la preproducción: guion o láminas, copy por canal y palabra de CTA, sin render. */
+/** Lo que escribe el productor en la preproducción: guion o láminas y copy por canal, sin render. */
 export type Preproduction = Omit<Version, 'render'>;
 
 /**
@@ -367,7 +365,7 @@ export type Preproduction = Omit<Version, 'render'>;
  */
 export function recordPreproduction(ctx: Context, job: Job, item: Item, preproduction: Preproduction, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
-  const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec });
+  const saved = ctx.store.updateItem(item.id, { spec: preproduction.spec });
   saveCopies(ctx, item.id, preproduction.copies);
   facts.drafted(ctx, saved);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
@@ -440,14 +438,6 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   const { status, ...patch } = changes;
   const can = allowed(item, busy(ctx, id));
-  if (can.content && (patch.cta !== undefined || patch.cta_word !== undefined)) {
-    if (!ctx.workspace.requiresCtaWord({ ...item, ...patch })) {
-      patch.cta_word = '';
-    } else if (patch.cta_word !== undefined) {
-      patch.cta_word = normalizeCtaWord(patch.cta_word);
-      if (/\s/.test(patch.cta_word)) throw new LifecycleError('La palabra de CTA es una sola palabra.', 400);
-    }
-  }
   const unit = annotationUnit(item);
   const parts = annotatableParts(item);
   const missing = patch.annotations?.find((annotation) => typeof annotation.target === 'number' && annotation.target > parts);
@@ -1258,7 +1248,6 @@ export type Version = {
   music_id?: string | null;
   /** Un copy y un primer comentario por canal activo de la pieza. */
   copies: ChannelCopy[];
-  cta_word: string;
   spec: Spec;
   /** Escribe los medios de la versión en `files` y devuelve sus assets. Sin render, la versión conserva los medios actuales. */
   render?: (files: Files) => Promise<string[]>;
@@ -1304,7 +1293,6 @@ export async function recordVersion(
   try {
     signal?.throwIfAborted();
     updated = ctx.store.updateItem(item.id, {
-      cta_word: version.cta_word,
       // Las versiones nuevas parten de la propuesta aprobada: nadie la vuelve a escribir.
       spec: { ...version.spec, ...pick(item.spec, 'tomas', 'propuesta') },
       ...(version.music_id !== undefined ? { music_id: version.music_id } : {}),

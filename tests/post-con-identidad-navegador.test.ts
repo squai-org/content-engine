@@ -57,7 +57,7 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, compose:
         await useTool(input, ...turn);
         return { respuesta: 'Queda por confirmar.', piezas: [] };
       }
-      const texts = { copies: copies(COPY, `${profile}/instagram`), cta_word: '', rules: [], slides: [{ title: TITLE, body: '', note: '', source: '' }], script: '' };
+      const texts = { copies: copies(COPY, `${profile}/instagram`), rules: [], slides: [{ title: TITLE, body: '', note: '', source: '' }], script: '' };
       return input.writable ? { ...texts, revision: 'Lista.', ...compose(input.writable, ++composed) } : texts;
     };
   });

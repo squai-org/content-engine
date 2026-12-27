@@ -31,7 +31,6 @@ const pieza = (scheduled_at: string) => ({
   situation: '',
   scheduled_at,
   script: 'Sabes qué es un agente. Es un proceso con inteligencia artificial que decide solo.',
-  cta_word: '',
   copies: copies('Copy que propone el planner desde el video.'),
 });
 const events = (ctx: Context, id: string) => ctx.store.listEvents(id).map((event) => `${event.kind}: ${event.detail}`);

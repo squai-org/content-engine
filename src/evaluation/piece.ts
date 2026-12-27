@@ -10,7 +10,6 @@ export type Piece = {
   copies: ChannelCopy[];
   slides: Slide[];
   script: string;
-  cta_word: string;
   /** Sus imágenes o su video, junto a este archivo. */
   files: string[];
 };
@@ -24,7 +23,6 @@ export function pieceOf(ctx: Pick<Context, 'store'>, item: Item, files: string[]
     copies: ctx.store.listPublications(item.id).map(({ profile_id, network, copy, first_comment }) => ({ channel: `${profile_id}/${network}`, copy, first_comment })),
     slides: item.spec?.slides ?? [],
     script: item.spec?.script ?? '',
-    cta_word: item.cta_word,
     files,
   };
 }

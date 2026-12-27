@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, esperando-material, pro
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas), copy por canal y palabra de CTA, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
+La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas) y copy por canal, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Propuesta de composición**:
@@ -68,7 +68,7 @@ Una pieza que nace de un video que grabó la persona o de una foto que subió, s
 _Avoid_: pieza desde video (como nombre de etapa), subida rápida
 
 **Planner por pieza**:
-La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion (o el texto que va sobre la foto), copy por canal, palabra de CTA y una fecha en uno de esos horarios libres, que la persona puede mover. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion (o el texto que va sobre la foto), copy por canal y una fecha en uno de esos horarios libres, que la persona puede mover. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
 _Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
@@ -92,9 +92,9 @@ El orden en que esperan, corren, se reintentan o se cancelan las ejecuciones. La
 La vista Cola muestra las que esperan o corren y todas las del planner, que no pertenecen a ninguna pieza; las terminadas de una pieza se ven en su hilo.
 _Avoid_: worker, jobs, cola de trabajos, Actividad
 
-**Palabra de CTA**:
-La palabra única que la persona escribe por mensaje directo para pedir más información sobre una pieza. Solo la lleva una pieza cuya CTA pide escribir una palabra clave: con una CTA de enlace, suave o sin CTA queda vacía. La propone el productor según las reglas de voz, se edita o se borra a mano desde la pieza y se guarda sin tildes y en mayúsculas; no puede repetirse en las últimas piezas programadas o publicadas, y si se repite el productor reintenta con ese motivo. La pieza publicada también lleva las conversaciones o inscripciones atribuidas, que se cargan a mano.
-_Avoid_: keyword, código, CTA (el CTA a secas es la llamada a la acción de la taxonomía)
+**Llamada a la acción**:
+Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `llamada-a-la-accion` del perfil, según la estrategia, la red y el formato, y va escrita en el copy y en la composición como cualquier otro texto: la app no la exige, no la corrige y no la guarda aparte. Una pieza publicada lleva además las conversaciones o inscripciones que generó, que se cargan a mano.
+_Avoid_: CTA (salvo el campo de la taxonomía), palabra de CTA, palabra clave
 
 **Perfil**:
 Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates, research semanal e informes). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la taxonomía vacía y la planificación inicial, sin las de Squai, y una persona nunca tiene servicios. Cada agente corre para un perfil y solo lee la carpeta de ese perfil, la de su pieza y lo **General**; el límite lo pone el servidor ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). Una consulta que no dice el perfil se rechaza.

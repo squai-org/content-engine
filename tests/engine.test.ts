@@ -1205,7 +1205,6 @@ test('cambiar la foto en revisión, ajustes o aprobada manda a ajustes, recompon
     assert.equal(after?.iteration, before.iteration + 1);
     assert.deepEqual(after?.annotations, []);
     assert.equal(ctx.store.listPublications(item.id)[0].copy, copyBefore.copy);
-    assert.equal(after?.cta_word, before.cta_word);
     const [was, now] = [before.spec?.slides[0], after?.spec?.slides[0]];
     assert.deepEqual([now?.title, now?.body, now?.note], [was?.title, was?.body, was?.note]);
     assert.equal(after?.footage, `${item.id}/material-foto.png`);

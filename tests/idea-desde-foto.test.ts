@@ -38,7 +38,6 @@ const pieza = (scheduled_at: string) => ({
   kicker: '',
   text: 'Así trabajamos en [[equipo]]',
   body: 'Sin humo.',
-  cta_word: '',
   copies: copies('Copy que propone el planner desde la foto.'),
 });
 

@@ -19,7 +19,7 @@ import { activate, copies, login, setup, useTool } from './support.ts';
 const TEXTS = { kicker: '', title: 'Delegar no es soltar', body: 'Pide el resultado, no los pasos.' };
 const COPY = 'Delegar empieza por decir qué esperas.';
 /** Lo que responde el productor cuando escribe: los textos de la lámina y el copy de cada cuenta. */
-const written = (channel: string, slide: object = TEXTS) => ({ copies: copies(COPY, channel), cta_word: '', rules: [], slides: [slide], script: '' });
+const written = (channel: string, slide: object = TEXTS) => ({ copies: copies(COPY, channel), rules: [], slides: [slide], script: '' });
 const page = (text: string, style = '') => `<!doctype html><html><head><style>${style}</style></head><body>${text}</body></html>`;
 const textOf = ({ kicker, title, body }: typeof TEXTS) => [kicker, title, body].filter(Boolean).join(' ');
 
