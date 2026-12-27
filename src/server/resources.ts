@@ -3,7 +3,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import { extname, join } from 'node:path';
 import { InputError, type Insumos, PHOTO_MAX_BYTES, RESOURCE_KINDS, resourceKey, type ResourcePack, type VisualResource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
-import { decodesImage, withBrowser } from './render.ts';
+import { decodesImage, loadsFont, withBrowser } from './render.ts';
 
 type Upload = Omit<VisualResource, 'id' | 'version' | 'at' | 'scope'> & { bytes: Buffer };
 type Entry = VisualResource & { retired?: boolean };
@@ -96,14 +96,7 @@ export async function validateResources(form: FormData, chromiumPath: string | u
         upload.bytes = Buffer.from(svg);
       } else {
         const data = bytes.toString('base64');
-        const valid = mime !== 'font/woff2' ? await decodesImage(page, data, mime) : await page.evaluate(async data => {
-          try {
-            await new FontFace('Prueba', Uint8Array.from(atob(data), c => c.charCodeAt(0))).load();
-            return true;
-          } catch {
-            return false;
-          }
-        }, data);
+        const valid = await (mime === 'font/woff2' ? loadsFont(page, data) : decodesImage(page, data, mime));
         if (!valid) throw new InputError(`${mime === 'font/woff2' ? 'Fuente' : 'Imagen'} inválida: ${name}.`);
       }
     }

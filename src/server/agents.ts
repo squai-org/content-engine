@@ -1527,9 +1527,9 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   let updated: Item;
   const folder = compositionFolder(ctx.config);
   const delivered = folder.delivery(item.id, iteration);
+  const backdrop = durationKey(source) === null && version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
   if (durationKey(source) === null && delivered) {
     folder.restore(item.id, iteration);
-    const backdrop = version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
     updated = await record(async (files) => {
       const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source), instagram: false }, spec.slides.length, files);
       if (report.problems.length) throw new FinalError(`La versión ${iteration} ya no se dibuja: ${report.problems.join(' ')}`);
@@ -1550,8 +1550,8 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     throw new FinalError(`Ya no se conserva la composición de la versión ${iteration}.`);
   } else if (composesOnPhoto(source)) {
     warnInsumos(ctx, source);
-    // Una story de antes de foto: su foto de fondo con el texto en la caja y el tono que eligió Claude, guardados en el plan.
-    const backdrop = version.replay ? leerReproduccion(ctx, source, version.replay).backdrop : undefined;
+    // Una story de antes de foto: su foto de fondo con el texto en la caja y el tono que eligió Claude, guardados en el plan;
+    // o la que se aprobó tal cual, que no lleva texto.
     if (!backdrop) throw new FinalError(`La versión ${iteration} no guardó su foto de fondo: no se reproduce.`);
     const tokens = owner(ctx, source).tokens();
     updated = await record(async (files) => {
@@ -1565,10 +1565,7 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     updated = await record(async (files) =>
       (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets);
   }
-  if (composesOnPhoto(source) && version.replay) {
-    const { backdrop } = leerReproduccion(ctx, source, version.replay);
-    if (backdrop) await lifecycle.restoreBackdrop(ctx, item.id, backdrop);
-  }
+  if (composesOnPhoto(source) && backdrop) await lifecycle.restoreBackdrop(ctx, item.id, backdrop);
   ctx.store.sessions.forgetPiece(item.id);
   log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
 }
@@ -2462,6 +2459,8 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
     return { updated: await saveTexts(run, item, version, rewrite), answer: version, version };
   }
   if (onlyRecompose(piece.annotations)) {
+    // Una story que es su foto tal cual cambia de foto sin que nadie componga.
+    if (composesOnPhoto(item) && !current.slides.length) return { updated: await lifecycle.recordPhotoAsIs(ctx, item, undefined, run.signal), answer: {}, version: current };
     // Con la foto cambiada los textos quedan igual y no hay nada que aprender de la corrección.
     const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite: always(rewrite) });
     return { updated, answer: {}, version };

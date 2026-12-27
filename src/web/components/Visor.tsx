@@ -112,6 +112,7 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   /** Una story sale sin copy: lo que dice está en la imagen, y no hay versiones de un texto que mirar. */
   const story = item.format === 'story';
+  const cited = !story && shown ? { profile_id: shown.profile_id, network: shown.network, number: shown.number } : undefined;
   const inUse = story || shown?.number === publication.copy_version;
   const sent = publication.status === 'publicada' || publication.status === 'publicando';
   const pending = publications.filter(({ status }) => status !== 'publicada' && status !== 'publicando');
@@ -145,8 +146,8 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
       onClose={onClose}
       actions={
         <>
-          {(story ? item.assets.length > 0 : shown) && !sent && (
-            <Boton disabled={busy} onClick={() => onAsk(item.title, story || !shown ? undefined : { profile_id: shown.profile_id, network: shown.network, number: shown.number })}>
+          {(cited || (story && item.assets.length > 0)) && !sent && (
+            <Boton disabled={busy} onClick={() => onAsk(item.title, cited)}>
               Pedir un cambio
             </Boton>
           )}

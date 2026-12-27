@@ -72,7 +72,7 @@ La ejecución del planner sobre una sola pieza nacida de su material: recibe la 
 _Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
-Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Una story de foto que se confirma en el hilo con su foto pasa directo a produciendo. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:

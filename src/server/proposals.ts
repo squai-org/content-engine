@@ -34,8 +34,8 @@ export type ActionKind<P = unknown> = {
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
   /**
-   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError` significan que no llegó a hacer nada y
-   * se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
+   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError`
+   * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    */
   run(ctx: Context, payload: P, id: string): string | Created | Promise<string | Created>;
   /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */

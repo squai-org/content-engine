@@ -172,8 +172,12 @@ export type Slide = {
   design?: string;
 };
 
+/** Un texto de la pieza sin sus marcas de énfasis. */
+export const plainText = (text = ''): string => text.replace(/\[\[|\]\]/g, '').trim();
+
 /** Lo que se lee en una lámina, línea a línea y sin las marcas de énfasis. */
-export const slideLines = ({ kicker, title, body }: Slide): string[] => [kicker, title, body].map((line) => (line ?? '').replace(/\[\[|\]\]/g, '').trim()).filter(Boolean);
+export const slideLines = ({ kicker, title, body }: Slide): string[] => [kicker, title, body].map(plainText).filter(Boolean);
+
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
 export type TextTone = 'claro' | 'oscuro';
 export type Word = { text: string; start: number; end: number };

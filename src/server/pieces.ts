@@ -4,7 +4,7 @@ import type { Context } from './context.ts';
 import { InputError, type Item } from './domain.ts';
 
 /** Lo que una persona ve de una pieza al decidir: cambia con su contenido o su estado, no con sus métricas. */
-export function pieceVersion(ctx: Context, item: Item): string {
+function pieceVersion(ctx: Context, item: Item): string {
   const { updated_at: _updated, conversions: _conversions, ...seen } = item;
   const channels = ctx.store.listPublications(item.id).map(({ profile_id, network, copy, first_comment, status }) => [profile_id, network, copy, first_comment, status]);
   return createHash('sha256').update(JSON.stringify([seen, channels])).digest('hex').slice(0, 16);

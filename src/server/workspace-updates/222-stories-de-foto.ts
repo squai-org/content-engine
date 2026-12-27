@@ -4,7 +4,7 @@ const COORDINATOR = '.claude/agents/coordinador.md';
 /** La 219 mandaba cualquier story por la producción de siempre. Si la persona cambió la frase, se queda la suya. */
 const PRODUCED: [string, string] = [
   'Un post, un carrusel o una story se produce con `proponer_produccion`,',
-  'Un post o un carrusel se produce con `proponer_produccion`,',
+  'Un post, un carrusel o una story de video se produce con `proponer_produccion`,',
 ];
 const HEADING = '## Stories de foto';
 const SECTION = `${HEADING}

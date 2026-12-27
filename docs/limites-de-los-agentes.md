@@ -62,6 +62,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Los videos se componen sin red | `src/server/engines.ts` · `FOLDER_POLICY` | Seguridad |
 | La medida la dice la composición: lados de 320 a 4096 px y, si sale en Instagram, de 4:5 a 1.91:1. Una story, 1080×1920 | `src/server/laminas.ts` · `sizeProblem` | Técnico: lo que se puede dibujar y lo que acepta la red |
 | La foto de una story se abre antes de hacerla; una dañada no crea ni cambia la pieza | `src/server/photo-stories.ts` · `run` | Técnico: el error saldría al final, con la pieza ya empezada |
+| Una story no se corrige como un copy, y una de foto se hace con su foto y no con la producción de siempre | `src/server/coordinator-tools.ts` · `corregir_texto`, `src/server/proposals.ts` · `produce` | Técnico: una story sale sin copy, y sin foto no hay sobre qué componer; el aviso dice con qué herramienta se hace |
 | 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
 | 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
 | Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `FOLDER_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |

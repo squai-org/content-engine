@@ -351,6 +351,70 @@ test('la story se programa y sale sola en Instagram, como story y con la imagen 
   assert.ok(existsSync(mediaFolder(ctx.config).path(get(id).assets[0])));
 });
 
+test('una story aprobada tal cual cambia de foto sin perder su imagen, y se puede volver a la primera', async () => {
+  const { ctx, attach, say, story, confirm, work, get, making, rendered } = await scene();
+  const office = await attach(OTHER);
+  const { id } = ctx.store.createItem({ title: 'El equipo', format: 'story' });
+  const footage = await mediaFolder(ctx.config).saveBackdrop(id, '.png', new Blob([PHOTO]).stream() as Parameters<ReturnType<typeof mediaFolder>['saveBackdrop']>[2]);
+  ctx.store.updateItem(id, { spec: { template: '', slides: [], rules: [], script: '' }, footage });
+  ctx.store.setStatus(id, 'preproduccion', null);
+  await lifecycle.approveAsIs(ctx, id);
+  await confirm((await say('Cambia la foto', TOOL, story({ pieza: id, adjunto: office }), [office]))[0]);
+  await work();
+  assert.deepEqual([get(id).status, get(id).iteration, get(id).assets.length], ['revision', 2, 1], get(id).error ?? '');
+  assert.match(rendered.at(-1)!.html, new RegExp(OTHER.toString('base64')));
+  await confirm((await say('Vuelve a la primera', 'proponer_version_visual', { pieza: id, version: 1 }))[0]);
+  await work();
+  assert.deepEqual([get(id).status, get(id).iteration, get(id).assets.length], ['revision', 3, 1], get(id).error ?? '');
+  assert.match(rendered.at(-1)!.html, new RegExp(PHOTO.toString('base64')));
+  assert.equal(making.length, 0, 'nadie compone');
+});
+
+test('una foto con otra extensión deja una sola foto a quien compone, también al volver a la primera extensión', async () => {
+  const { attach, say, story, confirm, work, made, seen } = await scene();
+  const id = await made();
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]), Buffer.from('la calle')]);
+  for (const [bytes, name, alt] of [[jpg, 'calle.jpg', 'la calle'], [OTHER, 'oficina.png', 'la oficina']] as const) {
+    const next = await attach(bytes, name);
+    await confirm((await say(`Usa ${name}`, TOOL, story({ pieza: id, adjunto: next }), [next]))[0]);
+    await work();
+    assert.match(seen(id), new RegExp(`alt="${alt}"`));
+  }
+});
+
+test('lo que se pidió en una corrección que falló no vuelve después de recuperar una versión', async () => {
+  const { attach, say, story, confirm, work, made, get, state, making, failSlides, clock } = await scene();
+  const id = await made();
+  const office = await attach(OTHER);
+  failSlides((html) => (html.includes('alt="la oficina"') ? 'no se pudo dibujar' : null));
+  await confirm((await say('Cambia la foto y ponle un chiste', TOOL, story({ pieza: id, adjunto: office, encargo: 'Ponle un chiste.' }), [office]))[0]);
+  for (let attempt = 0; attempt < 3; attempt += 1) { await work(); clock.advance(3600_000); }
+  assert.equal(get(id).status, 'error');
+  assert.deepEqual(await say('Texto más corto', TOOL, story({ pieza: id, encargo: 'Más corto.' })), []);
+  assert.match(state.results.at(-1)!, /su última corrección falló\. Vuelve a una versión con `proponer_version_visual`/);
+  await confirm((await say('Vuelve a la primera', 'proponer_version_visual', { pieza: id, version: 1 }))[0]);
+  await work();
+  assert.deepEqual([get(id).status, get(id).annotations], ['revision', []]);
+  await confirm((await say('Más corto', 'proponer_ajuste', { pieza: id, indicacion: 'Texto más corto.' }))[0]);
+  await work();
+  assert.doesNotMatch(making.at(-1)!.prompt, /chiste/);
+});
+
+test('una pieza sin título toma el de la tarjeta, y otra foto para la misma story reemplaza la tarjeta que esperaba', async () => {
+  const { ctx, attach, say, story, confirm, card, work, get, items } = await scene();
+  const [photo, office] = [await attach(PHOTO), await attach(OTHER)];
+  const { id } = ctx.store.createItem({ title: '', format: 'story' });
+  await confirm((await say('Haz esta', TOOL, story({ pieza: id, adjunto: photo, titulo: 'La sede' }), [photo]))[0]);
+  await work();
+  assert.equal(get(id).title, 'La sede');
+  const [first] = await say('Una del equipo', TOOL, story({ adjunto: photo, titulo: 'El equipo' }), []);
+  const [second] = await say('Mejor con esta', TOOL, story({ adjunto: office, titulo: 'El equipo' }), [office]);
+  const [third] = await say('Y otra con esta misma', TOOL, story({ adjunto: office, titulo: 'La oficina' }), []);
+  assert.notEqual((await card(first.id)).status, 'propuesta');
+  assert.deepEqual([(await card(second.id)).status, (await card(third.id)).status], ['propuesta', 'propuesta']);
+  assert.equal(items().length, 1);
+});
+
 test('la actualización 222 enseña al coordinador a hacer stories de foto, una vez, sin tocar una frase cambiada', () => {
   const update = WORKSPACE_UPDATES.filter(({ number }) => number === 222);
   const run = (edit: (text: string) => string) => {
@@ -369,7 +433,7 @@ test('la actualización 222 enseña al coordinador a hacer stories de foto, una 
   };
   const shipped = run((text) => text);
   assert.match(shipped, /## Stories de foto\n\n[\s\S]*`proponer_story_de_foto`/);
-  assert.match(shipped, /Un post o un carrusel se produce con `proponer_produccion`/);
+  assert.match(shipped, /Un post, un carrusel o una story de video se produce con `proponer_produccion`/);
   const mine = 'Un post, un carrusel o una story se produce aquí.';
   assert.ok(run((text) => text.replace(/Un post, un carrusel o una story se produce con[^\n]+/, mine)).includes(mine), 'lo que escribió la persona sigue');
 });

@@ -201,6 +201,17 @@ export const decodesImage = (page: Page, data: string, mime: string): Promise<bo
     }
   }, { data, mime });
 
+/** Si el navegador carga esa fuente. */
+export const loadsFont = (page: Page, data: string): Promise<boolean> =>
+  page.evaluate(async (data) => {
+    try {
+      await new FontFace('Prueba', Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))).load();
+      return true;
+    } catch {
+      return false;
+    }
+  }, data);
+
 /** Ojos, nariz y boca (los que ningún rectángulo puede tapar) van en rojo; las orejas, en azul. */
 function faceMarks(faces: Face[]): string {
   return faces

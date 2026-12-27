@@ -65,7 +65,7 @@ test('Pedir una story de foto, entregar la foto, corregir el texto, cambiar la f
   let turn: Record<string, unknown> = {};
   let tool = TOOL;
   let text = FIRST;
-  const { page, url, ctx } = await openApp(t, ['Acme'], {}, async (_page, ctx: Context) => {
+  const { page, url, ctx } = await openApp(t, ['Acme'], { hasTouch: true }, async (_page, ctx: Context) => {
     ctx.renderSlides = slidesRenderer(headlessShell());
     ctx.media.opensImage = mediaTools(ctx.config).opensImage;
     ctx.executor = async (input: ExecutorInput) => {
@@ -166,7 +166,14 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
   await send('Mejor esta otra', story({ pieza: id, adjunto: 'oficina.png', encargo: '' }), png('oficina.png', photo(CLAY)));
   await shot(page, '222-03-cambiar-foto-oscuro');
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route('**/confirm', async (route) => { await held; await route.continue(); });
   await card(CAMBIAR).getByRole('button', { name: 'Cambiar la foto' }).click();
+  await step('mientras se confirma no se puede repetir ni descartar', [true, true], async () => [
+    await card(CAMBIAR).getByRole('button', { name: 'Cambiar la foto' }).isDisabled(), await card(CAMBIAR).getByRole('button', { name: 'Descartar' }).isDisabled(),
+  ]);
+  release();
   await step('el cambio de foto se encola', 'ajustes', async () => piece().status);
   await work();
   await step('entra la foto nueva con el mismo texto', [true, SHORT], async () => [near((await look(image)).corner, CLAY), await words.innerText()]);
@@ -187,8 +194,8 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await shot(page, '222-05-telefono-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '222-06-telefono-claro');
-  await panel.getByRole('button', { name: 'Pedir un cambio' }).click();
-  await step('pedir un cambio cierra el visor y vuelve al mensaje', [0, true], async () => [await panel.count(), await box.evaluate((node) => node === document.activeElement)]);
+  await panel.getByRole('button', { name: 'Pedir un cambio' }).tap();
+  await step('tocar «Pedir un cambio» cierra el visor y vuelve al mensaje', [0, true], async () => [await panel.count(), await box.evaluate((node) => node === document.activeElement)]);
 
   await step('todo quedó en una sola pieza: ni reel, ni story de video', [['story', 'foto', '']], async () => items().map(({ format, story_material, music_id }) => [format, story_material, music_id ?? '']));
   await step('y su archivo es una imagen', true, async () => piece().assets.length === 1 && /\.(?:jpe?g|png)$/.test(piece().assets[0]));

@@ -231,8 +231,8 @@ export function mediaFolder(config: { dataDir: string }) {
       return asset;
     },
 
-    /** Como `saveBackdrop`, con una foto que ya está en el servidor: se copia y la de origen queda donde estaba. */
-    adoptBackdrop(id: string, file: string): Promise<string> {
+    /** Como `saveBackdrop`, con una foto que ya está en el servidor. La de origen queda donde estaba. */
+    copyBackdrop(id: string, file: string): Promise<string> {
       return this.saveBackdrop(id, extname(file).toLowerCase(), Readable.toWeb(createReadStream(file)) as ReadableStream);
     },
 

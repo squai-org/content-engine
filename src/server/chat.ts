@@ -36,6 +36,7 @@ import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
+import { ownPiece, requirePiece } from './pieces.ts';
 import { planView } from './plans.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
@@ -80,11 +81,6 @@ function pendingReason(ctx: Context, item: ItemView): string | null {
 
 const owned = (ctx: Context, profile: string): Item[] => ctx.store.listItems().filter((item) => item.profile_id === profile);
 
-function ownPiece(ctx: Context, profile: string, id: string): Item | null {
-  const item = ctx.store.getItem(id);
-  return item?.profile_id === profile ? item : null;
-}
-
 export function pending(ctx: Context, profile: string): Pending[] {
   return owned(ctx, profile).flatMap((piece) => {
     const item = lifecycle.view(ctx, piece);
@@ -107,8 +103,7 @@ function question(ctx: Context, profile: string, body: unknown): Question {
     key,
     text: text.trim(),
     refs: refs.map(({ id, copy: cited }: { id: string; copy?: unknown }) => {
-      const item = ownPiece(ctx, profile, id);
-      if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+      const item = requirePiece(ctx, profile, id);
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
       return { ...reference(item), ...(copy && { copy }) };
