@@ -46,6 +46,7 @@ import {
   onlyCopy,
   type PieceAction,
   type RegenerationTarget,
+  slideLines,
   type Spec,
   type Status,
   CANVAS,
@@ -217,6 +218,20 @@ const MATERIAL_EVENT: Record<MaterialNeed, string> = { video: 'Video grabado sub
 /** El material como se le pide a la persona. */
 const MATERIAL_NAME: Record<MaterialNeed, string> = { video: 'el video', foto: 'la foto', voz: 'la voz en off' };
 
+/** Guarda el material con que nace una pieza. Si no se guarda, la pieza no queda. */
+async function bornWith(ctx: Context, item: Item, need: MaterialNeed, write: (id: string) => Promise<string>): Promise<Item> {
+  let saved: Item;
+  try {
+    saved = ctx.store.updateItem(item.id, { footage: await write(item.id) });
+  } catch (error) {
+    ctx.store.deleteItem(item.id);
+    mediaFolder(ctx.config).remove(item.id);
+    throw error;
+  }
+  ctx.store.addEvent(item.id, 'material', MATERIAL_EVENT[need]);
+  return saved;
+}
+
 /**
  * Crea a nombre del perfil una pieza desde el material de la persona (un video grabado o una foto), sin título:
  * toma el primer formato que se produce sobre ese material y queda en preproducción con él y con el planner por
@@ -232,17 +247,63 @@ export async function createFromMaterial(
 ): Promise<Item> {
   const agent = agentFor(ctx, 'plan');
   const [format] = formatsFor(need);
-  const item = ctx.store.createItem({ title: '', format, profile_id: profileId }, channels);
-  try {
-    ctx.store.updateItem(item.id, { footage: await write(item.id) });
-  } catch (error) {
-    ctx.store.deleteItem(item.id);
-    mediaFolder(ctx.config).remove(item.id);
-    throw error;
-  }
-  ctx.store.addEvent(item.id, 'material', MATERIAL_EVENT[need]);
+  const item = await bornWith(ctx, ctx.store.createItem({ title: '', format, profile_id: profileId }, channels), need, write);
   ctx.store.enqueue('plan', agent, item.id);
   return ctx.store.setStatus(item.id, 'preproduccion', null);
+}
+
+/** Crea una story de foto con la foto que confirmó la persona y la pone a producir. */
+export async function createPhotoStory(ctx: Context, input: ItemSeed, write: (id: string) => Promise<string>): Promise<Item> {
+  const item = ctx.store.createItem({ ...input, format: 'story', story_material: 'foto' });
+  await bornWith(ctx, item, 'foto', write);
+  return makePhotoStory(ctx, item.id);
+}
+
+/**
+ * Qué haría una foto en una story de foto: hacerla por primera vez o rehacer lo que ya se ve. null si por su estado no la
+ * recibe. Una que falló al publicarse no: ya hay una imagen aprobada esperando.
+ */
+export function takesPhoto(ctx: Context, item: Item): 'hacer' | 'cambiar' | null {
+  if (item.iteration > 0) return RECOMPOSE_FROM.includes(item.status) || producingFailed(ctx, item) ? 'cambiar' : null;
+  return ['idea', 'preproduccion', 'esperando-material', 'error'].includes(item.status) ? 'hacer' : null;
+}
+
+/** Si la pieza está en error por una ejecución y no por un envío. */
+const producingFailed = (ctx: Context, item: Item) => item.status === 'error' && ctx.store.latestJob(item.id)?.status === 'failed';
+
+/**
+ * Suma a una story lo que pidió la persona junto con su foto. Con versión es otra anotación; sin ella, el texto se
+ * escribe de nuevo a partir del que hubiera.
+ */
+export function askInStory(ctx: Context, id: string, request: string): void {
+  let item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (item.iteration > 0) {
+    edit(ctx, id, { annotations: [...item.annotations, { target: 'general', text: request }] });
+  } else {
+    if (item.status === 'esperando-material') item = edit(ctx, id, { status: 'preproduccion' });
+    const before = item.spec?.slides.flatMap(slideLines).join(' ');
+    const message = [item.message, before && `Texto que ya tenía: ${before}`, `Solo en esta pieza: ${request}`].filter(Boolean).join('\n\n');
+    ctx.store.updateItem(id, { message, spec: null });
+  }
+  keepCited(ctx, id);
+}
+
+/**
+ * Produce la primera versión de una story que ya tiene su foto, porque la persona lo confirmó. Sin un texto escrito, el
+ * productor lo escribe mirando la foto y lo compone en el mismo encargo; con uno, confirmar lo aprueba.
+ */
+export function makePhotoStory(ctx: Context, id: string): Item {
+  const item = ctx.store.getItem(id);
+  if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
+  if (!composesOnPhoto(item) || missingMaterial(item)) throw new LifecycleError('Solo una story con su foto se hace así.', 409);
+  if (item.status === 'preproduccion' && item.spec) return approve(ctx, id);
+  if (item.iteration > 0 || !RUNNABLE_FROM.produce.includes(item.status) || busy(ctx, id)) throw new LifecycleError(`La pieza está en ${item.status}; no se puede hacer ahora.`, 409);
+  const confirmed = ctx.store.updateItem(id, { approved_at: ctx.now().toISOString(), insumos: fixInsumos(ctx, item) });
+  ctx.store.addEvent(id, 'aprobacion', 'La persona confirmó hacerla con su foto');
+  ctx.store.addEvent(id, 'estado', `${item.status} → produciendo`);
+  queueRun(ctx, 'produce', confirmed);
+  return ctx.store.getItem(id) as Item;
 }
 
 /**
@@ -1414,8 +1475,8 @@ const RECOMPOSE_FROM: Status[] = ['revision', 'ajustes', 'aprobada'];
 /**
  * Guarda la foto de fondo de un post como material de la pieza. A diferencia del video grabado no cancela
  * nada: con una ejecución en curso o en cola la foto cambiaría a mitad de la composición, así que se rechaza.
- * Una pieza ya producida (en revisión, ajustes o aprobada) pasa a ajustes con la anotación automática para
- * que el revisor la recomponga; en idea la foto solo se guarda.
+ * Una pieza ya producida (en revisión, ajustes o aprobada, o cuya corrección falló) pasa a ajustes con la anotación
+ * automática para que el revisor la recomponga; en idea la foto solo se guarda.
  */
 export async function replaceBackdrop(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
   const item = ctx.store.getItem(id);
@@ -1428,7 +1489,7 @@ export async function replaceBackdrop(ctx: Context, id: string, write: () => Pro
   }
   const footage = await write();
   const current = ctx.store.getItem(id) ?? item;
-  const recompose = RECOMPOSE_FROM.includes(current.status);
+  const recompose = RECOMPOSE_FROM.includes(current.status) || (current.iteration > 0 && producingFailed(ctx, current));
   const annotated = current.annotations.some(isRecompose);
   const saved = ctx.store.updateItem(
     id,
@@ -1446,6 +1507,11 @@ export async function replaceBackdrop(ctx: Context, id: string, write: () => Pro
     tryQueueRun(ctx, 'revise', saved);
   }
   return ctx.store.getItem(id) as Item;
+}
+
+/** La pieza vuelve a la foto con que se hizo la versión recuperada: la siguiente corrección se compone sobre ella. */
+export async function restoreBackdrop(ctx: Context, id: string, file: string): Promise<void> {
+  ctx.store.updateItem(id, { footage: await mediaFolder(ctx.config).adoptBackdrop(id, file) });
 }
 
 /** Solo las claves de `spec` que tiene, para llevarlas a la versión siguiente. */

@@ -1565,6 +1565,10 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     updated = await record(async (files) =>
       (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets);
   }
+  if (composesOnPhoto(source) && version.replay) {
+    const { backdrop } = leerReproduccion(ctx, source, version.replay);
+    if (backdrop) await lifecycle.restoreBackdrop(ctx, item.id, backdrop);
+  }
   ctx.store.sessions.forgetPiece(item.id);
   log(run, 'step', 'Versión reproducida', `Versión ${updated.iteration} desde la ${iteration}`);
 }
@@ -2098,7 +2102,7 @@ async function photoGuide(run: Run, item: Item, dir: string): Promise<string[]> 
   const profile = owner(ctx, item);
   const zone = screenZone(profile.values(SISTEMA_DE_VIDEO));
   const { left, right, top, bottom } = zone.safe;
-  const safe = `En la story los controles de la red tapan los bordes: lo que se lee va entre x ${left} y ${right} y entre y ${top} y ${bottom}.`;
+  const safe = `Una story es una sola imagen: \`${slideFile(1)}\`. Los controles de la red tapan los bordes: lo que se lee va entre x ${left} y ${right} y entre y ${top} y ${bottom}.`;
   try {
     const folder = join(dir, CAPTURES);
     const base = join(folder, 'foto.jpg');
@@ -2363,7 +2367,8 @@ async function produce(run: PieceRun): Promise<void> {
     return;
   }
   // La primera versión produce lo que se aprobó en la preproducción; producir de nuevo una pieza ya producida propone otra.
-  const approved = item.iteration === 0 && item.approved_at ? approvedProposal(ctx, item, item.spec as Spec) : null;
+  // Una story que se confirmó con su foto llega sin textos: se escriben al componerla.
+  const approved = item.iteration === 0 && item.approved_at && item.spec ? approvedProposal(ctx, item, item.spec) : null;
   const rewrite: Rewrite = approved ? missingCopy : () => true;
   const { updated } = isVisual(item.format)
     ? await produceSlides(run, item, approved

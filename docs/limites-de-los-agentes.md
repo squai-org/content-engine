@@ -61,6 +61,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Las láminas se dibujan sin red ni scripts, y solo con archivos de la carpeta | `src/server/render.ts` · `slidesRenderer` | Seguridad: es código escrito por un agente |
 | Los videos se componen sin red | `src/server/engines.ts` · `FOLDER_POLICY` | Seguridad |
 | La medida la dice la composición: lados de 320 a 4096 px y, si sale en Instagram, de 4:5 a 1.91:1. Una story, 1080×1920 | `src/server/laminas.ts` · `sizeProblem` | Técnico: lo que se puede dibujar y lo que acepta la red |
+| La foto de una story se abre antes de hacerla; una dañada no crea ni cambia la pieza | `src/server/photo-stories.ts` · `run` | Técnico: el error saldría al final, con la pieza ya empezada |
 | 20 s para dibujar una lámina | `src/server/render.ts` · `SLIDE_TIMEOUT_MS` | Técnico: una página que no carga detiene la cola |
 | 15 min para una herramienta de la app | `src/server/claude.ts` · `TOOL_TIMEOUT_MS` | Técnico: Claude Code corta a los 60 s |
 | Tres entregas que no se pueden renderizar terminan el intento | `src/server/agents.ts` · `FOLDER_ATTEMPTS` | Costo: el trabajo queda y se puede reintentar |

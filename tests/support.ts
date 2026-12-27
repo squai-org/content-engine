@@ -262,6 +262,7 @@ export function setup(
     soundSource: ports.soundSource ?? (async () => { throw new Error('Sin fuente de sonidos.'); }),
     readPage: ports.readPage ?? (async () => { throw new InputError('No se pudo abrir la página.'); }),
     media: {
+      opensImage: async () => true,
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',
       normalize: async (source, target) => {

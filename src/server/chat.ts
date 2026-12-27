@@ -24,7 +24,9 @@ import {
   type Job,
   LimitReachedError,
   localClock,
+  materialNeed,
   type Message,
+  missingMaterial,
   type Pending,
   ProviderAuthError,
   type ProviderSession,
@@ -204,12 +206,15 @@ function piecesText(ctx: Context, profile: string): string {
   const pieces = [...all.filter((item) => item.status !== 'publicada'), ...published.slice(0, MAX_PUBLISHED)].slice(0, MAX_PIECES);
   const lines = pieces.map((piece) => {
     const item = lifecycle.view(ctx, piece);
+    const need = item.status === 'publicada' ? null : materialNeed(item);
     return JSON.stringify({
       id: item.id,
       titulo: item.title,
       formato: item.format,
       estado: item.status,
       espera_de_la_persona: pendingReason(ctx, item),
+      // Lo que aporta la persona, para no pedirle otra vez lo que ya entregó.
+      material: need ? { tipo: need, entregado: !missingMaterial(item) } : undefined,
       fecha: item.scheduled_at && localTime(ctx, new Date(item.scheduled_at)),
       version: item.iteration,
       // El copy de un canal cambia sin tocar la fecha de la pieza.

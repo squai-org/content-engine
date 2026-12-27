@@ -13,6 +13,7 @@ import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESO
 import { checkLinks, type Page, sentLink } from './links.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { copyToCorrect } from './lifecycle.ts';
+import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
 import { propose } from './proposals.ts';
 import { channelOfPiece } from './texts.ts';
@@ -186,7 +187,8 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     run(turn, { pieza, canal, version, pedido }) {
       const { ctx } = turn.run;
       const id = String(pieza);
-      if (ctx.store.getItem(id)?.profile_id !== turn.profile) throw new InputError('No existe esa pieza en este perfil.', 404);
+      const item = requirePiece(ctx, turn.profile, id);
+      if (item.format === 'story') throw new InputError(`«${item.title}» sale sin copy: su texto está en lo que se ve. Cámbialo con \`proponer_ajuste\`.`, 409);
       // Si la persona citó una versión de esta pieza, se corrige esa y no otra.
       const cited = turn.message.refs.filter((ref) => ref.id === id).flatMap(({ copy }) => copy ?? []);
       const from = cited.length === 1 ? cited[0] : { ...channelOfPiece(ctx, id, canal), number: Number(version) || null };
@@ -245,6 +247,25 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
     run(turn, args) {
       return proposed(turn, 'producir', args);
+    },
+  },
+  {
+    name: 'proponer_story_de_foto',
+    description:
+      'Prepara una story de foto con la foto que adjuntó la persona en este chat y se la muestra para que la confirme. También pone o cambia la foto de una story que ya existe. No la hace ni la publica. No sirve para un video.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la story, si ya existe; vacío para una nueva.' },
+        adjunto: { ...string, description: 'El id del adjunto con la foto; vacío si la pieza ya la tiene.' },
+        titulo: { ...string, description: 'En una story nueva, unas palabras para reconocerla. No se publica.' },
+        encargo: { ...string, description: 'Qué pide la persona, con sus palabras y el texto que haya dado: quien la hace ve la foto, no la conversación. Vacío si no pide nada más.' },
+      },
+      required: ['pieza', 'adjunto', 'titulo', 'encargo'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'story-de-foto', args);
     },
   },
   {

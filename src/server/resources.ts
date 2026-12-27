@@ -3,7 +3,7 @@ import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSyn
 import { extname, join } from 'node:path';
 import { InputError, type Insumos, PHOTO_MAX_BYTES, RESOURCE_KINDS, resourceKey, type ResourcePack, type VisualResource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
-import { withBrowser } from './render.ts';
+import { decodesImage, withBrowser } from './render.ts';
 
 type Upload = Omit<VisualResource, 'id' | 'version' | 'at' | 'scope'> & { bytes: Buffer };
 type Entry = VisualResource & { retired?: boolean };
@@ -95,16 +95,15 @@ export async function validateResources(form: FormData, chromiumPath: string | u
         if (!svg) throw new InputError(`SVG no admitido: ${name}. Usa formas estáticas sin HTML, scripts, estilos ni enlaces externos.`);
         upload.bytes = Buffer.from(svg);
       } else {
-        const valid = await page.evaluate(async ({ data, mime }) => {
-          const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+        const data = bytes.toString('base64');
+        const valid = mime !== 'font/woff2' ? await decodesImage(page, data, mime) : await page.evaluate(async data => {
           try {
-            if (mime === 'font/woff2') await new FontFace('Prueba', bytes).load();
-            else (await createImageBitmap(new Blob([bytes], { type: mime }))).close();
+            await new FontFace('Prueba', Uint8Array.from(atob(data), c => c.charCodeAt(0))).load();
             return true;
           } catch {
             return false;
           }
-        }, { data: bytes.toString('base64'), mime });
+        }, data);
         if (!valid) throw new InputError(`${mime === 'font/woff2' ? 'Fuente' : 'Imagen'} inválida: ${name}.`);
       }
     }

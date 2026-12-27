@@ -19,6 +19,8 @@ export type MarkedFrame = FrameInstant & { path: string; faces: Face[] };
 /** El pasa-altos (Hz), el volumen integrado (LUFS) y el pico (dBFS) de la voz: los de la mezcla del perfil. */
 export type VoiceLevels = { highpass: number; lufs: number; peakDb: number };
 export type MediaTools = {
+  /** Si una imagen se puede abrir en el navegador que la va a dibujar. */
+  opensImage: (path: string) => Promise<boolean>;
   frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
   inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
@@ -186,6 +188,18 @@ export async function withBrowser<T>(
     await browser.close();
   }
 }
+
+/** Si el navegador abre esa imagen entera: la firma de sus primeros bytes no dice que el resto esté bien. */
+export const decodesImage = (page: Page, data: string, mime: string): Promise<boolean> =>
+  page.evaluate(async ({ data, mime }) => {
+    try {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      (await createImageBitmap(new Blob([bytes], { type: mime }))).close();
+      return true;
+    } catch {
+      return false;
+    }
+  }, { data, mime });
 
 /** Ojos, nariz y boca (los que ningún rectángulo puede tapar) van en rojo; las orejas, en azul. */
 function faceMarks(faces: Face[]): string {
