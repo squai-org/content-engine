@@ -1,4 +1,4 @@
-import { AUDIO_SKILL } from '../composicion.ts';
+import { AUDIO_SKILL } from './skills-de-video.ts';
 import { INITIAL_FILES } from '../initial-files.ts';
 import { MANIFEST, parseManifest, withSectionEntry } from '../workspace.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';

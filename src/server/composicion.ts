@@ -26,15 +26,6 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { type ChannelCopy, type Item, type Transcript } from './domain.ts';
 
-/** La skill genérica que guía la composición en carpeta; la instala la actualización 144 del workspace. */
-export const NATIVE_SKILL = 'composicion-hyperframes';
-
-/** La skill genérica que guía la composición sobre una grabación (cortes, encuadre, subtítulos, voz); la instala la 146. */
-export const RECORDED_SKILL = 'edicion-hyperframes';
-
-/** La skill con la que el productor consigue el audio de la pieza y comprueba el del MP4 (actualización 145). */
-export const AUDIO_SKILL = 'audio-de-la-pieza';
-
 /** El archivo de entrada que HyperFrames renderiza en la carpeta. */
 export const ENTRY = 'index.html';
 /** El último diagnóstico de render que no se pudo corregir: el reintento lo entrega al productor. */
