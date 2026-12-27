@@ -64,6 +64,8 @@ import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
+import * as facts from './memory-facts.ts';
+import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
@@ -254,6 +256,7 @@ export type PiecePlan = { fields: ItemPatch; spec: Spec; cta_word: string; copie
 export function recordPiecePlan(ctx: Context, item: Item, plan: PiecePlan, signal?: AbortSignal): Item {
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { ...plan.fields, cta_word: plan.cta_word, spec: plan.spec });
+  facts.drafted(ctx, saved);
   saveCopies(ctx, item.id, plan.copies);
   const from = MATERIAL_NAME[materialNeed(item) ?? 'video'];
   ctx.store.addEvent(item.id, 'planner', `Título, ${plan.spec.slides.length ? 'texto' : 'guion'}, copy, campos y fecha completados desde ${from}`);
@@ -320,6 +323,7 @@ function approvable(ctx: Context, id: string): Item {
 
 export function approve(ctx: Context, id: string): Item {
   const approved = markApproved(ctx, approvable(ctx, id), 'la persona');
+  facts.draftApproved(ctx, approved);
   const next = approvedStage(approved);
   // Aprobar es una orden de la persona: encola aunque la automatización de producir esté apagada.
   if (next !== 'produciendo' || !queueRun(ctx, 'produce', approved)) enter(ctx, approved, next);
@@ -365,6 +369,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
   signal?.throwIfAborted();
   const saved = ctx.store.updateItem(item.id, { cta_word: preproduction.cta_word, spec: preproduction.spec });
   saveCopies(ctx, item.id, preproduction.copies);
+  facts.drafted(ctx, saved);
   ctx.store.addEvent(item.id, 'preproduccion', 'Guion, copy y campos listos para aprobar');
   const hook = preproductionRequired(saved)
     ? undefined
@@ -497,7 +502,12 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
   const updated = Object.keys(patch).length ? ctx.store.updateItem(id, patch) : item;
   if (!moved) return updated;
   ctx.store.addEvent(id, 'estado', `${item.status} → ${moved}`);
-  if (moved === 'aprobada') linkOutput(ctx, updated);
+  if (moved === 'aprobada') {
+    linkOutput(ctx, updated);
+    facts.approved(ctx, updated);
+  }
+  // Desde un error se vuelve a idea porque algo falló, no porque la propuesta no gustara.
+  if (moved === 'idea' && item.status === 'esperando-material') facts.discarded(ctx, updated, 'La persona la devolvió a idea');
   // Pedir ajustes es una orden de la persona: encola al revisor aunque su automatización esté apagada
   // (apagada solo deja de dispararse sola; sigue eligiendo el agente).
   if (moved !== 'ajustes' || !queueRun(ctx, 'revise', updated)) enter(ctx, updated, moved);
@@ -704,9 +714,9 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
   if (action === 'plan') return ctx.store.enqueue('plan', agentFor(ctx, 'plan'), null) as Job;
   // El informe lo arma el servidor, sin agente.
   if (action === 'report') return ctx.store.enqueue('report', '', null) as Job;
-  if (action === 'describe') {
-    const job = ctx.store.enqueue('describe', READER, null);
-    if (!job) throw new LifecycleError('Ya hay una lectura de recursos en cola.', 400);
+  if (action === 'describe' || action === 'memoria') {
+    const job = ctx.store.enqueue(action, action === 'describe' ? READER : MEMORY_AGENT, null);
+    if (!job) throw new LifecycleError(`Ya hay ${action === 'describe' ? 'una lectura de recursos' : 'un orden de la memoria'} en cola.`, 400);
     return job;
   }
   if (action === 'chat' || action === 'encargo') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
@@ -739,9 +749,11 @@ export function runFinished(ctx: Context, job: Job): void {
   } else if (job.target !== null) {
     // Una regeneración usa solo la anotación de su destino; las demás quedan para los ajustes.
     const used = item.annotations.filter((annotation) => annotation.target === job.target);
+    facts.corrected(ctx, item, used);
     ctx.store.addEvent(item.id, 'regenerada', used.length ? annotationList(used) : annotationLabel(job.target));
     ctx.store.updateItem(item.id, { annotations: item.annotations.filter((annotation) => !used.includes(annotation)) });
   } else {
+    facts.corrected(ctx, item, item.annotations);
     ctx.store.addEvent(item.id, 'ajustes', annotationList(item.annotations, annotationUnit(item)));
     ctx.store.updateItem(item.id, { annotations: [] });
   }
@@ -1152,6 +1164,9 @@ export async function remove(ctx: Context, id: string): Promise<void> {
   if (!ctx.store.getItem(id)) return;
   const active = ctx.store.latestJob(id);
   if (active) await ctx.queue.cancel(active.id);
+  // Se lee otra vez: cancelar pudo dejarla en otro estado. En una idea sola Claude no propuso nada, y lo publicado no se descarta.
+  const item = ctx.store.getItem(id);
+  if (item?.spec && item.status !== 'publicada') facts.discarded(ctx, item, 'La persona la borró');
   ctx.store.deleteItem(id);
   mediaFolder(ctx.config).remove(id);
   compositionFolder(ctx.config).remove(id);

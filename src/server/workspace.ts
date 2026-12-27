@@ -47,7 +47,7 @@ import { citesResource, frozenLibrary, layeredLibrary, resourceLibrary } from '.
 /** Un archivo del catálogo de video: íconos y personajes SVG o fuentes, sin subcarpetas ni rutas relativas. */
 const VIDEO_ASSET = /^(?:icons|peeps|fonts)\/[a-z0-9][a-z0-9_.-]*\.(?:svg|woff2)$/i;
 
-export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'] as const;
+export const KINDS = ['bases', 'servicios', 'research', 'informes', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes', 'memoria'] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Un archivo del workspace, visto desde un perfil. */
@@ -61,14 +61,17 @@ export function savedText(files: Pick<ReturnType<Workspace['files']>, 'version'>
   return found.content.replaceAll('\r\n', '\n');
 }
 
-/** `general`: la carpeta de la Biblioteca General de un tipo que también tiene archivos de cada perfil (en `dir`). */
-type KindSpec = { dir: string; extensions: string[]; nested?: string; general?: string };
+/** `general`: la carpeta de la Biblioteca General de un tipo que también tiene archivos de cada perfil (en `dir`). `derived`: el archivo que el servidor arma con los demás. */
+type KindSpec = { dir: string; extensions: string[]; nested?: string; general?: string; derived?: string };
 
 /**
  * Carpeta del histórico de research semanal dentro de cada perfil: contenido traído de la web, fuera
  * de las bases y de lo que leen productor y revisor.
  */
 export const RESEARCH_DIR = 'research';
+/** Las notas de Claude de un perfil, una por tema, y el índice que Claude Code carga al empezar. */
+export const memoryDir = (profile: string) => `${profileDir(profile)}/memoria`;
+export const MEMORY_INDEX = 'MEMORY.md';
 const RESEARCH_INDEX = 'indice.md';
 const RESEARCH_WEEK = /^\d{4}-\d{2}-\d{2}\.md$/;
 
@@ -114,6 +117,7 @@ function specsFor(profile: string): Record<Kind, KindSpec> {
     manifiesto: { dir: 'contexto', extensions: ['.md'] },
     redes: { dir: 'redes', extensions: ['.md'] },
     componentes: { dir: `${dir}/componentes`, general: 'componentes', extensions: ['.html'] },
+    memoria: { dir: memoryDir(profile), extensions: ['.md'], derived: MEMORY_INDEX },
   };
 }
 
@@ -216,7 +220,7 @@ function frontmatterList(markdown: string, field: string): string[] {
 }
 
 /** Un campo de texto del frontmatter, también si sigue en las líneas de abajo (`>-` o `|`). */
-function frontmatterText(markdown: string, field: string): string {
+export function frontmatterText(markdown: string, field: string): string {
   const front = FRONTMATTER.exec(markdown)?.[1] ?? '';
   const found = new RegExp(`^${field}:[ \\t]*(?:[>|][+-]?[ \\t]*)?(.*(?:\\r?\\n[ \\t]+.*)*)$`, 'm').exec(front)?.[1] ?? '';
   return found.replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2');
@@ -359,7 +363,7 @@ export type AgentSkill = { name: string; description: string; markdown: string; 
 
 /** Lo que lee la producción de una pieza: sin research ni informes, que solo lee el planner. */
 /** Los tipos de archivo que tiene cada perfil; los demás son de la Biblioteca General. */
-const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates'];
+const PROFILE_KINDS: readonly Kind[] = ['bases', 'servicios', 'research', 'informes', 'templates', 'memoria'];
 const PRODUCTION_KINDS: readonly Kind[] = ['bases', 'servicios', 'templates', 'skills', 'agents', 'manifiesto', 'redes', 'componentes'];
 /** Los dibujos del catálogo de video que la lista de skills nombra: son de la biblioteca compartida, no del perfil. */
 const DRAWING = /^(icono|personaje)-([a-z0-9][a-z0-9-]*\.svg)$/;
@@ -713,7 +717,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
             .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, spec.nested as string)))
             .map((entry) => entry.name)
         : entries
-            .filter((entry) => entry.isFile() && spec.extensions.some((e) => entry.name.endsWith(e)))
+            .filter((entry) => entry.isFile() && entry.name !== spec.derived && spec.extensions.some((e) => entry.name.endsWith(e)))
             .map((entry) => entry.name);
     }
 
@@ -775,6 +779,11 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
         const folder = specs[kind].nested && !(kind === 'skills' && DRAWING.test(name));
         rmSync(folder ? dirname(path) : path, { recursive: true, force: true });
       },
+
+      /** Quita un archivo y deja en su historial que se quitó, para poder volver a él. */
+      retire(kind: Kind, name: string, origin: VersionOrigin): void {
+        writeVersioned(root, fileFor(kind, name), null, origin, versioning);
+      },
     };
   }
 
@@ -805,6 +814,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       version: () => null,
       restore: frozen,
       remove: frozen,
+      retire: frozen,
     };
   }
 

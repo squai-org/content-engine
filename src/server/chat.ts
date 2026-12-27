@@ -32,6 +32,7 @@ import {
 } from './domain.ts';
 import * as editorial from './editorial.ts';
 import * as lifecycle from './lifecycle.ts';
+import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import { planView } from './plans.ts';
 import * as proposals from './proposals.ts';
@@ -246,6 +247,9 @@ function withdrawn(ctx: Context, profile: string, history: Message[]): (message:
  */
 function historyText(ctx: Context, profile: string, history: Message[]): string {
   const gone = withdrawn(ctx, profile, history);
+  // Lo que el agente contó de una nota que la persona quitó volvería por aquí.
+  const forgotten = ctx.store.memory.forgotten(profile);
+  const quoted = ({ author, text }: Message) => author !== 'persona' && ideas(text).some((idea) => repeats(idea, forgotten));
   const kept: string[] = [];
   let size = 0;
   let missing = 0;
@@ -253,7 +257,7 @@ function historyText(ctx: Context, profile: string, history: Message[]): string 
     const unread = message.status === 'fallido' ? { aviso: 'Este mensaje no tuvo respuesta: el agente no recibe el contenido.' } : {};
     const adjuntos = message.attachments.map((attachment) => ({ ...attachmentLabel(attachment), ...unread }));
     const text = JSON.stringify({ autor: message.author, texto: message.text, piezas: message.refs, ...(adjuntos.length ? { adjuntos } : {}) });
-    if (gone(message)) missing += 1;
+    if (gone(message) || quoted(message)) missing += 1;
     else if (size + text.length > HISTORY_CHARS) {
       missing += history.indexOf(message) + 1;
       break;
@@ -328,7 +332,9 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const name = ctx.store.getProfile(profile)?.name ?? profile;
   const base = [...section('Perfil', name), ...editorialSections(ctx, profile), ...section('Marca del perfil', brand.sourcesText(ctx, profile)), ...section('Piezas del perfil', piecesText(ctx, profile))];
   const instructions = ctx.workspace.files(null).read('agents', `${COORDINATOR}.md`) ?? '';
-  const context = createHash('sha256').update([instructions, ...base].join('\n')).digest('hex');
+  // La sesión recibió la memoria de cuando empezó: si algo salió de ella, no se retoma.
+  const memory = String(ctx.store.memory.epoch(profile));
+  const context = createHash('sha256').update([instructions, memory, ...base].join('\n')).digest('hex');
   // Al reconstruir vuelven los adjuntos de lo ya respondido. Los de un turno fallido no: alguno pudo ser la causa.
   const past = ctx.store.conversations.messages(id).filter((entry) => entry.id < message.id);
   const gone = withdrawn(ctx, profile, past);

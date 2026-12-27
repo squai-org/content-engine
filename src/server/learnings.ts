@@ -11,10 +11,11 @@ import {
   type Learning,
   type LearningScope,
   type LearningStatus,
-  withoutAccents,
 } from './domain.ts';
 import type { LearningPatch } from './db.ts';
+import { similar } from './closeness.ts';
 import { extractFigures } from './figures.ts';
+import { banish } from './memory.ts';
 
 /** La base de antes, donde el revisor escribía los aprendizajes sin aprobación. */
 export const LEGACY_LEARNINGS = 'aprendizajes.md';
@@ -51,21 +52,6 @@ export function applies(learning: Pick<Learning, 'scope' | 'profile_id'>, target
   const { scope } = learning;
   if (scope.kind === 'global') return true;
   return scope.kind === 'formato' ? scope.value === target.format : scope.value === target.service;
-}
-
-/** Las palabras con contenido de un texto, sin tildes ni mayúsculas. */
-function words(text: string): Set<string> {
-  const plain = withoutAccents(text).toLowerCase();
-  return new Set(plain.match(/\p{L}{4,}/gu) ?? []);
-}
-
-/** Dos aprendizajes dicen lo mismo si comparten la mayoría de sus palabras con contenido. */
-export function similar(a: string, b: string): boolean {
-  const left = words(a);
-  const right = words(b);
-  if (!left.size || !right.size) return clean(a).toLowerCase() === clean(b).toLowerCase();
-  const shared = [...left].filter((word) => right.has(word)).length;
-  return shared / (left.size + right.size - shared) >= 0.6;
 }
 
 /** Los aprendizajes de la base de antes: una regla por línea de lista. */
@@ -206,12 +192,18 @@ export function edit(ctx: Ctx, id: number, change: Change): Learning {
   return ctx.store.updateLearning(learning.id, patch);
 }
 
+/** Lo que la persona no quiere como aprendizaje tampoco queda ni vuelve como nota de la memoria. */
+function drop(ctx: Ctx, { id, profile_id, text }: Learning, status: 'descartado' | 'archivado'): Learning {
+  banish(ctx, profile_id, text);
+  return ctx.store.updateLearning(id, { status });
+}
+
 export function discard(ctx: Ctx, id: number): Learning {
-  return ctx.store.updateLearning(find(ctx, id, ['pendiente']).id, { status: 'descartado' });
+  return drop(ctx, find(ctx, id, ['pendiente']), 'descartado');
 }
 
 export function archive(ctx: Ctx, id: number): Learning {
-  return ctx.store.updateLearning(find(ctx, id, ['aprobado']).id, { status: 'archivado' });
+  return drop(ctx, find(ctx, id, ['aprobado']), 'archivado');
 }
 
 /**

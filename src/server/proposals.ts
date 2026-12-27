@@ -11,6 +11,7 @@ import type { Context } from './context.ts';
 import { type ActionProposal, type Card, type CopyRef, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
+import { undoMemory } from './memory.ts';
 import * as profiles from './profiles.ts';
 import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
@@ -222,7 +223,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
