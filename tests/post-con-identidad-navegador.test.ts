@@ -7,14 +7,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Locator, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Context } from '../src/server/context.ts';
 import type { Item } from '../src/server/domain.ts';
 import { mediaFolder } from '../src/server/media.ts';
 import { slidesRenderer } from '../src/server/render.ts';
 import { copies, headlessShell, useTool } from './support.ts';
-import { openApp, options, step } from './web-support.ts';
+import { look, near, openApp, options, step } from './web-support.ts';
 
 const captures = process.env.CE_CAPTURAS;
 if (captures) mkdirSync(captures, { recursive: true });
@@ -32,18 +32,6 @@ const NAVY = [16, 32, 96];
 const rgb = (color: number[]) => `rgb(${color.join(',')})`;
 const slide = (background: number[], ink: number[], size = '1080x1080') => `<!doctype html><html lang="es"><head><meta name="size" content="${size}">
 <style>body{margin:0;height:100vh;display:grid;place-items:center;background:${rgb(background)};color:${rgb(ink)};font:700 110px sans-serif}</style></head><body><h1>${TITLE}</h1></body></html>`;
-
-/** Lo que mide la imagen que ve la persona y el color de su esquina. */
-const look = (image: Locator) =>
-  image.evaluate(async (node) => {
-    const img = node as HTMLImageElement;
-    await img.decode();
-    const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
-    const context = canvas.getContext('2d') as CanvasRenderingContext2D;
-    context.drawImage(img, 0, 0);
-    return { size: [img.naturalWidth, img.naturalHeight], corner: [...context.getImageData(8, 8, 1, 1).data.slice(0, 3)] };
-  });
-const near = (seen: number[], color: number[]) => seen.every((value, index) => Math.abs(value - color[index]) <= 4);
 
 /** La app con un productor que compone lo que diga `compose`, el render de verdad y un coordinador que usa una herramienta. */
 async function scene(t: Parameters<typeof openApp>[0], profile: string, compose: (dir: string, turn: number) => object | void) {

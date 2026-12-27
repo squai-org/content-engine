@@ -252,7 +252,7 @@ Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cant
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
-Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si cambia el texto o el aspecto de una lámina sin anotación, queda un aviso en el historial. Una anotación general vale para toda la pieza.
+Lo que la persona pide cambiar al revisar una pieza, apuntado a un destino: el copy de todos los canales, el copy de un canal (`perfil/red`), una lámina por su número, un instante del MP4, el guion o la pieza en general. El copy de un canal solo cambia con una anotación general, una del copy o una de ese canal. Las recibe el mismo productor, que corrige su composición; si todas son del copy, solo se reescribe el copy y las láminas o el MP4 se conservan. Si todas son de láminas, solo cambian esas: el servidor deja las demás, y lo que comparten, como estaban. Una anotación general vale para toda la pieza; en un carrusel puede cambiar cuántas láminas son, su orden y todo su diseño. Ver [ADR 0013](docs/adr/0013-el-servidor-cumple-el-alcance-de-una-correccion.md).
 _Avoid_: nota, comentario, feedback
 
 **Regeneración**:
@@ -264,8 +264,12 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Se abre desde un texto o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Las láminas se pasan de una en una, y el cambio que se pide desde ahí cita la que se mira. Se abre desde un texto, desde una lámina citada o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
+
+**Versión de las láminas**:
+Las imágenes de una pieza en un momento, con el número de la versión de la pieza que las trajo. Un cambio que solo toca el copy no suma otra. En el **visor** se mira cualquiera y se compara una lámina entre dos versiones. Volver a una la dibuja otra vez con sus textos y su copy, y queda como versión nueva; de una pieza ya limpia no queda ninguna.
+_Avoid_: variante, iteración
 
 **Versión de un archivo**:
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.

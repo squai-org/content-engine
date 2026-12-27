@@ -18,6 +18,7 @@ export function Salida({ output: { owner, iteration, format, assets, destination
               {destination.username && ` · ${destination.username}`}
             </h3>
             {!destination.connected && <p className="sq-salida-aviso nota">Cuenta sin conectar. Sale cuando la conectes.</p>}
+            {format === 'carrusel' && destination.network === 'linkedin' && <p className="nota">Sale como un documento PDF de {assets.length} páginas.</p>}
             {format === 'story' ? (
               <p className="nota">La story sale sin texto.</p>
             ) : (

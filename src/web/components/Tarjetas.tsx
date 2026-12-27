@@ -38,7 +38,7 @@ export const working = (card: Card) =>
   card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
-export type OpenPiece = (item: string, copy?: CopyRef | null) => void;
+export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number) => void;
 type Act = { path: string; label: string; tone?: 'principal' | 'neutro' | 'texto'; body?: object; disabled?: boolean };
 type FrameProps = {
   title: string;

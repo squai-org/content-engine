@@ -12,17 +12,20 @@ type Props = {
   /** Con cuál se compara; null si no se compara. */
   against: number | null;
   onAgainst: (number: number | null) => void;
+  /** De qué son las versiones, si no son del texto. */
+  label?: string;
+  againstLabel?: string;
 };
 
 /** Elegir qué versión se mira y con cuál se compara. Mirar no cambia nada. Con una sola versión no hay qué elegir. */
-export function Versiones({ versions, shown, onShow, against, onAgainst }: Props) {
+export function Versiones({ versions, shown, onShow, against, onAgainst, label = 'Versión', againstLabel = 'Comparar con' }: Props) {
   if (versions.length < 2) return null;
   const options = versions.map(({ number, label }) => ({ value: String(number), label })).reverse();
   return (
     <div className="sq-versiones">
-      <Selector label="Versión" value={String(shown)} options={options} onChange={(value) => onShow(Number(value))} />
+      <Selector label={label} value={String(shown)} options={options} onChange={(value) => onShow(Number(value))} />
       <Selector
-        label="Comparar con"
+        label={againstLabel}
         value={String(against ?? '')}
         options={[{ value: '', label: 'Sin comparar' }, ...options.filter(({ value }) => value !== String(shown)).map(({ value }) => ({ value, label: `Frente a la versión ${value}` }))]}
         onChange={(value) => onAgainst(value ? Number(value) : null)}

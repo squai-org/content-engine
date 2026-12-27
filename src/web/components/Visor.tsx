@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { channelId, type CopyRef, type CopyVersion, NETWORK_LABEL, type Publication } from '../../server/domain.ts';
-import { api, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
+import { api, appBase, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
+import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Laminas } from './Laminas.tsx';
 import { Medios } from './Medios.tsx';
 import { PanelLateral } from './PanelLateral.tsx';
 import { Programar } from './Programar.tsx';
@@ -19,11 +21,13 @@ type Props = {
   timezone: string;
   /** La versión que se vino a ver; sin ella, la que está en uso. */
   target?: CopyRef | null;
+  /** La lámina que se vino a ver, desde 1. */
+  slide?: number;
   /** Cambia cuando algo del hilo avanza: el visor vuelve a leer la pieza. */
   pulse: string;
   onClose: () => void;
-  /** Deja la versión citada en el mensaje que se está escribiendo. */
-  onAsk: (title: string, copy: CopyRef) => void;
+  /** Deja citado en el mensaje que se está escribiendo lo que se mira: la versión del texto y, si hay varias, la lámina. */
+  onAsk: (title: string, copy?: CopyRef, slide?: number) => void;
   /** Abre la pieza completa. */
   onOpen: () => void;
 };
@@ -40,8 +44,8 @@ function stateOf(item: ItemView, publication: Publication): [string, Tono] {
 const origin = ({ author, base }: CopyVersion) =>
   `${author === 'persona' ? 'La escribiste tú' : 'La escribió el agente'}${base ? ` a partir de la versión ${base}` : ''}.`;
 
-/** Una pieza junto al chat, para revisar el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
-export function Visor({ item: id, profile, timezone, target, pulse, onClose, onAsk, onOpen }: Props) {
+/** Una pieza junto al chat, para revisar sus láminas y el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
+export function Visor({ item: id, profile, timezone, target, slide, pulse, onClose, onAsk, onOpen }: Props) {
   const [item, setItem] = useState<ItemView | null>(null);
   const [failure, setFailure] = useState('');
   const [problem, setProblem] = useState('');
@@ -50,6 +54,11 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
   /** La versión elegida para mirar; null sigue a la que está en uso. */
   const [picked, setPicked] = useState<number | null>(target?.number ?? null);
   const [against, setAgainst] = useState<number | null>(null);
+  /** Lo mismo con las láminas, que tienen sus propias versiones. */
+  const [pickedLook, setPickedLook] = useState<number | null>(null);
+  const [againstLook, setAgainstLook] = useState<number | null>(null);
+  /** La lámina que se mira, desde 0. */
+  const [current, setCurrent] = useState((slide ?? 1) - 1);
   const [scheduling, setScheduling] = useState(false);
 
   const load = useCallback(async () => {
@@ -101,12 +110,23 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
   const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   const inUse = shown?.number === publication.copy_version;
+  const looks = item.looks ?? [];
+  const lookInUse = looks.find(({ assets }) => assets.join() === item.assets.join()) ?? looks.at(-1);
+  const look = looks.find(({ iteration }) => iteration === pickedLook) ?? lookInUse;
+  const comparedLook = looks.find(({ iteration }) => iteration === againstLook && iteration !== look?.iteration);
+  /** Se miran láminas que no son las que saldrían: no se pide un cambio ni se programa sobre ellas. */
+  const oldLook = look !== lookInUse;
+  const nameOfLook = (iteration: number) => `Versión ${iteration}${iteration === lookInUse?.iteration ? ' · en uso' : ''}`;
+  const slides = oldLook && look ? look.assets : item.assets;
+  const at = Math.min(current, slides.length - 1);
+  const several = item.assets.length > 1;
+  const redrawable = item.status === 'revision' || item.status === 'error';
   const sent = publication.status === 'publicada' || publication.status === 'publicando';
   const pending = publications.filter(({ status }) => status !== 'publicada' && status !== 'publicando');
   /** Todo lo que falta por salir ya se confirmó: solo se puede mover. */
   const confirmed = item.status === 'aprobada' && !pending.some(({ withdrawn }) => withdrawn);
   /** Mirando una versión que no está en uso no se programa: no es la que saldría. */
-  const schedulable = (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
+  const schedulable = !oldLook && (!shown || inUse) && pending.length > 0 && (item.status === 'aprobada' || item.allowed.moves.includes('aprobada'));
   const [state, tone] = stateOf(item, publication);
 
   async function act(run: () => Promise<unknown>) {
@@ -117,6 +137,7 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
     try {
       await run();
       setPicked(null);
+      setPickedLook(null);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -133,13 +154,18 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
       onClose={onClose}
       actions={
         <>
-          {shown && !sent && (
-            <Boton disabled={busy} onClick={() => onAsk(item.title, { profile_id: shown.profile_id, network: shown.network, number: shown.number })}>
+          {(shown || several) && !oldLook && !sent && (
+            <Boton disabled={busy} onClick={() => onAsk(item.title, shown && { profile_id: shown.profile_id, network: shown.network, number: shown.number }, several ? at + 1 : undefined)}>
               Pedir un cambio
             </Boton>
           )}
           {shown && !inUse && !sent && (
             <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`${path}/versions/${shown.number}/restore`, 'POST', { expected: publication.copy_version }))}>
+              Usar esta versión
+            </Boton>
+          )}
+          {oldLook && look?.usable && redrawable && (
+            <Boton tone="principal" disabled={busy} onClick={() => act(() => api(`/items/${id}/versions/${look.iteration}/reproduce`, 'POST'))}>
               Usar esta versión
             </Boton>
           )}
@@ -176,12 +202,60 @@ export function Visor({ item: id, profile, timezone, target, pulse, onClose, onA
         <Versiones
           versions={versions.map(({ number }) => ({ number, label: `Versión ${number}${number === publication.copy_version ? ' · en uso' : ''}` }))}
           shown={shown.number}
-          onShow={(number) => setPicked(number === publication.copy_version ? null : number)}
+          onShow={(number) => {
+            setPicked(number === publication.copy_version ? null : number);
+            setPickedLook(null);
+          }}
           against={compared?.number ?? null}
           onAgainst={setAgainst}
         />
       )}
-      <Medios assets={item.assets} />
+      {looks.length > 1 && look && (
+        <Versiones
+          label={looks.some(({ assets }) => assets.length > 1) ? 'Versión de las láminas' : 'Versión de la imagen'}
+          againstLabel={looks.some(({ assets }) => assets.length > 1) ? 'Comparar láminas con' : 'Comparar imagen con'}
+          versions={looks.map(({ iteration }) => ({ number: iteration, label: nameOfLook(iteration) }))}
+          shown={look.iteration}
+          onShow={(number) => {
+            setPickedLook(number === lookInUse?.iteration ? null : number);
+            setPicked(null);
+          }}
+          against={comparedLook?.iteration ?? null}
+          onAgainst={setAgainstLook}
+        />
+      )}
+      {slides.some(isVideo) ? (
+        <Medios assets={slides} />
+      ) : (
+        slides.length > 0 && (
+          <Laminas
+            label={look ? nameOfLook(look.iteration) : ''}
+            assets={slides}
+            current={at}
+            onCurrent={setCurrent}
+            against={comparedLook && { label: nameOfLook(comparedLook.iteration), assets: comparedLook.assets }}
+          />
+        )
+      )}
+      {comparedLook && comparedLook.assets.length !== slides.length && (
+        <p className="sq-visor-detalle nota">
+          La versión {comparedLook.iteration} tiene {comparedLook.assets.length} láminas y la {look?.iteration}, {slides.length}.
+        </p>
+      )}
+      {oldLook && !sent && (
+        <p className="sq-visor-detalle nota">
+          {!look?.usable
+            ? 'Esta versión se puede ver, pero ya no se puede volver a ella.'
+            : redrawable
+              ? 'Si la usas, vuelven también sus textos y su copy.'
+              : 'Se puede volver a ella cuando la pieza esté en revisión.'}
+        </p>
+      )}
+      {!oldLook && item.format === 'carrusel' && publication.network === 'linkedin' && item.assets.length > 0 && (
+        <p className="nota">
+          <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
+        </p>
+      )}
       {shown ? (
         <>
           <section className="sq-visor-texto cuerpo" aria-label="Texto">
