@@ -35,6 +35,12 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Lee su perfil y lo General, nunca otro perfil ni lo privado del servidor | `src/server/isolation.ts` · `deniedReads` | Seguridad |
 | Escribe solo en la carpeta de su pieza o en la de sus borradores | `src/server/claude.ts` · `WRITE_TOOLS` | Seguridad |
 | Quien compone la pieza no tiene web; quien solo escribe borradores, sí | `src/server/claude.ts` · `NETWORK_TOOLS` | Seguridad: una página ajena podría dictar lo que se publica |
+| Quien piensa ideas, investiga, planea o escribe un texto lee la web, y no tiene ninguna herramienta que actúe: solo devuelve una respuesta | `src/server/claude.ts` · `noTools` | Seguridad: lo que diga una página no puede crear, cambiar ni publicar nada |
+| Una fuente solo se cita si se leyó o apareció en una búsqueda de esa ejecución | `src/server/web-sources.ts` · `webSources` | Técnico: sin eso la persona recibe direcciones inventadas |
+| El coordinador no navega: abre los enlaces que envió la persona en ese hilo, y ninguno más | `src/server/links.ts` · `sentLink` | Seguridad: tiene los datos del perfil y prepara acciones; una página podría pedirle visitar otra con esos datos en la dirección |
+| Un encargo solo lleva enlaces de la persona o de las fuentes del hilo | `src/server/links.ts` · `checkLinks` | Seguridad: quien lo recibe sí navega |
+| Un enlace a la red del servidor no se abre, tampoco por una redirección | `src/server/links.ts` · `publicAddress` | Seguridad |
+| Un plan no crea piezas: las crea la persona al elegir, y publicarlas es otro paso | `src/server/plans.ts` · `createPieces` | Permiso |
 | Una skill no ejecuta comandos ni hooks | `src/server/claude.ts` · `disableSkillShellExecution` | Seguridad |
 | Un ayudante no escribe ni tiene más permisos que quien lo llama | `src/server/claude.ts` · `helperOverrides` | Seguridad |
 | No existen los agentes ni las skills que trae Claude Code | `src/server/claude.ts` · `CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS` | Seguridad: no pasan por estos permisos |
@@ -67,7 +73,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Límite | Dónde | Motivo |
 | --- | --- | --- |
 | Las últimas 8 piezas, con 240 caracteres por parte (`EXCERPT`) | `src/server/recientes.ts` · `RECENT_PIECES` | Costo: las demás se buscan |
-| 12.000 caracteres al abrir un documento desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
+| 12.000 caracteres al abrir un documento o un enlace desde el chat | `src/server/catalog.ts` · `OPEN_CHARS` | Costo: sigue en la página siguiente |
+| 3 MB, 20 segundos (`PAGE_TIMEOUT_MS`) y 5 redirecciones (`MAX_REDIRECTS`) por enlace | `src/server/links.ts` · `PAGE_BYTES` | Técnico: una página que no termina detiene la respuesta |
+| Las ideas de un plan, hasta el tope por planificación del perfil (`max_pieces`) | `src/server/plans.ts` · `max_pieces` | Costo: se cambia en Automatización |
 | 3,5 MB por imagen y 20.000 caracteres por SVG | `src/server/resource-tools.ts` · `MAX_IMAGE_BYTES` | Técnico: el tope de Claude por imagen |
 | 40.000 caracteres del hilo | `src/server/chat.ts` · `HISTORY_CHARS` | Costo: lo anterior está en la sesión o se busca |
 | 20 MB y 200.000 caracteres de adjuntos por turno | `src/server/attachments.ts` · `TURN_BYTES` | Técnico |

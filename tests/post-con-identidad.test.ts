@@ -325,7 +325,7 @@ test('la anterior es la que se veía distinta: un cambio de copy no cuenta', asy
 
 test('la actualización 219 quita la plantilla como primer paso, aclara la guía de foto y enseña al coordinador, sin tocar lo demás', () => {
   const update = WORKSPACE_UPDATES.filter(({ number }) => number === 219);
-  const { ctx } = setup(async () => null, {}, { updates: [201] });
+  const { ctx } = setup(async () => null, {}, { updates: [201, 216] });
   const at = (path: string) => join(ctx.workspace.root, path);
   const read = (path: string) => readFileSync(at(path), 'utf8');
   const design = '.claude/skills/diseno-pieza/SKILL.md';
@@ -341,6 +341,8 @@ test('la actualización 219 quita la plantilla como primer paso, aclara la guía
     assert.doesNotMatch(read(`bases/perfiles/squai/skills/post-foto-squai/references/${reference}.md`), /es fijo|El servidor no acepta/, reference);
   }
   assert.match(read('.claude/agents/coordinador.md'), /proponer_version_visual/);
+  assert.match(read('.claude/agents/coordinador.md'), /Una idea se puede producir aunque el perfil no tenga plantillas/);
+  assert.doesNotMatch(read('.claude/agents/coordinador.md'), /falta_para_producirla/);
   const applied = [read(design), read(photo)];
   applyWorkspaceUpdates(ctx, update);
   assert.deepEqual([read(design), read(photo)], applied, 'aplicarla otra vez no repite nada');

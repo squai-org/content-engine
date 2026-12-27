@@ -46,6 +46,11 @@ function withStories(path: string, text: string): string {
 }
 
 const COORDINATOR = '.claude/agents/coordinador.md';
+/** La 216 le hablaba de un dato que ya no existe: ninguna idea espera una plantilla. */
+const MISSING_TEMPLATE: [string, string] = [
+  'Que falte una plantilla no descarta una idea: «falta_para_producirla» dice qué impide producirla hoy, y es un límite, no una decisión de diseño.',
+  'Una idea se puede producir aunque el perfil no tenga plantillas.',
+];
 const HEADING = '## Lo que se ve en una pieza';
 const SECTION = `${HEADING}
 
@@ -85,6 +90,8 @@ export const composicionLibre: WorkspaceUpdate = {
       if (after && after !== before) write(path, after);
     }
     const coordinator = read(COORDINATOR);
-    if (coordinator && !coordinator.includes(HEADING)) write(COORDINATOR, `${coordinator.trimEnd()}\n\n${SECTION}\n`);
+    const taught = coordinator && replaced(coordinator, [MISSING_TEMPLATE]);
+    const complete = taught && (taught.includes(HEADING) ? taught : `${taught.trimEnd()}\n\n${SECTION}\n`);
+    if (complete && complete !== coordinator) write(COORDINATOR, complete);
   },
 };

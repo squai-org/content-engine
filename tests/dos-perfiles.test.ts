@@ -68,6 +68,10 @@ async function scene() {
     }
     if ('items' in asked) return { items: [idea], research: said };
     if ('idea' in asked) return { aclaracion: '', idea: { ...idea, title: `Idea del chat. ${said}` }, motivo: said, referencias: [] };
+    if ('resumen' in asked) {
+      const ideas = [{ ...idea, title: `Del plan. ${said}`, motivo: said }];
+      return { aclaracion: '', resumen: said, hipotesis: [said], referencias: [], fuentes: [], ...('ideas' in asked ? { desde: '2026-11-16', hasta: '2026-11-22', ideas } : {}) };
+    }
     if ('aclaracion' in asked) return { title: `Texto. ${said}`, copy: `Texto. ${said}`, first_comment: said, motivo: said, aclaracion: '' };
     if ('text' in asked) return { ...idea, title: `De la foto. ${said}`, format: 'story', kicker: '', text: 'Así [[trabajamos]]', body: said, cta_word: '', copies };
     if ('observaciones' in asked) return { observaciones: [said] };
@@ -161,6 +165,12 @@ test('con dos perfiles de documentos iguales, el señuelo ajeno no llega a ning�
     await drain();
     // El chat y sus encargos: una idea, un texto y la corrección de ese texto, el de Ana en la cuenta de Bruno.
     await say(own, 'Dame una idea', { name: 'encargar_idea', args: { encargo: 'Una idea', referencias: [] } });
+    // Investigar, planear y volver pieza una idea del plan.
+    await say(own, 'Solo investiga', { name: 'encargar_investigacion', args: { encargo: 'Qué dicen las bases', referencias: [] } });
+    const planned = await say(own, 'Planea la semana', { name: 'encargar_plan', args: { encargo: 'Del 16 al 22', referencias: [] } });
+    const { id: planId } = planned.messages.at(-1)!.cards[0];
+    const chosen = await say(own, 'Crea la primera', { name: 'crear_piezas', args: { plan: planId, ideas: [{ numero: 1, formato: '', indicacion: '' }] } });
+    assert.equal(ctx.store.listItems().filter(({ profile_id, title }) => profile_id === own && title.startsWith('Del plan')).length, 1, JSON.stringify(chosen.messages.at(-1)));
     const { messages } = await say(own, 'Un texto', { name: 'encargar_texto', args: { encargo: 'Un texto', referencias: [] } });
     const card = messages.at(-1)!.cards[0] as { piece?: { id: string } | null };
     const text = card.piece?.id as string;
