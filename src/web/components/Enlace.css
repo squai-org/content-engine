@@ -1,0 +1,32 @@
+.sq-enlace {
+  border-radius: 2px;
+  color: var(--acento-texto);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.sq-enlace:hover {
+  text-decoration-thickness: 2px;
+}
+
+.sq-enlace:focus-visible {
+  outline: none;
+  border-radius: var(--radio-4);
+  background: var(--acento-tonal);
+}
+
+.sq-enlace > svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -1px;
+}
+
+.sq-enlace-aviso {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

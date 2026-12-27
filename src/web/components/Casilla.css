@@ -1,0 +1,53 @@
+.sq-casilla,
+.sq-casilla:hover:not(:disabled),
+.sq-casilla:active:not(:disabled) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--espacio-12);
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  color: var(--texto-1);
+  font: 400 14px/20px var(--font-texto);
+  text-align: left;
+  transform: none;
+}
+
+.sq-casilla:disabled {
+  opacity: var(--deshabilitado);
+}
+
+.sq-casilla-cuadro {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--control-contorno);
+  color: var(--sobre-acento);
+}
+
+.sq-casilla[aria-checked='true'] > .sq-casilla-cuadro {
+  background: var(--acento);
+  box-shadow: none;
+}
+
+/* El foco del kit para una casilla crece sin cambiar de color. Va en el cuadro: la fila ocupa todo el ancho. */
+.sq-casilla:focus-visible {
+  outline: none;
+}
+
+.sq-casilla:focus-visible > .sq-casilla-cuadro {
+  box-shadow: inset 0 0 0 1.5px var(--control-contorno), var(--foco-sombra);
+  transform: scale(var(--foco-escala-control));
+  transition: transform var(--duracion-2) var(--curva-estandar);
+}
