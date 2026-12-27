@@ -2213,8 +2213,8 @@ export type PreproductionCard = {
   parts: Propuesta;
   /** Lo que pone la persona, como su voz en off; null si no pone nada. */
   material: { kind: MaterialNeed; ready: boolean } | null;
-  /** El paso en que va, si alguien trabaja en ella. */
-  step: string | null;
+  /** Mientras alguien trabaja en ella: si espera su turno (`en-cola`, o `reintento` tras un intento que falló) y cuánto va del render. */
+  progress: { waiting: 'en-cola' | 'reintento' | null; percent: number | null } | null;
   error: string | null;
   copy: CopyRef | null;
 };

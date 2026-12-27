@@ -6,6 +6,16 @@ import { PROPOSAL_SKILL } from './skills-de-video.ts';
 const PROPOSAL_PATH = `.claude/skills/${PROPOSAL_SKILL}/SKILL.md`;
 const MANIFEST_PATH = `contexto/${MANIFEST}`;
 
+const COORDINATOR = '.claude/agents/coordinador.md';
+const HEADING = '## Guion y propuesta de un video';
+const TEACHES = `${HEADING}
+
+Un motion, un reel o una story de video se escriben antes de producirse: guion y propuesta. El hilo los muestra solos en una tarjeta cuando están listos, y la persona los aprueba ahí una sola vez. No repitas su contenido ni pidas otra confirmación. Si los pide en otro hilo, usa \`mostrar_preproduccion\`.
+
+En «Videos en el hilo» está en qué va cada uno. Si quiere cambiar algo antes de aprobar, prepáralo con \`proponer_ajuste\`: el guion y la propuesta se escriben otra vez con esa indicación. No pidas elegir música, efectos ni escenas: eso lo resuelve quien produce.
+
+La voz en off de un motion se decide con \`proponer_voz\`. Un audio adjunto es narración solo si la persona dice que lo es: si no queda claro, pregunta si es la voz del video o una referencia. Lo que dicta con el micrófono ya te llega escrito en el mensaje: es un pedido, no una grabación. Si el video lleva su voz y todavía no está, lo único que falta es ese audio; no pidas nada más.`;
+
 const unix = (text: string) => text.replace(/\r\n/g, '\n');
 const same = (one: string, other: string) => unix(one).trim() === unix(other).trim();
 
@@ -50,5 +60,7 @@ export const preproduccionEnElChat: WorkspaceUpdate = {
     const manifest = read(MANIFEST_PATH);
     const after = manifest && withSteps(manifest);
     if (after && after !== manifest) write(MANIFEST_PATH, after);
+    const coordinator = read(COORDINATOR);
+    if (coordinator && !unix(coordinator).split('\n').includes(HEADING)) write(COORDINATOR, `${coordinator.trimEnd()}\n\n${TEACHES}\n`);
   },
 };

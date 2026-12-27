@@ -3,7 +3,6 @@
  * persona lo confirma. Aquí vive el contrato (versión esperada, una sola ejecución, qué pasa si falla); cada acción se
  * suma en `ACTION_KINDS` y no lo repite.
  */
-import { createHash } from 'node:crypto';
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
 import { compositionFolder } from './composicion.ts';
@@ -12,6 +11,7 @@ import { type ActionProposal, type Card, type CopyRef, durationKey, InputError, 
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
+import { ownPiece, requirePiece, versionOfPiece } from './own-piece.ts';
 import * as profiles from './profiles.ts';
 import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
@@ -41,34 +41,6 @@ export type ActionKind<P = unknown> = {
   tracksPiece?: true;
 };
 
-/** Lo que una persona ve de una pieza al decidir: cambia con su contenido o su estado, no con sus métricas. */
-export function pieceVersion(ctx: Context, item: Item): string {
-  const { updated_at: _updated, conversions: _conversions, ...seen } = item;
-  const channels = ctx.store.listPublications(item.id).map(({ profile_id, network, copy, first_comment, status }) => [profile_id, network, copy, first_comment, status]);
-  return createHash('sha256').update(JSON.stringify([seen, channels])).digest('hex').slice(0, 16);
-}
-
-function ownPiece(ctx: Context, profile: string, id: unknown): Item | null {
-  const item = ctx.store.getItem(String(id));
-  return item?.profile_id === profile ? item : null;
-}
-
-export function requirePiece(ctx: Context, profile: string, id: unknown): Item {
-  const item = ownPiece(ctx, profile, id);
-  if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
-  return item;
-}
-
-/** La versión de una acción sobre una pieza. */
-export function versionOfPiece(ctx: Context, profile: string, { item: id }: { item: string }): string | null {
-  const item = ownPiece(ctx, profile, id);
-  return item && pieceVersion(ctx, item);
-}
-
-/** Un video que todavía no se aprueba: producirlo es escribir su preproducción. */
-const preproduces = (item: Item): boolean => durationKey(item) !== null && item.iteration === 0 && !item.approved_at;
-export const WRITING = 'Se están escribiendo el guion y la propuesta.';
-
 const produce: ActionKind<{ item: string }> = {
   tracksPiece: true,
   prepare(ctx, profile, { pieza }) {
@@ -84,7 +56,7 @@ const produce: ActionKind<{ item: string }> = {
       item_id: item.id,
       summary: {
         title: `Producir «${item.title}»`,
-        detail: preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.',
+        detail: lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.',
         confirm: 'Producir',
       },
     };
@@ -93,7 +65,7 @@ const produce: ActionKind<{ item: string }> = {
   run(ctx, { item: id }) {
     const item = ctx.store.getItem(id);
     lifecycle.requestRun(ctx, 'produce', id);
-    return item && preproduces(item) ? WRITING : 'La producción está en marcha.';
+    return item && lifecycle.preproduces(item) ? lifecycle.WRITING : 'La producción está en marcha.';
   },
 };
 
@@ -157,9 +129,9 @@ const adjust: ActionKind<{ item: string; text: string }> = {
     }
     lifecycle.keepCited(ctx, id);
     // Lo escrito de un video es lo que la persona va a aprobar: la indicación lo cambia ahora.
-    if (way === 'mensaje' && item.status === 'preproduccion' && preproduces(item)) {
+    if (way === 'mensaje' && item.status === 'preproduccion' && lifecycle.preproduces(item)) {
       lifecycle.requestRun(ctx, 'produce', id);
-      return `${WRITING} La marca sigue igual.`;
+      return `${lifecycle.WRITING} La marca sigue igual.`;
     }
     return way === 'version'
       ? 'El ajuste está en marcha. La marca sigue igual.'

@@ -309,6 +309,11 @@ export function keepCited(ctx: Context, id: string): void {
   if (item?.insumos) ctx.store.updateItem(id, { insumos: fixInsumos(ctx, item) });
 }
 
+/** Un video que todavía no se aprueba: producirlo es escribir su preproducción. */
+export const preproduces = (item: Item): boolean => durationKey(item) !== null && preproducing(item);
+/** Lo que lee la persona al ponerla en marcha. */
+export const WRITING = 'Se están escribiendo el guion y la propuesta.';
+
 /** La pieza cuya preproducción la persona puede aprobar ahora; si no, por qué no. */
 function approvable(ctx: Context, id: string): Item {
   const item = ctx.store.getItem(id);

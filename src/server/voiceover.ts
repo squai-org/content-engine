@@ -11,7 +11,8 @@ import type { Context } from './context.ts';
 import { InputError, type Item, takesVoice } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
-import { type ActionKind, requirePiece, versionOfPiece, WRITING } from './proposals.ts';
+import { requirePiece, versionOfPiece } from './own-piece.ts';
+import type { ActionKind } from './proposals.ts';
 
 export const VOICES = ['adjunta', 'por-subir', 'sin-voz'] as const;
 type Voice = (typeof VOICES)[number];
@@ -75,6 +76,6 @@ export const changeVoice: ActionKind<Payload> = {
     if (!replans) return lifecycle.busy(ctx, id) ? 'La producción está en marcha con esa voz.' : 'La voz en off quedó en la pieza.';
     if (!item.spec) return 'Queda anotado para cuando se escriba el guion.';
     lifecycle.requestRun(ctx, 'produce', id);
-    return WRITING;
+    return lifecycle.WRITING;
   },
 };

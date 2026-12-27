@@ -7,13 +7,13 @@ import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { cardPiece, durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { requirePiece } from './own-piece.ts';
 import { asksPreproduction, reviewable } from './proposals.ts';
 
 type Origin = { profile_id: string; conversation_id: string; message_id: number };
 
 function requireVideo(ctx: Context, profile: string, id: string): Item {
-  const item = ctx.store.getItem(id);
-  if (item?.profile_id !== profile) throw new InputError('No existe esa pieza en este perfil.', 404);
+  const item = requirePiece(ctx, profile, id);
   if (durationKey(item) === null) throw new InputError(`«${item.title}» no es un video: no tiene guion y propuesta que aprobar aquí.`, 409);
   return item;
 }
@@ -27,11 +27,12 @@ function stage(ctx: Context, item: Item): PreproductionCard['status'] | null {
   return item.status === 'error' ? 'fallo' : null;
 }
 
-/** El último paso de la ejecución en marcha, como «Render 40%». */
-function step(ctx: Context, item: Item): string | null {
+function progress(ctx: Context, item: Item): PreproductionCard['progress'] {
   const job = ctx.store.latestJob(item.id);
-  if (job?.status === 'queued') return 'En cola';
-  return (job && ctx.store.listJobEvents(job.id).findLast(({ kind }) => kind === 'step')?.name) ?? null;
+  if (job?.status !== 'running') return { waiting: job?.attempts ? 'reintento' : 'en-cola', percent: null };
+  // El render deja su avance como paso de la ejecución. Si el productor retoma la composición, deja otro paso encima.
+  const last = ctx.store.listJobEvents(job.id).findLast(({ kind }) => kind === 'step')?.name ?? '';
+  return { waiting: null, percent: Number(/^Render (\d+)%$/.exec(last)?.[1] ?? NaN) || null };
 }
 
 export function card(ctx: Context, item: Item): PreproductionCard | null {
@@ -51,7 +52,7 @@ export function card(ctx: Context, item: Item): PreproductionCard | null {
     version: createHash('sha256').update(JSON.stringify(shown)).digest('hex').slice(0, 16),
     status,
     ...shown,
-    step: status === 'escribiendo' || status === 'produciendo' ? step(ctx, item) : null,
+    progress: status === 'escribiendo' || status === 'produciendo' ? progress(ctx, item) : null,
     error: status === 'fallo' ? item.error : null,
     copy: status === 'lista' ? reviewable(ctx, item) : null,
   };
