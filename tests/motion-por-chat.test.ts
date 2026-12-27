@@ -185,3 +185,72 @@ test('pedir un cambio antes de aprobar reescribe la propuesta en vez de guardarl
   assert.equal((await plan(path)).status, 'por-aprobar');
   assert.equal(jobs(id).length, 2);
 });
+
+/** Adjunta un audio al hilo, como lo hace la persona con el clip del mensaje. */
+const attach = async ({ call }: Awaited<ReturnType<typeof scene>>, bytes: Buffer = MP3, name = 'narracion.mp3') => {
+  const id = crypto.randomUUID();
+  const { status, body } = await call('PUT', `/profiles/squai/attachments/${id}?name=${name}`, undefined, bytes);
+  assert.equal(status, 201, JSON.stringify(body));
+  return id;
+};
+
+test('un audio adjunto sirve de narración solo cuando la persona lo confirma, y entonces la pieza que lo esperaba se produce', async () => {
+  const env = await scene();
+  const { planned, approve, say, cards, decide, plan, drain, item } = env;
+  const { id, path } = await planned(true);
+  await approve(path);
+  const audio = await attach(env);
+  const other = await say('Esta es la voz', ['proponer_voz', { pieza: id, voz: 'adjunta', adjunto: audio }], [{ id: audio, use: 'publicar' }]);
+  assert.equal((await plan(path)).status, 'esperando', 'adjuntarlo no lo usa');
+  const [card] = await cards(other);
+  assert.match(card.summary.title, /«narracion\.mp3».*«Qué es un agente»/);
+  assert.equal((await decide(card.id, 'confirm')).body.status, 'confirmada');
+  assert.equal((await plan(path)).status, 'produciendo');
+  await drain();
+  assert.equal((await plan(path)).status, 'lista');
+  assert.equal(item(id).iteration, 1);
+});
+
+test('sumar o quitar la narración antes de producir reescribe la propuesta y pide aprobarla de nuevo', async () => {
+  const env = await scene();
+  const { planned, approve, agree, plan, drain, item, inputs } = env;
+  const asked = () => inputs.filter(({ agent }) => agent === 'productor').at(-1)!.prompt;
+  const { id, path } = await planned();
+  await agree('Lo narro yo', ['proponer_voz', { pieza: id, voz: 'por-subir', adjunto: '' }]);
+  await drain();
+  assert.deepEqual((await plan(path)).material, { kind: 'voz', ready: false });
+  assert.match(asked(), /grabará su voz en off/);
+
+  assert.equal((await approve(path)).body.status, 'esperando');
+  await agree('Mejor sin voz', ['proponer_voz', { pieza: id, voz: 'sin-voz', adjunto: '' }]);
+  await drain();
+  const without = await plan(path);
+  assert.deepEqual([without.status, without.material], ['por-aprobar', null]);
+  assert.match(asked(), /no lleva grabación ni voz/);
+
+  const audio = await attach(env);
+  await agree('Usa este audio', ['proponer_voz', { pieza: id, voz: 'adjunta', adjunto: audio }], [{ id: audio, use: 'publicar' }]);
+  await drain();
+  assert.deepEqual((await plan(path)).material, { kind: 'voz', ready: true });
+  assert.match(asked(), /ya grabó su voz en off/, 'la propuesta parte de esa voz');
+  assert.equal((await approve(path)).body.status, 'produciendo');
+  await drain();
+  assert.equal(item(id).iteration, 1);
+});
+
+test('la narración solo se propone con un audio y para un motion que la admite', async () => {
+  const env = await scene();
+  const { planned, say, results, cards, ctx } = env;
+  const { id } = await planned();
+  const refused = async (args: object, uses: { id: string; use: string }[] = []) => {
+    const path = await say('Usa esto', ['proponer_voz', { pieza: id, voz: 'adjunta', adjunto: '', ...args }], uses);
+    assert.equal((await cards(path)).length, 0);
+    return results.at(-1) as string;
+  };
+  assert.match(await refused({}), /adjunto/i);
+  const text = await attach(env, Buffer.from('hola'), 'nota.txt');
+  assert.match(await refused({ adjunto: text }, [{ id: text, use: 'referencia' }]), /no es un audio/);
+  assert.match(await refused({ voz: 'sin-voz' }), /ya va sin voz/);
+  const reel = ctx.store.createItem({ title: 'Un reel', format: 'reel', profile_id: 'squai' }).id;
+  assert.match(await refused({ pieza: reel, voz: 'por-subir' }), /motion/);
+});

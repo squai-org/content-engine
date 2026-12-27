@@ -17,6 +17,7 @@ import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { channelOfPiece } from './texts.ts';
+import { VOICES } from './voiceover.ts';
 
 /** Cuántos encargos puede abrir un solo mensaje. */
 const MAX_ASSIGNMENTS = 5;
@@ -259,6 +260,24 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run: (turn, { pieza }) => preproduction.show(turn.run.ctx, originOf(turn), String(pieza)),
+  },
+  {
+    name: 'proponer_voz',
+    description:
+      'Prepara si un motion lleva la voz en off de la persona y se lo muestra para que lo confirme. No sirve para el dictado: lo dictado ya llegó escrito en el mensaje.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        voz: { ...string, enum: [...VOICES], description: '`adjunta`: el audio que envió es la narración. `por-subir`: la va a grabar leyendo el guion. `sin-voz`: solo texto, música y efectos.' },
+        adjunto: { ...string, description: 'Con `adjunta`, el id del audio; vacío en las demás.' },
+      },
+      required: ['pieza', 'voz', 'adjunto'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'voz', args);
+    },
   },
   {
     name: 'proponer_publicacion',

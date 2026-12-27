@@ -17,6 +17,7 @@ import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
+import { changeVoice } from './voiceover.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   payload: P;
@@ -52,21 +53,21 @@ function ownPiece(ctx: Context, profile: string, id: unknown): Item | null {
   return item?.profile_id === profile ? item : null;
 }
 
-function requirePiece(ctx: Context, profile: string, id: unknown): Item {
+export function requirePiece(ctx: Context, profile: string, id: unknown): Item {
   const item = ownPiece(ctx, profile, id);
   if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
   return item;
 }
 
 /** La versión de una acción sobre una pieza. */
-function versionOfPiece(ctx: Context, profile: string, { item: id }: { item: string }): string | null {
+export function versionOfPiece(ctx: Context, profile: string, { item: id }: { item: string }): string | null {
   const item = ownPiece(ctx, profile, id);
   return item && pieceVersion(ctx, item);
 }
 
 /** Un video que todavía no se aprueba: producirlo es escribir su preproducción. */
 const preproduces = (item: Item): boolean => durationKey(item) !== null && item.iteration === 0 && !item.approved_at;
-const WRITING = 'Se están escribiendo el guion y la propuesta.';
+export const WRITING = 'Se están escribiendo el guion y la propuesta.';
 
 const produce: ActionKind<{ item: string }> = {
   tracksPiece: true,
@@ -237,7 +238,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -295,7 +296,7 @@ export function discard(ctx: Context, profile: string, id: string): Card {
 }
 
 /** Las acciones con que un video llega a su preproducción o la cambia. */
-const PREPRODUCING = ['producir', 'ajustar'];
+const PREPRODUCING = ['producir', 'ajustar', 'voz'];
 
 /** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
 export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
