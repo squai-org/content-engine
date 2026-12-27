@@ -182,7 +182,7 @@ function writeAssets(ctx: ReturnType<typeof setup>['ctx'], item: Item): void {
   for (const asset of item.assets) writeFileSync(media.path(asset), 'medio');
 }
 
-test('cada versión sube la iteración una vez y borra la anterior después de guardar', async () => {
+test('cada versión sube la iteración una vez y conserva las láminas de la anterior, para compararlas', async () => {
   const { ctx } = setup(async () => structuredClone(proposal));
   const pieza = await reach(ctx, 'revision');
   assert.equal(pieza.iteration, 1);
@@ -197,7 +197,7 @@ test('cada versión sube la iteración una vez y borra la anterior después de g
     proposal.slides.map((_, index) => `${pieza.id}/v2-${index + 1}.jpg`),
   );
   const media = mediaFolder(ctx.config);
-  assert.ok(pieza.assets.every((asset) => !media.has(asset)));
+  assert.ok(pieza.assets.every((asset) => media.has(asset)));
 });
 
 test('si guardar la versión falla, la pieza conserva sus medios anteriores', async () => {

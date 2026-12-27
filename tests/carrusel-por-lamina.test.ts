@@ -10,6 +10,8 @@ import { compositionFolder } from '../src/server/composicion.ts';
 import type { Annotation, Card, ChannelKey, ConversationView, Item, ItemView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { mediaFolder } from '../src/server/media.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { applyWorkspaceUpdates, revertWorkspaceUpdate } from '../src/server/workspace-updates.ts';
 import { activate, copies, login, setup, useTool } from './support.ts';
 
 const COPY = 'Delegar empieza por decir qué esperas.';
@@ -316,4 +318,19 @@ test('un carrusel con más láminas de las que admite una red no se programa ah�
   lifecycle.activateChannel(ctx, id, 'squai', 'instagram');
   lifecycle.editPublication(ctx, id, 'squai', 'instagram', { copy: COPY });
   assert.equal(await blocked(), 'Instagram admite hasta 10 láminas y el carrusel tiene 12.');
+});
+
+test('la actualización 220 enseña al coordinador a distinguir una lámina de todo el carrusel, una sola vez, y se puede deshacer', () => {
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 220);
+  const { ctx } = setup(async () => null, {}, { updates: [201, 219] });
+  const read = () => readFileSync(join(ctx.workspace.root, '.claude/agents/coordinador.md'), 'utf8');
+  const before = read();
+  applyWorkspaceUpdates(ctx, update);
+  const after = read();
+  assert.ok(after.startsWith(before.trimEnd()), 'lo que ya decía sigue igual');
+  for (const word of ['`laminas`', '`lamina_citada`', '`corregir_texto`']) assert.ok(after.includes(word), word);
+  applyWorkspaceUpdates(ctx, update);
+  assert.equal(read(), after);
+  revertWorkspaceUpdate(ctx, 220);
+  assert.equal(read(), before);
 });
