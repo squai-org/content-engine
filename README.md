@@ -123,7 +123,7 @@ Cómo se ve y suena un video se cambia en Biblioteca, sin desplegar:
 
 Los nombres de skill de la tabla son los que trae la app: puedes cambiarlos si también cambias la línea del manifiesto. Si solo cambias el nombre de la carpeta, la app encuentra la skill por el `name` de su encabezado. Si una skill se borró, la pieza se detiene y dice cuál recuperar: en Biblioteca → General → Skills, créala con ese nombre, abre su historial y restaura la versión anterior.
 
-El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en la ventana de la pieza ([ADR 0012](docs/adr/0012-preproduccion-aprobada-en-el-hilo.md)).
+El guion y la propuesta se aprueban una sola vez, en el hilo donde se pidió el video o en la ventana de la pieza ([ADR 0014](docs/adr/0014-preproduccion-aprobada-en-el-hilo.md)).
 
 La actualización 151 del workspace retira lo que solo usaba el motor de video anterior y conserva lo que cada perfil había cambiado. Los MP4 anteriores se siguen publicando y descargando.
 
