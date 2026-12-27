@@ -182,7 +182,6 @@ test('una versión nueva conserva el MP4 que ya salió en otros destinos', async
   const current = ctx.store.getItem(item.id) as Item;
   await lifecycle.recordVersion(ctx, current, {
     copies: [],
-    cta_word: current.cta_word,
     spec: current.spec as NonNullable<Item['spec']>,
     render: async (files) => {
       const asset = files.video;

@@ -135,9 +135,8 @@ test('el reel se preproduce, espera el video con su guion aprobado y al subirlo 
   assert.equal(folderRenders.length, 1);
   assert.deepEqual(asked, ['propuesta', 'composicion']);
   assert.ok(editPrompt.includes(reelProposal.script));
-  // Quien compone recibe el copy como lo aprobó la persona, y la palabra de CTA queda igual.
+  // Quien compone recibe el copy como lo aprobó la persona.
   assert.ok(editPrompt.includes('Copy aprobado'));
-  assert.equal(producido.cta_word, aprobado.cta_word);
 });
 
 test('un video fuera del rango de duración del perfil avisa pero no se corta: se edita entero', async () => {

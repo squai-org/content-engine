@@ -20,7 +20,6 @@ const propuesta = {
 const preproduccion = {
   copies: copies('Copy de la preproducción'),
   rules: [],
-  cta_word: 'agente',
   script: 'Un agente decide solo.',
   tomas: 'Un plano medio, mirando a cámara.',
   propuesta,
@@ -28,7 +27,7 @@ const preproduccion = {
 /** Lo que completa el planner de una pieza que nace de una grabación. */
 const plan = {
   title: 'Qué es un agente', message: 'Un agente decide.', pillar: 'Educación', format: 'reel', service: 'One', funnel: 'TOFU',
-  cta: 'Diagnóstico', hook: '', situation: '', scheduled_at: '2027-01-20T14:00:00.000Z', cta_word: 'agente',
+  cta: 'Diagnóstico', hook: '', situation: '', scheduled_at: '2027-01-20T14:00:00.000Z',
   script: 'Un agente decide solo.', copies: copies('Copy del planner'), propuesta,
 };
 

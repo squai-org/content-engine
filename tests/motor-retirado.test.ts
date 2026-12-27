@@ -170,7 +170,7 @@ async function oldVideo(status: Status) {
   const env = await oldPiece({ status: 'produciendo' });
   const { ctx, id } = env;
   await lifecycle.recordVersion(ctx, ctx.store.getItem(id) as Item, {
-    copies: copies('Copy anterior'), cta_word: 'LISTA', spec: oldSpec,
+    copies: copies('Copy anterior'), spec: oldSpec,
     render: async (files) => {
       const path = files.path(files.video);
       mkdirSync(dirname(path), { recursive: true });

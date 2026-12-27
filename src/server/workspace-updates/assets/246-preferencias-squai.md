@@ -1,0 +1,3 @@
+- El cierre une el tema con la oferta vigente del servicio de la pieza, según su ficha y la estrategia. Es una invitación, no una orden.
+- En Instagram invita a escribir por mensaje directo. No manda al enlace del perfil ni de la biografía.
+- No usa «Reservar mi cupo», «Inscríbete aquí» ni «Enlace en perfil».

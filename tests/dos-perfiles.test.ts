@@ -75,10 +75,10 @@ async function scene() {
       return { aclaracion: '', resumen: said, hipotesis: [said], referencias: [], fuentes: [], ...('ideas' in asked ? { desde: '2026-11-16', hasta: '2026-11-22', ideas } : {}) };
     }
     if ('aclaracion' in asked) return { title: `Texto. ${said}`, copy: `Texto. ${said}`, first_comment: said, motivo: said, aclaracion: '' };
-    if ('text' in asked) return { ...idea, title: `De la foto. ${said}`, format: 'story', kicker: '', text: 'Así [[trabajamos]]', body: said, cta_word: '', copies };
+    if ('text' in asked) return { ...idea, title: `De la foto. ${said}`, format: 'story', kicker: '', text: 'Así [[trabajamos]]', body: said, copies };
     if ('retiradas' in asked) return { resumen: said, retiradas: [] };
     if ('observaciones' in asked) return { observaciones: [said] };
-    if ('propuesta' in asked) return { ...reelProposal, copies, cta_word: '' };
+    if ('propuesta' in asked) return { ...reelProposal, copies };
     // La búsqueda de sonidos y la escucha del MP4 toman la respuesta de siempre (support.ts).
     if ('imports' in asked || 'aprobado' in asked) return {};
     if ('revision' in asked) {

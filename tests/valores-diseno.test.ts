@@ -99,34 +99,6 @@ test('el resaltado del título con foto sale del sistema de diseño', async () =
   assert.equal(changed.status, 'revision');
 });
 
-test('cuántas piezas recientes no repiten la palabra de CTA sale del sistema de diseño', async () => {
-  const run = async (window?: string) => {
-    const prompts: string[] = [];
-    const { ctx } = setup(async ({ prompt }) => {
-      prompts.push(prompt);
-      return { ...proposal, cta_word: 'Agente' };
-    });
-    ctx.workspace.setTaxonomy({ ...ctx.workspace.taxonomy(SQUAI), ctasWithWord: ['Diagnóstico'] }, 'archivos', SQUAI);
-    if (window) setValue(ctx, 'cta.piezas_sin_repetir_palabra', window);
-    const older = ctx.store.createItem({ title: 'Más antigua' });
-    ctx.store.updateItem(older.id, { cta_word: 'AGENTE', scheduled_at: new Date(ctx.now().getTime() - 86400000).toISOString() });
-    const newer = ctx.store.createItem({ title: 'Anterior' });
-    ctx.store.updateItem(newer.id, { cta_word: 'GUIA', scheduled_at: ctx.now().toISOString() });
-    const item = lifecycle.create(ctx, { title: 'Nueva', format: 'carrusel', cta: 'Diagnóstico' });
-    await ctx.queue.work();
-    return { prompts, status: ctx.store.getItem(item.id)?.status };
-  };
-
-  const usual = await run();
-  assert.match(usual.prompts[0], /No repitas las de las últimas 10 piezas: GUIA, AGENTE/);
-  assert.match(usual.prompts[1], /La palabra de CTA AGENTE ya se usó en las últimas 10 piezas/);
-
-  const one = await run('1');
-  assert.match(one.prompts[0], /No repitas las de las últimas 1 piezas: GUIA\./);
-  assert.equal(one.prompts.length, 1);
-  assert.equal(one.status, 'revision');
-});
-
 test('si falta un valor del sistema de diseño, la ejecución falla con su nombre; Archivos no guarda un bloque mal formado', async () => {
   const { ctx, clock } = setup(async () => proposal);
   editDesign(ctx, (text) => text.replace(/^copy\.emojis_maximos:.*\r?\n/m, ''));
@@ -185,7 +157,6 @@ test('la actualización 116 escribe los valores iniciales en el sistema de dise�
     assert.match(text, /^laminas\.story: 1 a 1$/m);
     assert.match(text, /^titulo_con_foto\.resaltados: 1$/m);
     assert.match(text, /^titulo_con_foto\.palabras_por_resaltado: 1 a 3$/m);
-    assert.match(text, /^cta\.piezas_sin_repetir_palabra: 10$/m);
     assert.match(text, /# Sistema de diseño/);
   }
   assert.doesNotMatch(readFileSync(copySkill, 'utf8'), /Máximo un emoji/);
@@ -209,6 +180,6 @@ test('un perfil nuevo sin copia nace con los valores del sistema de diseño', ()
   ctx.workspace.createProfile('ana');
   const text = ctx.workspace.profile('ana').read('bases', DESIGN) ?? '';
   assert.match(text, /^laminas\.carrusel: 4 a 8$/m);
-  assert.match(text, /^cta\.piezas_sin_repetir_palabra: 10$/m);
+  assert.doesNotMatch(text, /cta\./);
   assert.match(text, /# Sistema de diseño/);
 });

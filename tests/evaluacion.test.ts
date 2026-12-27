@@ -54,7 +54,7 @@ const ports: Ports = {
 
 const usage = (cost_usd: number) => ({ cost_usd, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 's' });
 
-/** Claude falso: cada llamada cuesta lo mismo y trae una palabra de CTA distinta, que la app no deja repetir. */
+/** Claude falso: cada llamada cuesta lo mismo. */
 function fakeClaude(answer: (input: ExecutorInput) => unknown = () => proposal, cost = 0.1) {
   const seen: { input: ExecutorInput; maxUsd: number }[] = [];
   const claude = (maxUsd: number): Executor => async (input) => {
@@ -63,8 +63,7 @@ function fakeClaude(answer: (input: ExecutorInput) => unknown = () => proposal, 
     const result = answer(input);
     if (result instanceof Error) throw result;
     if (input.writable) writeSlides(input.writable, proposal.slides);
-    const word = String.fromCharCode(...String(seen.length).padStart(3, '0').split('').map((digit) => 65 + Number(digit)));
-    return result && typeof result === 'object' && 'cta_word' in result ? { ...result, cta_word: `LISTA${word}` } : result;
+    return result;
   };
   return { claude, seen };
 }
@@ -308,7 +307,7 @@ test('el parecido va de nada en común a lo mismo, sin contar tildes ni palabras
   assert.equal(hashSimilarity(0n, (1n << 64n) - 1n), 0);
 });
 
-const piece = (copy: string, more: Partial<Piece> = {}): Piece => ({ title: 't', profile_id: 'squai', format: 'post', copies: copies(copy), slides: [], script: '', cta_word: '', files: [], ...more });
+const piece = (copy: string, more: Partial<Piece> = {}): Piece => ({ title: 't', profile_id: 'squai', format: 'post', copies: copies(copy), slides: [], script: '', files: [], ...more });
 const trial = (case_id: string, attempt: number, shown: Piece): Trial => ({ case_id, attempt, piece: shown, template: '', cost_usd: 0.1, duration_ms: 1000 });
 
 test('la rigidez se mide contra otros casos y contra lo reciente, solo dentro del mismo perfil', () => {

@@ -33,7 +33,7 @@ export type Fixture = {
   funnel: string;
   cta: string;
   /** La propuesta actual de la pieza, sobre la que el revisor aplica las anotaciones. */
-  proposal?: { copy: string; cta_word?: string; template: string; slides: Slide[]; script?: string };
+  proposal?: { copy: string; template: string; slides: Slide[]; script?: string };
   annotations?: Annotation[];
 };
 
@@ -90,7 +90,6 @@ function itemOf(fixture: Fixture, workspace: Workspace): Item {
     spec: proposal ? { template: proposal.template, slides: proposal.slides, script: proposal.script ?? '' } : null,
     assets: [],
     annotations: revising ? (fixture.annotations ?? []) : [],
-    cta_word: proposal?.cta_word ?? '',
     conversions: null,
     iteration: 0,
     error: null,

@@ -148,7 +148,7 @@ test('una fixture del revisor corre al revisor con la propuesta y las anotacione
     ...carrusel,
     id: 'revisor-a',
     agent: 'revisor',
-    proposal: { copy: 'Copy actual.', cta_word: 'LISTA', template: 'editorial.html', slides: proposal.slides },
+    proposal: { copy: 'Copy actual.', template: 'editorial.html', slides: proposal.slides },
     annotations: [{ target: 'copy', text: 'Más directo.' }],
   };
   const { run, seen } = fakeRun({ [carrusel.title]: { ...proposal, copies: copies('Copy nuevo.'), learning: '', learning_scope: 'global' } }, tick);

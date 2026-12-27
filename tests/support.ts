@@ -50,7 +50,6 @@ export const copies = (copy: string, channel = 'squai/instagram') => [{ channel,
 
 export const proposal = {
   copies: copies('Tesis directa.\n\nLista de espera en el perfil.'),
-  cta_word: 'LISTA',
   template: 'editorial.html',
   slides: [slide, { ...slide, title: 'Qué delegar' }, { ...slide, title: 'Cómo empezar' }, { ...slide, title: 'Qué hace Squai' }],
   script: '',
@@ -193,7 +192,6 @@ export function setup(
     updates?: number[];
   } = {},
 ) {
-  let ctaCount = 0;
   const dataDir = mkdtempSync(join(tmpdir(), 'ce-'));
   const rendered: RenderJob[] = [];
   /** Cada render de la carpeta de un productor, con el HTML de entrada tal como lo entregó. */
@@ -231,10 +229,7 @@ export function setup(
     executor: async (input) => {
       // Componer los textos ya aprobados sale bien por defecto: solo llega al executor de la prueba que lo pide con `composes`.
       const answer = !ports.composes && composesApproved(input) ? {} : await executor(input);
-      const result = composedSlides(store, input, answer) ?? videoAnswer(store, dataDir, input, answer);
-      // Cada producción trae una palabra de CTA distinta: la regla no admite repetirlas entre piezas.
-      const word = (result as { cta_word?: string } | null)?.cta_word;
-      return word === proposal.cta_word ? { ...(result as object), cta_word: `${word}${++ctaCount}` } : result;
+      return composedSlides(store, input, answer) ?? videoAnswer(store, dataDir, input, answer);
     },
     renderer: async (jobs) => {
       rendered.push(...jobs);
@@ -371,7 +366,6 @@ export function fixtureDesignRules() {
 /** La preproducción de un video: guion, tomas y propuesta de composición, como la escribe el productor. */
 export const reelProposal = {
   copies: proposal.copies,
-  cta_word: proposal.cta_word,
   rules: [],
   script: 'Un agente no es un chat. Decide solo qué paso sigue.',
   tomas: 'Un plano medio mirando a cámara.',
@@ -394,8 +388,8 @@ function composedSlides(store: Store, input: ExecutorInput, answer: unknown): un
   const given = (answer ?? {}) as { slides?: Slide[]; revision?: string };
   const slides = given.slides ?? item.spec?.slides ?? [];
   writeSlides(input.writable as string, slides);
-  const { copies, rules, cta_word } = { ...proposal, rules: [] };
-  const written = composesApproved(input) ? {} : { copies, rules, cta_word, slides };
+  const { copies, rules } = { ...proposal, rules: [] };
+  const written = composesApproved(input) ? {} : { copies, rules, slides };
   return { ...written, revision: 'Revisado.', ...given };
 }
 const DEFAULT_SLIDE = '<!-- de la prueba -->';
