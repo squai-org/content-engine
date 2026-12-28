@@ -122,9 +122,9 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
 
   await step('enviar con teclado y recargar', 'el hilo espera, sobrevive a la recarga y recibe la respuesta', async () => {
     await box().press('Enter');
-    await page.getByText('Revisando las piezas del perfil').waitFor();
+    await page.getByText('En cola para responder').waitFor();
     await page.reload();
-    await page.getByText('Revisando las piezas del perfil').waitFor();
+    await page.getByText('En cola para responder').waitFor();
     await page.getByRole('log').getByText('¿Qué falta?').waitFor();
     assert.equal(await ctx.queue.work('chat'), true);
     await page.getByText('Punto 40 de la respuesta.').waitFor();
@@ -159,15 +159,15 @@ test('El chat de cada perfil se recupera, no mezcla borradores y deja ver el fin
     failing = true;
     await box().fill('¿Y mañana?');
     await page.getByRole('button', { name: 'Enviar', exact: true }).click();
-    await page.getByText('Revisando las piezas del perfil').waitFor();
+    await page.getByText('En cola para responder').waitFor();
     await ctx.queue.work('chat');
     await page.getByRole('alert').getByText('No se pudo obtener la respuesta. Reinténtalo.').waitFor();
     assert.equal(await page.getByText('ECONNRESET').count(), 0);
     failing = false;
     await page.getByRole('button', { name: 'Reintentar' }).click();
-    await page.getByText('Revisando las piezas del perfil').waitFor();
+    await page.getByText('En cola para responder').waitFor();
     await ctx.queue.work('chat');
-    await page.getByText('Revisando las piezas del perfil').waitFor({ state: 'detached' });
+    await page.getByText('En cola para responder').waitFor({ state: 'detached' });
     assert.equal(await page.getByRole('log').getByText('¿Y mañana?').count(), 1);
   });
 

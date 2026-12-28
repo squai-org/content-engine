@@ -3,16 +3,19 @@
  * decide qué datos recibe el agente (solo los del perfil del hilo); cómo responde lo dice `.claude/agents/coordinador.md`.
  */
 import { createHash } from 'node:crypto';
+import * as activity from './activity.ts';
 import { ask, type Execution, log, type Media, type Run } from './agents.ts';
 import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import * as brand from './brand.ts';
+import { partialText } from './claude-writing.ts';
 import * as connections from './connections.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
 import type { Question } from './conversations.ts';
 import {
+  type Activity,
   type Assignment,
   type Card,
   type Conversation,
@@ -145,6 +148,7 @@ export function view(ctx: Context, profile: string, id: string): ConversationVie
     cards: saved.some((other) => other.reply_to === message.id) ? [] : (cards.get(reply_to ?? message.id) ?? []),
     refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
     attachments: message.attachments.map(attachmentView),
+    activity: message.status === 'pendiente' ? activity.current(ctx, message.id) : message.activity,
   }));
   return { id, profile_id: profile, title, messages };
 }
@@ -183,6 +187,13 @@ export function retry(ctx: Context, profile: string, id: string, messageId: numb
   if (last?.id !== messageId || last.status !== 'fallido') throw new InputError('Ese mensaje no espera un reintento.', 409);
   ctx.store.conversations.retry(messageId, enqueue(ctx));
   return view(ctx, profile, id);
+}
+
+/** La respuesta de un mensaje mientras ocurre, cambio a cambio. Si ya no la espera, no trae nada. */
+export function follow(ctx: Context, profile: string, id: string, messageId: number, signal: AbortSignal): AsyncGenerator<Activity> {
+  conversation(ctx, profile, id);
+  if (!ctx.store.conversations.messages(id).some((message) => message.id === messageId)) throw new InputError('No existe ese mensaje.', 404);
+  return activity.follow(ctx, messageId, signal);
 }
 
 /** Corta la respuesta en curso de un mensaje. Si ya terminó, no cambia nada. */
@@ -330,7 +341,7 @@ function editorialSections(ctx: Context, profile: string): string[] {
 }
 
 /** Pide la respuesta: retoma la sesión del hilo si su contexto sigue vigente; si no, o si ya no existe, parte de lo guardado. */
-async function consult(work: Turn, server: HttpServer, { session, id }: Conversation): Promise<{ reply: Reply; context: string; spent_usd: number }> {
+async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker, { session, id }: Conversation): Promise<{ reply: Reply; context: string; spent_usd: number }> {
   const { run, profile, message } = work;
   const { ctx } = run;
   const name = ctx.store.getProfile(profile)?.name ?? profile;
@@ -356,12 +367,14 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const request = async (parts: string[], media: Media[], resume: ProviderSession | null) => {
     // Cada intento empieza sabiendo qué encargaron los anteriores, también uno de este mismo turno que no pudo retomar la sesión.
     work.earlier = ctx.store.coordination.assignments(id).filter(({ message_id }) => message_id === message.id);
+    tracker.restart();
     let spent_usd = resume?.spent_usd ?? 0;
     const reply = await ask<Reply>(run, parts.join('\n\n'), REPLY_SCHEMA, {
       noTools: true,
       media,
       servers: [server],
       session: { resume: resume?.id ?? null, spentUsd: spent_usd },
+      onWriting: tracker.write,
       onUsage: ({ cost_usd }) => {
         spent_usd += cost_usd;
         if (resume) ctx.store.conversations.spent(id, spent_usd);
@@ -410,22 +423,26 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
   const limit = AbortSignal.timeout((ctx.workspace.agentSettings(COORDINATOR).maxMinutes ?? TURN_MINUTES) * 60_000);
   const run: Run = { ctx, job, profile: thread.profile_id, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const work: Turn = { run, profile: thread.profile_id, message, opened: new Map(), pages: new Map(), earlier: [] };
-  const { server, close } = await serveTools(assignments.TOOLS_SERVER, coordinatorTools(work), assignments.toolError(ctx));
+  const tracker = activity.track(ctx, thread.profile_id, message.id, (json) => partialText(json, 'respuesta'));
+  const { server, close } = await serveTools(assignments.TOOLS_SERVER, tracker.watch(coordinatorTools(work)), assignments.toolError(ctx));
   try {
-    const { reply, context, spent_usd } = await consult(work, server, thread);
+    const { reply, context, spent_usd } = await consult(work, server, tracker, thread);
     signal?.throwIfAborted();
     const text = typeof reply?.respuesta === 'string' ? reply.respuesta.trim() : '';
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
+    conversations.saveActivity(message.id, tracker.end(text));
     conversations.answer(message, text, cited.map(reference), session ? { id: session, context, spent_usd } : null);
   } catch (error) {
+    conversations.saveActivity(message.id, tracker.end(null));
     if (signal?.aborted) throw error;
     conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {
     close();
+    tracker.close();
   }
 }
 

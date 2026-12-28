@@ -625,6 +625,8 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     ) WHERE network = 'linkedin' AND permalink IS NOT NULL`);
   });
   addColumn(db, 'publications', 'published_at', 'TEXT');
+  // Cómo se respondió cada mensaje del chat: vacía en los de antes.
+  addColumn(db, 'conversation_messages', 'activity', 'TEXT');
   addColumn(db, 'channels', 'scopes', 'TEXT');
   addColumn(db, 'items', 'footage', "TEXT NOT NULL DEFAULT ''");
   // De dónde salió una plantilla visual importada de una HTML: el original y el informe de la importación.
@@ -1208,6 +1210,18 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       return db
         .prepare('SELECT * FROM job_events WHERE job_id = ? AND id > ? ORDER BY id')
         .all(jobId, afterId) as unknown as JobEvent[];
+    },
+
+    /** Lo último que pidió o recibió una ejecución de sus herramientas en su intento más reciente. */
+    lastToolEvent(jobId: string): JobEvent | null {
+      const row = db
+        .prepare(
+          `SELECT * FROM job_events WHERE job_id = ?1 AND kind IN ('tool', 'tool_result')
+             AND id > COALESCE((SELECT MAX(id) FROM job_events WHERE job_id = ?1 AND kind = 'prompt'), 0)
+           ORDER BY id DESC LIMIT 1`,
+        )
+        .get(jobId);
+      return (row as unknown as JobEvent) ?? null;
     },
 
     /** El chat se cuenta aparte: sus muchas ejecuciones no desplazan el historial de las piezas. */
