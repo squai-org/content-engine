@@ -5,6 +5,7 @@
  */
 import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
+import { citedPieces, requireCited, withCitedNames } from './citas.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
 import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
@@ -15,7 +16,6 @@ import { photoStory } from './photo-stories.ts';
 import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
 import { saveResource } from './resource-saving.ts';
-import { resourceRefs, withResourceNames } from './resources.ts';
 import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
 import { changeVoice } from './voiceover.ts';
@@ -55,13 +55,15 @@ const produce: ActionKind<{ item: string }> = {
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
       throw new InputError(`«${item.title}» no se puede producir ahora: está en ${item.status}.`, 409);
     }
+    const { unavailable } = citedPieces(ctx, profile, item.message, item.id);
+    const missing = unavailable.map(({ cite, why }) => ` Se hará sin la referencia ${cite}: ${why}.`).join('');
     return {
       payload: { item: item.id },
       target: item.id,
       item_id: item.id,
       summary: {
         title: `Producir «${item.title}»`,
-        detail: lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.',
+        detail: (lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.') + missing,
         confirm: 'Producir',
       },
     };
@@ -131,8 +133,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     if (!text) throw new InputError('Falta la indicación para la pieza.');
     const way = adjustable(ctx, item);
     if (!way) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
-    const { resources } = ctx.workspace.profile(profile);
-    for (const key of resourceRefs(text)) resources.read(key);
+    requireCited(ctx, profile, text, item.id);
     const slides = slidesAsked(item, laminas);
     if (way === 'version' && slides.length && item.annotations.some(({ target }) => typeof target !== 'number' || !slides.includes(target))) {
       throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
@@ -144,7 +145,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       item_id: item.id,
       summary: {
         title,
-        detail: `${withResourceNames(text, resources)}\n${keeps}`,
+        detail: `${withCitedNames(ctx, profile, text)}\n${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
@@ -154,6 +155,8 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
+    // Entre proponerlo y confirmarlo una referencia pudo dejar de estar.
+    requireCited(ctx, item.profile_id, text, id);
     if (way === 'version') {
       lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
@@ -329,7 +332,8 @@ export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extr
   const until = ctx.store.coordination.nextConfirmed(proposal);
   if (!until && lifecycle.busy(ctx, item.id)) return { busy: true, error: null, notices: [] };
   const notices = ctx.store.listEvents(item.id).filter(({ kind, at }) => kind === 'aviso' && at >= confirmed_at && (!until || at < until)).map(({ detail }) => detail);
-  return { busy: false, error: until ? null : item.error, notices };
+  // Escribir la preproducción y producirla pueden avisar de lo mismo.
+  return { busy: false, error: until ? null : item.error, notices: [...new Set(notices)] };
 }
 
 /** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */

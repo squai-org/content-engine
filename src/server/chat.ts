@@ -8,6 +8,7 @@ import * as assignments from './assignments.ts';
 import { attachmentLabel, attachmentView, deliver, requested } from './attachments.ts';
 import * as brand from './brand.ts';
 import * as connections from './connections.ts';
+import { checkReference, citeOf, resourceForAgent, titleOfReference, unknownCites, writtenReferences } from './citas.ts';
 import type { Context } from './context.ts';
 import { resultsCards } from './coordinator-results.ts';
 import { coordinatorTools, type Turn } from './coordinator-tools.ts';
@@ -93,26 +94,39 @@ export function pending(ctx: Context, profile: string): Pending[] {
 
 const reference = (item: Item): Reference => ({ kind: 'pieza', id: item.id, version: item.iteration });
 
+/** Lo que la persona eligió y lo que nombró en el texto, sin repetir. De una misma pieza manda lo que eligió, con el nombre que lleva en el texto. */
+function joinReferences(chosen: Reference[], written: Reference[]): Reference[] {
+  const named = chosen.map((ref) => ({ ...ref, ...(!ref.name && { name: written.find(({ id }) => id === ref.id)?.name }) }));
+  const same = (a: Reference) => (b: Reference) => a.id === b.id && a.version === b.version;
+  const rest = written.filter((ref, index) => !chosen.some(same(ref)) && written.findIndex(same(ref)) === index);
+  return [...named, ...rest].slice(0, MAX_REFS);
+}
+
 function question(ctx: Context, profile: string, body: unknown): Question {
   const { text, key, refs = [], attachments = [] } = (body ?? {}) as Record<string, unknown>;
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Escribe un mensaje.');
   if (text.length > MAX_TEXT) throw new InputError(`El mensaje supera los ${MAX_TEXT} caracteres.`);
   if (typeof key !== 'string' || !/^[a-z0-9-]{8,64}$/i.test(key)) throw new InputError('Falta la clave del mensaje.');
-  if (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((ref) => ref?.kind !== 'pieza' || typeof ref.id !== 'string')) {
+  if (!Array.isArray(refs) || refs.length > MAX_REFS || refs.some((ref) => !['pieza', 'recurso'].includes(ref?.kind) || typeof ref.id !== 'string')) {
     throw new InputError('Referencias inválidas.');
   }
+  // Un envío repetido devuelve el mensaje que ya se guardó, aunque algo de lo que cita ya no esté.
+  if (ctx.store.conversations.withKey(key)) return { key, text: text.trim(), refs: [], attachments: [] };
+  const links = Array.isArray(attachments) ? attachments.map((attachment) => String(attachment?.url ?? '')) : [];
   return {
     key,
     text: text.trim(),
-    refs: refs.map(({ id, copy: cited, slide }: { id: string; copy?: unknown; slide?: unknown }) => {
+    refs: joinReferences(refs.map(({ copy: cited, slide, ...ref }: { kind: unknown; id: string; version?: unknown; name?: unknown; copy?: unknown; slide?: unknown }) => {
+      const reference = checkReference(ctx, profile, ref);
+      if (reference.kind === 'recurso') return reference;
+      const { id } = reference;
       const item = requirePiece(ctx, profile, id);
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
       if (slide !== undefined && !item.spec?.slides[Number(slide) - 1]) throw new InputError('La pieza no tiene esa lámina.');
-      return { ...reference(item), ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
-    }),
-    // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
-    attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
+      return { ...reference, ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
+    }), writtenReferences(ctx, profile, [text, ...links].join('\n'))),
+    attachments: requested(ctx, profile, attachments),
   };
 }
 
@@ -143,7 +157,7 @@ export function view(ctx: Context, profile: string, id: string): ConversationVie
     ...message,
     // Las tarjetas van con la respuesta; mientras no la hay, con la pregunta.
     cards: saved.some((other) => other.reply_to === message.id) ? [] : (cards.get(reply_to ?? message.id) ?? []),
-    refs: message.refs.map((ref) => ({ ...ref, title: ownPiece(ctx, profile, ref.id)?.title ?? null })),
+    refs: message.refs.map((ref) => ({ ...ref, title: titleOfReference(ctx, profile, ref) })),
     attachments: message.attachments.map(attachmentView),
   }));
   return { id, profile_id: profile, title, messages };
@@ -224,23 +238,34 @@ function piecesText(ctx: Context, profile: string): string {
   return [lines.join('\n') || 'El perfil no tiene piezas.', ...(missing ? [`Faltan ${missing} piezas en esta lista.`] : [])].join('\n');
 }
 
-function referencesText(ctx: Context, profile: string, refs: Reference[]): string {
+/** Lo que cita el mensaje. `mencion`: cómo lo nombra su texto; `cita`: cómo se pasa a quien trabaja con ello. */
+function referencesText(ctx: Context, profile: string, { text, refs }: Message): string {
+  const missing = (mencion?: string) => JSON.stringify({ mencion, disponible: false });
   return refs
-    .flatMap(({ id, version, copy, slide }) => {
+    .map((ref) => {
+      const { id, version, copy, slide, name: mencion } = ref;
+      if (ref.kind === 'recurso') {
+        const resource = resourceForAgent(ctx, profile, ref);
+        return resource ? JSON.stringify({ mencion, cita: citeOf(ref), ...resource }) : missing(mencion);
+      }
       const item = ownPiece(ctx, profile, id);
-      if (!item) return [];
+      if (!item) return missing(mencion);
       const { title, message, status, error, annotations, spec, iteration } = item;
       const cited = copy && ctx.store.copies.find({ item_id: id, ...copy }, copy.number);
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
-      return [JSON.stringify({ id, version, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies })];
+      const enlaces = ctx.store.listPublications(id).flatMap(({ status: sent, permalink }) => (sent === 'publicada' && permalink ? [permalink] : []));
+      // Un enlace nombra una publicación concreta: se pasa tal cual.
+      const cita = mencion && enlaces.includes(mencion) ? mencion : citeOf(ref);
+      return JSON.stringify({ mencion, cita, id, version, enlaces: enlaces.length ? enlaces : undefined, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies });
     })
+    .concat(unknownCites(ctx, profile, text).map(missing))
     .join('\n');
 }
 
 /** Si un mensaje, o el que le responde, trata de una pieza que el perfil ya no tiene. */
 function withdrawn(ctx: Context, profile: string, history: Message[]): (message: Message) => boolean {
-  const gone = (message?: Message) => message?.refs.some(({ id }) => !ownPiece(ctx, profile, id)) ?? false;
+  const gone = (message?: Message) => message?.refs.some(({ kind, id }) => kind === 'pieza' && !ownPiece(ctx, profile, id)) ?? false;
   return (message) =>
     gone(message) || gone(message.author === 'persona' ? history.find(({ reply_to }) => reply_to === message.id) : history.find(({ id }) => id === message.reply_to));
 }
@@ -349,7 +374,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
     ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
-    ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
+    ...section('Piezas y recursos citados en el mensaje', referencesText(ctx, profile, message)),
     ...section('Adjuntos del mensaje', lines.join('\n')),
     ...section('Mensaje de la persona', message.text),
   ];

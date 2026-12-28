@@ -95,14 +95,14 @@ import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
-import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
+import { prepareReferences, type References } from './referencias.ts';
 import { gsapPath } from './render.ts';
 import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
 import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import {
-  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stageCited, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
@@ -992,6 +992,7 @@ type Question<T> = {
   dirs?: string[];
   /** Herramientas en lugar de las del frontmatter del agente. */
   tools?: string[];
+  servers?: ExecutorInput['servers'];
   /** El agente que responde, si no es el de la ejecución. */
   agent?: string;
   skillsKey?: string;
@@ -1026,13 +1027,13 @@ function keptWork(run: Run, agent: string): { drafts: string; ask: PieceSession;
  * orden y los problemas de la última: decidir qué hacer si sigue incumpliendo es del llamador.
  */
 async function askChecked<T>(run: Run, question: Question<T>): Promise<{ answers: T[]; problems: string[] }> {
-  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools, agent, skillsKey } = question;
+  const { prompt, schema, check, failure, feedback = breakingRules, dirs, tools, servers, agent, skillsKey } = question;
   const answers: T[] = [];
   let suffix = '';
   let problems: string[] = [];
   const kept = keptWork(run, agent ?? run.job.agent);
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const options = { agent, dirs, tools, skillsKey, drafts: kept?.drafts ?? true };
+    const options = { agent, dirs, tools, servers, skillsKey, drafts: kept?.drafts ?? true };
     const output = kept ? await kept.ask<T>({ request: prompt, news: suffix.trim() || null }, schema, options) : await ask<T>(run, prompt + suffix, schema, options);
     answers.push(output);
     problems = check(output);
@@ -1149,7 +1150,7 @@ function proposalReview<T extends Proposal>(
 async function askVersion<T>(
   run: Run,
   item: Item,
-  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[]; agent?: string; skillsKey?: string },
+  question: { prompt: string; schema: object; failure: string; review: Review<T>; dirs?: string[]; tools?: string[]; servers?: ExecutorInput['servers']; agent?: string; skillsKey?: string },
 ): Promise<T> {
   const { review, ...asked } = question;
   const { answers } = await askChecked<T>(run, { ...asked, check: problemsOf(review) });
@@ -1208,6 +1209,16 @@ const BROKEN_PROPOSAL = 'La propuesta incumple reglas';
  * de revisarla (en una regeneración, a la propuesta actual con la parte pedida): se revisa y se
  * devuelve lo que se guarda.
  */
+/** Trabaja con las piezas que cita el encargo a mano; al terminar no queda copia de ellas. */
+async function withReferences<T>(run: Run, item: Item, work: (references: References) => Promise<T>): Promise<T> {
+  const references = await prepareReferences(run.ctx, item, message);
+  try {
+    return await work(references);
+  } finally {
+    references.cleanup();
+  }
+}
+
 async function propose<T extends Proposal>(
   run: Run,
   item: Item,
@@ -1218,13 +1229,14 @@ async function propose<T extends Proposal>(
 ): Promise<T> {
   const copies = withCopies<T>(run.ctx, item);
   const scoped = (output: T) => (scope ? scope(copies(output)) : copies(output));
-  const answer = await askVersion<T>(run, item, {
-    prompt,
+  const answer = await withReferences(run, item, ({ brief, dirs, servers }) => askVersion<T>(run, item, {
+    prompt: joined([prompt, brief]),
     schema,
     failure: BROKEN_PROPOSAL,
     review: proposalReview(run.ctx, item, scoped, target),
-    dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs],
-  });
+    dirs: [...(backdropDirs(run.ctx, item) ?? []), ...recentPieces(run.ctx, item.profile_id, { except: item.id }).dirs, ...dirs],
+    servers,
+  }));
   const output = scoped(answer);
   return { ...output, slides: slidesOf(output) };
 }
@@ -1465,16 +1477,18 @@ function videoPreproductionPrompt(ctx: Context, agent: string, item: Item, mater
  */
 async function preproduceProposal(run: Run, item: Item): Promise<Item> {
   const { ctx, job } = run;
-  const { answers, problems } = await askChecked<VideoPreproduction>(run, {
-    prompt: videoPreproductionPrompt(ctx, job.agent, item, await proposalMaterial(run, item)),
+  const prompt = videoPreproductionPrompt(ctx, job.agent, item, await proposalMaterial(run, item));
+  const { answers, problems } = await withReferences(run, item, ({ brief, dirs, servers }) => askChecked<VideoPreproduction>(run, {
+    prompt: joined([prompt, brief]),
     schema: VIDEO_PREPRODUCTION_SCHEMA,
-    dirs: recentPieces(ctx, item.profile_id, { except: item.id }).dirs,
+    dirs: [...recentPieces(ctx, item.profile_id, { except: item.id }).dirs, ...dirs],
+    servers,
     failure: 'La preproducción quedó incompleta',
     check: (output) => [
       ...(String(output?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
       ...proposalGaps(output?.propuesta),
     ],
-  });
+  }));
   if (problems.length) throw new Error(`La preproducción quedó incompleta: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
   const spec: Spec = {
@@ -1790,7 +1804,7 @@ function nativeVoiceBrief(voice?: Voice): string {
 }
 
 /** El encargo de composición de un video. El contexto del perfil lo pone la conversación con el productor. */
-function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedResource[], references: PreparedReferences | null = null, voice?: Voice): string {
+function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedResource[], cited: string[], voice?: Voice): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   return [
     todayBrief(ctx),
@@ -1809,7 +1823,7 @@ function nativeRequest(ctx: Context, item: Item, dir: string, staged: StagedReso
     ].join(' '),
     stagedBrief(staged),
     nativeVoiceBrief(voice),
-    references ? referencesBrief(references) : '',
+    ...cited,
     'Responde el copy de cada canal y, en `revision`, lo que revisaste de tu composición antes de entregarla.',
     item.annotations.length
       ? `${currentCopiesBrief(ctx, item)}\n\n${NATIVE_LEARNING}`
@@ -1826,6 +1840,9 @@ function currentCopiesBrief(ctx: Context, item: Item, title = 'Copy actual de ca
   const lines = ownChannels(ctx, item).map(({ channel, copy }) => `<copy canal="${channel}">\n${copy}\n</copy>`);
   return `${title}\n${lines.join('\n')}`;
 }
+
+/** Los recursos que nombra la persona, cada uno en la versión que citó. */
+const citedResources = ({ message, annotations }: Item): string[] => resourceRefs(JSON.stringify([message, annotations]));
 
 /** Corregir solo el copy de un video, con las anotaciones de la persona o, sin ellas, otra versión del copy. */
 function nativeCopyRequest(ctx: Context, item: Item): string {
@@ -1931,9 +1948,13 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
     spec: { ...(item.spec as Spec), template: '', sounds: chosen.map((track) => track.id) },
     render: async (files) => {
       const output = files.path(files.video);
-      const references = await prepareReferences(ctx, item, screenZone(owner(ctx, item).values(SISTEMA_DE_VIDEO)), run.signal);
+      const references = await prepareReferences(ctx, item, message);
       try {
-        const request = nativeRequest(ctx, item, dir, staged, references, voice);
+        const resources = stageCited(dir, owner(ctx, item), citedResources(item));
+        const request = nativeRequest(ctx, item, dir, staged, [
+          resources.length ? `Recursos que cita el encargo, ya copiados en la carpeta:\n${resources.map((line) => `- ${line}`).join('\n')}` : '',
+          references.brief,
+        ], voice);
         const turn = await composeAndRender<NativeAnswer>({
           folder,
           item,
@@ -1945,8 +1966,8 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
             const answer = await session<NativeAnswer>({ request, news }, schema, {
               tools: FOLDER_TOOLS,
               writable: dir,
-              ...(references?.references.length ? { dirs: [references.dir] } : {}),
-              servers: [reviewServer(ctx.config, dir)],
+              dirs: references.dirs,
+              servers: [reviewServer(ctx.config, dir), ...references.servers],
             });
             return { answer, review: String(answer?.revision ?? '') };
           },
@@ -1966,7 +1987,7 @@ async function produceVideo(run: PieceRun, stored: Item): Promise<Item> {
         if (error instanceof RenderFailure) throw new FinalError(`El render de la composición falló: ${error.message}`);
         throw error;
       } finally {
-        references?.cleanup();
+        references.cleanup();
       }
       return [files.video];
     },
@@ -2260,7 +2281,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   const templates = profile.templatesFor({ format: producedAs(item) }).map(({ name }) => name);
   prepareFolder(run, item, templates, delivered !== null);
   const material = [
-    ...stageSlides(dir, { workspace: ctx.workspace, profile, templates, cited: resourceRefs(JSON.stringify([item.message, item.annotations])) }),
+    ...stageSlides(dir, { workspace: ctx.workspace, profile, templates, cited: citedResources(item) }),
     ...(await stagePhotos(run, item, dir)),
   ];
   const before = delivered ? [] : await pagesBefore(run, item);
@@ -2278,10 +2299,12 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   // Una búsqueda que quedó en curso termina con la composición.
   const finished = new AbortController();
   const searching = run.signal ? AbortSignal.any([run.signal, finished.signal]) : finished.signal;
+  const references = await prepareReferences(ctx, item, message);
   const request = joined([
     ...task.request,
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     slidesBrief(dir, measure, material),
+    references.brief,
     lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
     item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? onlyBrief(task.only) : '',
@@ -2298,7 +2321,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   const compose = async (news: string | null): Promise<SlidesAnswer> => {
     for (let attempt = 1; ; attempt += 1) {
       const answer = (await session<SlidesAnswer | null>({ request, news }, task.schema, {
-        tools: FOLDER_TOOLS, writable: dir, servers: [server], dirs: recentPieces(ctx, item.profile_id, { except: item.id }).dirs,
+        tools: FOLDER_TOOLS, writable: dir, servers: [server, ...references.servers], dirs: [...recentPieces(ctx, item.profile_id, { except: item.id }).dirs, ...references.dirs],
       })) ?? {};
       const review = task.review?.(answer);
       if (!review) return answer;
@@ -2387,6 +2410,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   } finally {
     finished.abort();
     close();
+    references.cleanup();
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
   const review = task.review?.(answer);
