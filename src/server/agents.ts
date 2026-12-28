@@ -26,6 +26,9 @@ import {
   designBrief,
   designRules,
   type DesignRules,
+  EDITORIAL_NOTES,
+  writtenNotes,
+  type EditorialNote,
   FIGURES_EVENT,
   FORMATS,
   formatsFor,
@@ -77,7 +80,6 @@ import {
   profileDir,
   type Slide,
   type Spec,
-  type Taxonomy,
   templateNeed,
   composesOnPhoto,
   screenZone,
@@ -96,10 +98,11 @@ import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { type PreparedReferences, prepareReferences, referencesBrief } from './referencias.ts';
 import { gsapPath } from './render.ts';
 import { agentDefinition, body, EFFECTS_DIR, VIDEO_ASSETS, withSkillTexts } from './workspace.ts';
+import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import {
-  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, sizeOf, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
@@ -246,6 +249,23 @@ function designRulesOf(ctx: PiezaContext, item: Item): DesignRules {
 const designBriefOf = (ctx: PiezaContext, item: Item): string =>
   (item.format === 'texto' ? '' : designBrief(producedAs(item), designRulesOf(ctx, item)));
 
+const note = (description: string) => ({ type: 'string', description });
+/** Lo que el planner puede anotar de una idea. Son opcionales: qué valores hay lo dicen la estrategia y las fichas del perfil. */
+const NOTES_SCHEMA: Record<EditorialNote, object> = {
+  pillar: note('El tema de la estrategia al que responde, si la estrategia define temas.'),
+  service: note('El servicio del que habla, con el nombre de su ficha. Solo si habla de uno.'),
+  funnel: note('En qué momento de decidir está el lector, si la estrategia lo distingue.'),
+  cta: note('Lo que le pide al lector, si le pide algo.'),
+  hook: note('Cómo abre, si ya lo decidiste. Puede ser una forma nueva, aunque la estrategia no la nombre.'),
+  situation: note('Qué está viviendo el lector cuando la encuentra, si la idea parte de eso.'),
+};
+/** Cómo se usan esos campos y qué hacer cuando falta un dato. Lo reciben todos los encargos de ideas. */
+export const NOTES_BRIEF = [
+  'Los campos que el esquema no exige son opcionales: escríbelos solo si dicen algo de esa idea y omite los demás.',
+  'La estrategia y las fichas del perfil orientan: puedes proponer algo que no nombren.',
+  'Un dato de un servicio sale de su ficha; si no está ahí ni lo dijo la persona, escribe sin él y no lo inventes.',
+].join(' ');
+
 export const PLAN_SCHEMA = {
   type: 'object',
   properties: {
@@ -257,31 +277,14 @@ export const PLAN_SCHEMA = {
         properties: {
           title: { type: 'string' },
           message: { type: 'string' },
-          pillar: { type: 'string' },
           format: { type: 'string', enum: [...FORMATS] },
-          service: { type: 'string' },
-          funnel: { type: 'string' },
-          cta: { type: 'string' },
-          hook: { type: 'string' },
-          situation: { type: 'string' },
+          ...NOTES_SCHEMA,
           scheduled_at: { type: 'string' },
           channels: { type: 'array', items: { type: 'string' } },
           target_seconds: { type: ['number', 'null'] },
           voiceover: { type: 'boolean' },
         },
-        required: [
-          'title',
-          'message',
-          'pillar',
-          'format',
-          'service',
-          'funnel',
-          'cta',
-          'hook',
-          'situation',
-          'scheduled_at',
-          'channels',
-        ],
+        required: ['title', 'message', 'format', 'scheduled_at'],
         additionalProperties: false,
       },
     },
@@ -296,19 +299,20 @@ type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning;
 type Plan = { items: Record<string, unknown>[]; research: string };
 
-function itemBrief(item: Item): string {
+export function itemBrief(item: Item): string {
   return JSON.stringify(
     {
       titulo: item.title,
       mensaje: item.message,
-      pilar: item.pillar,
       formato: item.format,
       material: storyMaterial(item) ?? undefined,
-      servicio: item.service,
-      etapa: item.funnel,
+      // Lo que nadie anotó no se nombra: vacío parecería algo por completar.
+      pilar: item.pillar || undefined,
+      servicio: item.service || undefined,
+      etapa: item.funnel || undefined,
       cta: item.cta || undefined,
-      gancho: item.hook,
-      situacion: item.situation,
+      gancho: item.hook || undefined,
+      situacion: item.situation || undefined,
       fecha: item.scheduled_at,
     },
     null,
@@ -380,13 +384,23 @@ function todayBrief(ctx: PromptContext): string {
   return `Hoy es ${today}.`;
 }
 
-/** La fecha de hoy y las fichas de esos servicios que existan; cómo usarlas lo dicen las skills del agente. */
-function sheetBrief(ctx: PromptContext, services: string[], profile: ProfileFiles): string {
-  const sheets = services.map((service) => {
-    const sheet = service ? profile.serviceSheet(service) : null;
-    return sheet ? `Ficha de servicio de ${service}:\n${sheet.trim()}` : '';
-  });
-  return [todayBrief(ctx), ...sheets].filter(Boolean).join('\n\n');
+/** La fecha de hoy y todas las fichas de servicio del perfil, para quien piensa ideas. */
+function sheetsBrief(ctx: PromptContext, profile: ProfileFiles): string {
+  return [todayBrief(ctx), ...profile.serviceSheets().map(({ name, text }) => `Ficha de servicio (servicios/${name}):\n${text.trim()}`)].join('\n\n');
+}
+
+/**
+ * La fecha de hoy y la ficha del servicio que nombra la pieza. Sin servicio, dónde están las del perfil: si la pieza habla
+ * de uno, quien la escribe abre la suya.
+ */
+function pieceSheetBrief(ctx: PromptContext, item: Item): string {
+  const profile = owner(ctx, item);
+  const sheet = item.service && profile.serviceSheet(item.service);
+  const all = profile.serviceSheets().map(({ name }) => `- ${profileDir(item.profile_id)}/servicios/${name}`);
+  const about = item.service
+    ? sheet ? `Ficha de servicio de ${item.service}:\n${sheet.trim()}` : `El perfil no tiene ficha de ${item.service}: de ese servicio usa solo lo que digan sus otras bases.`
+    : all.length ? `La pieza no nombra un servicio. Si habla de uno del perfil, sus datos salen de su ficha:\n${all.join('\n')}` : '';
+  return [todayBrief(ctx), about].filter(Boolean).join('\n\n');
 }
 
 /**
@@ -511,7 +525,7 @@ function produceRequest(ctx: PromptContext, item: Item, visual = proposalVisual(
     'Crea la propuesta de esta pieza: un visual y un copy por canal.',
     `Pieza:\n${itemBrief(item)}`,
     recentPieces(ctx, item.profile_id, { except: item.id }).text,
-    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    pieceSheetBrief(ctx, item),
     channelsBrief(ctx, item),
     ...visual,
     designBriefOf(ctx, item),
@@ -537,7 +551,7 @@ function reviseRequest(ctx: PromptContext, item: Item, visual = proposalVisual(c
   return [
     'Aplica las anotaciones del revisor humano a esta pieza: el visual y los copies de todos sus canales, en una sola revisión.',
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    pieceSheetBrief(ctx, item),
     channelsBrief(ctx, item),
     `Propuesta actual:\n${currentProposal(ctx, item)}`,
     `Anotaciones:\n${annotationList(item.annotations, annotationUnit(item))}`,
@@ -567,7 +581,7 @@ function regenerateRequest(ctx: Context, item: Item, target: RegenerationTarget)
   return [
     `Regenera solo ${part} de esta pieza: escribe una versión nueva y mejor.`,
     `Pieza:\n${itemBrief(item)}`,
-    sheetBrief(ctx, [item.service], owner(ctx, item)),
+    pieceSheetBrief(ctx, item),
     channelsBrief(ctx, item),
     `Propuesta actual:\n${currentProposal(ctx, item)}`,
     annotations.length
@@ -606,7 +620,8 @@ const DIMENSION_LABELS: Record<PerformanceDimension, string> = {
 
 /** El bloque "Rendimiento reciente" del planner, con el mismo cálculo que muestra Analítica. */
 function performanceText(performance: Performance): string {
-  const groups = PERFORMANCE_DIMENSIONS.map((dimension) => {
+  // Una nota que ninguna pieza lleva no se nombra: no hay nada que comparar ni que completar.
+  const groups = PERFORMANCE_DIMENSIONS.filter((dimension) => performance.groups[dimension].some(({ value }) => value)).map((dimension) => {
     const values = performance.groups[dimension].map(
       (group) =>
         `${group.value || 'sin definir'} ${percent(group.reach ? group.saves_shares / group.reach : 0)} (${group.pieces})`,
@@ -628,7 +643,7 @@ function performanceText(performance: Performance): string {
 /** El rendimiento reciente del perfil en su Instagram; si no hay datos lo dice, y la planificación sigue. */
 async function performanceBrief(ctx: Context, profile: Profile): Promise<string> {
   const none = (why: string) =>
-    `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases y la taxonomía.`;
+    `Rendimiento reciente: no hay datos porque ${why}. Planifica igual con las bases.`;
   const connected = ctx.store.listChannels(profile.id).filter(channel => isConnected(channel, ctx.now()));
   if (!connected.length) return none('la cuenta de Instagram no está conectada');
   const blocks = [];
@@ -698,7 +713,6 @@ export function plannableChannelsBrief({ profile, channels: offered }: PlanTarge
 
 function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: string, to: string, performance: string): string {
   const { profile, files } = target;
-  const taxonomy = ctx.workspace.taxonomy(profile);
   const planning = ctx.store.getPlanning(profile.id);
   const slots = planning.slots
     .map((slot) => `${WEEKDAY_NAMES[slot.weekday]} ${slot.time}`)
@@ -707,13 +721,14 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     .listItems({ from: `${from}T00:00:00.000Z`, to: `${to}T23:59:59.999Z` })
     .filter((item) => item.scheduled_at && item.profile_id === profile.id)
     .map((item) => `${item.scheduled_at} · ${item.format} · ${item.title}`);
-  // La estrategia es opcional: sin ella, el planner se guía por la taxonomía y las bases que haya.
+  // La estrategia es opcional: sin ella, el planner se guía por las bases que haya.
   const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(profile.id)}/estrategia.md` : '';
   return [
     contextBrief(ctx, agent, null, profile.id),
     `Planifica la parrilla de ${profile.id} (${profile.name}, perfil de ${profile.type}) del ${from} al ${to}. Zona horaria: ${ctx.config.timezone}.`,
     previousResearch(files),
-    ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
+    sheetsBrief(ctx, files),
+    NOTES_BRIEF,
     `Formatos: ${formatsBrief(PLANNABLE_FORMATS)}.`,
     durationBrief(files),
     VOICEOVER_BRIEF,
@@ -725,12 +740,10 @@ function planPrompt(ctx: Context, agent: string, target: PlanTarget, from: strin
     recentPieces(ctx, profile.id).text,
     `Títulos recientes que no se repiten:\n${ctx.store.recentTitles(profile.id, planning.recent_titles).join('\n') || 'ninguno'}`,
     `En research escribe, en Markdown, lo que investigaste para esta semana de ${profile.name}${strategy ? `, guiado por ${strategy}` : ''}: fechas que activan algo en el lector, noticias de IA que cambian algo concreto, y por qué elegiste cada ángulo. Cita la URL de cada hecho externo. Deja fuera lo que no puedas verificar.`,
-    'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual con los pilares, servicios y llamadas a la acción de este mensaje y anota en research qué supuesto tomaste. No respondas solo con research.',
+    'items es obligatorio y nunca va vacío. Si a las bases les falta información, planifica igual y anota en research qué supuesto tomaste y qué dato falta, sin inventarlo. No respondas solo con research.',
     'scheduled_at va en ISO 8601 con offset de la zona horaria. Devuelve solo el JSON pedido.',
   ].filter(Boolean).join('\n\n');
 }
-
-export const listed = (values: string[]) => values.join(', ') || 'ninguno';
 
 /** Los formatos como los lee el planner: con quién pone el material en los de video. */
 export const formatsBrief = (formats: Format[], notes = FORMAT_NOTES) => formats.map((format) => notes[format] ?? format).join(', ') || 'ninguno';
@@ -740,20 +753,6 @@ const FROM_VIDEO_NOTES: Partial<Record<Format, string>> = {
   reel: 'reel (el video que grabó la persona, en el feed)',
   story: 'story (el mismo video, publicado como story de video)',
 };
-
-/** Los valores de la taxonomía del perfil entre los que elige el planner; `sheets` son las fichas de sus servicios. */
-export function taxonomyBrief(taxonomy: Taxonomy, sheets = ''): string[] {
-  return [
-    `Pilares: ${listed(taxonomy.pillars)}.`,
-    `Servicios: ${listed(taxonomy.services)}.`,
-    sheets,
-    `Etapas del embudo: ${listed(taxonomy.funnel)}.`,
-    `Llamadas a la acción: ${listed(taxonomy.ctas)}.`,
-    `Ganchos: ${listed(taxonomy.hooks)}.`,
-    `Situaciones: ${listed(taxonomy.situations)}.`,
-    'En hook y situation copia exactamente un valor de las listas de Ganchos y Situaciones; si ninguno aplica, deja cadena vacía.',
-  ];
-}
 
 /** Lo que el planner sabe de la duración de cada formato de video: el rango del sistema de video del perfil. */
 export function durationBrief(files: ProfileFiles): string {
@@ -1071,14 +1070,14 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
 
 /**
  * Lo que respalda una cifra de la pieza: la ficha de su servicio (sin lo que nunca se afirma ni los
- * datos vencidos) y las bases que mantiene una persona. No cuentan las fichas de otros servicios,
- * el research semanal ni la idea de la pieza.
+ * datos vencidos) y las bases que mantiene una persona. Si la pieza no nombra un servicio, las fichas
+ * de su perfil; si nombra uno, las de los demás no cuentan. Tampoco el research semanal ni la idea de la pieza.
  */
 function figureSources(ctx: PromptContext, item: Item): string[] {
   const profile = owner(ctx, item);
-  const sheet = item.service ? profile.serviceSheet(item.service) : null;
+  const sheets = item.service ? [profile.serviceSheet(item.service) ?? ''] : profile.serviceSheets().map(({ text }) => text);
   const today = localClock(ctx.now(), ctx.config.timezone).date;
-  return [sheet ? sheetBacking(sheet, today) : '', ...profile.humanBases()];
+  return [...sheets.map((sheet) => sheetBacking(sheet, today)), ...profile.humanBases()];
 }
 
 /** Cifras sin respaldo de una propuesta de láminas. Una lámina con source respalda las suyas. */
@@ -1322,15 +1321,17 @@ const GUEST_SCHEMA = {
 };
 type GuestAnswer = { copies: ChannelCopy[] } & ProposedLearning;
 
+const withoutNotes = (item: Item): Item => ({ ...item, ...Object.fromEntries(EDITORIAL_NOTES.map((field) => [field, ''])) });
+
 /**
- * La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño, ni
- * la llamada a la acción que eligió él. Qué pide en su cuenta lo decide la skill de ese perfil.
+ * La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño ni
+ * de las notas editoriales que anotó. Qué pide en su cuenta lo decide la skill de ese perfil.
  */
 export function finishedPieceBrief(item: Item, spec: Spec | null, copies: ChannelCopy[]): string {
   const { slides = [], script = '' } = spec ?? {};
   const visible = slides.map(slideTexts);
   return [
-    `Pieza terminada:\n${itemBrief({ ...item, cta: '' })}`,
+    `Pieza terminada:\n${itemBrief(withoutNotes(item))}`,
     visible.length ? `Sus láminas:\n${JSON.stringify(visible, null, 2)}` : '',
     script.trim() ? `Su guion:\n${script.trim()}` : '',
     ...copies.filter(({ copy }) => copy.trim()).map(({ channel, copy }) => `Texto con que sale en ${channel}:\n${copy}`),
@@ -1447,7 +1448,7 @@ function videoPreproductionPrompt(ctx: Context, agent: string, item: Item, mater
     recentPieces(ctx, item.profile_id, { except: item.id }).text,
     item.target_seconds ? `Duración objetivo: ${item.target_seconds} s.` : range ? `Duración del formato: de ${range.min} a ${range.max} s.` : '',
     current ? `Preproducción actual, con lo que corrigió la persona. Parte de ella:\n${current}` : '',
-    sheetBrief(ctx, [item.service], files),
+    pieceSheetBrief(ctx, item),
     channelsBrief(ctx, item),
     rulesBrief(item),
     'Devuelve solo el JSON pedido.',
@@ -1537,7 +1538,7 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
   if (durationKey(source) === null && delivered) {
     folder.restore(item.id, iteration);
     updated = await record(async (files) => {
-      const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source), instagram: false }, spec.slides.length, files);
+      const { assets, report } = await drawSlides(run, folder.work(item.id), { ...measureOf(ctx, source, iteration), instagram: false }, spec.slides.length, files);
       if (report.problems.length) throw new FinalError(`La versión ${iteration} ya no se dibuja: ${report.problems.join(' ')}`);
       return assets;
     }, { copies: delivered.copies, ...(backdrop && { replay: { backdrop } }) });
@@ -1567,7 +1568,8 @@ async function reproduce(run: Run, item: Item, iteration: number): Promise<void>
     }, { replay: { backdrop } });
   } else {
     warnInsumos(ctx, source);
-    const template = withHtml(owner(ctx, source), owner(ctx, source).pickTemplate(spec.template, templateNeed(source)));
+    const template = pastTemplate(ctx, source);
+    if (!template) throw new FinalError(`La versión ${iteration} no se puede dibujar: la plantilla «${spec.template}» ya no está en el perfil.`);
     updated = await record(async (files) =>
       (await rendered(run, source, template, { service: source.service, slides: spec.slides, ...(hasBackdrop(source) ? { backdrop: source.footage } : {}) })(files)).assets);
   }
@@ -2064,9 +2066,16 @@ const newPhotoRequest = (ctx: PromptContext, item: Item, { slides }: Proposal): 
   'La persona cambió la foto de esta pieza: vuelve a componerla con la nueva.', todayBrief(ctx), `Pieza:\n${itemBrief(item)}`, textsAsIs(slides),
 ];
 
-/** Lo que puede medir la pieza: una story, su pantalla; las demás, lo que diga su composición. */
-const measureOf = (ctx: Context, item: Item): Measure => ({
-  usual: composesOnPhoto(item) ? CANVAS : sizeOf([templateNeed(item), { format: producedAs(item) }].flatMap(owner(ctx, item).templatesFor)),
+/** Lo que mide esa versión en pantalla; null si la pieza es nueva o su imagen ya no está. */
+function drawnSize(ctx: Context, item: Item, iteration: number): Size | null {
+  const media = mediaFolder(ctx.config);
+  const image = iteration === item.iteration ? item.assets[0] : media.version(item.id, iteration).images(1)[0];
+  return image && media.has(image) ? jpegSize(readFileSync(media.path(image))) : null;
+}
+
+/** Lo que puede medir la pieza: una story, su pantalla; las demás, lo que diga su composición o, si no lo dice, lo que ya medían. */
+const measureOf = (ctx: Context, item: Item, iteration = item.iteration): Measure => ({
+  usual: composesOnPhoto(item) ? CANVAS : (drawnSize(ctx, item, iteration) ?? PORTRAIT),
   fixed: composesOnPhoto(item),
   instagram: ctx.store.listPublications(item.id).some(({ network }) => network === 'instagram'),
 });
@@ -2079,15 +2088,22 @@ async function drawSlides(run: Run, dir: string, measure: Measure, count: number
   return { assets, report };
 }
 
-/** Las láminas de una pieza hecha con plantilla, antes de componerse en carpeta. */
+/** La plantilla de una pieza de antes de componerse en carpeta; null si ya no está. */
+function pastTemplate(ctx: Context, item: Item): Template | null {
+  const files = owner(ctx, item);
+  const info = files.findTemplate(item.spec?.template ?? '', templateNeed(item));
+  return info && withHtml(files, info);
+}
+
+/** Las láminas de una pieza hecha con plantilla, antes de componerse en carpeta. Sin su plantilla no hay de dónde partir. */
 async function pagesBefore(run: Run, item: Item): Promise<string[]> {
   const { ctx } = run;
-  const { slides = [], template: name = '' } = item.spec ?? {};
+  const { slides = [] } = item.spec ?? {};
   if (!slides.length || !item.iteration) return [];
   const files = owner(ctx, item);
   if (composesOnPhoto(item)) return slides[0].box && item.footage ? [storyPhotoHtml(readBackdrop(mediaFolder(ctx.config).path(item.footage)), files.tokens(), slides[0])] : [];
-  if (!name) return [];
-  const template = withHtml(files, files.pickTemplate(name, templateNeed(item)));
+  const template = pastTemplate(ctx, item);
+  if (!template) return [];
   const content = { service: item.service, slides, ...(hasBackdrop(item) ? { backdrop: item.footage } : {}) };
   const pages = await templatePages({ ...ctx, workspace: files }, template, content, mediaFolder(ctx.config).version(item.id, item.iteration));
   return pages.some((html) => /<script/i.test(html)) ? ctx.settlePages(pages, template) : pages;
@@ -2239,6 +2255,11 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   ];
   const before = delivered ? [] : await pagesBefore(run, item);
   if (!writtenSlides(dir).length) writePages(dir, before);
+  // Una pieza de antes cuya plantilla ya no está no tiene de dónde partir: otra sería otro diseño.
+  const lost = !delivered && item.iteration > 0 && item.spec?.template && !composesOnPhoto(item) && !pastTemplate(ctx, item)
+    ? item.spec.template
+    : '';
+  if (lost && task.only) throw new Error(`La plantilla ${lost} con que se hizo la pieza ya no está: no se puede rehacer una sola lámina. Pide un cambio a toda la pieza.`);
   const free = measureOf(ctx, item);
   // La medida la dice la primera lámina y vale para todas: al cambiar solo algunas, es la que ya tienen.
   const usual = slideSize(dir, free);
@@ -2251,7 +2272,8 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     ...task.request,
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     slidesBrief(dir, measure, material),
-    item.iteration > 0 ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
+    lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
+    item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? onlyBrief(task.only) : '',
     task.review ? 'Responde los textos como quedaron en las láminas y, en `revision`, qué miraste y corregiste antes de entregar.' : 'Responde en `revision` qué miraste y corregiste antes de entregar.',
     UNDONE_BRIEF,
@@ -2529,7 +2551,7 @@ export function planTarget(ctx: Context, id: string): PlanTarget | null {
 }
 
 /**
- * Crea a nombre del perfil las ideas que sirven: con fecha, en su taxonomía y en un formato que se pueda
+ * Crea a nombre del perfil las ideas que sirven: con fecha y en un formato que se pueda
  * planificar. Cada una sale en los canales que eligió el planner entre los ofrecidos o, sin elegir, en los del
  * perfil. Devuelve las creadas y por qué se descartó cada una de las otras. `source` es para una idea pedida en el
  * chat: guarda de qué mensaje salió y puede ir sin fecha o ser un texto.
@@ -2540,14 +2562,13 @@ export function createIdeas(
   ideas: Record<string, unknown>[],
   source?: Pick<Item, 'conversation_id' | 'message_id'>,
 ) {
-  const taxonomy = ctx.workspace.taxonomy(profile);
   const formats: readonly Format[] = source ? FORMATS : PLANNABLE_FORMATS;
   const byName = new Map<string, Channel>(offered.map((channel) => [channelId(channel), channel]));
   const own = offered.filter((channel) => channel.profile_id === profile.id);
   const created: Item[] = [];
   const rejected: string[] = [];
   for (const idea of ideas) {
-    const input = normalizeNewItem(idea, taxonomy);
+    const input = normalizeNewItem(idea);
     const title = String(idea.title ?? '').trim();
     // La parrilla solo admite ideas con fecha: sin fecha se descarta igual que con una fecha inválida.
     if (input.ok && (source || input.item.scheduled_at) && formats.includes(input.item.format)) {
@@ -2637,16 +2658,16 @@ async function plan(run: Run): Promise<void> {
 }
 
 /**
- * Lo que el planner por pieza completa desde el material: los campos, la fecha, un copy por canal
+ * Lo que el planner por pieza completa desde el material: título, mensaje, fecha, un copy por canal
  * y, según el material, el guion del video o el texto que va encima de la foto.
  */
 const piecePlanSchema = (formats: Format[], need: MaterialNeed) => {
-  const own = need === 'video' ? ['script'] : ['kicker', 'text', 'body'];
-  const fields = ['title', 'message', 'pillar', 'service', 'funnel', 'cta', 'hook', 'situation', 'scheduled_at', ...own];
+  const fields = ['title', 'message', 'scheduled_at', need === 'video' ? 'script' : 'text'];
   return {
     type: 'object',
     properties: {
-      ...Object.fromEntries(fields.map((field) => [field, { type: 'string' }])),
+      ...Object.fromEntries([...fields, ...(need === 'video' ? [] : ['kicker', 'body'])].map((field) => [field, { type: 'string' }])),
+      ...NOTES_SCHEMA,
       format: { type: 'string', enum: formats },
       copies: COPIES_SCHEMA,
       ...(need === 'video' ? { propuesta: PROPUESTA_SCHEMA } : {}),
@@ -2679,23 +2700,23 @@ function pieceSlots(ctx: Context, item: Item): { free: string[]; scheduled: Item
 /** El material del que nace la pieza, como lo recibe el planner: la transcripción del video o la foto, que mira con Read. */
 type PieceMaterial = { need: 'video'; transcript: Transcript } | { need: 'foto'; photo: string };
 
-type PieceTarget = { item: Item; profile: Profile; taxonomy: Taxonomy; formats: Format[]; free: string[]; scheduled: Item[]; material: PieceMaterial };
+type PieceTarget = { item: Item; profile: Profile; formats: Format[]; free: string[]; scheduled: Item[]; material: PieceMaterial };
 
 /** Lo que el planner por pieza saca del material y cómo lo recibe. */
 function materialBrief(material: PieceMaterial): string[] {
   if (material.need === 'video') {
     return [
-      'Del video sale todo: el título, el mensaje, los campos de la taxonomía, el guion (lo que se dice, en orden y limpio de muletillas, sin inventar nada que no diga), un copy por canal y la fecha. No hay título previo: propónlo tú.',
+      'Del video sale todo: el título, el mensaje, el guion (lo que se dice, en orden y limpio de muletillas, sin inventar nada que no diga), un copy por canal y la fecha. No hay título previo: propónlo tú.',
       transcriptBrief(material.transcript),
     ];
   }
   return [
-    'De la foto sale todo: el título, el mensaje, los campos de la taxonomía, el texto que va encima de la foto si la persona elige producirla (`text` corto y, si suma, `body`; `kicker` opcional, vacío si no), un copy por canal y la fecha. No hay título previo: propónlo tú. No inventes lo que la foto no muestra.',
+    'De la foto sale todo: el título, el mensaje, el texto que va encima de la foto si la persona elige producirla (`text` corto y, si suman, `body` y `kicker`), un copy por canal y la fecha. No hay título previo: propónlo tú. No inventes lo que la foto no muestra.',
     `Mira con \`Read\` la foto que subió la persona: \`${material.photo}\`.`,
   ];
 }
 
-function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, scheduled, material }: PieceTarget): string {
+function piecePlanPrompt(run: Run, { item, profile, formats, free, scheduled, material }: PieceTarget): string {
   const { ctx } = run;
   const files = owner(ctx, item);
   const strategy = files.read('bases', 'estrategia.md')?.trim() ? `${profileDir(item.profile_id)}/estrategia.md` : '';
@@ -2705,7 +2726,9 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
     `Completa una pieza de ${profile.name} que nace de ${material.need === 'video' ? 'un video que grabó' : 'una foto que subió'} la persona. Zona horaria: ${timezone}.`,
     ...materialBrief(material),
     material.need === 'video' ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
-    ...taxonomyBrief(taxonomy, sheetBrief(ctx, taxonomy.services, files)),
+    sheetsBrief(ctx, files),
+    NOTES_BRIEF,
+    Object.keys(writtenNotes(item)).length ? `Lo que la persona ya anotó de esta pieza; se conserva:\n${JSON.stringify(writtenNotes(item))}` : '',
     `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     channelsBrief(ctx, item),
     free.length
@@ -2720,11 +2743,11 @@ function piecePlanPrompt(run: Run, { item, profile, taxonomy, formats, free, sch
 }
 
 /** Lo que incumple la respuesta del planner por pieza; vacío si sirve. */
-function piecePlanProblems(run: Run, { item, taxonomy, formats, free, material }: PieceTarget): (output: PiecePlan) => string[] {
+function piecePlanProblems(run: Run, { item, formats, free, material }: PieceTarget): (output: PiecePlan) => string[] {
   const { ctx } = run;
   const design = designRulesOf(ctx, item);
   return (output) => {
-    const input = normalizeNewItem(output, taxonomy);
+    const input = normalizeNewItem(output);
     if (!input.ok) return [input.field === 'scheduled_at' ? 'scheduled_at no es una fecha válida.' : input.error];
     const problems: string[] = [];
     const { format, scheduled_at } = input.item;
@@ -2758,7 +2781,7 @@ function plannedSpec(output: PiecePlan, need: MaterialNeed): Spec {
 
 /**
  * El planner por pieza: mira el material de una pieza que nació de él (transcribe el video o lee la foto) y
- * completa lo que le falta (título, mensaje, campos, guion o texto sobre la foto, copy por canal y
+ * completa lo que le falta (título, mensaje, guion o texto sobre la foto, copy por canal y
  * fecha en un hueco libre de la planificación del perfil). La pieza queda en preproducción, con la música
  * propuesta si la lleva, para que la persona la apruebe.
  */
@@ -2768,11 +2791,10 @@ async function planPiece(run: Run): Promise<void> {
   const profile = ctx.store.getProfile(item.profile_id);
   if (!profile) throw new Error('El perfil de la pieza ya no existe.');
   const material = await pieceMaterial(run, item);
-  const taxonomy = ctx.workspace.taxonomy(profile);
   // Los formatos del material que salen en todos los canales de la pieza: los eligió para el primero al crearla.
   const networks = ctx.store.listPublications(item.id).map((publication) => publication.network);
   const formats = formatsFor(material.need).filter((format) => networks.every((network) => formatFits(format, network)));
-  const target: PieceTarget = { item, profile, taxonomy, formats, material, ...pieceSlots(ctx, item) };
+  const target: PieceTarget = { item, profile, formats, material, ...pieceSlots(ctx, item) };
   const { answers, problems } = await askChecked<PiecePlan>(run, {
     prompt: piecePlanPrompt(run, target),
     schema: piecePlanSchema(target.formats, material.need),
@@ -2782,9 +2804,11 @@ async function planPiece(run: Run): Promise<void> {
   });
   if (problems.length) throw new Error(`El planner no completó la pieza: ${problems.join(' ')}`);
   const output = answers[answers.length - 1];
-  const input = normalizeNewItem(output, taxonomy);
+  const input = normalizeNewItem(output);
   if (!input.ok) throw new Error(input.error);
   const { first_comment: _comment, keep_visible: _visible, ...chosen } = input.item;
+  // Lo que anotó la persona manda sobre lo que proponga el planner.
+  Object.assign(chosen, writtenNotes(item));
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   lifecycle.recordPiecePlan(

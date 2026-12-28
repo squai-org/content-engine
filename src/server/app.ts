@@ -19,7 +19,7 @@ import {
   PROPUESTA_LABEL,
   diffLines,
   InputError,
-  inTaxonomy,
+  EDITORIAL_NOTES,
   formatsFor,
   type MaterialNeed,
   isFormat,
@@ -76,10 +76,6 @@ const UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.mp4', '.mov'];
 const TEXT_FIELDS = [
   'title',
   'message',
-  'pillar',
-  'service',
-  'funnel',
-  'cta',
   'keep_visible',
 ] as const;
 const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
@@ -378,7 +374,7 @@ export function createApp(ctx: Context): Hono {
   app.post('/api/items', async (c) => {
     const body = (await c.req.json()) as { profile_id?: unknown; channels?: unknown } | null;
     const owner = profiles.owner(ctx, body?.profile_id);
-    const input = normalizeNewItem(body, workspace.taxonomy(owner));
+    const input = normalizeNewItem(body);
     if (!input.ok) return c.json({ error: input.error }, 400);
     const channels = profiles.channels(ctx, owner, body?.channels, input.item.format);
     return c.json(lifecycle.view(ctx, lifecycle.create(ctx, { ...input.item, profile_id: owner.id }, channels)), 201);
@@ -500,10 +496,8 @@ export function createApp(ctx: Context): Hono {
     for (const field of TEXT_FIELDS) {
       if (typeof body[field] === 'string') patch[field] = body[field] as string;
     }
-    const taxonomy = workspace.taxonomy(existing(item.profile_id));
-    for (const [field, list] of [['hook', taxonomy.hooks], ['situation', taxonomy.situations]] as const) {
-      const value = body[field];
-      if (typeof value === 'string' && (!value.trim() || inTaxonomy(list, value))) patch[field] = value.trim();
+    for (const field of EDITORIAL_NOTES) {
+      if (typeof body[field] === 'string') patch[field] = body[field].trim();
     }
     if (isFormat(body.format)) patch.format = body.format;
     if (isStoryMaterial(body.story_material)) patch.story_material = body.story_material;
@@ -750,13 +744,13 @@ export function createApp(ctx: Context): Hono {
 
   /** Los aprendizajes del perfil. */
   app.get('/api/aprendizajes', (c) => {
-    const profile = asked(c.req.query('profile')).id;
-    const listed = store.listLearnings().filter((learning) => learning.profile_id === profile);
-    const saved = channels.savedMetrics(ctx, profile);
+    const profile = asked(c.req.query('profile'));
+    const listed = store.listLearnings().filter((learning) => learning.profile_id === profile.id);
+    const saved = channels.savedMetrics(ctx, profile.id);
     return c.json({ learnings: listed.map(learning => {
       const metrics = learning.item_id && saved.get(learning.item_id);
       return metrics ? { ...learning, metrics } : learning;
-    }), limit: config.learningsLimit });
+    }), limit: config.learningsLimit, services: learnings.servicesOf(ctx, profile) });
   });
 
   app.patch('/api/aprendizajes/:id', async (c) =>

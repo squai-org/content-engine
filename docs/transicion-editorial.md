@@ -1,6 +1,6 @@
 # Transición de la taxonomía a la estrategia
 
-Al arrancar, el servidor recupera la taxonomía de cada perfil como contexto de su estrategia (#234, `src/server/editorial.ts`). La taxonomía y su editor siguen funcionando hasta #235 y #236.
+Al arrancar, el servidor recupera la taxonomía de cada perfil como contexto de su estrategia (#234, `src/server/editorial.ts`). Desde #235 las listas no llegan a ningún agente ni validan una pieza: solo sugieren en el formulario. Los datos, su editor y estas rutas siguen hasta #236.
 
 ## Qué hace con cada dato
 
@@ -38,6 +38,17 @@ Un pendiente también se cierra al nombrarlo en la estrategia o al crear su fich
 6. Al retirar `taxonomia.json`, conservar su historial en `.versiones/` y la clave `editorial:<perfil>`: son el original recuperable.
 
 Para volver atrás, revertir cada perfil **antes** de instalar la versión anterior, que no conoce estas rutas. Si `taxonomia.json` ya se retiró, recuperarlo de `original` en el balance. La versión anterior funciona también sin revertir: lee la estrategia como un documento más.
+
+## Lo que queda para #236
+
+- `taxonomia.json`, su editor en la pestaña Taxonomía y `GET`/`PUT /api/profiles/<perfil>/taxonomy`.
+- Las sugerencias del formulario de piezas y los servicios que ofrecen Biblioteca y Aprendizajes.
+- Las tablas de Analítica por pilar, CTA, gancho y situación.
+- Las columnas `pillar`, `service`, `funnel`, `cta`, `hook` y `situation` de una pieza. Son notas opcionales: retirarlas o dejarlas es de #236.
+
+## Volver a antes de #235
+
+No cambia la base de datos. Revertir la actualización 235 del workspace e instalar la versión anterior. Una pieza creada sin notas, o con un gancho que no está en la lista, se sigue leyendo; esa versión no deja escribir otro que no esté en la lista.
 
 ## Volver a antes de #246
 

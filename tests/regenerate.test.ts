@@ -228,10 +228,10 @@ test('regenerar revisa las cifras solo de la parte pedida; el aviso sigue siendo
   assert.equal((await read()).events?.filter((event) => event.kind === 'cifras').length, 2);
 
   // Una cifra sin respaldo en el copy regenerado sí pide reintento.
-  copy = 'Ahorra un 20 % del tiempo.';
+  copy = 'Ahorra un 37 % del tiempo.';
   revisor.length = 0;
   await regenerate({ target: 'copy' });
   await ctx.queue.work();
   assert.equal(revisor.length, 2);
-  assert.match(revisor[1], /Cifras sin respaldo[^"]*"20 %"\./);
+  assert.match(revisor[1], /Cifras sin respaldo[^"]*"37 %"\./);
 });

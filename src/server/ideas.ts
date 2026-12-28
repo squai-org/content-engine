@@ -1,6 +1,6 @@
 /**
  * El encargo de una idea: el planner la propone para el perfil y el servidor la guarda como pieza. Recibe el pedido, los
- * valores que admite el perfil y qué puede consultar; el resto lo busca. Cómo se piensa una idea lo dice su agente.
+ * formatos que admite la app y qué puede consultar; el resto lo busca. Cómo se piensa una idea lo dice su agente.
  */
 import {
   ask,
@@ -8,16 +8,16 @@ import {
   durationBrief,
   formatsBrief,
   log,
+  NOTES_BRIEF,
   PLAN_SCHEMA,
   planTarget,
   plannableChannelsBrief,
   type PlanTarget,
   type Run,
   skillsBrief,
-  taxonomyBrief,
 } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
-import { catalogSize, identify, type Opened } from './catalog.ts';
+import { catalogSize, editorialReferences, identify, type Opened } from './catalog.ts';
 import { type Assignment, FORMATS, InputError, type Item, localClock, type UsedReference } from './domain.ts';
 import { recentPieces } from './recientes.ts';
 import { answersOnly, type CitedSource, SOURCES_SCHEMA, WEB_BRIEF, webSources } from './web-sources.ts';
@@ -32,6 +32,7 @@ const PLANNED = PLAN_SCHEMA.properties.items.items;
 /** Una idea como la guarda la app. Quien la produce no ve lo que se investigó: lo que haga falta va en su mensaje. */
 export const IDEA = {
   ...PLANNED,
+  required: ['title', 'message', 'format'],
   properties: {
     ...PLANNED.properties,
     message: { type: 'string', description: 'De qué trata y qué debe lograr. Si se apoya en un dato externo, el dato y la dirección de su página: quien la produce no ve tu investigación.' },
@@ -48,8 +49,8 @@ export const REFERENCES_SCHEMA = {
   },
 };
 const IDEA_SCHEMA = schemaOf({
-  aclaracion: { type: 'string', description: 'Una pregunta concreta si el encargo no alcanza para proponer la idea; si alcanza, cadena vacía.' },
-  idea: { anyOf: [IDEA, { type: 'null' }], description: 'La idea; null si hay aclaracion. scheduled_at vacío si el encargo no pide fecha.' },
+  aclaracion: { type: 'string', description: 'Una pregunta concreta si el encargo no alcanza para proponer la idea o si depende de un dato que nadie ha dado, como una cifra o un precio; si no, cadena vacía.' },
+  idea: { anyOf: [IDEA, { type: 'null' }], description: 'La idea; null si hay aclaracion. Con scheduled_at solo si el encargo pide fecha.' },
   motivo: { type: 'string', description: 'En una o dos frases, para la persona: cómo responde la idea a lo que pidió.' },
   referencias: REFERENCES_SCHEMA,
   fuentes: SOURCES_SCHEMA,
@@ -81,7 +82,8 @@ export function planningBrief(run: Run, { profile_id, brief, refs }: Assignment,
     ...skillsBrief(ctx, profile_id, files.agentContext(job.agent).skills, 'abrir'),
     recentPieces(ctx, profile_id, { open: 'abrir' }).text,
     section('Títulos recientes del perfil', recent.map(({ title }) => title).join('\n')),
-    section('Preferencias y ejemplos del perfil', ['Orientan y no obligan: el encargo manda, y lo que esté vacío se deja vacío.', ...taxonomyBrief(ctx.workspace.taxonomy(profile))].join('\n')),
+    section('Estrategia y fichas del perfil', editorialReferences(ctx, profile_id)),
+    NOTES_BRIEF,
     section('Límites de producción', [...LIMITS, durationBrief(files), plannableChannelsBrief({ profile, files, ...target })].filter(Boolean).join('\n')),
     `Ahora es ${clock.date} ${clock.time} en ${ctx.config.timezone}. Si el encargo pide fecha, scheduled_at va en ISO 8601 con el desfase de esa zona.`,
   ].filter(Boolean);
