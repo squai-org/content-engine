@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUDIO_SKILL, NATIVE_SKILL, RECORDED_SKILL } from '../composicion.ts';
+import { AUDIO_SKILL, NATIVE_SKILL, RECORDED_SKILL } from './skills-de-video.ts';
 import { SLIDES_SKILL } from '../laminas.ts';
 import { MANIFEST, parseManifest, withSectionEntry } from '../workspace.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';

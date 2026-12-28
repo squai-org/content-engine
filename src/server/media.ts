@@ -19,6 +19,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { InputError, PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type Transcript } from './domain.ts';
+import { hashFile } from './insumos.ts';
 
 /** Asset names of one output (a version of a pieza, or a sample) and where each lives on disk. */
 export type Files = {
@@ -140,6 +141,8 @@ export function mediaFolder(config: { dataDir: string }) {
   const footage = (id: string) => `${id}/${FOOTAGE}.mp4`;
   const voice = (id: string) => `${id}/${VOICE}.m4a`;
   const transcriptPath = (id: string) => path(`${id}/${FOOTAGE}.json`);
+  // La huella de la voz recibida: al normalizarla se borra el original y sin ella un reenvío parecería otra lectura.
+  const voiceDigestPath = (id: string) => path(`${id}/${FOOTAGE}.sha256`);
 
   return {
     root,
@@ -200,17 +203,26 @@ export function mediaFolder(config: { dataDir: string }) {
      * Guarda la voz en off de un motion como su material, solo si de verdad es audio de su extensión (hasta 50 MB).
      * Se valida antes de reemplazar nada: si falla, queda la voz anterior con su transcripción.
      */
-    async saveVoice(id: string, extension: string, body: ReadableStream): Promise<string> {
+    async stageVoice(id: string, extension: string, body: ReadableStream) {
       const dir = folderOf(id);
       const incoming = await receive(join(dir, VOICE), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
         if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
       });
-      for (const name of readdirSync(dir)) {
-        if (name.startsWith(FOOTAGE) && !name.endsWith('.incoming')) rmSync(join(dir, name), { force: true });
-      }
       const asset = `${id}/${FOOTAGE}-original${extension}`;
-      renameSync(incoming, path(asset));
-      return asset;
+      const digest = hashFile(incoming);
+      return {
+        sameAs: (current: string) => current !== '' && existsSync(path(current)) &&
+          existsSync(voiceDigestPath(id)) && readFileSync(voiceDigestPath(id), 'utf8') === digest,
+        save() {
+          renameSync(incoming, path(asset));
+          for (const name of readdirSync(dir)) {
+            if (name.startsWith(FOOTAGE) && !name.endsWith('.incoming') && name !== basename(asset)) rmSync(join(dir, name), { force: true });
+          }
+          writeFileSync(voiceDigestPath(id), digest);
+          return asset;
+        },
+        discard: () => rmSync(incoming, { force: true }),
+      };
     },
 
     /**

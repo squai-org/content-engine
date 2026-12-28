@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Spec } from './domain.ts';
+import { readSpec } from './preproduccion.ts';
 
 /**
  * Lo que rodea a las notas de cada perfil: los hechos que esperan entrar en ellas, lo que la persona quitó, y cada vez que
@@ -72,7 +73,7 @@ export function createMemory(db: DatabaseSync, now: () => string) {
       void db.prepare('INSERT INTO memory_drafts (item_id, spec) VALUES (?, ?) ON CONFLICT DO UPDATE SET spec = excluded.spec').run(item, JSON.stringify(spec)),
     takeDraft(item: string): Spec | null {
       const row = db.prepare('DELETE FROM memory_drafts WHERE item_id = ? RETURNING spec').get(item) as Row | undefined;
-      return row ? (JSON.parse(String(row.spec)) as Spec) : null;
+      return row ? readSpec(String(row.spec)) : null;
     },
     lastFact: (profile: string, kind: FactKind): string | null =>
       (db.prepare('SELECT MAX(at) AS at FROM memory_facts WHERE profile_id = ? AND kind = ?').get(profile, kind) as { at: string | null }).at,

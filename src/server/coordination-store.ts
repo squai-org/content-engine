@@ -53,6 +53,12 @@ CREATE TABLE IF NOT EXISTS result_queries (
   UNIQUE (message_id, query)
 );
 CREATE INDEX IF NOT EXISTS result_queries_conversation ON result_queries (conversation_id);
+CREATE TABLE IF NOT EXISTS shown_pieces (
+  conversation_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL,
+  PRIMARY KEY (conversation_id, item_id)
+);
 `;
 
 type Row = Record<string, unknown>;
@@ -149,6 +155,16 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       (db.prepare('SELECT * FROM result_queries WHERE conversation_id = ? ORDER BY rowid').all(conversation) as Row[]).map(
         (row) => ({ ...row, report: JSON.parse(String(row.report)) }) as unknown as { id: string; message_id: number; report: unknown; suggestion: string | null },
       ),
+
+    /** Las piezas que la persona pidió ver en un hilo, con el último mensaje en que lo pidió. */
+    shownPieces: (conversation: string) =>
+      db.prepare('SELECT item_id, message_id FROM shown_pieces WHERE conversation_id = ?').all(conversation) as unknown as { item_id: string; message_id: number }[],
+    showPiece({ conversation_id, message_id }: Origin, item: string): void {
+      db.prepare(
+        `INSERT INTO shown_pieces (conversation_id, item_id, message_id) VALUES (?, ?, ?)
+         ON CONFLICT DO UPDATE SET message_id = excluded.message_id`,
+      ).run(conversation_id, item, message_id);
+    },
 
     /** La propuesta, solo si es de ese perfil. */
     proposal: (profile: string, id: string): ActionProposal | null => proposals('id = ? AND profile_id = ?', id, profile)[0] ?? null,

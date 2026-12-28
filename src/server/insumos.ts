@@ -19,7 +19,7 @@ const ID = /^[\w-]+$/;
 export const sha256 = (content: string | Uint8Array): string => createHash('sha256').update(content).digest('hex');
 
 /** La huella de un archivo leyéndolo por partes: un video grabado no se carga entero en memoria. */
-function hashFile(path: string): string {
+export function hashFile(path: string): string {
   const hash = createHash('sha256');
   const chunk = Buffer.alloc(1 << 20);
   const fd = openSync(path, 'r');

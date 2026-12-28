@@ -130,7 +130,7 @@ test('en preproducción se elige con voz o sin voz: sin voz el motion no espera 
   assert.equal(((await patched.json()) as ItemView).voiceover, true);
   assert.ok(ctx.store.getItem(motion.id)?.spec?.script);
   // Subirla antes de aprobar solo la guarda: no reescribe el guion que leyó la persona.
-  await lifecycle.replaceVoice(ctx, motion.id, () => mediaFolder(ctx.config).saveVoice(motion.id, '.mp3', new Response(MP3).body as ReadableStream));
+  await lifecycle.replaceVoice(ctx, motion.id, () => mediaFolder(ctx.config).stageVoice(motion.id, '.mp3', new Response(MP3).body as ReadableStream));
   assert.equal(ctx.store.getItem(motion.id)?.status, 'preproduccion');
   assert.equal(await ctx.queue.work(), false);
   // Con la voz ya subida, aprobar produce sin esperar.
@@ -173,7 +173,7 @@ test('la voz en off no cuenta como video grabado ni el video como voz al cambiar
   const { ctx } = voiceWorld();
   const media = mediaFolder(ctx.config);
   const motion = lifecycle.create(ctx, { title: 'Con voz', format: 'motion', service: 'One', voiceover: true });
-  await lifecycle.replaceVoice(ctx, motion.id, () => media.saveVoice(motion.id, '.mp3', new Response(MP3).body as ReadableStream));
+  await lifecycle.replaceVoice(ctx, motion.id, () => media.stageVoice(motion.id, '.mp3', new Response(MP3).body as ReadableStream));
   lifecycle.edit(ctx, motion.id, { format: 'reel' });
   lifecycle.requestRun(ctx, 'produce', motion.id);
   while (await ctx.queue.work());

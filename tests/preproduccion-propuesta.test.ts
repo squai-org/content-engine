@@ -11,12 +11,14 @@ import { activate, copies, login, MP3, setup } from './support.ts';
 
 const HTML = '<!doctype html><html><body><div data-composition-id="root"></div></body></html>';
 
-const propuesta = {
-  visual: 'Fondo oscuro con una sola tarjeta.',
-  animaciones: 'Las palabras entran con la idea.',
-  recursos: 'Logo del perfil.',
-  sonido: 'Música tranquila y un golpe al cierre.',
-};
+/** Las partes las decide la skill: el servidor no espera unas en concreto. */
+const propuesta = [
+  { titulo: 'Dirección visual', texto: 'Fondo oscuro con una sola tarjeta.' },
+  { titulo: 'Cómo se mueve', texto: 'Las palabras entran con la idea.' },
+  { titulo: 'Intención sonora', texto: 'Música tranquila y un golpe al cierre.' },
+];
+/** La propuesta con el texto de una parte corregido por la persona. */
+const corregida = (titulo: string, texto: string) => propuesta.map((part) => (part.titulo === titulo ? { titulo, texto } : part));
 const preproduccion = {
   copies: copies('Copy de la preproducción'),
   rules: [],
@@ -113,7 +115,7 @@ test('motion sin voz: la propuesta se edita, se aprueba con Sonidos vacío y el 
   assert.equal(ctx.store.listMusic().length, 0);
 
   const editada = await call('PATCH', `/api/items/${id}`, {
-    script: 'Guion corregido por la persona.', tomas: 'Sin tomas.', propuesta: { ...propuesta, sonido: 'Solo percusión suave.' },
+    script: 'Guion corregido por la persona.', tomas: 'Sin tomas.', propuesta: corregida('Intención sonora', 'Solo percusión suave.'),
   });
   assert.equal(editada.status, 200);
   const aprobada = await call('POST', `/api/items/${id}/approve`);
@@ -129,7 +131,7 @@ test('motion sin voz: la propuesta se edita, se aprueba con Sonidos vacío y el 
   assert.match(encargo, /Solo percusión suave\./);
   assert.match(encargo, /Fondo oscuro con una sola tarjeta\./);
   // Lo aprobado se sigue consultando en la pieza y la confirmación queda en el historial.
-  assert.equal(final.spec?.propuesta?.sonido, 'Solo percusión suave.');
+  assert.equal(final.spec?.propuesta?.[2].texto, 'Solo percusión suave.');
   assert.equal(final.events?.filter(({ kind }) => kind === 'aprobacion').length, 1);
   assert.equal(final.jobs?.length, 2);
 });
@@ -138,7 +140,7 @@ test('una propuesta con otra forma se rechaza sin tocar la guardada', async () =
   const { call, get, create, preproduce } = await world();
   const id = await create({ format: 'motion' });
   await preproduce(id);
-  for (const invalid of ['texto', { visual: 3 }, { otra: 'x' }]) {
+  for (const invalid of ['texto', { visual: 'x' }, [], [{ titulo: 'Color' }], [{ titulo: 3, texto: 'x' }]]) {
     assert.equal((await call('PATCH', `/api/items/${id}`, { propuesta: invalid })).status, 400);
   }
   assert.deepEqual((await get(id)).spec?.propuesta, propuesta);
@@ -149,12 +151,27 @@ test('al productor que no describe la propuesta completa se le pide lo que falta
   const { asked, create, preproduce } = await world((input) => {
     if (!first || !keys(input).includes('propuesta')) return undefined;
     first = false;
-    return { ...preproduccion, propuesta: { ...propuesta, sonido: ' ' } };
+    return { ...preproduccion, propuesta: corregida('Intención sonora', ' ') };
   });
   const lista = await preproduce(await create({ format: 'motion' }));
   assert.deepEqual(lista.spec?.propuesta, propuesta);
   assert.equal(asked.length, 2);
-  assert.match(asked[1].prompt, /propuesta\.sonido/);
+  assert.match(asked[1].prompt, /«Intención sonora»/);
+});
+
+test('una pieza de antes conserva su propuesta de cuatro partes, con el nombre que tenía cada una', async () => {
+  const { ctx, get, call, create, preproduce } = await world();
+  const id = await create({ format: 'motion' });
+  await preproduce(id);
+  const { spec } = await get(id);
+  const vieja = { visual: 'Fondo claro.', animaciones: 'Entra una palabra.', recursos: '', sonido: 'Silencio.' };
+  ctx.store.updateItem(id, { spec: { ...spec, propuesta: vieja } as never });
+  assert.deepEqual((await get(id)).spec?.propuesta, [
+    { titulo: 'Dirección visual', texto: 'Fondo claro.' },
+    { titulo: 'Animaciones', texto: 'Entra una palabra.' },
+    { titulo: 'Intención sonora', texto: 'Silencio.' },
+  ]);
+  assert.equal((await call('POST', `/api/items/${id}/approve`)).body.status, 'produciendo');
 });
 
 for (const { name, fields, upload, material } of FORMATS) {
@@ -162,7 +179,7 @@ for (const { name, fields, upload, material } of FORMATS) {
     const { ctx, asked, call, get, drain, create, preproduce, times } = await world();
     const id = await create(fields);
     await preproduce(id);
-    await call('PATCH', `/api/items/${id}`, { script: 'Guion para grabar.', propuesta: { ...propuesta, visual: 'Plano limpio.' } });
+    await call('PATCH', `/api/items/${id}`, { script: 'Guion para grabar.', propuesta: corregida('Dirección visual', 'Plano limpio.') });
     const aprobada = await call('POST', `/api/items/${id}/approve`);
     assert.equal(aprobada.status, 200, JSON.stringify(aprobada.body));
     assert.equal(aprobada.body.status, 'esperando-material');
@@ -179,7 +196,7 @@ for (const { name, fields, upload, material } of FORMATS) {
     assert.equal(final.jobs?.length, 2, 'una preproducción y una producción');
     assert.equal(times('preproducir'), 1);
     assert.equal(final.spec?.script, 'Guion para grabar.');
-    assert.equal(final.spec?.propuesta?.visual, 'Plano limpio.');
+    assert.equal(final.spec?.propuesta?.[0].texto, 'Plano limpio.');
     const encargo = asked.find(({ kind }) => kind === 'componer' || kind === 'editar')?.prompt ?? '';
     assert.match(encargo, /Guion para grabar\./);
     assert.match(encargo, /Plano limpio\./);
@@ -191,13 +208,13 @@ for (const { name, fields, upload, material } of FORMATS) {
     const { call, get, drain, create, preproduce, times } = await world();
     const id = await create(fields);
     await preproduce(id);
-    await call('PATCH', `/api/items/${id}`, { script: 'Mi guion.', propuesta: { ...propuesta, visual: 'Mi dirección.' } });
+    await call('PATCH', `/api/items/${id}`, { script: 'Mi guion.', propuesta: corregida('Dirección visual', 'Mi dirección.') });
     assert.equal((await call('POST', upload(id), material)).status, 200);
     await drain();
     const conMaterial = await get(id);
     assert.equal(conMaterial.status, 'preproduccion');
     assert.equal(conMaterial.spec?.script, 'Mi guion.');
-    assert.equal(conMaterial.spec?.propuesta?.visual, 'Mi dirección.');
+    assert.equal(conMaterial.spec?.propuesta?.[0].texto, 'Mi dirección.');
     assert.equal(times('preproducir'), 1);
 
     assert.equal((await call('POST', `/api/items/${id}/approve`)).body.status, 'produciendo');
@@ -248,12 +265,12 @@ test('iniciar desde una grabación trae guion y propuesta; lo corregido llega a 
   assert.deepEqual(lista.spec?.propuesta, propuesta);
   assert.deepEqual(asked.map(({ kind }) => kind), ['planear']);
 
-  await call('PATCH', `/api/items/${id}`, { propuesta: { ...propuesta, animaciones: 'Un solo acercamiento.' } });
+  await call('PATCH', `/api/items/${id}`, { propuesta: corregida('Cómo se mueve', 'Un solo acercamiento.') });
   assert.equal((await call('POST', `/api/items/${id}/approve`)).body.status, 'produciendo');
   await drain();
   const final = await get(id);
   assert.equal(final.status, 'revision', final.error ?? '');
-  assert.equal(final.spec?.propuesta?.animaciones, 'Un solo acercamiento.');
+  assert.equal(final.spec?.propuesta?.[1].texto, 'Un solo acercamiento.');
   assert.deepEqual(final.jobs?.map(({ action }) => action).sort(), ['plan', 'produce']);
 });
 
@@ -303,7 +320,7 @@ test('escribir de nuevo la preproducción parte del guion y la propuesta corregi
   const { asked, call, create, preproduce, drain } = await world();
   const id = await create({ format: 'reel' });
   await preproduce(id);
-  await call('PATCH', `/api/items/${id}`, { script: 'Guion corregido.', propuesta: { ...propuesta, visual: 'Mi dirección.' } });
+  await call('PATCH', `/api/items/${id}`, { script: 'Guion corregido.', propuesta: corregida('Dirección visual', 'Mi dirección.') });
   await call('POST', `/api/items/${id}/run`, { action: 'produce' });
   await drain();
   const [, segunda] = asked.filter(({ kind }) => kind === 'preproducir');

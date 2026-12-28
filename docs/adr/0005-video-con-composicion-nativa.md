@@ -4,6 +4,8 @@ Decisión del [spec #175](https://github.com/squai-org/content-engine/issues/175
 
 **Ampliado por el [ADR 0009](0009-laminas-compuestas-en-carpeta.md):** los posts, los carruseles y las stories de foto también se componen en carpeta.
 
+**Ampliado por el [ADR 0014](0014-preproduccion-aprobada-en-el-hilo.md):** el guion y la propuesta de un video se aprueban en el hilo.
+
 ## Contexto
 
 El motor decidía cada video con piezas propias: un guion en beats que validaba y cronometraba, un plan de gráficos en JSON, una biblioteca de componentes, un catálogo de opciones con adaptadores, un boceto, un paso de ubicación, una revisión automática y una mezcla fija. Cada idea nueva exigía otra capacidad en el código, y lo que la persona aprobaba era la hoja de escenas de un plan, no el video.

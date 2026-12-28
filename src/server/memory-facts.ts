@@ -62,7 +62,7 @@ export function draftApproved(ctx: FactsContext, item: Item): void {
   if (!draft || !item.spec) return;
   const parts = (spec: Spec): Record<string, string> => ({
     ...Object.fromEntries(spec.slides.map(({ kicker, title, body }, index) => [`Lámina ${index + 1}`, [kicker, title, body].filter(Boolean).join(' · ')])),
-    Guion: guionText(spec), Tomas: spec.tomas ?? '', ...spec.propuesta,
+    Guion: guionText(spec), Tomas: spec.tomas ?? '', ...Object.fromEntries((spec.propuesta ?? []).map(({ titulo, texto }) => [titulo, texto])),
   });
   const [before, after] = [parts(draft), parts(item.spec)];
   const changed = Object.keys(after).filter((part) => (before[part] ?? '') !== after[part]);

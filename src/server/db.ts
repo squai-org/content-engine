@@ -49,6 +49,7 @@ import { CONNECTIONS_SCHEMA, createConnections } from './connections-store.ts';
 import { COORDINATION_SCHEMA, createCoordination } from './coordination-store.ts';
 import { COPY_SCHEMA, createCopies, firstCopies } from './copy-store.ts';
 import { createMemory, MEMORY_SCHEMA } from './memory-store.ts';
+import { readSpec } from './preproduccion.ts';
 import { type Lane, laneActions } from './queue.ts';
 import { INITIAL_PLANNING, LEGACY_PLANNING } from './workspace-updates/117-planificacion-y-taxonomia.ts';
 
@@ -424,7 +425,7 @@ export type ItemPatch = Partial<Pick<Item, (typeof ITEM_COLUMNS)[number]>>;
 function toItem(row: Row): Item {
   return {
     ...(row as unknown as Item),
-    spec: row.spec ? (JSON.parse(row.spec as string) as Spec) : null,
+    spec: row.spec ? readSpec(row.spec as string) : null,
     assets: JSON.parse(row.assets as string) as string[],
     annotations: JSON.parse(row.annotations as string) as Annotation[],
     voiceover: row.voiceover === 1,
@@ -1042,7 +1043,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
     /** Las versiones guardadas de la pieza, de la primera a la última. */
     listItemVersions(itemId: string): ItemVersion[] {
       return (db.prepare('SELECT iteration, spec, insumos, music_id, replay, created_at FROM item_versions WHERE item_id = ? ORDER BY iteration').all(itemId) as Row[])
-        .map((row) => ({ ...(row as unknown as ItemVersion), spec: JSON.parse(row.spec as string) as Spec }));
+        .map((row) => ({ ...(row as unknown as ItemVersion), spec: readSpec(row.spec as string) }));
     },
 
     listEvents(itemId: string): ItemEvent[] {

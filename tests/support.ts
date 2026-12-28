@@ -370,7 +370,7 @@ export const reelProposal = {
   rules: [],
   script: 'Un agente no es un chat. Decide solo qué paso sigue.',
   tomas: 'Un plano medio mirando a cámara.',
-  propuesta: { visual: 'Fondo oscuro con texto claro.', animaciones: 'Las palabras entran en orden.', recursos: 'El logo de la marca.', sonido: 'Un golpe seco al cierre.' },
+  propuesta: [{ titulo: 'Dirección visual', texto: 'Fondo oscuro con texto claro y el logo de la marca.' }, { titulo: 'Intención sonora', texto: 'Un golpe seco al cierre.' }],
 };
 
 /** Las actualizaciones que instalan las skills con que se produce un video. */
@@ -422,7 +422,7 @@ function testMusic(store: Store, dataDir: string): string {
  * La respuesta de un video cuando el executor de la prueba no la atiende: la propuesta, la búsqueda de sonidos, la
  * composición en carpeta y la revisión del audio salen bien, y la pieza sigue su camino.
  */
-function videoAnswer(store: Store, dataDir: string, input: ExecutorInput, answer: unknown): unknown {
+export function videoAnswer(store: Store, dataDir: string, input: ExecutorInput, answer: unknown): unknown {
   const asked = (input.schema as { properties?: object }).properties ?? {};
   const has = (key: string) => key in ((answer ?? {}) as object);
   if ('propuesta' in asked && !has('propuesta')) return { ...reelProposal, ...(answer as object), script: (answer as { script?: string } | null)?.script || reelProposal.script };

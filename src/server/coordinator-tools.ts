@@ -15,8 +15,10 @@ import type { Tool, ToolDeclaration } from './mcp.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
+import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { channelOfPiece } from './texts.ts';
+import { VOICES } from './voiceover.ts';
 
 /** Cuántos encargos puede abrir un solo mensaje. */
 const MAX_ASSIGNMENTS = 5;
@@ -250,6 +252,36 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
   },
   {
+    name: 'mostrar_preproduccion',
+    description:
+      'Muestra en el hilo el guion y la propuesta de un video, con el botón para aprobarlos, o cómo va su producción si ya se aprobaron. La persona aprueba en esa tarjeta: aquí no se aprueba nada.',
+    inputSchema: {
+      type: 'object',
+      properties: { pieza: { ...string, description: 'El id de la pieza.' } },
+      required: ['pieza'],
+      additionalProperties: false,
+    },
+    run: (turn, { pieza }) => preproduction.show(turn.run.ctx, originOf(turn), String(pieza)),
+  },
+  {
+    name: 'proponer_voz',
+    description:
+      'Prepara si un motion lleva la voz en off de la persona y se lo muestra para que lo confirme. No sirve para el dictado: lo dictado ya llegó escrito en el mensaje.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        voz: { ...string, enum: [...VOICES], description: '`adjunta`: el audio que envió es la voz en off. `por-subir`: la va a grabar leyendo el guion. `sin-voz`: solo texto, música y efectos.' },
+        adjunto: { ...string, description: 'Con `adjunta`, el id del audio; vacío en las demás.' },
+      },
+      required: ['pieza', 'voz', 'adjunto'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      return proposed(turn, 'voz', args);
+      },
+    },
+    {
     name: 'proponer_story_de_foto',
     description:
       'Prepara una story de foto con la foto que adjuntó la persona en este chat y se la muestra para que la confirme. También pone o cambia la foto de una story que ya existe. No la hace ni la publica. No sirve para un video.',

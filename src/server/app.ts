@@ -15,8 +15,6 @@ import {
   ACTIONS,
   type Action,
   type AppStatus,
-  type Propuesta,
-  PROPUESTA_LABEL,
   diffLines,
   InputError,
   EDITORIAL_NOTES,
@@ -52,6 +50,7 @@ import * as profiles from './profiles.ts';
 import * as sounds from './sounds.ts';
 import { AUDIO_EXTENSIONS, BACKDROP_EXTENSIONS, mediaFolder } from './media.ts';
 import { compositionFolder } from './composicion.ts';
+import { isProposal } from './preproduccion.ts';
 import { sharedAsset } from './media-access.ts';
 import { nextSlot } from './pipeline.ts';
 import { preview, previewComponent } from './rendering.ts';
@@ -59,6 +58,7 @@ import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConnections } from './routes/connections.ts';
 import { register as registerConversations } from './routes/conversations.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
+import { register as registerPreproduction } from './routes/preproduction.ts';
 import { register as registerCopies } from './routes/copies.ts';
 import { register as registerDictation } from './routes/dictation.ts';
 import { register as registerOutput } from './routes/output.ts';
@@ -99,10 +99,8 @@ function preproductionEdit(body: Record<string, unknown>): lifecycle.Preproducti
     edit.tomas = body.tomas as string;
   }
   if (body.propuesta !== undefined) {
-    const { propuesta } = body;
-    if (typeof propuesta !== 'object' || propuesta === null || Array.isArray(propuesta)) return null;
-    if (!Object.entries(propuesta).every(([part, value]) => Object.hasOwn(PROPUESTA_LABEL, part) && text(value))) return null;
-    edit.propuesta = propuesta as Partial<Propuesta>;
+    if (!isProposal(body.propuesta)) return null;
+    edit.propuesta = body.propuesta;
   }
   return edit;
 }
@@ -582,7 +580,7 @@ export function createApp(ctx: Context): Hono {
     }
     const id = c.req.param('id');
     const updated = await lifecycle.replaceVoice(ctx, id, () =>
-      media.saveVoice(id, extension, body as import('node:stream/web').ReadableStream),
+      media.stageVoice(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
   });
@@ -630,6 +628,7 @@ export function createApp(ctx: Context): Hono {
   registerUploads(app, ctx);
   registerCoordination(app, ctx);
   registerCopies(app, ctx);
+  registerPreproduction(app, ctx);
   registerOutput(app, ctx);
   registerLibrary(app, ctx);
   registerEditorial(app, ctx);
