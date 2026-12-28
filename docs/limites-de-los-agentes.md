@@ -73,7 +73,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
 | Un texto aprobado que no se ve en su lámina se le avisa una vez; no la detiene | `src/server/laminas.ts` · `missingTexts` | Permiso: la persona aprobó esas palabras |
-| Al cambiar solo la composición se conservan los textos y el copy que tenía la pieza | `src/server/agents.ts` · `CHANGE_BRIEF` | Permiso: la persona no pidió otras palabras |
+| Al cambiar solo la composición se conservan los textos y el copy que tenía la pieza | `src/server/agents.ts` · `changeBrief` | Permiso: la persona no pidió otras palabras |
+| Al corregir algunas láminas, las demás y los archivos que comparten vuelven a como estaban | `src/server/composicion.ts` · `restoreExcept` | Permiso: la persona solo pidió cambiar esas |
+| Un carrusel lleva hasta 10 láminas en Instagram y 300 en LinkedIn | `src/server/domain.ts` · `MAX_SLIDES` | Técnico: lo que acepta cada red |
 | La mirada nueva viene apagada y da un solo turno más | `src/server/agents.ts` · `freshLook` | Costo |
 
 ## Lo que recibe
@@ -123,6 +125,11 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 
 - Una sola palabra de CTA por mensaje directo, en mayúsculas y sin repetir las últimas. Qué pide cada pieza lo decide la skill `llamada-a-la-accion` del perfil, y el servidor no lo revisa.
 
+## Retirados en el [#220](https://github.com/squai-org/content-engine/issues/220)
+
+- Al corregir un carrusel, la cantidad de láminas del sistema de diseño. Manda la que pide la persona, hasta lo que acepta la red.
+- Conservar los campos y la estructura de la plantilla al rehacer un carrusel.
+
 ## Retirados en el [#235](https://github.com/squai-org/content-engine/issues/235)
 
 - Las listas de pilares, servicios, etapas, llamadas a la acción, ganchos y situaciones en el encargo del planner, y sus claves obligatorias en el esquema de una idea.
@@ -137,6 +144,6 @@ Son criterios creativos en el código. Pasan a la marca o a una skill en el [#24
 
 | Límite | Dónde |
 | --- | --- |
-| Cantidad de láminas y emojis | `src/server/domain.ts` · `slideViolations` |
+| Cantidad de láminas al producir por primera vez, y emojis | `src/server/domain.ts` · `slideViolations` |
 | La lista cerrada de unidades al buscar cifras sin respaldo | `src/server/figures.ts` · `unsupportedFigures` |
 | Los fotogramas de un video de referencia llegan solo hasta el segundo 8 | `src/server/referencias.ts` · `REFERENCE_INSTANTS` |

@@ -158,7 +158,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     setError('');
     try {
       const base = `/profiles/${profile}/conversations`;
-      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id, copy }) => ({ kind: 'pieza', id, copy })), attachments: files.toSend() };
+      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id, copy, slide }) => ({ kind: 'pieza', id, copy, slide })), attachments: files.toSend() };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
@@ -198,6 +198,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
           {draft.refs.map((ref) => (
             <li key={ref.id} className="sq-chat-cita nota">
               <span>{ref.title}</span>
+              {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
               {ref.copy && <span className="sq-chat-version">Versión {ref.copy.number}</span>}
               <button
                 type="button"
@@ -277,8 +278,9 @@ export function Messages({ thread: { profile_id: profile, messages }, onOpen, on
                     {ref.title === null ? (
                       <span className="sq-chat-cita nota">Pieza no disponible</span>
                     ) : (
-                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy)}>
+                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide)}>
                         <span>{ref.title}</span>
+                        {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
                         {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
                       </button>
                     )}

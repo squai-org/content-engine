@@ -36,6 +36,7 @@ import {
   type Propuesta,
   type ItemView,
   type Job,
+  type Look,
   hasRecordedVideo,
   NETWORK_LABEL,
   type Network,
@@ -753,6 +754,16 @@ export function redrawable(ctx: Context, item: Item): number[] {
   }).map(({ iteration }) => iteration);
 }
 
+/** Las versiones de las láminas de la pieza. De las que solo cambiaron el copy cuenta la última, que lo trae. */
+export function looks(ctx: Context, item: Item): Look[] {
+  if (item.cleaned_at || !isVisual(item.format) || durationKey(item) !== null) return [];
+  const usable = redrawable(ctx, item);
+  const versions = ctx.store.listItemVersions(item.id).filter(({ assets }) => assets.length);
+  return versions
+    .filter(({ assets }, index) => assets.join() !== versions[index + 1]?.assets.join())
+    .map(({ iteration, assets }) => ({ iteration, assets, usable: usable.includes(iteration) }));
+}
+
 /** Si la pieza puede volver ahora a una versión guardada. */
 export const canReproduce = ({ status }: Pick<Item, 'status'>): boolean => status === 'revision' || status === 'error';
 
@@ -1349,9 +1360,13 @@ function publicationAssets(ctx: Context, id: string): string[] {
   return ctx.store.listPublications(id).flatMap((publication) => publication.assets ?? []);
 }
 
+/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación y las láminas de cada versión, para compararlas. */
+const keptAssets = (ctx: Context, id: string): string[] =>
+  [...publicationAssets(ctx, id), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !asset.endsWith('.mp4')))];
+
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución
- * se canceló, guarda, y solo entonces borra los medios de la versión anterior. Si algo falla
+ * se canceló, guarda, y solo entonces borra los medios que ya no usa ninguna versión. Si algo falla
  * antes de guardar, la pieza sigue apuntando a archivos que existen.
  */
 export async function recordVersion(
@@ -1378,15 +1393,15 @@ export async function recordVersion(
     // Lo que el plan solo no reproduce queda copiado en los insumos: la foto de la story.
     const backdrop = version.replay?.backdrop ?? (composesOnPhoto(item) && item.footage ? media.path(item.footage) : undefined);
     const replay = updated.insumos && backdrop ? guardarReproduccion(ctx, item, { backdrop }) : null;
-    ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id, replay });
+    ctx.store.addItemVersion(item.id, { iteration, spec: updated.spec as Spec, insumos: updated.insumos, music_id: updated.music_id, replay, assets });
     saveCopies(ctx, item.id, version.copies);
   } catch (error) {
     // Sin guardar, la versión nueva sobra: se borra y la pieza sigue con sus archivos de antes.
-    if (version.render) media.prune(item.id, [...item.assets, ...publicationAssets(ctx, item.id)]);
+    if (version.render) media.prune(item.id, [...item.assets, ...keptAssets(ctx, item.id)]);
     throw error;
   }
   // Los archivos vinculados a una publicación quedan: lo publicado y lo pendiente de reintento siguen enviando su salida.
-  if (version.render) media.prune(item.id, [...assets, ...publicationAssets(ctx, item.id)]);
+  if (version.render) media.prune(item.id, [...assets, ...keptAssets(ctx, item.id)]);
   return updated;
 }
 

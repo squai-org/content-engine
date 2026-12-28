@@ -15,6 +15,7 @@ import {
   annotationLabel,
   annotationList,
   annotationUnit,
+  askedSlides,
   appliedRules,
   type ChannelCopy,
   channelId,
@@ -45,6 +46,8 @@ import {
   durationKey,
   type Insights,
   type Item,
+  carouselProblem,
+  MAX_SLIDES,
   type Network,
   isConnected,
   type Job,
@@ -82,6 +85,8 @@ import {
   screenZone,
   type Transcript,
   unrequestedSlideChanges,
+  spokenSlides,
+  withSlides,
   type Usage,
   withRegenerated,
   type MusicTrack,
@@ -97,7 +102,7 @@ import { jpegSize } from './pdf.ts';
 import { approvedProposalBrief, normalizeProposal, proposalGaps, proposalInstructions, proposalText, PROPUESTA_SCHEMA } from './preproduccion.ts';
 import { type McpServer, serveTools } from './mcp.ts';
 import {
-  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, slideFile, slideFiles, slidesBrief, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
+  BRANDED, brandPrint, drawFolder, type Measure, missingTexts, photoTool, PORTRAIT, type Size, SLIDES_SERVER, isSlide, slideFile, slideFiles, slidesBrief, slideSize, type SlidesReport, slideTools, stagedPhoto, stagePhoto, stageSlides, unusedDrawings,
   writePages, writtenSlides,
 } from './laminas.ts';
 import { queueReading, readableImage, READING_BATCH, unreadResources } from './resource-reading.ts';
@@ -1116,16 +1121,17 @@ function proposalReview<T extends Proposal>(
   scope: (output: T) => T = withCopies(ctx, item),
   target: RegenerationTarget | null = null,
 ): Review<T> {
-  const design = designRulesOf(ctx, item);
+  // Al corregir, la cantidad de láminas la decide la persona: solo la limita la red.
+  const correcting = item.status === 'ajustes' && isCarousel(item);
+  const rules = designRulesOf(ctx, item);
+  const design = correcting ? { ...rules, slides: {} } : rules;
   return {
     rules: (output) => {
       const proposal = scope(output);
-      return proposalProblems(
-        producedAs(item),
-        // Si solo se escribe el copy, las láminas ya están aprobadas o publicadas: no se revisan otra vez.
-        target === 'copy' ? { ...proposal, slides: null } : proposal,
-        design,
-      );
+      // Si solo se escribe el copy, las láminas ya están aprobadas o publicadas: no se revisan otra vez.
+      const slides = target === 'copy' ? null : proposal.slides;
+      const count = !correcting || !slides ? '' : slides.length < 2 ? 'Con una sola lámina ya no es un carrusel.' : carouselProblem(slides.length, networksOf(ctx, item));
+      return [...proposalProblems(producedAs(item), { ...proposal, slides }, design), ...(count ? [count] : [])];
     },
     figures: (output) => {
       const proposal = scope(output);
@@ -2001,17 +2007,27 @@ const SLIDES_VERSION_SCHEMA = {
   required: ['copies', 'rules', 'slides', 'revision'],
   additionalProperties: false,
 };
+/** Qué cambia una corrección. `estructura`: cuántas láminas son, su orden o cómo se reparte el mensaje entre ellas. */
+const CHANGES = ['texto', 'composicion', 'estructura', 'todo'] as const;
 const SLIDES_CORRECTION_SCHEMA = {
   ...SLIDES_VERSION_SCHEMA,
-  properties: { ...SLIDES_VERSION_SCHEMA.properties, cambia: { type: 'string', enum: ['texto', 'composicion', 'todo'] }, ...LEARNING_PROPERTIES },
+  properties: { ...SLIDES_VERSION_SCHEMA.properties, cambia: { type: 'string', enum: [...CHANGES] }, ...LEARNING_PROPERTIES },
   required: [...SLIDES_VERSION_SCHEMA.required, 'cambia', 'learning', 'learning_scope'],
 };
-/** Texto y composición se corrigen por separado. Qué pide la persona lo entiende quien corrige; con la composición, los textos no se tocan. */
-const CHANGE_BRIEF = [
+const isCarousel = (item: Item) => producedAs(item) === 'carrusel';
+const networksOf = (ctx: PromptContext, item: Item): Network[] => channelsOf(ctx, item).map(({ channel }) => channel.split('/')[1] as Network);
+
+/** Texto, composición y estructura se corrigen por separado. Qué pide la persona lo entiende quien corrige; lo que no pidió no se toca. */
+const changeBrief = (ctx: PromptContext, item: Item) => [
   'Distingue qué te pide. Si es el texto, conserva la composición y ajústala solo en lo que el texto nuevo obligue. Si es la composición (el diseño, la estructura, el fondo), conserva el mensaje palabra por palabra y cambia lo visual hasta donde haga falta, aunque ya no se parezca a la plantilla de la que salió.',
-  'Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.',
+  ...(isCarousel(item)
+    ? [
+        `Si es el carrusel como conjunto (cuántas láminas son, su orden, cómo se reparte el mensaje), rehazlo: puede combinar varias referencias y no tiene que conservar los campos ni la estructura de la plantilla de la que salió. La cantidad de su sistema de diseño es la usual; si la persona pide otra, manda la que pide. ${networksOf(ctx, item).map((network) => `${NETWORK_LABEL[network]} admite hasta ${MAX_SLIDES[network]}.`).join(' ')}`,
+        'Dilo en `cambia`: `texto`, `composicion`, `estructura` o `todo`. Con `composicion` quedan guardados los textos que ya tenía; con `estructura`, los que respondas para cada lámina, y el copy de los canales sigue igual.',
+      ]
+    : ['Dilo en `cambia`: `texto`, `composicion` o `todo`. Con `composicion` quedan guardados los textos que ya tenía.']),
 ].join(' ');
-type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: 'texto' | 'composicion' | 'todo' } & ProposedLearning;
+type SlidesAnswer = Partial<Proposal> & { revision?: string; no_se_pudo?: string; cambia?: (typeof CHANGES)[number] } & ProposedLearning;
 
 /** Lo que falta para cumplir un pedido se dice: la persona no debe descubrirlo mirando la pieza. */
 const UNDONE_BRIEF = 'Si algo de lo que se pidió no se puede hacer aquí, resuelve lo demás y cuéntalo en `no_se_pudo`, para la persona: qué falta, por qué y qué otra salida tiene. Si no hay nada, vacío.';
@@ -2023,8 +2039,10 @@ type SlidesTask = {
   version: (answer: SlidesAnswer) => Proposal;
   /** Las reglas de los textos que escribió; sin ellas, ya los aprobó la persona. */
   review?: (answer: SlidesAnswer) => Review<Proposal> | null;
-  /** La única lámina que cambia. */
-  only?: number;
+  /** Las únicas láminas que cambian; sin ellas, cualquiera. */
+  only?: number[];
+  /** Si la respuesta de quien compone saca el cambio de esas láminas al carrusel entero. */
+  widens?: (answer: SlidesAnswer) => boolean;
   /** Qué copies de otras cuentas se escriben de nuevo. */
   rewrite: (answer: SlidesAnswer) => Rewrite;
 };
@@ -2218,27 +2236,16 @@ function prepareFolder(run: Run, item: Item, templates: string[], delivered: boo
 }
 
 /** Las imágenes de las láminas que no cambian siguen siendo las que ya vio la persona. */
-function keepImages(ctx: Context, item: Item, only: number, assets: string[]): void {
+function keepImages(ctx: Context, item: Item, only: number[], assets: string[]): void {
   const media = mediaFolder(ctx.config);
   item.assets.forEach((asset, index) => {
-    if (index + 1 !== only && assets[index] && existsSync(media.path(asset))) copyFileSync(media.path(asset), media.path(assets[index]));
+    if (!only.includes(index + 1) && assets[index] && existsSync(media.path(asset))) copyFileSync(media.path(asset), media.path(assets[index]));
   });
 }
 
-/** Las imágenes de una pieza, para saber después cuáles cambiaron. */
-function imagesOf(ctx: Context, { assets }: Item): (Buffer | null)[] {
-  const media = mediaFolder(ctx.config);
-  return assets.map((asset) => (existsSync(media.path(asset)) ? readFileSync(media.path(asset)) : null));
-}
-
-/** Las láminas sin anotación que ya no se ven igual, si la persona solo anotó láminas o textos. */
-function changedLooks(before: (Buffer | null)[], after: (Buffer | null)[], annotations: Annotation[]): number[] {
-  if (annotations.some(({ target }) => target === 'general')) return [];
-  return before.flatMap((old, index) => {
-    const next = after[index];
-    return old && next && !old.equals(next) && !annotations.some(({ target }) => target === index + 1) ? [index + 1] : [];
-  });
-}
+/** Con un pedido de unas láminas, las demás no se tocan: ni ellas ni lo que comparten. */
+const onlyBrief = (numbers: number[]) =>
+  `Solo cambia${numbers.length === 1 ? '' : 'n'} ${spokenSlides(numbers)}: las demás quedan como están, aunque las toques, y también los archivos que comparten. Lo que ${numbers.length === 1 ? 'necesite' : 'necesiten'} de más va en su HTML o en archivos nuevos.`;
 
 /** Compone o corrige las láminas de la pieza en su carpeta y guarda la versión con lo que se dibujó. */
 async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Promise<{ updated: Item; answer: SlidesAnswer; version: Proposal }> {
@@ -2263,7 +2270,11 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     ? item.spec.template
     : '';
   if (lost && task.only) throw new Error(`La plantilla ${lost} con que se hizo la pieza ya no está: no se puede rehacer una sola lámina. Pide un cambio a toda la pieza.`);
-  const measure = measureOf(ctx, item);
+  const free = measureOf(ctx, item);
+  // La medida la dice la primera lámina y vale para todas: al cambiar solo algunas, es la que ya tienen.
+  const usual = slideSize(dir, free);
+  const sized = !!task.only && (item.spec?.slides.length ?? 0) > 1;
+  const measure: Measure = sized ? { ...free, usual, fixed: true } : free;
   // Una búsqueda que quedó en curso termina con la composición.
   const finished = new AbortController();
   const searching = run.signal ? AbortSignal.any([run.signal, finished.signal]) : finished.signal;
@@ -2273,7 +2284,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     slidesBrief(dir, measure, material),
     lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
     item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
-    task.only ? `Solo cambia la lámina ${task.only}: las demás quedan como están, aunque las toques. Lo que necesite de más va en su HTML o en archivos nuevos.` : '',
+    task.only ? onlyBrief(task.only) : '',
     task.review ? 'Responde los textos como quedaron en las láminas y, en `revision`, qué miraste y corregiste antes de entregar.' : 'Responde en `revision` qué miraste y corregiste antes de entregar.',
     UNDONE_BRIEF,
   ]);
@@ -2306,6 +2317,9 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   let version = task.version(answer);
   let told = false;
   let looked = false;
+  const onlyOf = (turn: SlidesAnswer) => (task.widens?.(turn) ? undefined : task.only);
+  /** Lo que comparten las láminas y volvió a como estaba tras el último turno. */
+  let reverted: string[] = [];
   let missing: string[] = [];
   const saved: lifecycle.Version = {
     copies: [],
@@ -2323,23 +2337,33 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
           compose: async (news) => {
             if (news) log(run, 'step', 'Otro turno del productor', news);
             const turn = await compose(news);
-            if (task.only) {
-              if (delivered) folder.restoreExcept(item.id, item.iteration, slideFile(task.only));
-              else writePages(dir, before, task.only);
+            const only = onlyOf(turn);
+            if (only) {
+              if (delivered) reverted = folder.restoreExcept(item.id, item.iteration, only.map(slideFile)).filter((path) => !isSlide(path));
+              else writePages(dir, before, only);
             }
             return { answer: turn, review: String(turn.revision ?? '') };
           },
           render: async (_dir, turn) => {
             const { slides } = task.version(turn);
+            const { width, height } = slideSize(dir, free);
+            if (sized && (width !== usual.width || height !== usual.height)) {
+              throw new RenderFailure(`Las láminas miden ${usual.width}×${usual.height}: otra medida en ${slideFile(1)} las cambiaría todas.`);
+            }
             const drawn = await drawSlides(run, dir, measure, slides.length, files);
             if (drawn.report.problems.length) throw new RenderFailure(drawn.report.problems.join('\n'));
-            if (task.only && !delivered) keepImages(ctx, item, task.only, drawn.assets);
+            const only = onlyOf(turn);
+            if (only) keepImages(ctx, item, only, drawn.assets);
             const unseen = missingTexts(slides, drawn.report.texts);
             missing = unseen;
             // Se le avisa una vez. Si insiste, la versión sale y la persona lo ve: el servidor no juzga cómo se dibujó.
-            if (unseen.length && !told) {
+            const news = [
+              unseen.length ? `${unseen.join('\n')}\nSi se ve pero no es texto de la página, como una frase dibujada, entrégalo igual.` : '',
+              reverted.length ? `Las demás láminas también usan ${reverted.join(', ')}, que volvió a como estaba. Mira otra vez ${spokenSlides(task.only ?? [])} y pon en su HTML lo que falte.` : '',
+            ].filter(Boolean).join('\n\n');
+            if (news && !told) {
               told = true;
-              return `${unseen.join('\n')}\nSi se ve pero no es texto de la página, como una frase dibujada, entrégalo igual.`;
+              return news;
             }
             assets = drawn.assets;
             const observed = looked ? '' : await freshLook(run, item, agent, async () => assets.map((asset) => files.path(asset)));
@@ -2364,7 +2388,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     finished.abort();
     close();
   }
-  folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: unusedDrawings(dir) });
+  folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
   const review = task.review?.(answer);
   if (review) noteFigures(run, item, review, version);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', missing.join(' '));
@@ -2440,7 +2464,7 @@ async function regenerate(run: PieceRun, item: Item, target: RegenerationTarget)
     const proposal = current.copies.length ? await propose<Proposal>(run, item, regeneratePrompt(ctx, run.job.agent, item, target), PROPOSAL_SCHEMA, scope) : current;
     await saveTexts(run, item, proposal, () => target === 'copy');
   } else {
-    await produceSlides(run, item, { ...newVersion(ctx, item, scope, target), request: regenerateRequest(ctx, item, target), only: target, rewrite: always(() => false) });
+    await produceSlides(run, item, { ...newVersion(ctx, item, scope, target), request: regenerateRequest(ctx, item, target), only: [target], rewrite: always(() => false) });
   }
   log(run, 'step', 'Regenerada', annotationLabel(target));
 }
@@ -2465,15 +2489,14 @@ async function revise(run: PieceRun): Promise<void> {
     await saveTexts(run, item, currentVersion(ctx, item), askedCopy(item));
     return log(run, 'step', 'Ajustes aplicados');
   }
-  // Las de antes de componer en carpeta cambian un poco todas al volver a dibujarse: ahí no dice nada.
-  const before = compositionFolder(ctx.config).delivery(item.id, item.iteration) ? imagesOf(ctx, item) : [];
-  const { updated, answer, version } = await corrected(run, item, piece);
+  const { answer, version } = await corrected(run, item, piece);
   const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], version.slides, item.annotations);
-  if (unrequested.length) {
+  const [was, now] = [item.spec?.slides.length ?? 0, version.slides.length];
+  if (isCarousel(item) && was !== now) {
+    ctx.store.addEvent(item.id, 'aviso', `El carrusel pasó de ${was} a ${now} láminas.`);
+  } else if (unrequested.length) {
     ctx.store.addEvent(item.id, 'aviso', `Cambió el texto de láminas sin anotación: ${unrequested.join(', ')}.`);
   }
-  const looks = changedLooks(before, imagesOf(ctx, updated), item.annotations).filter((number) => !unrequested.includes(number));
-  if (looks.length) ctx.store.addEvent(item.id, 'aviso', `Cambió cómo se ven láminas sin anotación: ${looks.join(', ')}.`);
   // El aprendizaje queda pendiente de aprobación: no cambia ninguna base.
   proposeLearning(run, item, answer);
   log(run, 'step', 'Ajustes aplicados');
@@ -2497,20 +2520,33 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
     const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite: always(rewrite) });
     return { updated, answer: {}, version };
   }
+  // La única lámina es toda la pieza: no hay otra que proteger.
+  const only = current.slides.length > 1 ? askedSlides(piece.annotations) ?? undefined : undefined;
+  // Anotada a mano, quitar o mover una lámina es del carrusel entero (ADR 0013). Confirmado en la tarjeta, no se amplía.
+  const confirmed = piece.annotations.some(({ scoped }) => scoped);
+  const widens = ({ cambia }: SlidesAnswer) => cambia === 'estructura' && !confirmed;
   const task = newVersion(ctx, piece, (output) => channelScoped(piece, own, output));
-  // Con otra composición no cambia lo que dice la pieza: solo el copy que se anotó aparte.
-  const onlyLook = ({ cambia }: SlidesAnswer) => cambia === 'composicion';
+  const onlyLook = ({ cambia, slides }: SlidesAnswer) => cambia === 'composicion' && (!isCarousel(item) || !!only || !slides?.length || slides.length === current.slides.length);
+  // Con otra composición, o con las láminas repartidas de otra forma, no cambia el copy: solo el que se anotó aparte.
+  const keepsCopy = (answer: SlidesAnswer) => answer.cambia === 'composicion' || answer.cambia === 'estructura';
   const asksCopy = piece.annotations.some(isCopyAnnotation);
   return produceSlides(run, item, {
     ...task,
+    only,
+    widens,
     version: (answer) => {
-      const output = task.version(answer);
-      return onlyLook(answer) ? { ...output, slides: current.slides, copies: asksCopy ? output.copies : own } : output;
+      const written = task.version(answer);
+      const output = keepsCopy(answer) && !asksCopy ? { ...written, copies: own } : written;
+      if (onlyLook(answer)) return { ...output, slides: current.slides };
+      if (only && !widens(answer)) return { ...output, slides: withSlides(current.slides, output.slides, only) };
+      // Con las láminas en otro orden, lo que las de antes guardaban de su plantilla ya no es de su lugar.
+      if (keepsCopy(answer)) return { ...output, slides: output.slides.map(slideTexts) };
+      return output;
     },
     review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, 'copy') : null),
-    request: [...reviseRequest(ctx, piece, []), CHANGE_BRIEF],
+    request: [...reviseRequest(ctx, piece, []), changeBrief(ctx, item)],
     schema: SLIDES_CORRECTION_SCHEMA,
-    rewrite: (answer) => (onlyLook(answer) ? askedCopy(item, 'copy') : rewrite),
+    rewrite: (answer) => (keepsCopy(answer) ? askedCopy(item, 'copy') : rewrite),
   });
 }
 

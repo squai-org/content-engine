@@ -70,6 +70,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   const last = thread?.messages.at(-1);
   const narrow = useNarrow();
   const [copy, setCopy] = useState<CopyRef | null>(null);
+  const [slide, setSlide] = useState<number>();
   /** Pide el foco para la caja; si el visor tapa el chat, espera a que se cierre. */
   const [focus, setFocus] = useState(0);
   const asked = useRef(false);
@@ -79,15 +80,16 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     setFocus((value) => value + 1);
   }, [piece]);
 
-  // Un texto se revisa junto al chat. Lo demás todavía se abre en su ventana.
-  const open: OpenPiece = (item, version) => {
-    if (!version) return onOpen(item);
-    setCopy(version);
+  // Un texto o una lámina se revisa junto al chat. Lo demás todavía se abre en su ventana.
+  const open: OpenPiece = (item, version, seen) => {
+    if (!version && !seen) return onOpen(item);
+    setCopy(version ?? null);
+    setSlide(seen);
     onPiece(item);
   };
 
-  function ask(item: string, title: string, version?: CopyRef) {
-    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, ...(version && { copy: version }) }] }));
+  function ask(item: string, title: string, version?: CopyRef, seen?: number) {
+    draft.change(({ refs }) => ({ refs: [...refs.filter((ref) => ref.id !== item), { id: item, title, ...(version && { copy: version }), ...(seen && { slide: seen }) }] }));
     if (!narrow) return setFocus((value) => value + 1);
     asked.current = true;
     onClosePiece();
@@ -152,14 +154,15 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
     </ChatSurface>
     {piece && (
       <Visor
-        key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}`}
+        key={`${piece}/${copy ? `${copy.profile_id}/${copy.network}/${copy.number}` : ''}/${slide ?? ''}`}
         item={piece}
         profile={profile}
         timezone={timezone}
         target={copy}
+        slide={slide}
         pulse={thread?.messages.flatMap(({ cards }) => cards.map(({ id: card, status }) => `${card}:${status}`)).join() ?? ''}
         onClose={onClosePiece}
-        onAsk={(title, version) => ask(piece, title, version)}
+        onAsk={(title, version, seen) => ask(piece, title, version, seen)}
         onOpen={() => {
           // En pantallas pequeñas el visor taparía la pieza.
           if (narrow) onClosePiece();

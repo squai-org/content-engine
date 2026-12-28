@@ -103,11 +103,12 @@ function question(ctx: Context, profile: string, body: unknown): Question {
   return {
     key,
     text: text.trim(),
-    refs: refs.map(({ id, copy: cited }: { id: string; copy?: unknown }) => {
+    refs: refs.map(({ id, copy: cited, slide }: { id: string; copy?: unknown; slide?: unknown }) => {
       const item = requirePiece(ctx, profile, id);
       const copy = readCopyRef(cited);
       if (copy && !ctx.store.copies.find({ item_id: id, ...copy }, copy.number)) throw new InputError('Esa versión del texto ya no está.', 404);
-      return { ...reference(item), ...(copy && { copy }) };
+      if (slide !== undefined && !item.spec?.slides[Number(slide) - 1]) throw new InputError('La pieza no tiene esa lámina.');
+      return { ...reference(item), ...(copy && { copy }), ...(slide !== undefined && { slide: Number(slide) }) };
     }),
     // En un envío repetido los adjuntos ya están en su mensaje, que es el que se devuelve.
     attachments: ctx.store.conversations.withKey(key) ? [] : requested(ctx, profile, attachments),
@@ -224,14 +225,14 @@ function piecesText(ctx: Context, profile: string): string {
 
 function referencesText(ctx: Context, profile: string, refs: Reference[]): string {
   return refs
-    .flatMap(({ id, version, copy }) => {
+    .flatMap(({ id, version, copy, slide }) => {
       const item = ownPiece(ctx, profile, id);
       if (!item) return [];
       const { title, message, status, error, annotations, spec, iteration } = item;
       const cited = copy && ctx.store.copies.find({ item_id: id, ...copy }, copy.number);
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
-      return [JSON.stringify({ id, version, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies })];
+      return [JSON.stringify({ id, version, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies })];
     })
     .join('\n');
 }

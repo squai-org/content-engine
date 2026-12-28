@@ -4,7 +4,7 @@ import { basename } from 'node:path';
 import type { Config } from './config.ts';
 import * as credentials from './credentials.ts';
 import type { Store } from './db.ts';
-import { type Account, type Channel, type MediaInsight, InputError, isVideoFormat } from './domain.ts';
+import { type Account, type Channel, type MediaInsight, InputError, isVideoFormat, MAX_SLIDES } from './domain.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest, type Published } from './networks.ts';
 import { mp4Seconds } from './mp4.ts';
 import { imagesPdf } from './pdf.ts';
@@ -29,7 +29,6 @@ const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 /** Los límites de un documento en LinkedIn. */
-const MAX_PAGES = 300;
 const MAX_MB = 100;
 
 type Payload = Record<string, unknown>;
@@ -41,6 +40,19 @@ function length(seconds: number): string {
   return minutes ? `${minutes} min ${rest}` : rest;
 }
 type Deps = { config: Pick<Config, 'publicUrl'>; store: Store; now: () => Date; fetch?: typeof fetch };
+
+/** El PDF con que un carrusel sale en LinkedIn: una página por lámina, en su orden. Falla si no entra en sus límites. */
+export function carouselDocument(files: string[]): Buffer {
+  if (!files.length) throw new Error('La pieza no tiene láminas para publicar.');
+  if (files.length > MAX_SLIDES.linkedin) {
+    throw new Error(`LinkedIn admite documentos de hasta ${MAX_SLIDES.linkedin} páginas y el carrusel tiene ${files.length}.`);
+  }
+  const pdf = imagesPdf(files.map((file) => ({ name: basename(file), bytes: readFileSync(file) })));
+  if (pdf.length > MAX_MB * 1000 * 1000) {
+    throw new Error(`LinkedIn admite documentos de hasta ${MAX_MB} MB y el PDF del carrusel pesa ${(pdf.length / 1000 / 1000).toFixed(1)} MB.`);
+  }
+  return pdf;
+}
 
 /**
  * LinkedIn personal sobre Share on LinkedIn y la Posts API; la imagen de un post y el video de un reel se suben
@@ -194,19 +206,11 @@ export function shareOnLinkedIn(deps: Deps): NetworkClient {
   const callbackUrl = () => `${config.publicUrl}/api/connections/linkedin/callback`;
 
   /**
-   * Arma el PDF del carrusel, una página por lámina en su orden, lo sube a la Documents API y espera a que
-   * LinkedIn lo procese: entrega la urn del documento. Si no entra en los límites de LinkedIn falla antes de subir nada.
+   * Sube el PDF del carrusel a la Documents API y espera a que LinkedIn lo procese: entrega la urn del documento. Si no
+   * entra en los límites de LinkedIn falla antes de subir nada.
    */
   async function uploadDocument(channel: Channel, owner: string, files: string[]): Promise<string> {
-    if (!files.length) throw new Error('La pieza no tiene láminas para publicar.');
-    if (files.length > MAX_PAGES) {
-      throw new Error(`LinkedIn admite documentos de hasta ${MAX_PAGES} páginas y el carrusel tiene ${files.length}.`);
-    }
-    const pdf = imagesPdf(files.map((file) => ({ name: basename(file), bytes: readFileSync(file) })));
-    if (pdf.length > MAX_MB * 1000 * 1000) {
-      const size = (pdf.length / 1000 / 1000).toFixed(1);
-      throw new Error(`LinkedIn admite documentos de hasta ${MAX_MB} MB y el PDF del carrusel pesa ${size} MB.`);
-    }
+    const pdf = carouselDocument(files);
     const { body } = await rest(channel, 'documents?action=initializeUpload', { initializeUploadRequest: { owner } });
     const target = (body.value ?? {}) as Payload;
     if (!target.uploadUrl || !target.document) throw new Error('LinkedIn no entregó dónde subir el documento.');

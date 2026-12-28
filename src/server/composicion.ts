@@ -359,16 +359,20 @@ export function compositionFolder(config: { dataDir: string }) {
     },
 
     /**
-     * Devuelve al trabajo cada archivo de la versión `iteration` como se entregó, menos `keep`. Los nuevos se quedan, y
-     * las fotos también: las pone el servidor y la persona pudo cambiar la suya.
+     * Devuelve al trabajo cada archivo de la versión `iteration` como se entregó, menos los de `keep`, y dice cuáles habían
+     * cambiado. Los nuevos se quedan, y las fotos también: las pone el servidor y la persona pudo cambiar la suya.
      */
-    restoreExcept(id: string, iteration: number, keep: string): void {
+    restoreExcept(id: string, iteration: number, keep: string[]): string[] {
+      const changed: string[] = [];
       for (const file of filesUnder(snapshot(id, iteration))) {
-        if (file === keep || file.startsWith('foto/') || META.has(basename(file))) continue;
-        const target = join(work(id), file);
+        if (keep.includes(file) || file.startsWith('foto/') || META.has(basename(file))) continue;
+        const [source, target] = [join(snapshot(id, iteration), file), join(work(id), file)];
+        if (existsSync(target) && readFileSync(target).equals(readFileSync(source))) continue;
         mkdirSync(join(target, '..'), { recursive: true });
-        copyFileSync(join(snapshot(id, iteration), file), target);
+        copyFileSync(source, target);
+        changed.push(file);
       }
+      return changed;
     },
 
     /** Un archivo de la entrega de la versión, solo si está dentro de su carpeta. */

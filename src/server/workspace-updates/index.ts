@@ -38,6 +38,7 @@ import { llamadaALaAccion } from './246-llamada-a-la-accion.ts';
 import { coordinadorConArchivos } from './248-coordinador-con-archivos.ts';
 import { libertadCreativa } from './249-libertad-creativa.ts';
 import { composicionLibre } from './219-composicion-libre.ts';
+import { carruselPorLamina } from './220-carrusel-por-lamina.ts';
 import { storiesDeFoto } from './222-stories-de-foto.ts';
 import { memoriaPorPerfil } from './250-memoria-por-perfil.ts';
 import { preproduccionEnElChat } from './223-preproduccion-en-el-chat.ts';
@@ -45,4 +46,4 @@ import { sinTaxonomia } from './235-sin-taxonomia.ts';
 import { propuestaDeComposicion } from './148-propuesta-de-composicion.ts';
 
 /** Un módulo por actualización. No modificar números ya desplegados. */
-export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, sinTaxonomia, preproduccionEnElChat];
+export const WORKSPACE_UPDATES: readonly WorkspaceUpdate[] = [valoresDelGuion, valoresDelDiseno, reglasEnSkills, duracionPorFormato, motion, bibliotecaDeSonidos, musicaDeLaPieza, bibliotecaDeGraficos, subtitulosKaraoke, ubicacion, disenoSonoro, storyDeFoto, motionComponentes, valoresStoryYPlanner, motionSinVideo, paqueteSquai, estilosDeSubtitulos, zoomDeCamara, skillsAbiertas, videoSinPlantilla, composicionNativa, audioAutonomo, reelNativo, marcaDeVideo, propuestaDeComposicion, componentesDeMarca, retiroDelMotor, coordinadorConEncargos, coordinadorConAdjuntos, coordinadorConAltaDePerfil, coordinadorConCuentas, coordinadorConMarca, textoDeLinkedin, coordinadorQuePrograma, coordinadorConResultados, llamadaALaAccion, coordinadorConArchivos, libertadCreativa, coordinadorQuePlanea, memoriaPorPerfil, composicionLibre, storiesDeFoto, sinTaxonomia, preproduccionEnElChat, carruselPorLamina];

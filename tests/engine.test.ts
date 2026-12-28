@@ -486,7 +486,8 @@ test('regenerar una propuesta y reejecutar una ejecución', async () => {
   const headers = { cookie: await login(app) };
   const item = await reach(ctx, 'revision');
   assert.equal(ctx.store.getItem(item.id)?.iteration, 1);
-  const stale = join(ctx.config.dataDir, 'media', item.id, 'v1-1.jpg');
+  // Un archivo que no es de ninguna versión: las láminas de las anteriores se quedan, para compararlas.
+  const stale = join(ctx.config.dataDir, 'media', item.id, 'v0-1.jpg');
   mkdirSync(join(ctx.config.dataDir, 'media', item.id), { recursive: true });
   writeFileSync(stale, 'x');
 

@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { carouselProblem, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
@@ -25,6 +25,8 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   // Una cuenta que se desconectó se conoce; una que nunca se conectó no se puede confirmar.
   const unknown = destinations.find(({ username, connected }) => !username && !connected);
   if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Perfiles o quita ese canal de la pieza.`;
+  const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
+  if (long) return long;
   // Una story sale sin texto.
   const missing = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
   if (missing.length) return `Falta el copy de ${missing.map(place).join(' y de ')}.`;

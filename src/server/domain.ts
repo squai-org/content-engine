@@ -212,8 +212,11 @@ export type Spec = {
  * de antes. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
-/** `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. */
-export type Annotation = { target: AnnotationTarget; text: string; at?: number };
+/**
+ * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. `scoped`: la persona confirmó en la
+ * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. Solo lo pone el servidor.
+ */
+export type Annotation = { target: AnnotationTarget; text: string; at?: number; scoped?: true };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 
@@ -309,8 +312,12 @@ export type ItemVersion = {
    * reel grabado o la foto de fondo de la story, con sus archivos copiados en los insumos de la pieza.
    */
   replay: string | null;
+  /** Lo que se ve en ella. De una versión de láminas las imágenes se conservan, para compararlas. */
+  assets: string[];
   created_at: string;
 };
+/** Una versión de las láminas de una pieza que se ve distinta de la anterior. `usable`: se puede volver a ella. */
+export type Look = Pick<ItemVersion, 'iteration' | 'assets'> & { usable: boolean };
 
 /**
  * Lo que guarda una versión para reproducirse: la composición final (con los archivos que lee como `insumo:<archivo>`)
@@ -595,6 +602,8 @@ export type ItemView = Item & {
   publications?: Publication[];
   /** Todas las versiones del texto de sus canales, de la primera a la última. */
   copy_versions?: CopyVersion[];
+  /** Solo en el detalle, las versiones de sus láminas, de la primera a la de ahora. */
+  looks?: Look[];
   /** Los canales donde la pieza puede salir, activos o no. */
   channels?: ChannelOption[];
 };
@@ -997,6 +1006,13 @@ export type ServerSnapshot = {
 export const NETWORKS = ['instagram', 'linkedin'] as const;
 export type Network = (typeof NETWORKS)[number];
 export const NETWORK_LABEL: Record<Network, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' };
+/** Cuántas láminas admite un carrusel en cada red: Instagram, lo que publica su API; LinkedIn, las páginas de un documento. */
+export const MAX_SLIDES: Record<Network, number> = { instagram: 10, linkedin: 300 };
+/** Por qué un carrusel de `count` láminas no puede salir en esas redes, o vacío. */
+export function carouselProblem(count: number, networks: Network[]): string {
+  const short = networks.find((network) => count > MAX_SLIDES[network]);
+  return short ? `${NETWORK_LABEL[short]} admite hasta ${MAX_SLIDES[short]} láminas y el carrusel tiene ${count}.` : '';
+}
 /** Cómo se nombra una cuenta. La que viene de las variables del servidor no trae nombre. */
 export const accountName = ({ network, username }: { network: Network; username: string | null }): string =>
   !username ? 'Cuenta conectada' : network === 'instagram' ? `@${username}` : username;
@@ -1964,6 +1980,20 @@ export function unrequestedSlideChanges(before: Slide[], after: Slide[], annotat
   return changed;
 }
 
+/** Las láminas, desde 1, a las que se limita una corrección; null si alguna anotación habla de toda la pieza o ninguna de una lámina. */
+export function askedSlides(annotations: Annotation[]): number[] | null {
+  if (annotations.some(({ target }) => target === 'general')) return null;
+  const numbers = [...new Set(annotations.flatMap(({ target }) => (typeof target === 'number' ? [target] : [])))];
+  return numbers.length ? numbers.sort((a, b) => a - b) : null;
+}
+
+/** «la lámina 2», «las láminas 2 y 4». */
+export const spokenSlides = (numbers: number[]): string => `${numbers.length === 1 ? 'la lámina' : 'las láminas'} ${new Intl.ListFormat('es').format(numbers.map(String))}`;
+
+/** Las láminas de `before` con solo las de `numbers` tomadas de `after`; si no trae alguna, queda la que había. */
+export const withSlides = (before: Slide[], after: Slide[], numbers: number[]): Slide[] =>
+  before.map((slide, index) => (numbers.includes(index + 1) ? (after[index] ?? slide) : slide));
+
 export function isRegenerationTarget(value: unknown): value is RegenerationTarget {
   return value === 'copy' || (Number.isInteger(value) && (value as number) >= 1);
 }
@@ -1978,8 +2008,7 @@ export function withRegenerated<T extends { copies: ChannelCopy[]; slides: Slide
   target: RegenerationTarget,
 ): T {
   if (target === 'copy') return { ...current, copies: output.copies };
-  const slides = current.slides.map((slide, index) => (index === target - 1 ? (output.slides[index] ?? slide) : slide));
-  return { ...current, slides };
+  return { ...current, slides: withSlides(current.slides, output.slides, [target]) };
 }
 
 // Las preferencias del catálogo de skills de video, retirado por el ADR 0005: las que guardó cada perfil siguen en la
@@ -2043,7 +2072,7 @@ export type Attachment = {
 export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { uses: AttachmentUse[]; notice: string | null };
 
 /** Lo que un mensaje cita, con la versión que tenía al enviarlo. Con `copy`, cita una versión del texto de un canal. */
-export type Reference = { kind: 'pieza'; id: string; version: number; copy?: CopyRef };
+export type Reference = { kind: 'pieza'; id: string; version: number; copy?: CopyRef; slide?: number };
 export type Message = {
   id: number;
   conversation_id: string;

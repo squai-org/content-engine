@@ -7,7 +7,7 @@ import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
@@ -101,36 +101,63 @@ function adjustable(ctx: Context, item: Item): 'version' | 'mensaje' | null {
   return allowed.content && ['idea', 'preproduccion'].includes(item.status) ? 'mensaje' : null;
 }
 
-/** Lo que se pide solo para una pieza: queda en su versión de trabajo y no toca la marca. */
-const adjust: ActionKind<{ item: string; text: string }> = {
+/** Las láminas que nombró la persona, o ninguna si habla de toda la pieza. */
+function slidesAsked({ title, spec }: Item, asked: unknown = []): number[] {
+  const count = spec?.slides.length ?? 0;
+  if (!Array.isArray(asked) || asked.some((number) => !Number.isInteger(number) || number < 1 || number > count)) {
+    throw new InputError(count ? `«${title}» tiene ${count === 1 ? 'una lámina' : `${count} láminas`}.` : `«${title}» todavía no tiene láminas: pídelo para toda la pieza.`);
+  }
+  // La única lámina es toda la pieza.
+  return count === 1 ? [] : [...new Set(asked as number[])].sort((a, b) => a - b);
+}
+
+/** Qué se ajusta y qué queda igual, para que la persona confirme el alcance además del cambio. */
+function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): { title: string; keeps: string } {
+  // Sin versión producida no hay archivos que devolver: es una indicación, y la tarjeta no promete más.
+  const keeps = way === 'version'
+    ? 'Las demás láminas y el copy siguen igual. La marca y las demás piezas, también.'
+    : `Queda como indicación para ${spokenSlides(slides)} al producirla. La marca y las demás piezas siguen igual.`;
+  if (slides.length) return { title: `Ajustar ${spokenSlides(slides)} de «${item.title}»`, keeps };
+  if (way === 'version' && item.format === 'carrusel') return { title: `Ajustar todo el carrusel «${item.title}»`, keeps: 'Pueden cambiar todas sus láminas, cuántas láminas son y su orden. La marca y las demás piezas siguen igual.' };
+  return { title: `Ajustar «${item.title}»`, keeps: 'Solo cambia esta pieza. La marca y las demás piezas siguen igual.' };
+}
+
+/** Lo que se pide solo para una pieza, o para algunas de sus láminas: queda en su versión de trabajo y no toca la marca. */
+const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
   tracksPiece: true,
-  prepare(ctx, profile, { pieza, indicacion }) {
+  prepare(ctx, profile, { pieza, indicacion, laminas }) {
     const item = requirePiece(ctx, profile, pieza);
     const text = typeof indicacion === 'string' ? indicacion.trim() : '';
     if (!text) throw new InputError('Falta la indicación para la pieza.');
-    if (!adjustable(ctx, item)) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
+    const way = adjustable(ctx, item);
+    if (!way) throw new InputError(`«${item.title}» no se puede ajustar ahora: está en ${item.status}.`, 409);
     const { resources } = ctx.workspace.profile(profile);
     for (const key of resourceRefs(text)) resources.read(key);
+    const slides = slidesAsked(item, laminas);
+    if (way === 'version' && slides.length && item.annotations.some(({ target }) => typeof target !== 'number' || !slides.includes(target))) {
+      throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
+    }
+    const { title, keeps } = adjustScope(item, way, slides);
     return {
-      payload: { item: item.id, text },
+      payload: { item: item.id, text, slides },
       target: item.id,
       item_id: item.id,
       summary: {
-        title: `Ajustar «${item.title}»`,
-        detail: `${withResourceNames(text, resources)}\nSolo cambia esta pieza. La marca y las demás piezas siguen igual.`,
+        title,
+        detail: `${withResourceNames(text, resources)}\n${keeps}`,
         confirm: 'Ajustar la pieza',
       },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item: id, text }) {
+  run(ctx, { item: id, text, slides = [] }) {
     const item = ctx.store.getItem(id);
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     if (way === 'version') {
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, { target: 'general', text }] });
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
-      lifecycle.edit(ctx, id, { message: [item.message, `Solo en esta pieza: ${text}`].filter(Boolean).join('\n\n') });
+      lifecycle.edit(ctx, id, { message: [item.message, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }
     lifecycle.keepCited(ctx, id);
     // Lo escrito de un video es lo que la persona va a aprobar: la indicación lo cambia ahora.

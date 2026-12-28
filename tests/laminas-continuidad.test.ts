@@ -117,8 +117,8 @@ test('una corrección abandonada no aparece en la siguiente', async () => {
   assert.deepEqual(notices(id), []);
 });
 
-test('si cambia cómo se ve una lámina sin anotación, queda en el historial', async () => {
-  const { make, correct, notices } = world((dir, turn) => {
+test('si quien corrige cambia una lámina sin anotación, sigue como estaba', async () => {
+  const { make, correct, delivered, notices } = world((dir, turn) => {
     writeAll(dir);
     if (turn === 1) return;
     write(dir, 1, `${words(0)} NUEVA`);
@@ -127,7 +127,9 @@ test('si cambia cómo se ve una lámina sin anotación, queda en el historial', 
   });
   const { id } = await make();
   await correct(id, { target: 1, text: 'x' });
-  assert.deepEqual(notices(id), ['Cambió cómo se ven láminas sin anotación: 3.']);
+  assert.match(delivered(id, 'lamina-1.html'), /NUEVA/);
+  assert.doesNotMatch(delivered(id, 'lamina-3.html'), /OTRO-ASPECTO/);
+  assert.deepEqual(notices(id), []);
 });
 
 test('corregir una versión recuperada de las de antes parte de ella, no de la que se descartó', async () => {

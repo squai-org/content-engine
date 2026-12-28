@@ -1,0 +1,115 @@
+.sq-laminas {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--espacio-8);
+  min-width: 0;
+}
+
+/* Cada lámina ocupa el ancho del panel y se ve entera; con el dedo se pasa de una a otra. */
+.sq-laminas-tira {
+  display: flex;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.sq-laminas-tira > a {
+  display: grid;
+  flex: 0 0 100%;
+  place-items: center;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+.sq-laminas img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radio-12);
+}
+
+.sq-laminas-tira img {
+  max-height: min(52vh, 460px);
+}
+
+.sq-laminas a:focus-visible {
+  outline: none;
+  border-radius: var(--radio-12);
+  background: var(--acento-tonal);
+}
+
+.sq-laminas a:focus-visible > img {
+  transform: scale(0.96);
+}
+
+.sq-laminas-dos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--espacio-8);
+}
+
+.sq-laminas-dos > figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+  min-width: 0;
+  margin: 0;
+}
+
+.sq-laminas-dos p {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 96px;
+  margin: 0;
+  padding: var(--espacio-8);
+  border-radius: var(--radio-12);
+  background: var(--relleno-1);
+  text-align: center;
+}
+
+.sq-laminas figcaption,
+.sq-laminas .sq-laminas-donde {
+  margin: 0;
+  color: var(--texto-2);
+  text-align: center;
+}
+
+/* El aire de los bordes deja ver entera la miniatura con foco, que crece. */
+.sq-laminas-miniaturas {
+  display: flex;
+  justify-content: safe center;
+  gap: var(--espacio-4);
+  margin: 0 calc(-1 * var(--espacio-4));
+  padding: var(--espacio-4);
+  overflow: auto hidden;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--texto-1) 40%, transparent) transparent;
+}
+
+.sq-laminas-miniatura,
+.sq-laminas-miniatura:hover {
+  flex: none;
+  height: auto;
+  padding: var(--espacio-4);
+  border: 0;
+  border-radius: var(--radio-12);
+  background: transparent;
+  box-shadow: none;
+}
+
+.sq-laminas-miniatura:hover {
+  background: var(--relleno-2);
+}
+
+.sq-laminas-miniatura[aria-current]:not(:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--acento);
+}
+
+.sq-laminas-miniatura > img {
+  width: auto;
+  min-width: 36px;
+  height: 48px;
+  border-radius: var(--radio-8);
+}
