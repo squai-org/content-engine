@@ -239,6 +239,7 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
       throw new InputError(STALE, 409);
     }
     if (coordination.claim(id, by)) {
+      let started = false;
       try {
         if (action.validate) {
           await action.validate(ctx, payload);
@@ -247,13 +248,15 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
             return card(ctx, own(ctx, profile, id));
           }
         }
+        started = true;
         const done = await action.run(ctx, payload, id);
         coordination.settle(id, 'confirmando', 'confirmada', typeof done === 'string' ? { outcome: done } : done);
       } catch (error) {
         const refused = error instanceof InputError || error instanceof lifecycle.LifecycleError;
         if (!refused) ctx.log.error('propuesta.fallo', `La acción ${kind} falló: ${error instanceof Error ? error.message : String(error)}`);
-        coordination.settle(id, 'confirmando', refused ? 'propuesta' : 'fallida', {
-          error: refused ? error.message : 'No se pudo completar. Revisa si llegó a hacerse antes de pedirla otra vez.',
+        // Si `run` no empezó, no hay nada que revisar: se puede confirmar otra vez.
+        coordination.settle(id, 'confirmando', refused || !started ? 'propuesta' : 'fallida', {
+          error: refused ? error.message : started ? 'No se pudo completar. Revisa si llegó a hacerse antes de pedirla otra vez.' : 'No se pudo comprobar. Confirma otra vez.',
         });
       }
     }

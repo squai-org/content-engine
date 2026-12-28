@@ -180,6 +180,20 @@ test('una edición durante la lectura de la foto invalida la propuesta antes de 
   assert.deepEqual([item.title, result.status, item.status, item.footage], ['Otra campaña', 'vencida', 'idea', '']);
 });
 
+test('si no se puede comprobar la foto, la propuesta se puede confirmar otra vez', async () => {
+  const { ctx, attach, say, story, confirm } = await scene();
+  const photo = await attach(PHOTO);
+  const [proposal] = await say('Usa esta foto', TOOL, story({ adjunto: photo, titulo: 'El equipo' }), [photo]);
+  const opensImage = ctx.media.opensImage;
+  ctx.media.opensImage = async () => {
+    throw new Error('Chromium no arrancó');
+  };
+  const failed = await confirm(proposal);
+  assert.deepEqual([failed.status, failed.error], ['propuesta', 'No se pudo comprobar. Confirma otra vez.']);
+  ctx.media.opensImage = opensImage;
+  assert.equal((await confirm(proposal)).status, 'confirmada');
+});
+
 test('un texto ya escrito se muestra al confirmar y va tal cual; con otra indicación, se vuelve a escribir', async () => {
   for (const encargo of ['', 'Menciona la oficina nueva.']) {
     const { ctx, state, attach, say, story, confirm, work, get, seen, making } = await scene();
