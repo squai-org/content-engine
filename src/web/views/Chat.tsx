@@ -66,7 +66,7 @@ function useActivity(path: string | null, message: number | undefined, onEnd: ()
       setSeen(null);
     };
   }, [path, message]);
-  return seen?.message === message ? seen.activity : null;
+  return seen && seen.message === message ? seen.activity : null;
 }
 
 type Props = {
