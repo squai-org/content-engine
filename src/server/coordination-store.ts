@@ -211,9 +211,9 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
       return changes === 1;
     },
 
-    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. */
-    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null }: Partial<Pick<ActionProposal, 'error' | 'outcome'>> = {}): void {
-      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ? WHERE id = ? AND status = ?').run(to, error, outcome, id, from);
+    /** Pasa de un estado a otro; no cambia nada si ya no está en `from`. `item_id`: la pieza que creó. */
+    settle(id: string, from: ActionProposal['status'], to: ActionProposal['status'], { error = null, outcome = null, item_id = null }: Partial<Pick<ActionProposal, 'error' | 'outcome' | 'item_id'>> = {}): void {
+      db.prepare('UPDATE action_proposals SET status = ?, error = ?, outcome = ?, item_id = COALESCE(?, item_id) WHERE id = ? AND status = ?').run(to, error, outcome, item_id, id, from);
     },
 
     /** Al arrancar: de lo que se estaba ejecutando no se sabe si terminó, así que no se repite solo. */

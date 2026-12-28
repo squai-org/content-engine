@@ -11,7 +11,7 @@ import type { Context } from './context.ts';
 import { InputError, type Item, takesVoice } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
 import { AUDIO_EXTENSIONS, mediaFolder } from './media.ts';
-import { requirePiece, versionOfPiece } from './own-piece.ts';
+import { requirePiece, versionOfPiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
 
 export const VOICES = ['adjunta', 'por-subir', 'sin-voz'] as const;

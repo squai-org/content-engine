@@ -7,11 +7,12 @@ import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
-import { ownPiece, requirePiece, versionOfPiece } from './own-piece.ts';
+import { photoStory } from './photo-stories.ts';
+import { ownPiece, requirePiece, versionOfPiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
 import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
@@ -26,17 +27,20 @@ export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   /** La pieza que abre la tarjeta. */
   item_id?: string;
 };
+type Created = { outcome: string; item_id: string };
 /** Una acción confirmable. Se declara con métodos: así `ActionKind<P>` cabe en el registro sin conversiones. */
 export type ActionKind<P = unknown> = {
   /** Lee lo que mandó el agente y arma lo que leerá la persona. Lanza `InputError` si no se puede proponer. */
   prepare(ctx: Context, profile: string, input: Record<string, unknown>): Prepared<P>;
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
+  /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
+  validate?(ctx: Context, payload: P): Promise<void>;
   /**
-   * La ejecuta y devuelve qué pasó, en una frase. `InputError` o `LifecycleError` significan que no llegó a hacer nada y
-   * se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
+   * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError`
+   * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
    */
-  run(ctx: Context, payload: P, id: string): string | Promise<string>;
+  run(ctx: Context, payload: P, id: string): string | Created | Promise<string | Created>;
   /** Pone a trabajar la pieza: la tarjeta sigue contando cómo va y abre lo que quedó. */
   tracksPiece?: true;
 };
@@ -45,6 +49,7 @@ const produce: ActionKind<{ item: string }> = {
   tracksPiece: true,
   prepare(ctx, profile, { pieza }) {
     const item = requirePiece(ctx, profile, pieza);
+    if (composesOnPhoto(item) && !item.iteration) throw new InputError(`«${item.title}» es una story de foto: se hace con su foto, con \`proponer_story_de_foto\`.`, 409);
     const { allowed } = lifecycle.view(ctx, item);
     const working = ctx.store.latestJob(item.id);
     if (!allowed.runs.includes('produce') || working?.status === 'queued' || working?.status === 'running') {
@@ -210,7 +215,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -245,14 +250,24 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
       throw new InputError(STALE, 409);
     }
     if (coordination.claim(id, by)) {
+      let started = false;
       try {
-        const outcome = await action.run(ctx, payload, id);
-        coordination.settle(id, 'confirmando', 'confirmada', { outcome });
+        if (action.validate) {
+          await action.validate(ctx, payload);
+          if (action.version && action.version(ctx, profile, payload) !== expected_version) {
+            coordination.settle(id, 'confirmando', 'vencida', { error: STALE });
+            return card(ctx, own(ctx, profile, id));
+          }
+        }
+        started = true;
+        const done = await action.run(ctx, payload, id);
+        coordination.settle(id, 'confirmando', 'confirmada', typeof done === 'string' ? { outcome: done } : done);
       } catch (error) {
         const refused = error instanceof InputError || error instanceof lifecycle.LifecycleError;
         if (!refused) ctx.log.error('propuesta.fallo', `La acción ${kind} falló: ${error instanceof Error ? error.message : String(error)}`);
-        coordination.settle(id, 'confirmando', refused ? 'propuesta' : 'fallida', {
-          error: refused ? error.message : 'No se pudo completar. Revisa si llegó a hacerse antes de pedirla otra vez.',
+        // Si `run` no empezó, no hay nada que revisar: se puede confirmar otra vez.
+        coordination.settle(id, 'confirmando', refused || !started ? 'propuesta' : 'fallida', {
+          error: refused ? error.message : started ? 'No se pudo completar. Revisa si llegó a hacerse antes de pedirla otra vez.' : 'No se pudo comprobar. Confirma otra vez.',
         });
       }
     }

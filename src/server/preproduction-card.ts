@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { cardPiece, durationKey, guionText, InputError, type Item, type Message, materialNeed, missingMaterial, type PreproductionCard } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
-import { requirePiece } from './own-piece.ts';
+import { requirePiece } from './pieces.ts';
 import { asksPreproduction, reviewable } from './proposals.ts';
 
 type Origin = { profile_id: string; conversation_id: string; message_id: number };

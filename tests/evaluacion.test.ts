@@ -41,6 +41,7 @@ const ports: Ports = {
     throw new Error('Sin fuente de sonidos.');
   },
   media: {
+    opensImage: async () => true,
     inspectVideo: async () => standardVideo,
     frameRate: async () => '30/1',
     normalize: async () => 20,

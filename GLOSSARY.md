@@ -13,7 +13,7 @@ La etapa en la que está una pieza: idea, preproduccion, esperando-material, pro
 _Avoid_: status (en prosa), fase
 
 **Preproducción**:
-La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas) y copy por canal, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. En el chat, el hilo donde se pidió un video muestra su guion y su propuesta en una **tarjeta de preproducción**, y ahí se aprueban. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
+La etapa entre idea y produciendo en la que el productor escribe guion (o los textos de las láminas) y copy por canal, sin renderizar; en un video, también las tomas si hacen falta y la **propuesta de composición**. La persona los revisa, corrige junto con el mensaje y los campos, y los aprueba con un botón. Producir la primera versión de una pieza sin preproducción aprobada es preproducirla, venga de una acción a mano, de una automatización, de una subida de material o de un reintento desde error. Es obligatoria en todo video y cuando la pieza necesita material, salvo en una story de foto que se confirma en el hilo con su foto: ahí el productor escribe el texto mirándola y se revisa ya compuesto; en las demás, la automatización «Aprobar preproducción» la aprueba sola al terminar o la deja esperando. La aprobación queda en el historial con quién aprobó, y producir usa lo aprobado sin pedirlo de nuevo al productor. Cambiar el formato la descarta; volver a idea o a preproducción la deja sin aprobar. En el chat, el hilo donde se pidió un video muestra su guion y su propuesta en una **tarjeta de preproducción**, y ahí se aprueban. Después de aprobarla la pieza espera solo la grabación o la voz prevista; si ya está, se produce. Cambiar la grabación no reescribe lo que corrigió la persona ni quita la aprobación.
 _Avoid_: borrador, pre-aprobación, guion aprobado (para la etapa)
 
 **Propuesta de composición**:
@@ -77,7 +77,7 @@ La ejecución del planner sobre una sola pieza nacida de su material: recibe la 
 _Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
-Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
+Las reglas que dicen a qué estado puede pasar una pieza, quién puede moverla y qué provoca cada cambio (registro en el historial, automatizaciones, vuelta atrás al cancelar). Una pieza nueva va de idea a preproducción, de ahí a produciendo cuando se aprueba (o a esperando material si es un reel sin su video) y después a revisión. Una story de foto que se confirma en el hilo con su foto pasa directo a produciendo. Cancelar o fallar sin versión no pierde la preproducción: la pieza vuelve a preproducción o queda en error, desde donde producir de nuevo usa lo aprobado.
 _Avoid_: flujo, workflow, máquina de estados
 
 **Ejecución**:
@@ -132,7 +132,7 @@ Lo que se borra cuando la pieza sale en todos sus canales, incluidas las amplifi
 _Avoid_: archivado, borrado de la pieza (borrar la quita entera)
 
 **Foto de fondo**:
-La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
+La foto sobre la que se compone un post con foto o una story de foto. En el post la busca el agente en Pexels o la sube la persona desde la ventana de la pieza; si la sube, es el material de la pieza y se compone sobre esa. En la story de foto siempre la sube la persona, desde la pieza o como adjunto del hilo (no se buscan ni se generan imágenes) y el productor ubica el texto encima cuidando el contraste, las zonas seguras de la story y los rostros. Al cambiar el formato de la pieza el material queda, pero la foto solo cuenta en un post o una story de foto y el video grabado solo en un reel.
 _Avoid_: imagen de fondo, fondo, background
 
 **Canal**:
@@ -269,7 +269,7 @@ El copy y el primer comentario de una pieza en un canal, tal como quedaron en un
 _Avoid_: borrador, variante, iteración (esa es la versión de la pieza entera)
 
 **Visor**:
-El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. Se abre desde un texto o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
+El panel que muestra una pieza junto al chat, o a pantalla completa en el teléfono, para ver sus versiones, compararlas, volver a una, pedir un cambio y confirmar su **salida**. Mirar no cambia nada. En una story muestra la imagen o el video y no su copy, que no se publica. Se abre desde un texto o desde la tarjeta de una pieza producida o ajustada en el hilo; la pieza completa se sigue editando en su ventana.
 _Avoid_: modal, vista previa
 
 **Versión de un archivo**:
