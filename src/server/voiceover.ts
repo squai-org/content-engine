@@ -1,6 +1,6 @@
 /**
  * La voz en off de un motion, desde el chat: usar un audio que la persona adjuntó, contar con uno que va a subir o ir sin
- * ella. Un audio es narración solo si ella lo confirma: el dictado llega como texto del mensaje y nunca pasa por aquí.
+ * ella. Un audio es la voz en off solo si ella lo confirma: el dictado llega como texto del mensaje y nunca pasa por aquí.
  */
 import { createReadStream } from 'node:fs';
 import { extname, join } from 'node:path';
@@ -49,7 +49,7 @@ export const changeVoice: ActionKind<Payload> = {
     if (item.format !== 'motion') throw new InputError(`Solo un motion lleva voz en off, y «${item.title}» es ${item.format}: en un video grabado la voz es la de la grabación.`, 409);
     const replans = takesVoice(item) !== (voice !== 'sin-voz');
     if (!replans && voice !== 'adjunta') throw new InputError(`«${item.title}» ${voice === 'sin-voz' ? 'ya va sin voz en off' : 'ya cuenta con tu voz en off'}.`, 409);
-    if (replans && !undecided(ctx, item)) throw new InputError(`«${item.title}» no puede cambiar de narración ahora: está en ${item.status}.`, 409);
+    if (replans && !undecided(ctx, item)) throw new InputError(`«${item.title}» no puede cambiar su voz en off ahora: está en ${item.status}.`, 409);
     if (voice === 'adjunta' && !adjunto) throw new InputError('Falta el id del adjunto con la voz.');
     const audio = voice === 'adjunta' ? audioOf(ctx, profile, String(adjunto)) : null;
     const title = { adjunta: `Usar «${audio?.name}» como voz en off de «${item.title}»`, 'por-subir': `Contar con tu voz en off en «${item.title}»`, 'sin-voz': `Producir «${item.title}» sin voz en off` }[voice];

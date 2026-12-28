@@ -269,7 +269,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        voz: { ...string, enum: [...VOICES], description: '`adjunta`: el audio que envió es la narración. `por-subir`: la va a grabar leyendo el guion. `sin-voz`: solo texto, música y efectos.' },
+        voz: { ...string, enum: [...VOICES], description: '`adjunta`: el audio que envió es la voz en off. `por-subir`: la va a grabar leyendo el guion. `sin-voz`: solo texto, música y efectos.' },
         adjunto: { ...string, description: 'Con `adjunta`, el id del audio; vacío en las demás.' },
       },
       required: ['pieza', 'voz', 'adjunto'],
