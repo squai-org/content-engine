@@ -11,6 +11,7 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { DEFAULT_VERSIONS_KEPT } from './config.ts';
 import { INITIAL_FILES, profileFiles } from './initial-files.ts';
+import { AUDIO_SKILL, NATIVE_SKILL, PROPOSAL_SKILL, RECORDED_SKILL } from './workspace-updates/skills-de-video.ts';
 import { LINKEDIN_SKILL, linkedinSkillPath } from './workspace-updates/218-texto-de-linkedin.ts';
 import { ctaSkill, ctaSkillPath, withCtaSkill } from './workspace-updates/246-llamada-a-la-accion.ts';
 import { weeklyPlanPath } from './workspace-updates/235-sin-taxonomia.ts';
@@ -152,12 +153,24 @@ function manifestEntry(line: string) {
   return /^[-*]\s+([a-z0-9-]+)\s*:(.*)$/i.exec(line.trim());
 }
 
+/**
+ * Los pasos con que el productor hace un video. En su sección del manifiesto cada uno es una clave más y dice qué skills
+ * usa; el valor de aquí es la que nombraba el código, para un manifiesto de antes de tener esas claves.
+ */
+export const STEPS = {
+  preproduccion: PROPOSAL_SKILL,
+  composicion: NATIVE_SKILL,
+  sonido: AUDIO_SKILL,
+  grabacion: RECORDED_SKILL,
+} as const;
+export type Step = keyof typeof STEPS;
+
 /** Bases y skills de un agente, por clave: `todos` aplica a cualquier formato. */
 export type Manifest = Record<string, Record<string, string[]>>;
 
 /**
  * Lee el manifiesto de contexto: cada `## agente` abre su sección y cada `- clave: a, b` dice qué
- * recibe ese agente con esa clave (un formato, `reel-grabado` o `todos`). Lo que termina en `.md`
+ * recibe ese agente con esa clave (un formato, `reel-grabado`, un paso o `todos`). Lo que termina en `.md`
  * es una base; lo demás, una skill. El resto del texto es explicación y se ignora.
  */
 export function parseManifest(text: string): Manifest {
@@ -190,9 +203,9 @@ export function manifestProblem(before: string, after: string, exists: (name: st
   const unknown = names(next).find((name) => !names(old).includes(name) && !exists(name));
   if (unknown) return `nombra «${unknown}», que no existe`;
   const keys = (manifest: Manifest) => Object.values(manifest).flatMap(Object.keys);
-  const known = [...FORMATS, 'todos', 'reel-grabado', ...keys(old)];
+  const known = [...FORMATS, 'todos', 'reel-grabado', ...Object.keys(STEPS), ...keys(old)];
   const key = keys(next).find((each) => !known.includes(each));
-  if (key) return `usa la clave «${key}», que no es de ningún formato`;
+  if (key) return `usa la clave «${key}», que no es de ningún formato ni de ningún paso`;
   const lines = after.split(/\r?\n/);
   const kept = before.split(/\r?\n/);
   const unread = lines.slice(lines.findIndex(manifestHeading)).find((line) =>
@@ -867,6 +880,15 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     /** Un archivo común del workspace: con insumos, la copia de la pieza; si no, null y se lee el del workspace. */
     const common = (rel: string): string | null => frozen?.shared(rel) ?? null;
 
+    /** La skill con ese nombre o, si a su carpeta le cambiaron el nombre, la que todavía lo declara; null si no hay o está vacía. */
+    function findSkill(name: string): { name: string; markdown: string } | null {
+      if (!NAME.test(name)) return null;
+      const markdown = read('skills', name);
+      if (markdown?.trim()) return { name, markdown };
+      const renamed = list('skills').filter((other) => !DRAWING.test(other)).map((other) => ({ name: other, markdown: read('skills', other) ?? '' }));
+      return renamed.find((skill) => frontmatterText(skill.markdown, 'name') === name) ?? null;
+    }
+
     function people() {
       const text = read('bases', BRAND_CHARACTERS_FILE);
       if (!text) return [];
@@ -977,20 +999,26 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           .map((name) => read('bases', name) ?? '');
       },
 
+      /** Las skills que el manifiesto le da a un paso de un video, con su texto; null si el perfil no tiene esa. */
+      stepSkills(step: Step): { name: string; markdown: string | null }[] {
+        const names = parseManifest(read('manifiesto', MANIFEST) ?? '').productor?.[step] ?? [STEPS[step]];
+        return names.map((name) => findSkill(name) ?? { name, markdown: null });
+      },
+
       /**
-       * Lo que el manifiesto de contexto le da a un agente para una clave (el formato de la pieza o
-       * `reel-grabado`), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
+       * Lo que el manifiesto de contexto le da a un agente para unas claves (el formato de la pieza o
+       * `reel-grabado`, y los pasos de un video), en el orden del manifiesto: primero lo de `todos`. Lo que no existe se omite. Un
        * agente sin sección en el manifiesto recibe la inicial.
        * `aprendizajes.md` no se lee del archivo: en su lugar van `learnings`, los aprobados que aplican.
        * De cada base va su texto; de cada skill, además, la descripción con la que se ofrece.
        */
-      agentContext(agent: string, key = '', learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
+      agentContext(agent: string, keys: string | string[] = [], learnings: string[] = []): { bases: Named[]; skills: AgentSkill[] } {
         const section = parseManifest(read('manifiesto', MANIFEST) ?? '')[agent] ?? DEFAULT_MANIFEST[agent] ?? {};
         // Claude Code busca las skills del frontmatter en `.claude/skills`: las del perfil ya no están ahí, así que
         // se ofrecen con las del manifiesto.
         const definition = NAME.test(agent) ? (read('agents', `${agent}.md`) ?? '') : '';
         const preloaded = frontmatterList(definition, 'skills').filter((name) => NAME.test(name) && profileSkill(name));
-        const names = [...new Set([...(section.todos ?? []), ...(key ? (section[key] ?? []) : []), ...preloaded])];
+        const names = [...new Set([...(section.todos ?? []), ...[keys].flat().flatMap((key) => section[key] ?? []), ...preloaded])];
         const valid = (kind: Kind, name: string) => NAME.test(name) && (kind === 'skills') !== name.endsWith('.md');
         const base = (name: string): Named[] => {
           if (name === LEARNINGS) {
@@ -1001,8 +1029,8 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
           return text?.trim() ? [{ name, text: body(text) }] : [];
         };
         const skill = (name: string): AgentSkill[] => {
-          const markdown = valid('skills', name) ? read('skills', name) : null;
-          return markdown?.trim() ? [{ name, description: frontmatterText(markdown, 'description'), markdown, own: profileSkill(name) }] : [];
+          const found = valid('skills', name) ? findSkill(name) : null;
+          return found ? [{ ...found, description: frontmatterText(found.markdown, 'description'), own: profileSkill(found.name) }] : [];
         };
         return { bases: names.flatMap(base), skills: names.flatMap(skill) };
       },

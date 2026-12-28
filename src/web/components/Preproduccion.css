@@ -1,0 +1,53 @@
+.sq-preproduccion {
+  display: grid;
+  gap: var(--espacio-16);
+  margin: var(--espacio-4) 0;
+}
+
+.sq-preproduccion-parte {
+  display: grid;
+  gap: var(--espacio-4);
+}
+
+.sq-preproduccion-parte > h4 {
+  margin: 0;
+  color: var(--texto-1);
+}
+
+.sq-preproduccion-parte > p {
+  white-space: pre-wrap;
+}
+
+/* Progreso del kit sin avance conocido: un tramo en acento que recorre la pista. */
+.sq-preproduccion-avance {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radio-capsula);
+  background: var(--acento-tonal);
+}
+
+.sq-preproduccion-avance::before {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: var(--radio-capsula);
+  background: var(--acento);
+  content: '';
+  animation: sq-preproduccion-avance 1.6s var(--curva-estandar) infinite;
+}
+
+@keyframes sq-preproduccion-avance {
+  from {
+    translate: -100%;
+  }
+
+  to {
+    translate: 250%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-preproduccion-avance::before {
+    animation: none !important;
+  }
+}

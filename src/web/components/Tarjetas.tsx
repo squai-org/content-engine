@@ -5,6 +5,7 @@ import { Conexion } from './Conexion.tsx';
 import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { createLabel, Plan } from './Plan.tsx';
+import { Preproduccion } from './Preproduccion.tsx';
 import { Resultados } from './Resultados.tsx';
 import { Salida } from './Salida.tsx';
 import './Tarjetas.css';
@@ -35,7 +36,7 @@ const PROPOSAL_STATUS: Record<Proposal['status'], [string, Tono]> = {
 
 /** Si algo del hilo sigue avanzando sin la persona. */
 export const working = (card: Card) =>
-  card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
+  card.type === 'preproduccion' ? card.progress !== null : card.type === 'encargo' ? card.status === 'pendiente' : card.type === 'propuesta' && (card.status === 'confirmando' || !!card.work?.busy);
 
 /** Abre una pieza; con `copy`, en esa versión del texto de un canal. */
 export type OpenPiece = (item: string, copy?: CopyRef | null, slide?: number) => void;
@@ -148,6 +149,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
     );
   }
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
+  if (card.type === 'preproduccion') return <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
   const { id, kind, brief, status, running, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;

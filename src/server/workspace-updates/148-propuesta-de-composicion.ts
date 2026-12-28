@@ -1,4 +1,4 @@
-import { PROPOSAL_SKILL } from '../preproduccion.ts';
+import { PROPOSAL_SKILL } from './skills-de-video.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { assetText } from './assets.ts';
 

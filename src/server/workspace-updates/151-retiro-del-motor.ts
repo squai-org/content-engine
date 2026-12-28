@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { AUDIO_SKILL, NATIVE_SKILL } from '../composicion.ts';
+import { AUDIO_SKILL, NATIVE_SKILL } from './skills-de-video.ts';
 import { NETWORK_LABEL, type Network, profileDir, type ProfileSkillPreferences, SISTEMA_DE_VIDEO, SKILL_CATEGORIES, SKILL_FORMATS, type SkillCategory, type SkillFormat, type SkillMode } from '../domain.ts';
 import { blockEntries, valueBlock, withoutValueBlock } from '../valores.ts';
 import { MANIFEST, manifestHeading } from '../workspace.ts';

@@ -15,7 +15,6 @@ import {
   FORMATS,
   type Format,
   type Propuesta,
-  PROPUESTA_LABEL,
   DEFAULT_TIME,
   readSchedule,
   guionText,
@@ -139,8 +138,6 @@ const PUBLICATION_LABEL: Record<PublicationStatus, string> = {
 /** Estados en los que se muestra que el agente o la publicación están en curso. */
 const WORKING: Status[] = ['produciendo', 'ajustes', 'publicando'];
 
-const PROPUESTA_PARTS = Object.keys(PROPUESTA_LABEL) as (keyof Propuesta)[];
-
 function scheduleFields(at: string | null, timezone: string) {
   const [scheduled_date = '', scheduled_time = ''] = toZonedInput(at, timezone).split('T');
   return { scheduled_date, scheduled_time };
@@ -167,7 +164,7 @@ function fieldsOf(item: ItemView | null, draft: Draft | null, timezone: string):
     target_seconds: item?.target_seconds == null ? '' : String(item.target_seconds),
     script: item?.spec?.script || (item?.spec?.guion?.beats ?? []).map((beat) => beat.text).join('\n\n'),
     tomas: item?.spec?.tomas ?? '',
-    propuesta: item?.spec?.propuesta ?? { visual: '', animaciones: '', recursos: '', sonido: '' },
+    propuesta: item?.spec?.propuesta ?? [],
     slides: (item?.spec?.slides ?? []).map(({ kicker, title, body }) => ({ kicker, title, body })),
   };
 }
@@ -302,7 +299,7 @@ export function ItemModal({
       ...(moved && { scheduled_at, ...(itemId && { expected_scheduled_at: scheduled_base }) }),
       ...(can?.conversions && { conversions: conversions.trim() === '' ? null : Number(conversions) }),
       ...(item?.duration_range && { target_seconds: target_seconds.trim() === '' ? null : Number(target_seconds.replace(',', '.')) }),
-      ...(preproducing && { script, slides, ...(proposes && { tomas, propuesta }) }),
+      ...(preproducing && { script, slides, ...(proposes && { tomas, ...(propuesta.length > 0 && { propuesta }) }) }),
     };
   };
 
@@ -581,10 +578,10 @@ export function ItemModal({
                   <pre className="script">{item.spec.tomas}</pre>
                 </div>
               )}
-              {PROPUESTA_PARTS.map((part) => (
-                <div key={part} className="field">
-                  <span>{PROPUESTA_LABEL[part]}</span>
-                  <pre className="script">{item.spec?.propuesta?.[part]}</pre>
+              {item.spec.propuesta.map(({ titulo, texto }, index) => (
+                <div key={index} className="field">
+                  <span>{titulo}</span>
+                  <pre className="script">{texto}</pre>
                 </div>
               ))}
             </details>
@@ -665,16 +662,16 @@ export function ItemModal({
             </details>
           )}
 
-          {preproducing && proposes && (
+          {preproducing && fields.propuesta.length > 0 && (
             <details className="field" open>
               <summary>Propuesta de composición</summary>
-              {PROPUESTA_PARTS.map((part) => (
-                <label key={part} className="field">
-                  <span>{PROPUESTA_LABEL[part]}</span>
+              {fields.propuesta.map(({ titulo, texto }, index) => (
+                <label key={index} className="field">
+                  <span>{titulo}</span>
                   <textarea
                     rows={3}
-                    value={fields.propuesta[part]}
-                    onChange={(event) => set('propuesta', { ...fields.propuesta, [part]: event.target.value })}
+                    value={texto}
+                    onChange={(event) => set('propuesta', fields.propuesta.map((part, at) => (at === index ? { titulo, texto: event.target.value } : part)))}
                   />
                 </label>
               ))}

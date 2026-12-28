@@ -67,7 +67,6 @@ export {
   hasBackdrop,
   hasRecordedVideo,
   hasVoice,
-  PROPUESTA_LABEL,
   readSchedule,
   spokenDate,
   recordsVideo,

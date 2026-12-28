@@ -113,7 +113,7 @@ import { CAPTURES, composeAndRender, compositionFolder, RenderFailure, type Stag
 import { weeklyReport } from './reports.ts';
 import { storyPhotoHtml } from './render.ts';
 import { type Content, render, type Rendered, type RenderOptions, type Template, templatePages } from './rendering.ts';
-import type { AgentSkill, TemplateInfo } from './workspace.ts';
+import type { AgentSkill, Step, TemplateInfo } from './workspace.ts';
 import { recentPieces } from './recientes.ts';
 import { offerSkills, type SkillFolder } from './skills-ofrecidas.ts';
 import { ausentes, leerReproduccion, perfilDePieza, type PiezaContext, type ProfileFiles } from './insumos.ts';
@@ -336,7 +336,7 @@ export type PromptContext = Pick<Context, 'workspace'> & {
  * del manifiesto. Las bases van completas; de cada skill, su descripción y cómo abrirla: con su ruta o, para quien no lee
  * archivos, con `abrir`. Van al principio del prompt y en el orden del manifiesto, para aprovechar la caché.
  */
-export function contextBrief(ctx: PromptContext, agent: string, item: Item | null, profile = item?.profile_id, key = item ? contextKey(item) : '', open: 'ruta' | 'abrir' = 'ruta'): string {
+export function contextBrief(ctx: PromptContext, agent: string, item: Item | null, profile = item?.profile_id, key: string | string[] = item ? contextKeys(item) : [], open: 'ruta' | 'abrir' = 'ruta'): string {
   if (!profile) throw new Error('Falta el perfil del que sale el contexto.');
   // Una pieza que sale en la cuenta de otro perfil: su formato elige las skills, y todo lo demás es de ese perfil.
   const own = item?.profile_id === profile ? item : null;
@@ -368,15 +368,19 @@ function skillFolder({ ctx, job, profile }: Run, agent: string, key?: string): S
   if (!profile) return null;
   const item = job.item_id ? ctx.store.getItem(job.item_id) : null;
   const files = item?.profile_id === profile ? owner(ctx, item) : ctx.workspace.profile(profile);
-  return offerSkills(ctx, profile, files.agentContext(agent, key ?? (item ? contextKey(item) : '')).skills).folder;
+  return offerSkills(ctx, profile, files.agentContext(agent, key ?? (item ? contextKeys(item) : [])).skills).folder;
 }
 
 /**
- * La clave del manifiesto para la pieza: su formato, o `reel-grabado` si tiene video grabado. La story de video
- * sigue el flujo del reel: antes del video, `reel` (el guion para grabar); con él, `reel-grabado`.
+ * Las claves del manifiesto para la pieza: su formato, o `reel-grabado` si tiene video grabado, y los pasos con que se
+ * compone un video. La story de video sigue el flujo del reel: antes del video, `reel` (el guion para grabar); con él,
+ * `reel-grabado`.
  */
-function contextKey(item: Item): string {
-  return hasRecordedVideo(item) ? 'reel-grabado' : recordsVideo(item) ? 'reel' : item.format;
+function contextKeys(item: Item): string[] {
+  const composing: Step[] = ['composicion', 'sonido'];
+  if (hasRecordedVideo(item)) return ['reel-grabado', ...composing, 'grabacion'];
+  if (recordsVideo(item)) return ['reel'];
+  return [item.format, ...(durationKey(item) === null ? [] : composing)];
 }
 
 function todayBrief(ctx: PromptContext): string {
@@ -1623,7 +1627,7 @@ function stagingOf(ctx: Context, item: Item, chosen: MusicTrack[], material: Pic
   };
 }
 
-// Audio de la pieza (skill audio-de-la-pieza): el productor elige en Sonidos o propone candidatos externos; el
+// Audio de la pieza: el productor elige en Sonidos o propone candidatos externos; el
 // servidor solo descarga de las fuentes autorizadas, registra la procedencia y le cuenta lo que falló.
 
 /** Turnos de búsqueda por ejecución. Si ninguno consigue música, la cola reintenta más tarde con lo aprendido. */
@@ -1675,6 +1679,12 @@ function catalogBrief(ctx: Context): string {
   return `Catálogo de Sonidos:\n${all.map(line).join('\n')}`;
 }
 
+/** «, siguiendo la skill X»: la que el manifiesto da a ese paso. Vacío si no le da ninguna. */
+function following(ctx: Context, item: Item, step: Step): string {
+  const names = owner(ctx, item).stepSkills(step).map(({ name }) => name);
+  return names.length ? `, siguiendo la skill ${names.join(' y ')}` : '';
+}
+
 function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]): string {
   const guion = item.spec ? guionText(item.spec).trim() : '';
   const previous = item.spec?.sounds ?? [];
@@ -1686,7 +1696,7 @@ function searchPrompt(ctx: Context, agent: string, item: Item, notes: string[]):
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     item.annotations.length ? `Anotaciones de la persona sobre la versión anterior:\n${annotationList(item.annotations, 'Beat')}` : '',
     previous.length ? `Sonidos de la versión anterior: ${previous.join(', ')}.` : '',
-    'Consigue la música de fondo y los efectos de esta pieza siguiendo la skill audio-de-la-pieza.',
+    `Consigue la música de fondo y los efectos de esta pieza${following(ctx, item, 'sonido')}.`,
     catalogBrief(ctx),
     `Fuentes externas autorizadas para descargar: ${Object.keys(ctx.config.soundSources).join(', ') || 'ninguna'}.`,
     notes.length ? `Lo que ya falló en búsquedas anteriores de esta pieza:\n${notes.map((note) => `- ${note}`).join('\n')}` : '',
@@ -1749,7 +1759,7 @@ async function listenRender(run: Run, item: Item, session: PieceSession, dir: st
   const measured = await run.ctx.media.listen(output, run.signal);
   const request = [
     `Pieza:\n${itemBrief(item)}`,
-    `Comprueba el audio del MP4 renderizado de tu composición en \`${dir}\`, siguiendo la skill audio-de-la-pieza.`,
+    `Comprueba el audio del MP4 renderizado de tu composición en \`${dir}\`${following(run.ctx, item, 'sonido')}.`,
     measured,
     'Responde `aprobado` y, en `revision`, qué comprobaste o qué hay que corregir.',
   ].join('\n\n');
@@ -2183,7 +2193,7 @@ async function freshLook(run: PieceRun, item: Item, agent: string, images: (fold
   mkdirSync(folder, { recursive: true });
   try {
     const media = (await images(folder)).map((path, index) => ({ label: `Imagen ${index + 1}`, mime: 'image/jpeg', data: readFileSync(path).toString('base64') }));
-    const { bases } = owner(ctx, item).agentContext(agent, contextKey(item), []);
+    const { bases } = owner(ctx, item).agentContext(agent, contextKeys(item), []);
     const { observaciones } = await ask<{ observaciones?: unknown }>(run, joined([
       'Mira esta pieza terminada. Las imágenes adjuntas son la pieza, en orden.',
       `Encargo:\n${itemBrief(item)}`,

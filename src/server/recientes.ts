@@ -30,7 +30,7 @@ export function finalImage(ctx: { config: { dataDir?: string } }, item: Pick<Ite
 function structureOf({ spec }: Item): string[] | string {
   if (!spec) return '';
   if (spec.slides.length) return spec.slides.map(({ kicker, title, body }) => brief([kicker, title, body].filter(Boolean).join(' · ')));
-  return brief([guionText(spec), spec.propuesta?.visual, spec.propuesta?.animaciones].filter(Boolean).join(' · '));
+  return brief([guionText(spec), ...(spec.propuesta ?? []).map(({ texto }) => texto)].filter(Boolean).join(' · '));
 }
 
 /** Cómo es una pieza, en pocas líneas: con qué arranca y cómo está armada. */

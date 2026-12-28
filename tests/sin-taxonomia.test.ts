@@ -14,7 +14,7 @@ import * as profiles from '../src/server/profiles.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { assetText } from '../src/server/workspace-updates/assets.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
-import { activate, copies, login, proposal, setup, slide, useTool } from './support.ts';
+import { activate, copies, login, proposal, reelProposal, setup, slide, useTool } from './support.ts';
 
 type Agent = (input: ExecutorInput) => unknown;
 const NEW_HOOK = 'Una bodega que se cuenta sola';
@@ -130,7 +130,7 @@ test('una pieza que nace de una grabación o de una foto se completa sin claves 
   const at = '2027-01-05T12:00:00-05:00';
   const base = { title: 'Desde el material', message: 'De qué trata.', scheduled_at: at, copies: copies('El copy.', `${acme}/instagram`) };
   agents.planner = (input) => ('script' in (input.schema as any).properties
-    ? { ...base, format: 'reel', script: 'Lo que dice.', propuesta: { visual: 'v', animaciones: 'a', recursos: 'r', sonido: 's' } }
+    ? { ...base, format: 'reel', script: 'Lo que dice.', propuesta: reelProposal.propuesta }
     : { ...base, format: 'story', text: 'Bodega vacía', hook: 'El gancho que propone el planner' });
   for (const [need, name] of [['video', 'clip.mov'], ['foto', 'bodega.jpg']] as const) {
     const piece = await lifecycle.createFromMaterial(ctx, need, acme, [{ profile_id: acme, network: 'instagram' }], async (id) => {

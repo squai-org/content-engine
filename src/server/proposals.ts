@@ -7,7 +7,7 @@ import { pieceOf } from './assignments.ts';
 import { changeLogo } from './brand.ts';
 import { compositionFolder } from './composicion.ts';
 import type { Context } from './context.ts';
-import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
+import { type ActionProposal, type Card, composesOnPhoto, type CopyRef, durationKey, InputError, isVisual, type Item, NETWORK_LABEL, spokenSlides } from './domain.ts';
 import { changeFiles } from './file-changes.ts';
 import * as lifecycle from './lifecycle.ts';
 import { undoMemory } from './memory.ts';
@@ -18,6 +18,7 @@ import { saveResource } from './resource-saving.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { confirmOutput } from './scheduling.ts';
 import { channelOfPiece } from './texts.ts';
+import { changeVoice } from './voiceover.ts';
 
 export type Prepared<P> = Pick<ActionProposal, 'summary'> & {
   payload: P;
@@ -58,13 +59,18 @@ const produce: ActionKind<{ item: string }> = {
       payload: { item: item.id },
       target: item.id,
       item_id: item.id,
-      summary: { title: `Producir «${item.title}»`, detail: 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.', confirm: 'Producir' },
+      summary: {
+        title: `Producir «${item.title}»`,
+        detail: lifecycle.preproduces(item) ? 'Se escriben el guion y la propuesta. Los apruebas en este hilo antes de producir el video.' : 'Los agentes trabajan en la pieza. Podrás revisarla antes de aprobarla.',
+        confirm: 'Producir',
+      },
     };
   },
   version: versionOfPiece,
-  run(ctx, { item }) {
-    lifecycle.requestRun(ctx, 'produce', item);
-    return 'La producción está en marcha.';
+  run(ctx, { item: id }) {
+    const item = ctx.store.getItem(id);
+    lifecycle.requestRun(ctx, 'produce', id);
+    return item && lifecycle.preproduces(item) ? lifecycle.WRITING : 'La producción está en marcha.';
   },
 };
 
@@ -154,6 +160,11 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
       lifecycle.edit(ctx, id, { message: [item.message, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }
     lifecycle.keepCited(ctx, id);
+    // Lo escrito de un video es lo que la persona va a aprobar: la indicación lo cambia ahora.
+    if (way === 'mensaje' && item.status === 'preproduccion' && lifecycle.preproduces(item)) {
+      lifecycle.requestRun(ctx, 'produce', id);
+      return `${lifecycle.WRITING} La marca sigue igual.`;
+    }
     return way === 'version'
       ? 'El ajuste está en marcha. La marca sigue igual.'
       : 'La indicación quedó en la pieza y se usará al producirla. La marca sigue igual.';
@@ -231,7 +242,7 @@ const restoreVisual: ActionKind<{ item: string; iteration: number }> = {
   },
 };
 
-export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
+export const ACTION_KINDS: Record<string, ActionKind> = { producir: produce, crear_perfil: createProfile, archivo: changeFiles, 'deshacer-memoria': undoMemory, logo: changeLogo, recurso: saveResource, 'story-de-foto': photoStory, ajustar: adjust, voz: changeVoice, 'recuperar-texto': restore, 'recuperar-visual': restoreVisual, publicar: confirmOutput };
 
 export const RESTARTED = 'El servidor se detuvo mientras se ejecutaba. Revisa si llegó a hacerse antes de pedirla otra vez.';
 const STALE = 'Cambió desde que se preparó esta propuesta. Revisa cómo está ahora y pídela otra vez.';
@@ -298,10 +309,19 @@ export function discard(ctx: Context, profile: string, id: string): Card {
   return card(ctx, own(ctx, profile, id));
 }
 
+/** Las acciones con que un video llega a su preproducción o la cambia. */
+const PREPRODUCING = ['producir', 'ajustar', 'voz'];
+
+/** Si la propuesta puso a escribir la preproducción de un video, y no a producir lo aprobado. */
+export const asksPreproduction = ({ kind, status, confirmed_at }: ActionProposal, item: Item): boolean =>
+  PREPRODUCING.includes(kind) && status === 'confirmada' && durationKey(item) !== null && (!item.approved_at || (confirmed_at ?? '') <= item.approved_at);
+
 /** Cómo va la pieza que puso a trabajar la propuesta, o null si no pone a trabajar ninguna. */
 export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extract<Card, { type: 'propuesta' }>['work'] {
   const { status, kind, confirmed_at } = proposal;
   if (status !== 'confirmada' || !confirmed_at || !ACTION_KINDS[kind]?.tracksPiece) return null;
+  // La preproducción de un video se cuenta en su propia tarjeta (preproduction-card.ts).
+  if (asksPreproduction(proposal, item)) return null;
   // Una indicación para una idea queda guardada: nadie se puso a trabajar.
   const job = ctx.store.latestJob(item.id);
   if (!job || job.created_at < confirmed_at) return null;
@@ -313,7 +333,7 @@ export function workOf(ctx: Context, proposal: ActionProposal, item: Item): Extr
 }
 
 /** El texto con que se abre en el visor una pieza terminada: el del perfil si sale en varios canales. */
-function reviewable(ctx: Context, item: Item): CopyRef | null {
+export function reviewable(ctx: Context, item: Item): CopyRef | null {
   if (!isVisual(item.format) || !item.iteration) return null;
   const written = ctx.store.listPublications(item.id).filter(({ copy_version }) => copy_version !== null);
   const text = written.find(({ profile_id }) => profile_id === item.profile_id) ?? written[0];

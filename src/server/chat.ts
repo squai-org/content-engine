@@ -38,6 +38,7 @@ import { ideas, repeats } from './memory-notes.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import { planView } from './plans.ts';
+import * as preproduction from './preproduction-card.ts';
 import * as proposals from './proposals.ts';
 import { copiesForAgent, readCopyRef } from './texts.ts';
 
@@ -129,6 +130,7 @@ function cardsOf(ctx: Context, id: string): Map<number, Card[]> {
   for (const proposal of coordination.proposals(id)) add(proposal.message_id, proposals.card(ctx, proposal));
   for (const { message_id, card } of resultsCards(ctx, id)) add(message_id, card);
   for (const { message_id, card } of connections.cards(ctx, id)) add(message_id, card);
+  for (const { message_id, card } of preproduction.cards(ctx, id)) add(message_id, card);
   return cards;
 }
 
@@ -230,7 +232,7 @@ function referencesText(ctx: Context, profile: string, refs: Reference[]): strin
       const cited = copy && ctx.store.copies.find({ item_id: id, ...copy }, copy.number);
       const texto_citado = cited ? { canal: `${cited.profile_id}/${cited.network}`, version: cited.number, copy: cited.copy } : undefined;
       const copies = copiesForAgent(ctx, id);
-      return [JSON.stringify({ id, version, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, copies })];
+      return [JSON.stringify({ id, version, lamina_citada: slide, texto_citado, version_vigente: iteration, titulo: title, mensaje: message, estado: status, error, anotaciones: annotations, laminas: spec?.slides, guion: spec?.script, propuesta: spec?.propuesta, copies })];
     })
     .join('\n');
 }
@@ -344,6 +346,7 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
   const turn = (lines: string[]) => [
     ...section('Ahora', localTime(ctx, ctx.now())),
     ...section('Encargos y propuestas del hilo', workText(ctx, profile, id)),
+    ...section('Videos en el hilo', preproduction.forConversation(ctx, message)),
     ...section('Conexión en el hilo', connection ? JSON.stringify(connection) : ''),
     ...section('Piezas citadas en el mensaje', referencesText(ctx, profile, message.refs)),
     ...section('Adjuntos del mensaje', lines.join('\n')),

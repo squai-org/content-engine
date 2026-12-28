@@ -71,7 +71,7 @@ import { storyPhotoHtml } from './render.ts';
 import { borrarInsumos, captureInsumos, guardarReproduccion, perfilDePieza, renewInstructions } from './insumos.ts';
 import { compositionFolder } from './composicion.ts';
 import { SLIDES_SKILL } from './laminas.ts';
-import { missingSkills, missingSkillsMessage } from './preproduccion.ts';
+import { missingSkills, missingSkillsMessage, normalizeProposal } from './preproduccion.ts';
 import { ChannelDisconnected, type Published } from './networks.ts';
 
 const RUNNABLE_FROM: Record<PieceAction, Status[]> = {
@@ -370,6 +370,11 @@ export function keepCited(ctx: Context, id: string): void {
   if (item?.insumos) ctx.store.updateItem(id, { insumos: fixInsumos(ctx, item) });
 }
 
+/** Un video que todavía no se aprueba: producirlo es escribir su preproducción. */
+export const preproduces = (item: Item): boolean => durationKey(item) !== null && preproducing(item);
+/** Lo que lee la persona al ponerla en marcha. */
+export const WRITING = 'Se están escribiendo el guion y la propuesta.';
+
 /** La pieza cuya preproducción la persona puede aprobar ahora; si no, por qué no. */
 function approvable(ctx: Context, id: string): Item {
   const item = ctx.store.getItem(id);
@@ -447,7 +452,7 @@ export function recordPreproduction(ctx: Context, job: Job, item: Item, preprodu
 }
 
 /** Lo que la persona corrige de la preproducción: el texto de las láminas o el guion, las tomas y la propuesta de un video. */
-export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Partial<Propuesta>; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[] };
+export type PreproductionEdit = { script?: string; tomas?: string; propuesta?: Propuesta; slides?: Pick<Slide, 'kicker' | 'title' | 'body'>[] };
 
 /**
  * Corrige la preproducción antes de aprobarla, sin cambiar su forma: las mismas láminas.
@@ -466,7 +471,7 @@ export function editPreproduction(ctx: Context, id: string, edit: PreproductionE
     delete spec.guion;
   }
   if (edit.tomas !== undefined) spec.tomas = edit.tomas;
-  if (edit.propuesta) spec.propuesta = { visual: '', animaciones: '', recursos: '', sonido: '', ...spec.propuesta, ...edit.propuesta };
+  if (edit.propuesta) spec.propuesta = normalizeProposal(edit.propuesta);
   if (edit.slides) {
     if (edit.slides.length !== spec.slides.length) throw new LifecycleError(`La pieza tiene ${spec.slides.length} láminas.`, 400);
     spec.slides = spec.slides.map((slide, index) => ({ ...slide, ...edit.slides?.[index] }));
@@ -1457,8 +1462,18 @@ export function replaceFootage(ctx: Context, id: string, write: () => Promise<st
  * Guarda la voz en off de un motion con voz. Si la pieza aprobada la esperaba (o ya tiene una versión) se produce
  * con ella; antes de aprobar solo se guarda: el guion que leyó la persona no se vuelve a escribir.
  */
-export function replaceVoice(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
-  return replaceRecording(ctx, id, 'voz', write);
+export async function replaceVoice(ctx: Context, id: string, receive: () => ReturnType<ReturnType<typeof mediaFolder>['stageVoice']>): Promise<Item> {
+  recordingTarget(ctx, id, 'voz');
+  // La carga puede tardar. Antes de interrumpir nada se valida y se compara con la voz que hay al terminar.
+  const voice = await receive();
+  try {
+    const current = recordingTarget(ctx, id, 'voz');
+    // El mismo archivo otra vez no vuelve a producir; si la producción falló o aún espera material, sí la retoma.
+    if (current.status !== 'error' && current.status !== 'esperando-material' && voice.sameAs(current.footage)) return current;
+    return await replaceRecording(ctx, id, 'voz', voice.save);
+  } finally {
+    voice.discard();
+  }
 }
 
 const pickApproval = ({ approved_at, insumos }: Item) => ({ approved_at, insumos });
@@ -1468,14 +1483,19 @@ const RECORDING_REFUSAL: Record<'video' | 'voz', string> = {
   voz: 'Solo un motion con voz admite voz en off.',
 };
 
-async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string>): Promise<Item> {
+function recordingTarget(ctx: Context, id: string, need: 'video' | 'voz'): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (materialNeed(item) !== need) throw new LifecycleError(RECORDING_REFUSAL[need], 400);
   if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
+  return item;
+}
+
+async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string> | string): Promise<Item> {
+  const item = recordingTarget(ctx, id, need);
   const active = ctx.store.latestJob(id);
   const interrupted = active?.status === 'queued' || active?.status === 'running';
-  if (active) await ctx.queue.cancel(active.id);
+  if (interrupted) await ctx.queue.cancel(active.id);
   const footage = await write();
   // Cambiar la grabación mientras se producía no deshace lo que la persona aprobó.
   const approval = interrupted && !preproducing(item) ? pickApproval(item) : {};
