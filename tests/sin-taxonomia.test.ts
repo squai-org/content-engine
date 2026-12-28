@@ -98,7 +98,8 @@ function assertFree({ prompt, schema }: ExecutorInput) {
 
 test('la parrilla semanal, el plan y la idea del chat salen sin claves editoriales, también en un perfil sin estrategia', async () => {
   const { ctx, agents, asked, say, own, api } = await scene();
-  const acme = brand(ctx);
+  const [acme, beta] = [brand(ctx), brand(ctx, 'Beta')];
+  lifecycle.create(ctx, { title: 'Título que solo es de Beta', format: 'post', profile_id: beta });
   const bare = (title: string) => ({ title, message: `De qué trata ${title}.`, format: 'post' });
 
   agents.planner = () => ({ items: [{ ...bare('De la parrilla'), scheduled_at: '2027-01-05T12:00:00-05:00' }], research: '' });
@@ -120,6 +121,7 @@ test('la parrilla semanal, el plan y la idea del chat salen sin claves editorial
   const planner = asked.filter(({ agent }) => agent === 'planner');
   assert.equal(planner.length, 3);
   planner.forEach(assertFree);
+  for (const { prompt } of planner) assert.doesNotMatch(prompt, /Título que solo es de Beta/);
 });
 
 test('una pieza que nace de una grabación o de una foto se completa sin claves editoriales y no borra lo que anotó la persona', async () => {
@@ -364,17 +366,20 @@ test('el rendimiento que recibe el planner no nombra notas editoriales que ningu
     ctx.store.enqueue('plan', 'planner', null);
     await ctx.queue.work();
     const [, block] = asked.filter(({ agent }) => agent === 'planner').at(-1)!.prompt.split('Rendimiento reciente (');
-    return block.split('Títulos recientes')[0];
+    return block?.split('Títulos recientes')[0];
   };
   ctx.store.setPlannerProfiles(['squai']);
   const { id } = lifecycle.create(ctx, { title: 'Publicada', format: 'post' });
   ctx.store.updatePublication(id, 'squai', 'instagram', { status: 'publicada', permalink: 'https://instagram.com/p/x' });
   instagram.stats = { ...instagram.stats, media: [{ id: '1', caption: '', type: 'IMAGE', permalink: 'https://instagram.com/p/x', thumbnail: '', timestamp: '2026-12-20T12:00:00Z', likes: 1, comments: 0, reach: 100, saved: 3, shares: 1, views: null }] };
-  const bare = await plan();
+  const bare = (await plan())!;
   assert.match(bare, /Publicada/);
   assert.doesNotMatch(bare, /sin definir|Gancho:|Pilar:|Situación:|CTA:/);
   ctx.store.updateItem(id, { hook: NEW_HOOK });
-  assert.match(await plan(), new RegExp(`Gancho: ${NEW_HOOK} 4,0 % \\(1\\)`));
+  assert.match((await plan())!, new RegExp(`Gancho: ${NEW_HOOK} 4,0 % \\(1\\)`));
+  // Los resultados de un perfil no llegan a la parrilla de otro.
+  ctx.store.setPlannerProfiles([brand(ctx)]);
+  assert.doesNotMatch((await plan()) ?? '', new RegExp(`Publicada|${NEW_HOOK}`));
 });
 
 const PLANNER = '.claude/agents/planner.md';

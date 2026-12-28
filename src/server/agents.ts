@@ -615,7 +615,7 @@ const DIMENSION_LABELS: Record<PerformanceDimension, string> = {
 
 /** El bloque "Rendimiento reciente" del planner, con el mismo cálculo que muestra Analítica. */
 function performanceText(performance: Performance): string {
-  // Una clasificación que ninguna pieza lleva no se nombra: no hay nada que comparar ni que completar.
+  // Una nota que ninguna pieza lleva no se nombra: no hay nada que comparar ni que completar.
   const groups = PERFORMANCE_DIMENSIONS.filter((dimension) => performance.groups[dimension].some(({ value }) => value)).map((dimension) => {
     const values = performance.groups[dimension].map(
       (group) =>
