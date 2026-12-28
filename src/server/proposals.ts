@@ -143,6 +143,9 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     const { resources } = ctx.workspace.profile(profile);
     for (const key of resourceRefs(text)) resources.read(key);
     const slides = slidesAsked(item, laminas);
+    if (way === 'version' && slides.length && item.annotations.some(({ target }) => typeof target !== 'number' || !slides.includes(target))) {
+      throw new InputError('Hay anotaciones pendientes fuera de esas láminas. Aplícalas o retíralas antes de pedir este cambio.', 409);
+    }
     const { title, keeps } = adjustScope(item, way, slides);
     return {
       payload: { item: item.id, text, slides },

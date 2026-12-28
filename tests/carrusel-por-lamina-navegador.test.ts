@@ -40,6 +40,8 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, start: C
   const prompts: string[] = [];
   const { page, url, ctx } = await openApp(t, ['Acme'], { hasTouch: true }, async (_page, ctx) => {
     ctx.renderSlides = slidesRenderer(headlessShell());
+    // La producción la confirma la persona en el hilo. Crear la idea no debe encolarla antes.
+    ctx.store.updateHook('producir-propuesta', { enabled: false });
     ctx.store.updateHook('aprobar-preproduccion', { enabled: true });
     ctx.executor = async (input: ExecutorInput) => {
       if (input.agent === 'coordinador') {
@@ -70,6 +72,7 @@ async function scene(t: Parameters<typeof openApp>[0], profile: string, start: C
     /** Produce un carrusel del perfil y deja su tarjeta en el hilo. */
     async make(title: string, networks: ChannelKey['network'][]) {
       const { id } = lifecycle.create(ctx, { title, format: 'carrusel', profile_id: profile }, networks.map((network) => ({ profile_id: profile, network })));
+      await step(`${title} espera a que la persona confirme la producción`, 'idea', async () => piece(id).status);
       await ask(`Haz ${title}`, 'proponer_produccion', { pieza: id });
       const card = feed.getByRole('region', { name: `Producir «${title}»` });
       await card.getByRole('button', { name: 'Producir' }).click();
@@ -178,9 +181,12 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   // El documento de LinkedIn.
   await choose('Canal', 'Acme en LinkedIn');
   const link = panel.getByRole('link', { name: /^Documento PDF de 3 páginas/ });
-  await step('en LinkedIn se abre el documento, con una página por lámina', ['application/pdf', 3], async () => {
+  await step('el PDF de LinkedIn lleva las imágenes de Instagram en el mismo orden', ['application/pdf', 3, true], async () => {
     const response = await page.request.get(new URL((await link.getAttribute('href'))!, page.url()).href);
-    return [response.headers()['content-type'], (await response.body()).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0];
+    const pdf = await response.body();
+    const positions = files(id).map((image) => pdf.indexOf(image));
+    const ordered = positions.every((offset, index) => offset > (positions[index - 1] ?? -1));
+    return [response.headers()['content-type'], pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)?.length ?? 0, ordered];
   });
   await choose('Canal', 'Acme en Instagram');
   await step('en Instagram no hay documento', 0, () => link.count());
@@ -220,8 +226,17 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await image(1).scrollIntoViewIfNeeded();
   const box = (await image(1).boundingBox())!;
   const touch = await page.context().newCDPSession(page);
-  await touch.send('Input.synthesizeScrollGesture', { x: box.x + box.width * 0.8, y: box.y + box.height / 2, xDistance: -box.width * 0.6, yDistance: 0, gestureSourceType: 'touch', speed: 1200 });
+  // Arrastrar el dedo desde el borde derecho hasta el izquierdo y soltarlo, también en Chromium de escritorio.
+  for (const x of [0.9, 0.7, 0.5, 0.3, 0.1]) {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: x === 0.9 ? 'touchStart' : 'touchMove',
+      touchPoints: [{ x: box.x + box.width * x, y: box.y + box.height / 2 }],
+    });
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await step('con el dedo se pasa a la siguiente', ['Lámina 2 de 4', true, 'true'], async () => [await where(), await inView(2), await thumb(2).getAttribute('aria-current')]);
+  // Soltar la sesión antes corta el deslizamiento a medias.
+  await touch.detach();
   await shot(page, '220-05-telefono-oscuro');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
   await shot(page, '220-06-telefono-claro');
@@ -266,4 +281,27 @@ test('Un perfil con plantillas corrige una lámina de un carrusel sin tocar la p
     profile.read('templates', 'cita.html') === template,
     files(second).every((file, index) => file.equals(other[index])),
   ]);
+
+  // La reinterpretación completa de la misma base, y la vuelta.
+  const local = files(first);
+  composes((dir) => {
+    [NAVY, ROSE, MOSS].forEach((color, index) => writeFileSync(join(dir, `lamina-${index + 1}.html`), html(color, `Nueva ${index + 1}`)));
+    return { cambia: 'estructura', slides: slidesOf(3), copies: copies(COPY, 'squai/instagram') };
+  });
+  await ask('Reorganiza todo el carrusel', 'proponer_ajuste', { pieza: first, indicacion: 'Tres láminas, sin la plantilla', laminas: [] });
+  await feed.getByRole('region', { name: 'Ajustar todo el carrusel «Primera»' }).getByRole('button', { name: 'Ajustar la pieza' }).click();
+  await step('el rediseño se encola', 'ajustes', async () => piece(first).status);
+  await work();
+  const untouched = () => profile.read('templates', 'cita.html') === template && files(second).every((file, index) => file.equals(other[index]));
+  await step('se rehace entera sin tocar la plantilla ni la otra pieza', [3, true], async () => [piece(first).assets.length, untouched()]);
+
+  await panel.getByRole('button', { name: 'Versión de las láminas' }).click();
+  await page.getByRole('option', { name: /^Versión 2$/ }).click();
+  await panel.getByRole('button', { name: 'Usar esta versión' }).click();
+  await step('la vuelta se encola', 'produciendo', async () => piece(first).status);
+  await work();
+  await step('vuelven las láminas de antes del rediseño, y la otra pieza sigue igual', [4, true, true], async () => {
+    const back = files(first);
+    return [back.length, back.every((file, index) => file.equals(local[index])), untouched()];
+  });
 });

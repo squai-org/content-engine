@@ -2282,8 +2282,8 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   let version = task.version(answer);
   let told = false;
   let looked = false;
-  /** Quitar, sumar o mover una lámina cambia el lugar de las demás. */
-  const onlyOf = (turn: SlidesAnswer) => (turn.cambia === 'estructura' ? undefined : task.only);
+  // El alcance lo confirmó la persona. Quien compone no puede ampliarlo con su respuesta.
+  const { only } = task;
   /** Lo que comparten las láminas y volvió a como estaba tras el último turno. */
   let reverted: string[] = [];
   let missing: string[] = [];
@@ -2303,7 +2303,6 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
           compose: async (news) => {
             if (news) log(run, 'step', 'Otro turno del productor', news);
             const turn = await compose(news);
-            const only = onlyOf(turn);
             if (only) {
               if (delivered) reverted = folder.restoreExcept(item.id, item.iteration, only.map(slideFile)).filter((path) => !isSlide(path));
               else writePages(dir, before, only);
@@ -2318,8 +2317,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
             }
             const drawn = await drawSlides(run, dir, measure, slides.length, files);
             if (drawn.report.problems.length) throw new RenderFailure(drawn.report.problems.join('\n'));
-            const only = onlyOf(turn);
-            if (only && !delivered) keepImages(ctx, item, only, drawn.assets);
+            if (only) keepImages(ctx, item, only, drawn.assets);
             const unseen = missingTexts(slides, drawn.report.texts);
             missing = unseen;
             // Se le avisa una vez. Si insiste, la versión sale y la persona lo ve: el servidor no juzga cómo se dibujó.
@@ -2457,7 +2455,7 @@ async function revise(run: PieceRun): Promise<void> {
   const { answer, version } = await corrected(run, item, piece);
   const unrequested = unrequestedSlideChanges(item.spec?.slides ?? [], version.slides, item.annotations);
   const [was, now] = [item.spec?.slides.length ?? 0, version.slides.length];
-  if (askedSlides(item.annotations) && was !== now) {
+  if (isCarousel(item) && was !== now) {
     ctx.store.addEvent(item.id, 'aviso', `El carrusel pasó de ${was} a ${now} láminas.`);
   } else if (unrequested.length) {
     ctx.store.addEvent(item.id, 'aviso', `Cambió el texto de láminas sin anotación: ${unrequested.join(', ')}.`);
@@ -2496,9 +2494,10 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
       const written = task.version(answer);
       const output = keepsCopy(answer) && !asksCopy ? { ...written, copies: own } : written;
       if (onlyLook(answer)) return { ...output, slides: current.slides };
+      if (only) return { ...output, slides: withSlides(current.slides, output.slides, only) };
       // Con las láminas en otro orden, lo que las de antes guardaban de su plantilla ya no es de su lugar.
       if (keepsCopy(answer)) return { ...output, slides: output.slides.map(slideTexts) };
-      return only ? { ...output, slides: withSlides(current.slides, output.slides, only) } : output;
+      return output;
     },
     review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, 'copy') : null),
     request: [...reviseRequest(ctx, piece, []), changeBrief(ctx, item)],

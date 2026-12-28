@@ -178,11 +178,15 @@ test('un carrusel más corto que lo usual de la marca se sigue corrigiendo por l
   assert.deepEqual([item.status, titles(item)], ['revision', ['Portada', 'Otro cierre']], item.error ?? '');
 });
 
-test('pedir que se quite una lámina la quita, y queda dicho que son menos', async () => {
+test('quitar una lámina citada se confirma para todo el carrusel y queda dicho que son menos', async () => {
   const left = IDEAS.filter((_, index) => index !== 2);
-  const { make, correct, notices } = world(restructured(left, ''));
+  const { make, ask, confirm, work, api, notices } = await thread(restructured(left, ''));
   const { id } = await make();
-  const item = await correct(id, { target: 3, text: 'Quítala' });
+  const card = await ask('proponer_ajuste', { pieza: id, indicacion: 'Quita la tercera', laminas: [] }, [{ kind: 'pieza', id, slide: 3 }]);
+  assert.equal(card.summary.title, 'Ajustar todo el carrusel «Delegar»');
+  await confirm(card);
+  await work();
+  const item = (await api('GET', `items/${id}`)).body as ItemView;
   assert.deepEqual(titles(item), left, item.error ?? '');
   assert.deepEqual(notices(id), ['El carrusel pasó de 4 a 3 láminas.']);
 });
@@ -236,6 +240,19 @@ test('desde el hilo, «cambia solo la portada» dice qué no se toca y corrige e
   assert.equal(delivered(id, 'lamina-2.html'), delivered(id, 'lamina-2.html', 1));
 });
 
+test('el productor no puede ampliar a todo el carrusel un cambio confirmado solo para la portada', async () => {
+  const { make, ask, confirm, work, api } = await thread(restructured(SHORT));
+  const { id } = await make();
+  const card = await ask('proponer_ajuste', { pieza: id, indicacion: 'Otra portada', laminas: [1] });
+  assert.equal((await confirm(card)).status, 200);
+  await work();
+  const item = (await api('GET', `items/${id}`)).body as ItemView;
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.deepEqual(titles(item), ['Portada nueva', ...IDEAS.slice(1)]);
+  assert.equal(item.assets.length, 4);
+  assert.equal(item.publications?.[0].copy, COPY);
+});
+
 test('desde el hilo, «reorganiza todo el carrusel» avisa de que puede cambiar cuántas láminas son y su orden', async () => {
   const { make, ask, confirm, get, work } = await thread(restructured(SHORT));
   const { id } = await make();
@@ -245,6 +262,16 @@ test('desde el hilo, «reorganiza todo el carrusel» avisa de que puede cambiar 
   await confirm(card);
   await work();
   assert.deepEqual(titles(get(id)), SHORT);
+});
+
+test('un ajuste local no arrastra una anotación pendiente de otro destino', async () => {
+  const { make, api, ask, answers } = await thread();
+  const { id } = await make();
+  const annotations = [{ target: 'copy', text: 'Quiero otro copy' }];
+  assert.equal((await api('PATCH', `items/${id}`, { annotations })).status, 200);
+  assert.equal(await ask('proponer_ajuste', { pieza: id, indicacion: 'Otra portada', laminas: [1] }), null);
+  assert.match(answers.at(-1) ?? '', /anotaciones pendientes/);
+  assert.deepEqual(((await api('GET', `items/${id}`)).body as ItemView).annotations, annotations);
 });
 
 test('una lámina que la pieza no tiene no se propone', async () => {
