@@ -71,7 +71,7 @@ test('el video grabado reemplaza al anterior, se normaliza una vez y su transcri
   assert.equal(transcribed, 1);
   assert.equal(existsSync(join(media.root, 'p1', 'material.json')), true);
   media.prune('p1', []);
-  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material.json', 'material.mp4']);
+  assert.deepEqual(readdirSync(join(media.root, 'p1')).sort(), ['material.json', 'material.mp4', 'material.sha256']);
 });
 
 test('las muestras se nombran por su contenido y solo quedan las seis más nuevas', () => {
