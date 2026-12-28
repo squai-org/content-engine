@@ -146,6 +146,12 @@ test('El chat muestra en vivo lo que hace el coordinador y lo deja plegado al re
     assert.doesNotMatch((await writing.textContent())!, /\*|\{/);
     await now.getByText('Escribiendo la respuesta').waitFor();
     assert.equal(await page.locator('.sq-actividad-asomo').count(), 0);
+    // La respuesta pesa más que los pasos, y los pasos más que el botón y el tiempo.
+    const size = (selector: string) => page.locator(selector).first().evaluate((node) => getComputedStyle(node).fontSize);
+    assert.deepEqual(
+      await Promise.all(['.sq-chat-de-persona > p', '.sq-chat-escribiendo p', '.sq-actividad-pasos li', '.sq-actividad-tiempo', '.sq-actividad .sq-chat-ver'].map(size)),
+      ['16px', '16px', '14px', '12px', '12px'],
+    );
     await page.getByRole('button', { name: 'Detener' }).waitFor();
     await shot('escribiendo');
   });

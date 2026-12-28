@@ -146,6 +146,12 @@
   overflow-wrap: anywhere;
 }
 
+/* Lo que se dice va en 16/24, como en el Chat del kit; lo que lo acompaña, en 14 y 12. */
+.sq-chat-mensaje > p,
+.sq-chat-mensaje > .prose {
+  font: 400 16px/24px var(--font-texto);
+}
+
 .sq-chat-mensaje > p {
   white-space: pre-wrap;
 }
