@@ -36,6 +36,8 @@ type Words = Transcript['words'];
 type CachedTranscript = { duration: number; words: Words | null };
 
 const FOOTAGE = 'material';
+/** Los videos que se admiten como la grabación de una pieza. */
+export const FOOTAGE_EXTENSIONS = ['.mp4', '.mov', '.m4v', '.webm'];
 const BACKDROP = `${FOOTAGE}-foto`;
 const VOICE = `${FOOTAGE}-voz`;
 const isJpeg = (head: Buffer) => head.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
@@ -119,6 +121,15 @@ export async function receive(base: string, body: ReadableStream, max: number, t
   }
 }
 
+/** El video o la voz que llegó para una pieza, antes de guardarlo en ella. */
+export type StagedRecording = {
+  /** Si es el mismo archivo que ya tiene la pieza en `current`. */
+  sameAs(current: string): boolean;
+  /** Reemplaza la grabación anterior y su transcripción. */
+  save(): string;
+  discard(): void;
+};
+
 /**
  * The media of every pieza under `<dataDir>/media`. An asset is a path relative to that folder
  * (`<id>/v2.mp4`); this module is the only one that knows the layout and the file names.
@@ -141,8 +152,28 @@ export function mediaFolder(config: { dataDir: string }) {
   const footage = (id: string) => `${id}/${FOOTAGE}.mp4`;
   const voice = (id: string) => `${id}/${VOICE}.m4a`;
   const transcriptPath = (id: string) => path(`${id}/${FOOTAGE}.json`);
-  // La huella de la voz recibida: al normalizarla se borra el original y sin ella un reenvío parecería otra lectura.
-  const voiceDigestPath = (id: string) => path(`${id}/${FOOTAGE}.sha256`);
+  // La huella de la grabación recibida: al normalizarla se borra el original y sin ella un reenvío parecería otra toma.
+  const digestPath = (id: string) => path(`${id}/${FOOTAGE}.sha256`);
+  const sameRecording = (id: string, current: string, digest: string) =>
+    current !== '' && existsSync(path(current)) && existsSync(digestPath(id)) && readFileSync(digestPath(id), 'utf8') === digest;
+  /** Una grabación ya recibida en `incoming`, que no reemplaza a la de la pieza hasta `save`. */
+  const stagedRecording = (id: string, extension: string, incoming: string) => {
+    const dir = folderOf(id);
+    const asset = `${id}/${FOOTAGE}-original${extension}`;
+    const digest = hashFile(incoming);
+    return {
+      sameAs: (current: string) => sameRecording(id, current, digest),
+      save() {
+        renameSync(incoming, path(asset));
+        for (const name of readdirSync(dir)) {
+          if (name.startsWith(FOOTAGE) && !name.endsWith('.incoming') && name !== basename(asset)) rmSync(join(dir, name), { force: true });
+        }
+        writeFileSync(digestPath(id), digest);
+        return asset;
+      },
+      discard: () => rmSync(incoming, { force: true }),
+    };
+  };
 
   return {
     root,
@@ -188,41 +219,28 @@ export function mediaFolder(config: { dataDir: string }) {
       return asset;
     },
 
+    /** Si la grabación guardada de la pieza (`current`) es el archivo con esa huella (`hashFile`). */
+    sameRecording,
+
     /** Stores a new recorded video as the original footage, dropping the previous one and its transcript. */
     async saveFootage(id: string, extension: string, body: ReadableStream): Promise<string> {
-      const dir = folderOf(id);
-      for (const name of readdirSync(dir)) {
-        if (name.startsWith(FOOTAGE)) rmSync(join(dir, name), { force: true });
-      }
-      const asset = `${id}/${FOOTAGE}-original${extension}`;
-      await pipeline(Readable.fromWeb(body), createWriteStream(path(asset)));
-      return asset;
+      return (await this.stageFootage(id, extension, body)).save();
+    },
+
+    /** Recibe el video grabado sin reemplazar todavía el anterior. El tamaño lo limita quien lo sube. */
+    async stageFootage(id: string, extension: string, body: ReadableStream): Promise<StagedRecording> {
+      return stagedRecording(id, extension, await receive(join(folderOf(id), FOOTAGE), body, Number.POSITIVE_INFINITY, '', () => {}));
     },
 
     /**
      * Guarda la voz en off de un motion como su material, solo si de verdad es audio de su extensión (hasta 50 MB).
      * Se valida antes de reemplazar nada: si falla, queda la voz anterior con su transcripción.
      */
-    async stageVoice(id: string, extension: string, body: ReadableStream) {
-      const dir = folderOf(id);
-      const incoming = await receive(join(dir, VOICE), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
+    async stageVoice(id: string, extension: string, body: ReadableStream): Promise<StagedRecording> {
+      const incoming = await receive(join(folderOf(id), VOICE), body, AUDIO_MAX_BYTES, `El audio pesa más de ${AUDIO_MAX_BYTES / 1024 / 1024} MB.`, (head) => {
         if (!AUDIO_TYPES[extension]?.matches(head)) throw new InputError(`El archivo no es audio ${extension}.`);
       });
-      const asset = `${id}/${FOOTAGE}-original${extension}`;
-      const digest = hashFile(incoming);
-      return {
-        sameAs: (current: string) => current !== '' && existsSync(path(current)) &&
-          existsSync(voiceDigestPath(id)) && readFileSync(voiceDigestPath(id), 'utf8') === digest,
-        save() {
-          renameSync(incoming, path(asset));
-          for (const name of readdirSync(dir)) {
-            if (name.startsWith(FOOTAGE) && !name.endsWith('.incoming') && name !== basename(asset)) rmSync(join(dir, name), { force: true });
-          }
-          writeFileSync(voiceDigestPath(id), digest);
-          return asset;
-        },
-        discard: () => rmSync(incoming, { force: true }),
-      };
+      return stagedRecording(id, extension, incoming);
     },
 
     /**

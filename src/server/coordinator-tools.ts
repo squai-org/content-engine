@@ -17,6 +17,7 @@ import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
 import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
+import { RECORDED_FORMATS } from './recordings.ts';
 import { channelOfPiece } from './texts.ts';
 import { VOICES } from './voiceover.ts';
 
@@ -54,6 +55,12 @@ const string = { type: 'string' };
 function proposed(turn: Turn, kind: string, args: Record<string, unknown>) {
   const { id, status, summary } = propose(turn.run.ctx, originOf(turn), kind, args);
   return { propuesta: id, estado: status, titulo: summary.title };
+}
+
+/** El material de una pieza sale de este hilo: un adjunto de otro no es lo que la persona está entregando aquí. */
+function requireSentHere({ run: { ctx }, message }: Turn, attachment: unknown, what: string): void {
+  const id = typeof attachment === 'string' ? attachment.trim() : '';
+  if (id && !ctx.store.conversations.hasAttachment(message.conversation_id, id)) throw new InputError(`${what} no se envió en este hilo. Pide que lo adjunten aquí.`);
 }
 
 /** Quien recibe un encargo navega: solo lleva enlaces de la persona o de las fuentes del hilo. */
@@ -281,7 +288,28 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       return proposed(turn, 'voz', args);
       },
     },
-    {
+  {
+    name: 'proponer_grabacion',
+    description:
+      'Prepara el uso de un video que adjuntó la persona como la grabación de un reel o una story de video, y se lo muestra para que lo confirme. Sirve para una pieza que ya existe, antes o después de aprobar su guion, y para hacer una nueva con ese video. No la produce ni la publica.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id del reel o la story de video, si ya existe; vacío para una nueva.' },
+        adjunto: { ...string, description: 'El id del adjunto con el video grabado.' },
+        formato: { ...string, enum: ['', ...RECORDED_FORMATS], description: 'En una pieza nueva, `reel` o `story`; vacío si ya existe.' },
+        titulo: { ...string, description: 'En una pieza nueva, unas palabras para reconocerla. No se publica.' },
+        encargo: { ...string, description: 'En una pieza nueva, qué pide la persona, con sus palabras: quien escribe no ve la conversación. Vacío si no pide nada más.' },
+      },
+      required: ['pieza', 'adjunto', 'formato', 'titulo', 'encargo'],
+      additionalProperties: false,
+    },
+    run(turn, args) {
+      requireSentHere(turn, args.adjunto, 'Ese video');
+      return proposed(turn, 'grabacion', args);
+    },
+  },
+  {
     name: 'proponer_story_de_foto',
     description:
       'Prepara una story de foto con la foto que adjuntó la persona en este chat y se la muestra para que la confirme. También pone o cambia la foto de una story que ya existe. No la hace ni la publica. No sirve para un video.',
@@ -297,10 +325,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
-      const photo = typeof args.adjunto === 'string' && args.adjunto.trim();
-      if (photo && !turn.run.ctx.store.conversations.hasAttachment(turn.message.conversation_id, photo)) {
-        throw new InputError('Esa foto no se envió en este hilo. Pide que la adjunten aquí.');
-      }
+      requireSentHere(turn, args.adjunto, 'Esa foto');
       return proposed(turn, 'story-de-foto', args);
     },
   },

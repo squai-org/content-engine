@@ -228,7 +228,7 @@ test('cancelar la edición de un reel a mitad del render no guarda nada', async 
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel', service: 'One' });
   const media = mediaFolder(ctx.config);
   await lifecycle.replaceFootage(ctx, reel.id, () =>
-    media.saveFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
+    media.stageFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream),
   );
   // Con video grabado la preproducción es obligatoria: se aprueba antes de componer.
   await ctx.queue.work();
@@ -262,7 +262,7 @@ test('reemplazar el video grabado cancela la ejecución en cola y produce de nue
   const reel = lifecycle.create(ctx, { title: 'x', format: 'reel' });
   lifecycle.requestRun(ctx, 'produce', reel.id);
   const [first] = ctx.store.listJobs();
-  const updated = await lifecycle.replaceFootage(ctx, reel.id, async () => `${reel.id}/material-original.mov`);
+  const updated = await lifecycle.replaceFootage(ctx, reel.id, () => mediaFolder(ctx.config).stageFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
   assert.equal(updated.footage, `${reel.id}/material-original.mov`);
   assert.equal(updated.status, 'preproduccion');
   assert.equal(ctx.store.getJob(first.id)?.status, 'cancelled');
@@ -271,7 +271,7 @@ test('reemplazar el video grabado cancela la ejecución en cola y produce de nue
   assert.notEqual(queued[0].id, first.id);
 
   const post = lifecycle.create(ctx, { title: 'p', format: 'post' });
-  await assert.rejects(lifecycle.replaceFootage(ctx, post.id, async () => 'x'), /Solo un reel/);
+  await assert.rejects(lifecycle.replaceFootage(ctx, post.id, () => mediaFolder(ctx.config).stageFootage(post.id, '.mov', new Blob(['video']).stream() as ReadableStream)), /Solo un reel/);
 });
 
 test('la pieza dice qué permite su estado', async () => {
@@ -360,7 +360,7 @@ test('reemplazar el video durante una ejecución en curso la cancela y produce d
   const [first] = ctx.store.listJobs();
   const work = ctx.queue.work();
   await started;
-  const updated = await lifecycle.replaceFootage(ctx, reel.id, async () => `${reel.id}/material-original.mov`);
+  const updated = await lifecycle.replaceFootage(ctx, reel.id, () => mediaFolder(ctx.config).stageFootage(reel.id, '.mov', new Blob(['video']).stream() as ReadableStream));
   assert.equal(ctx.store.getJob(first.id)?.status, 'cancelled');
   assert.equal(updated.status, 'preproduccion');
   const queued = ctx.store.listJobs().filter((job) => job.status === 'queued');

@@ -62,7 +62,7 @@ import {
   type SoundCredit,
 } from './domain.ts';
 import * as channels from './channels.ts';
-import { type Files, mediaFolder, readBackdrop } from './media.ts';
+import { type Files, mediaFolder, readBackdrop, type StagedRecording } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
 import * as facts from './memory-facts.ts';
@@ -260,6 +260,22 @@ export async function createPhotoStory(ctx: Context, input: ItemSeed, write: (id
   const item = ctx.store.createItem({ ...input, format: 'story', story_material: 'foto' });
   await bornWith(ctx, item, 'foto', write);
   return makePhotoStory(ctx, item.id);
+}
+
+/**
+ * Crea un reel o una story de video con la grabación que confirmó la persona y pone a escribir su guion y su propuesta a
+ * partir de ella: es lo único que falta aprobar.
+ */
+export async function createRecorded(ctx: Context, input: ItemSeed, channels: ChannelKey[], write: (id: string) => Promise<string>): Promise<Item> {
+  agentFor(ctx, 'produce');
+  const created = ctx.store.createItem(input, channels);
+  const item = await bornWith(ctx, created, 'video', (id) => {
+    // Sin las skills no se podría escribir nada: la pieza no queda y se puede confirmar otra vez.
+    requireVideoSkills(ctx, created);
+    return write(id);
+  });
+  queueRun(ctx, 'produce', item);
+  return ctx.store.getItem(item.id) as Item;
 }
 
 /** Qué hace una foto en una story de foto: hacerla por primera vez o rehacer lo que ya se ve. */
@@ -1453,26 +1469,33 @@ async function normalizeMaterial(
   return target;
 }
 
-/** Guarda el video grabado de un reel o una story de video y, si la pieza lo esperaba, la produce. */
-export function replaceFootage(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
-  return replaceRecording(ctx, id, 'video', write);
-}
+/**
+ * Guarda el video grabado de un reel o una story de video. Si la pieza aprobada lo esperaba (o ya tiene una versión) se
+ * produce con él; antes de aprobar solo se guarda, salvo que falte el guion: entonces se escribe a partir de lo grabado.
+ */
+export const replaceFootage = (ctx: Context, id: string, receive: () => Promise<StagedRecording>): Promise<Item> =>
+  receiveRecording(ctx, id, 'video', receive);
 
 /**
  * Guarda la voz en off de un motion con voz. Si la pieza aprobada la esperaba (o ya tiene una versión) se produce
  * con ella; antes de aprobar solo se guarda: el guion que leyó la persona no se vuelve a escribir.
  */
-export async function replaceVoice(ctx: Context, id: string, receive: () => ReturnType<ReturnType<typeof mediaFolder>['stageVoice']>): Promise<Item> {
-  recordingTarget(ctx, id, 'voz');
-  // La carga puede tardar. Antes de interrumpir nada se valida y se compara con la voz que hay al terminar.
-  const voice = await receive();
+export const replaceVoice = (ctx: Context, id: string, receive: () => Promise<StagedRecording>): Promise<Item> =>
+  receiveRecording(ctx, id, 'voz', receive);
+
+/** Los estados en que la misma grabación, otra vez, pone en marcha la pieza que quedó sin avanzar. */
+const RESUMED_BY_RECORDING: Status[] = ['idea', 'error', 'esperando-material'];
+
+async function receiveRecording(ctx: Context, id: string, need: 'video' | 'voz', receive: () => Promise<StagedRecording>): Promise<Item> {
+  recordingTarget(ctx, id, need);
+  // La carga puede tardar. Antes de interrumpir nada se valida y se compara con la grabación que hay al terminar.
+  const recording = await receive();
   try {
-    const current = recordingTarget(ctx, id, 'voz');
-    // El mismo archivo otra vez no vuelve a producir; si la producción falló o aún espera material, sí la retoma.
-    if (current.status !== 'error' && current.status !== 'esperando-material' && voice.sameAs(current.footage)) return current;
-    return await replaceRecording(ctx, id, 'voz', voice.save);
+    const current = recordingTarget(ctx, id, need);
+    if (!RESUMED_BY_RECORDING.includes(current.status) && recording.sameAs(current.footage)) return current;
+    return await replaceRecording(ctx, id, need, recording.save);
   } finally {
-    voice.discard();
+    recording.discard();
   }
 }
 
@@ -1491,12 +1514,12 @@ function recordingTarget(ctx: Context, id: string, need: 'video' | 'voz'): Item 
   return item;
 }
 
-async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string> | string): Promise<Item> {
+async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', save: () => string): Promise<Item> {
   const item = recordingTarget(ctx, id, need);
   const active = ctx.store.latestJob(id);
   const interrupted = active?.status === 'queued' || active?.status === 'running';
   if (interrupted) await ctx.queue.cancel(active.id);
-  const footage = await write();
+  const footage = save();
   // Cambiar la grabación mientras se producía no deshace lo que la persona aprobó.
   const approval = interrupted && !preproducing(item) ? pickApproval(item) : {};
   ctx.store.updateItem(id, { footage, ...approval });
