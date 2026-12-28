@@ -11,6 +11,7 @@ import { type Assignment, type Card, cardPiece, FinalError, InputError, type Ite
 import { agendaTool } from './agenda.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
+import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { type HttpServer, serveTools } from './mcp.ts';
@@ -27,7 +28,7 @@ export type AssignmentKind = {
   /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
   run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {

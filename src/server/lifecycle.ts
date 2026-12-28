@@ -31,6 +31,7 @@ import {
   type ChannelOption,
   type Format,
   formatFits,
+  formatIn,
   isConnected,
   type Item,
   type Propuesta,
@@ -65,6 +66,7 @@ import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
+import { missing } from './final-files.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -188,6 +190,7 @@ function queueRun(
   item: Item,
   target: RegenerationTarget | null = null,
 ): Job | null {
+  if (item.final_file) throw new LifecycleError('Es un archivo terminado: no se produce ni se edita. Para cambiarlo, adjunta otro en el chat.', 409);
   const agent = agentFor(ctx, action);
   // Una regeneración no necesita anotación: sin ella, el revisor propone otra versión de esa parte.
   if (action === 'revise' && target === null && !item.annotations.length) {
@@ -548,7 +551,7 @@ export function edit(ctx: Context, id: string, changes: Changes): Item {
     if (moved === 'aprobada' && !scheduled) {
       throw new LifecycleError('Define fecha y hora antes de aprobar.', 400);
     }
-    if (moved === 'aprobada') requireGuestCopies(ctx, item);
+    if (moved === 'aprobada') requireComplete(ctx, item);
   }
   // La preproducción de otro formato ya no sirve: se aprueba de nuevo la que se escriba para el formato nuevo.
   const reshaped = changed(item, patch).some((key) => key === 'format' || (key === 'story_material' && (patch.format ?? item.format) === 'story'));
@@ -613,6 +616,8 @@ function linkOutput(ctx: Context, item: Item): void {
       ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
     });
   }
+  // Cuándo sale ya se confirmó: una corrección posterior parte de esa fecha y no de la que se pidió antes.
+  if (item.final_file?.when) ctx.store.updateItem(item.id, { final_file: { ...item.final_file, when: null } });
 }
 
 /**
@@ -626,13 +631,21 @@ export function approveOutput(ctx: Context, id: string, at: string): Item {
   return ctx.store.getItem(id) as Item;
 }
 
-/** El copy para la cuenta de otro perfil lo escribe un encargo aparte y puede faltar: la pieza no se aprueba sin él. */
-function requireGuestCopies(ctx: Context, item: Item): void {
+/**
+ * Lo que falta para aprobar la pieza. De un archivo terminado, cualquier dato de cualquier destino. De las demás, el copy
+ * para la cuenta de otro perfil, que lo escribe un encargo aparte.
+ */
+function requireComplete(ctx: Context, item: Item): void {
+  if (item.final_file) {
+    const problems = missing(ctx, item);
+    if (problems.length) throw new LifecycleError(problems.join(' '), 409);
+    return;
+  }
   if (item.format === 'story') return;
-  const missing = ctx.store.listPublications(item.id).filter((publication) =>
+  const empty = ctx.store.listPublications(item.id).filter((publication) =>
     publication.profile_id !== item.profile_id && !isSent(publication) && !publication.copy.trim());
-  if (!missing.length) return;
-  throw new LifecycleError(`Falta el copy de ${missing.map((publication) => where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
+  if (!empty.length) return;
+  throw new LifecycleError(`Falta el copy de ${empty.map((publication) => where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
 }
 
 /** Si la pieza tiene una ejecución en cola o corriendo. */
@@ -647,6 +660,11 @@ export function busy(ctx: Pick<Context, 'store'>, id: string): boolean {
  */
 export function allowed(item: Item, working = false): Allowed {
   const content = !CONTENT_LOCKED.includes(item.status) && !(item.status === 'preproduccion' && working);
+  if (item.final_file) {
+    // El archivo ya está hecho: se revisa y se aprueba, y nadie lo produce ni lo corrige.
+    const moves = HUMAN_MOVES[item.status].filter((to) => item.assets.length > 0 && (to === 'revision' || to === 'aprobada'));
+    return { moves, runs: [], content, format: false, date: !DATE_LOCKED.includes(item.status), footage: false, regenerate: false, conversions: item.status === 'publicada', approve: false, as_is: false };
+  }
   return {
     // Sin una versión no hay nada que revisar; sin medios (un reel cuyo render falló), nada que aprobar. Un texto es solo copy.
     moves: HUMAN_MOVES[item.status].filter((to) =>
@@ -694,7 +712,7 @@ export function view(ctx: Pick<Context, 'config' | 'workspace' | 'store'>, item:
 /** El rango de duración del formato de video de la pieza, del sistema de video de su perfil dueño; null si no es de video o falta. */
 export function durationRange(ctx: Pick<Context, 'workspace' | 'config'>, item: Item): Range | null {
   const key = durationKey(item);
-  if (!key) return null;
+  if (!key || item.final_file) return null;
   const values = perfilDePieza(ctx, item).values(SISTEMA_DE_VIDEO);
   return values.has(key) ? values.range(key) : null;
 }
@@ -963,7 +981,7 @@ export async function publishDue(ctx: Context): Promise<void> {
       try {
         if (!ctx.store.getItem(item.id)) break;
         const result = await ctx.networks[publication.network].publish(channel, {
-          format: publishing.format,
+          format: formatIn(publishing, publication),
           title: publishing.title,
           caption: publication.copy,
           firstComment: publication.first_comment,
@@ -999,6 +1017,7 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     .find((entry) => entry.profile_id === profile && entry.network === network);
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
+  if (item.final_file) requireComplete(ctx, item);
   // Reintentar es decidir que salga con el texto de ahora.
   ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
   ctx.store.addEvent(id, 'reintento', where(ctx, publication));
@@ -1126,6 +1145,20 @@ export function editPublication(ctx: Context, id: string, profile: string, netwo
   }
   const number = ctx.store.copies.add(publication, { copy, first_comment, base: copy_version, author: 'persona', request: '', assignment_id: null });
   return useCopy(ctx, item, publication, number);
+}
+
+/** Guarda un texto completo como versión nueva de un canal. Sin `use`, queda aparte y no cambia lo que estaba en uso. */
+export function writeCopy(
+  ctx: Context,
+  id: string,
+  { profile_id, network }: ChannelKey,
+  text: CopyText,
+  origin: Pick<CopyVersion, 'author' | 'request' | 'assignment_id'>,
+  use = true,
+): Item {
+  const { item, publication } = copyEditable(ctx, id, profile_id, network);
+  const number = ctx.store.copies.add(publication, { ...text, ...origin, base: publication.copy_version });
+  return use ? useCopy(ctx, item, publication, number) : item;
 }
 
 /** La versión de la que parte una corrección, comprobada. Sin `number`, la que está en uso. */

@@ -21,6 +21,12 @@ export type VoiceLevels = { highpass: number; lufs: number; peakDb: number };
 export type MediaTools = {
   /** Si una imagen se puede abrir en el navegador que la va a dibujar. */
   opensImage: (path: string) => Promise<boolean>;
+  /** Las medidas de una imagen como se ve, con su orientación; null si no se puede abrir. */
+  imageSize: (path: string) => Promise<{ width: number; height: number } | null>;
+  /** Guarda en `target` la misma imagen como JPG, con sus medidas y sobre blanco si era transparente. */
+  toJpeg: (source: string, target: string) => Promise<void>;
+  /** Cuánto dura un video, en segundos. */
+  videoSeconds: (path: string) => Promise<number>;
   frameRate: (path: string, signal?: AbortSignal) => Promise<string>;
   inspectVideo: (path: string) => Promise<VideoInfo>;
   normalize: (source: string, target: string, signal?: AbortSignal) => Promise<number>;
@@ -199,6 +205,33 @@ export const decodesImage = (page: Page, data: string, mime: string): Promise<bo
     } catch {
       return false;
     }
+  }, { data, mime });
+
+/** Las medidas de la imagen como se ve, o null si no se puede abrir. */
+export const measureImage = (page: Page, data: string, mime: string): Promise<{ width: number; height: number } | null> =>
+  page.evaluate(async ({ data, mime }) => {
+    try {
+      const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+      const { width, height } = await createImageBitmap(new Blob([bytes], { type: mime }));
+      return { width, height };
+    } catch {
+      return null;
+    }
+  }, { data, mime });
+
+/** La misma imagen como JPG, en base64. Lo transparente queda blanco: un JPG no lo guarda. */
+export const encodeJpeg = (page: Page, data: string, mime: string): Promise<string> =>
+  page.evaluate(async ({ data, mime }) => {
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: mime }));
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const pen = canvas.getContext('2d') as CanvasRenderingContext2D;
+    pen.fillStyle = '#fff';
+    pen.fillRect(0, 0, canvas.width, canvas.height);
+    pen.drawImage(image, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.95).split(',')[1] ?? '';
   }, { data, mime });
 
 /** Si el navegador carga esa fuente. */
