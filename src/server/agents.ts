@@ -26,6 +26,7 @@ import {
   designRules,
   type DesignRules,
   EDITORIAL_NOTES,
+  writtenNotes,
   type EditorialNote,
   FIGURES_EVENT,
   FORMATS,
@@ -257,7 +258,7 @@ const NOTES_SCHEMA: Record<EditorialNote, object> = {
 export const NOTES_BRIEF = [
   'Los campos que el esquema no exige son opcionales: escríbelos solo si dicen algo de esa idea y omite los demás.',
   'La estrategia y las fichas del perfil orientan: puedes proponer algo que no nombren.',
-  'Un dato de un servicio sale de su ficha.',
+  'Un dato de un servicio sale de su ficha; si no está ahí ni lo dijo la persona, escribe sin él y no lo inventes.',
 ].join(' ');
 
 export const PLAN_SCHEMA = {
@@ -2246,6 +2247,11 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   ];
   const before = delivered ? [] : await pagesBefore(run, item);
   if (!writtenSlides(dir).length) writePages(dir, before);
+  // Una pieza de antes cuya plantilla ya no está no tiene de dónde partir: otra sería otro diseño.
+  const lost = !delivered && item.iteration > 0 && item.spec?.template && !composesOnPhoto(item) && !pastTemplate(ctx, item)
+    ? item.spec.template
+    : '';
+  if (lost && task.only) throw new Error(`La plantilla ${lost} con que se hizo la pieza ya no está: no se puede rehacer una sola lámina. Pide un cambio a toda la pieza.`);
   const measure = measureOf(ctx, item);
   // Una búsqueda que quedó en curso termina con la composición.
   const finished = new AbortController();
@@ -2254,7 +2260,8 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
     ...task.request,
     item.keep_visible.trim() ? `La persona pide no tapar: ${item.keep_visible.trim()}.` : '',
     slidesBrief(dir, measure, material),
-    item.iteration > 0 ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
+    lost ? `La plantilla ${lost} con que se hizo la versión ${item.iteration} ya no está: la carpeta empieza vacía. Compón todas las láminas.` : '',
+    item.iteration > 0 && !lost ? `La carpeta parte de la versión ${item.iteration}, la que tiene la persona en pantalla.` : '',
     task.only ? `Solo cambia la lámina ${task.only}: las demás quedan como están, aunque las toques. Lo que necesite de más va en su HTML o en archivos nuevos.` : '',
     task.review ? 'Responde los textos como quedaron en las láminas y, en `revision`, qué miraste y corregiste antes de entregar.' : 'Responde en `revision` qué miraste y corregiste antes de entregar.',
     UNDONE_BRIEF,
@@ -2681,6 +2688,7 @@ function piecePlanPrompt(run: Run, { item, profile, formats, free, scheduled, ma
     material.need === 'video' ? `La persona aprueba también la propuesta de composición sobre su grabación: complétala en \`propuesta\`.\n\n${proposalInstructions(files)}` : '',
     sheetsBrief(ctx, files),
     NOTES_BRIEF,
+    Object.keys(writtenNotes(item)).length ? `Lo que la persona ya anotó de esta pieza; se conserva:\n${JSON.stringify(writtenNotes(item))}` : '',
     `Formatos: ${formatsBrief(formats, material.need === 'video' ? FROM_VIDEO_NOTES : FORMAT_NOTES)}.`,
     channelsBrief(ctx, item),
     free.length
@@ -2759,8 +2767,8 @@ async function planPiece(run: Run): Promise<void> {
   const input = normalizeNewItem(output);
   if (!input.ok) throw new Error(input.error);
   const { first_comment: _comment, keep_visible: _visible, ...chosen } = input.item;
-  // Lo que el planner no anotó queda como lo tenía la pieza.
-  for (const field of EDITORIAL_NOTES) chosen[field] ||= item[field];
+  // Lo que anotó la persona manda sobre lo que proponga el planner.
+  Object.assign(chosen, writtenNotes(item));
   // El material decide los selectores: la story que nace de un video es story de video.
   const fields = { ...chosen, ...materialChoice(chosen.format, material.need) };
   lifecycle.recordPiecePlan(

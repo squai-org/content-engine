@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { Context } from './context.ts';
-import { EDITORIAL_NOTES, InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock } from './domain.ts';
+import { InputError, type Item, LIBRARY_SECTIONS, type LibraryEntry, localClock, writtenNotes } from './domain.ts';
 import type { McpResult, Tool } from './mcp.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { descriptionsOf, provenanceOf, resourceDetail, type Shelf } from './resource-search.ts';
@@ -46,7 +46,7 @@ function pieceEntry(ctx: Context, item: Item): Entry {
   const copies = ctx.store.listPublications(item.id).map(({ profile_id, network, copy, copy_version }) => ({ canal: `${profile_id}/${network}`, version: copy_version, copy }));
   const { title, message, format, status, scheduled_at, spec } = item;
   // Con el nombre que usa la app: así un gancho anotado se encuentra y se vuelve a usar.
-  const notes = Object.fromEntries(EDITORIAL_NOTES.flatMap((field) => (item[field] ? [[field, item[field]]] : [])));
+  const notes = writtenNotes(item);
   return {
     id: `piezas:${item.id}`,
     image: finalImage(ctx, item) ?? undefined,

@@ -56,7 +56,8 @@ export const sinTaxonomia: WorkspaceUpdate = {
     };
     change(PLANNER, (text) => replaced(text, PLANNER_TEXT));
     for (const { id } of profiles) {
-      change(weeklyPlanPath(id), (text) => replaced(text, WEEKLY_PLAN_TEXT));
+      // Una skill propia copiada de Squai puede traer su ritmo, que es solo suyo.
+      change(weeklyPlanPath(id), (text) => replaced(id === SQUAI.id ? text : text.replace(SQUAI_RHYTHM, ''), WEEKLY_PLAN_TEXT));
     }
     change(WEEKLY_PLAN, (text) => {
       const weekly = replaced(text, WEEKLY_PLAN_TEXT);

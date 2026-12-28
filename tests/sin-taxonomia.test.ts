@@ -1,7 +1,7 @@
 // Crear sin listas editoriales (#235): por la API y el hilo, con un proveedor simulado y dos perfiles.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
@@ -68,7 +68,7 @@ async function scene() {
 const editorial = ({ pillar, service, funnel, cta, hook, situation }: Item) => ({ pillar, service, funnel, cta, hook, situation });
 const NOTHING = { pillar: '', service: '', funnel: '', cta: '', hook: '', situation: '' };
 
-test('por la API una marca sin listas crea una pieza sin clasificar, y un gancho nuevo se conserva y se corrige', async () => {
+test('por la API una marca sin listas crea una pieza sin notas, y un gancho nuevo se conserva y se corrige', async () => {
   const { ctx, api } = await scene();
   const acme = brand(ctx);
   const plain = await api<Item>('POST', 'items', { profile_id: acme, title: 'Sin clasificar' }, 201);
@@ -96,7 +96,7 @@ function assertFree({ prompt, schema }: ExecutorInput) {
   assert.doesNotMatch(request, LISTS);
 }
 
-test('la parrilla semanal, el plan y la idea del chat salen sin claves editoriales, también en una marca sin estrategia', async () => {
+test('la parrilla semanal, el plan y la idea del chat salen sin claves editoriales, también en un perfil sin estrategia', async () => {
   const { ctx, agents, asked, say, own, api } = await scene();
   const acme = brand(ctx);
   const bare = (title: string) => ({ title, message: `De qué trata ${title}.`, format: 'post' });
@@ -129,7 +129,7 @@ test('una pieza que nace de una grabación o de una foto se completa sin claves 
   const base = { title: 'Desde el material', message: 'De qué trata.', scheduled_at: at, copies: copies('El copy.', `${acme}/instagram`) };
   agents.planner = (input) => ('script' in (input.schema as any).properties
     ? { ...base, format: 'reel', script: 'Lo que dice.', propuesta: { visual: 'v', animaciones: 'a', recursos: 'r', sonido: 's' } }
-    : { ...base, format: 'story', text: 'Bodega vacía' });
+    : { ...base, format: 'story', text: 'Bodega vacía', hook: 'El gancho que propone el planner' });
   for (const [need, name] of [['video', 'clip.mov'], ['foto', 'bodega.jpg']] as const) {
     const piece = await lifecycle.createFromMaterial(ctx, need, acme, [{ profile_id: acme, network: 'instagram' }], async (id) => {
       const media = mediaFolder(ctx.config);
@@ -145,6 +145,7 @@ test('una pieza que nace de una grabación o de una foto se completa sin claves 
   const planner = asked.filter(({ agent }) => agent === 'planner');
   assert.equal(planner.length, 2);
   planner.forEach(assertFree);
+  for (const { prompt } of planner) assert.ok(prompt.includes(NEW_HOOK), 'el planner recibe lo que anotó la persona');
 });
 
 const sheet = (name: string, price: string) => `# ${name}\n\n- Precio: ${price} dólares.\n\n## Lo que nunca se afirma\n\n- Que cuesta 10 dólares.\n`;
@@ -262,6 +263,7 @@ test('ni la primera plantilla ni su nombre deciden el diseño de una pieza', asy
   }, {}, { composes: true });
   activate(ctx);
   const files = ctx.workspace.profile('squai');
+  const base = files.read('templates', 'afirmacion.html');
   files.write('templates', '000-primera.html', files.read('templates', 'afirmacion.html')!.replace('1080x1350', '1080x1080'), 'archivos');
   const work = async () => { while (await ctx.queue.work()); };
   const { id } = lifecycle.create(ctx, { title: 'Bodega', format: 'post' });
@@ -293,6 +295,23 @@ test('ni la primera plantilla ni su nombre deciden el diseño de una pieza', asy
   await work();
   assert.equal(ctx.store.getItem(old)?.iteration, 3, ctx.store.getItem(old)?.error ?? '');
   assert.deepEqual(rendered.map(({ html }) => html), [page]);
+  assert.match(briefs.at(-1)!, /borrada\.html.*ya no está/);
+  assert.doesNotMatch(briefs.at(-1)!, /La carpeta parte de la versión/);
+  assert.equal(files.read('templates', 'afirmacion.html'), base, 'apartarse de una base no la modifica');
+
+  // Rehacer una sola lámina necesita las demás, y sin plantilla no las hay.
+  const { id: series } = lifecycle.create(ctx, { title: 'Serie de antes', format: 'carrusel' });
+  await work();
+  compositionFolder(ctx.config).remove(series);
+  await lifecycle.recordVersion(ctx, ctx.store.getItem(series) as Item, {
+    copies: [], spec: { template: 'borrada.html', slides: [texts, texts], script: '' }, render: async (out) => out.images(2),
+  });
+  ctx.store.setStatus(series, 'revision', null);
+  const asked = briefs.length;
+  const job = lifecycle.regenerate(ctx, series, 2);
+  await work();
+  assert.match(ctx.store.getJob(job.id)?.error ?? '', /borrada\.html.*toda la pieza/);
+  assert.equal(briefs.length, asked);
 });
 
 test('del chat: un encargo sin llamada a la acción y otro con un gancho inédito se conservan, se corrige un solo canal y se vuelve a la versión previa', async () => {
@@ -338,7 +357,7 @@ test('del chat: un encargo sin llamada a la acción y otro con un gancho inédit
   assert.equal(ctx.store.getItem(fresh.id)?.hook, NEW_HOOK);
 });
 
-test('el rendimiento que recibe el planner no nombra clasificaciones que ninguna pieza lleva', async () => {
+test('el rendimiento que recibe el planner no nombra notas editoriales que ninguna pieza lleva', async () => {
   const { ctx, agents, asked, instagram } = await scene();
   agents.planner = () => ({ items: [], research: '' });
   const plan = async () => {
@@ -395,7 +414,18 @@ test('la actualización respeta lo que la persona cambió y conserva el ritmo ex
   write(COORDINATOR, `${read(COORDINATOR).trimEnd()}\n\n## Lo que una pieza necesita\n\nLo que yo diga.\n`);
   write(strategy, '# Estrategia\n\nPublicar sobre One.\n');
   const coordinator = read(COORDINATOR);
+  const owned = (profile: string) => `bases/perfiles/${profile}/skills/estrategia-parrilla/SKILL.md`;
+  // Un perfil creado antes copiando a Squai puede traer su ritmo en una skill propia.
+  const heir = profiles.create(ctx, { name: 'Heredera', type: 'empresa' }).id;
+  mkdirSync(dirname(join(ctx.workspace.root, owned(heir))), { recursive: true });
+  write(owned(heir), `${read(WEEKLY_PLAN)}\nLo que cambió la persona.\n`);
   update();
+  const inherited = read(owned(heir));
+  assert.doesNotMatch(inherited, /Grow y Learn|Diagnóstico/);
+  assert.match(inherited, /Lo que cambió la persona/);
+  const planner = read(PLANNER);
+  update();
+  assert.deepEqual([read(PLANNER), read(COORDINATOR), read(owned(heir))], [planner, coordinator, inherited], 'aplicarla otra vez no cambia nada');
   assert.match(read(PLANNER), /cada una con pilar, tono, formato/);
   assert.equal(read(COORDINATOR), coordinator);
   const app = createApp(ctx);
@@ -409,4 +439,6 @@ test('la actualización respeta lo que la persona cambió y conserva el ritmo ex
   assert.doesNotMatch(await weekly(brand(ctx)), /Grow y Learn|Diagnóstico/);
   const copied = profiles.create(ctx, { name: 'Lago', type: 'empresa', copyFrom: 'squai' });
   assert.doesNotMatch(await weekly(copied.id), /Grow y Learn|Diagnóstico/);
+  const second = profiles.create(ctx, { name: 'Segunda', type: 'empresa', copyFrom: heir });
+  assert.match(await weekly(second.id), /Lo que cambió la persona/);
 });

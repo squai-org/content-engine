@@ -831,7 +831,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
       const copied = COPIED.flatMap((path) => {
         const file = `${from}/${path}`;
         return path.endsWith('.md') ? (existsSync(join(root, file)) ? [file] : []) : filesUnder(root, file);
-      }).filter((file) => file !== ctaSkillPath(copyFrom) && file !== weeklyPlanPath(copyFrom));
+      }).filter((file) => file !== ctaSkillPath(copyFrom) && file !== weeklyPlanPath(SQUAI.id));
       for (const file of copied) {
         // Las skills nombran sus referencias por ruta: en la copia apuntan a las de la copia.
         const content = readFileSync(join(root, file), 'utf8').replaceAll(`${from}/`, `${dir}/`);

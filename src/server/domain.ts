@@ -1492,6 +1492,10 @@ export type NewItemResult =
 export const EDITORIAL_NOTES = ['pillar', 'service', 'funnel', 'cta', 'hook', 'situation'] as const satisfies readonly (keyof Item)[];
 export type EditorialNote = (typeof EDITORIAL_NOTES)[number];
 
+/** Las notas que la pieza lleva escritas; una vacía no se nombra. */
+export const writtenNotes = (item: Pick<Item, EditorialNote>) =>
+  Object.fromEntries(EDITORIAL_NOTES.flatMap((field) => (item[field] ? [[field, item[field]]] : [])));
+
 /**
  * Valida y normaliza una pieza nueva. El título es obligatorio; el formato admite alias
  * ("video" es reel) y sin formato es post; la fecha, si viene, tiene que ser válida.
