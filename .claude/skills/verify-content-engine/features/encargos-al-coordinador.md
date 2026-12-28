@@ -15,6 +15,7 @@ In a thread, a person asks for an idea. The coordinator delegates it to the plan
 - **Whole journey.** Run `node $H browse --run <id> .claude/skills/verify-content-engine/recipes/encargos-al-coordinador.json`.
 - **Second view.** `GET api/profiles/squai/conversations/<thread>` has the cards in `messages[].cards`.
 - Restart, double confirmation, two profiles, and a changed version are covered by `tests/encargos.test.ts` and `tests/encargos-navegador.test.ts`.
+- A photo story made in a thread (missing, damaged, repeated, or wrong file, text correction, photo change, and return to an earlier version) is covered by `tests/story-de-foto-chat.test.ts` and `tests/story-de-foto-navegador.test.ts`. The fake `claude` has no answer for it.
 
 ## Gotchas
 
