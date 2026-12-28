@@ -33,6 +33,8 @@ export type ActionKind<P = unknown> = {
   prepare(ctx: Context, profile: string, input: Record<string, unknown>): Prepared<P>;
   /** La versión de ahora de aquello sobre lo que actúa; null si ya no existe para el perfil. Sin ella, no caduca. */
   version?(ctx: Context, profile: string, payload: P): string | null;
+  /** Validación sin escrituras. Si tarda, se vuelve a comprobar la versión antes de ejecutar. */
+  validate?(ctx: Context, payload: P): Promise<void>;
   /**
    * La ejecuta y devuelve qué pasó, en una frase, con la pieza que haya creado. `InputError` o `LifecycleError`
    * significan que no llegó a hacer nada y se puede confirmar otra vez. Con cualquier otro error no se sabe: no se repite. Un envío externo usa `id` como clave.
@@ -238,6 +240,13 @@ export async function confirm(ctx: Context, profile: string, id: string, by: str
     }
     if (coordination.claim(id, by)) {
       try {
+        if (action.validate) {
+          await action.validate(ctx, payload);
+          if (action.version && action.version(ctx, profile, payload) !== expected_version) {
+            coordination.settle(id, 'confirmando', 'vencida', { error: STALE });
+            return card(ctx, own(ctx, profile, id));
+          }
+        }
         const done = await action.run(ctx, payload, id);
         coordination.settle(id, 'confirmando', 'confirmada', typeof done === 'string' ? { outcome: done } : done);
       } catch (error) {

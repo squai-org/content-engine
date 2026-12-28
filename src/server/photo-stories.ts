@@ -100,9 +100,13 @@ export const photoStory: ActionKind<Payload> = {
     };
   },
   version: (ctx, profile, { item }) => (item ? versionOfPiece(ctx, profile, { item }) : null),
+  async validate(ctx, { profile, attachment }) {
+    if (!attachment) return;
+    const photo = attachedPhoto(ctx, profile, attachment);
+    if (!(await ctx.media.opensImage(photo.path))) throw new InputError(`«${photo.name}» no se puede abrir: puede estar dañada. Adjunta la foto otra vez.`);
+  },
   async run(ctx, { profile, item: id, attachment, title, brief }, proposal) {
     const photo = attachment ? attachedPhoto(ctx, profile, attachment) : null;
-    if (photo && !(await ctx.media.opensImage(photo.path))) throw new InputError(`«${photo.name}» no se puede abrir: puede estar dañada. Adjunta la foto otra vez.`);
     const save = (item: string) => mediaFolder(ctx.config).copyBackdrop(item, photo!.path);
     if (!id) {
       const origin = ctx.store.coordination.proposal(profile, proposal);

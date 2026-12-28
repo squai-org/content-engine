@@ -265,6 +265,10 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       additionalProperties: false,
     },
     run(turn, args) {
+      const photo = typeof args.adjunto === 'string' && args.adjunto.trim();
+      if (photo && !turn.run.ctx.store.conversations.hasAttachment(turn.message.conversation_id, photo)) {
+        throw new InputError('Esa foto no se envió en este hilo. Pide que la adjunten aquí.');
+      }
       return proposed(turn, 'story-de-foto', args);
     },
   },

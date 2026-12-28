@@ -79,7 +79,7 @@ test('Pedir una story de foto, entregar la foto, corregir el texto, cambiar la f
       const written = { copies: copies('El equipo.', 'acme/instagram'), rules: [], script: '', slides: [{ title: text, body: '', note: '', source: '' }] };
       const [file] = readdirSync(join(dir, 'foto'));
       writeFileSync(join(dir, 'lamina-1.html'), `<!doctype html><html lang="es"><head><style>body{margin:0;height:100vh;display:grid;place-items:center;font:700 110px sans-serif;color:#fff}
-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{position:relative;margin:0 120px;padding:40px;background:#111}</style></head><body><img src="foto/${file}" alt=""><h1>${text}</h1></body></html>`);
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{position:relative;margin:0 120px;padding:40px;background:#111;font:inherit;text-align:center}</style></head><body><img src="foto/${file}" alt=""><h1>${text}</h1></body></html>`);
       return 'slides' in (input.schema as { properties: object }).properties ? { ...written, revision: 'Lista.', cambia: 'texto', learning: '', learning_scope: 'formato' } : { revision: 'Lista.' };
     };
   });
@@ -87,6 +87,10 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   const feed = page.getByRole('log', { name: 'Mensajes' });
   const box = page.getByRole('textbox', { name: 'Mensaje' });
   const card = (name: string) => feed.getByRole('region', { name }).last();
+  // La confirmación abre la foto en otro Chromium. Evaluar la tarjeta cuando la API haya terminado de leerla.
+  const confirmPhoto = async (act: () => void | Promise<void>) => {
+    await Promise.all([page.waitForResponse('**/proposals/*/confirm', { timeout: 30_000 }), act()]);
+  };
   const send = async (message: string, args: Record<string, unknown>, file?: ReturnType<typeof png>, using = TOOL) => {
     [turn, tool] = [args, using];
     if (file) {
@@ -116,7 +120,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
 
   const good = photo(GREEN);
   await send('Aquí está la foto', story({ adjunto: 'rota.png' }), png('rota.png', good.subarray(0, Math.floor(good.length * 0.6))));
-  await card(HACER).getByRole('button', { name: 'Hacer la story' }).click();
+  await confirmPhoto(() => card(HACER).getByRole('button', { name: 'Hacer la story' }).click());
   await step('una foto dañada se dice al confirmar y no deja una pieza', [true, true, 0], async () => [
     /«rota\.png» no se puede abrir/.test(await card(HACER).getByRole('alert').innerText()), await card(HACER).getByRole('button', { name: 'Hacer la story' }).isEnabled(), items().length,
   ]);
@@ -129,7 +133,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
     return [seen.includes('Foto: equipo.png'), seen.includes('story de Acme en Instagram'), seen.includes('Presenta al equipo.')];
   });
   await card(HACER).getByRole('button', { name: 'Hacer la story' }).focus();
-  await page.keyboard.press('Enter');
+  await confirmPhoto(() => page.keyboard.press('Enter'));
   await step('una sola confirmación la pone en marcha, como story de foto', [true, 'story', 'foto'], async () => [
     await card(HACER).getByText('En curso', { exact: true }).isVisible(), piece()?.format, piece()?.story_material,
   ]);
@@ -173,7 +177,7 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}h1{positio
   await step('mientras se confirma no se puede repetir ni descartar', [true, true], async () => [
     await card(CAMBIAR).getByRole('button', { name: 'Cambiar la foto' }).isDisabled(), await card(CAMBIAR).getByRole('button', { name: 'Descartar' }).isDisabled(),
   ]);
-  release();
+  await confirmPhoto(release);
   await step('el cambio de foto se encola', 'ajustes', async () => piece().status);
   await work();
   await step('entra la foto nueva con el mismo texto', [true, SHORT], async () => [near((await look(image)).corner, CLAY), await words.innerText()]);

@@ -155,6 +155,31 @@ test('la foto que la pieza ya tenía se reconoce: no se pide otra vez', async ()
   assert.match(seen(id), /alt="el equipo"/);
 });
 
+test('la confirmación caduca si cambia la foto de la pieza aunque conserve el nombre', async () => {
+  const { ctx, api, say, story, confirm, get } = await scene();
+  const { id } = ctx.store.createItem({ title: 'El equipo', format: 'story' });
+  const url = `/items/${id}/photo?name=foto.png`;
+  assert.equal((await api('POST', url, PHOTO)).status, 200);
+  const [proposal] = await say('Haz la del equipo', TOOL, story({ pieza: id }));
+  assert.equal((await api('POST', url, OTHER)).status, 200);
+  assert.equal((await confirm(proposal)).status, 'vencida');
+  assert.equal(get(id).status, 'idea');
+});
+
+test('una edición durante la lectura de la foto invalida la propuesta antes de cambiar la pieza', async () => {
+  const { ctx, api, attach, say, story, confirm, get } = await scene();
+  const { id } = ctx.store.createItem({ title: 'El equipo', format: 'story' });
+  const photo = await attach(PHOTO);
+  const [proposal] = await say('Usa esta foto', TOOL, story({ pieza: id, adjunto: photo }), [photo]);
+  ctx.media.opensImage = async () => {
+    await api('PATCH', `/items/${id}`, { title: 'Otra campaña' });
+    return true;
+  };
+  const result = await confirm(proposal);
+  const item = get(id);
+  assert.deepEqual([item.title, result.status, item.status, item.footage], ['Otra campaña', 'vencida', 'idea', '']);
+});
+
 test('un texto ya escrito se muestra al confirmar y va tal cual; con otra indicación, se vuelve a escribir', async () => {
   for (const encargo of ['', 'Menciona la oficina nueva.']) {
     const { ctx, state, attach, say, story, confirm, work, get, seen, making } = await scene();
@@ -227,6 +252,21 @@ test('un archivo que no es una foto no crea nada: ni story, ni reel, ni story de
   assert.deepEqual(items().map(({ format, story_material }) => [format, story_material]), [['story', 'foto']]);
 });
 
+test('la foto debe haberse enviado en este hilo, aunque el perfil tenga otros adjuntos', async () => {
+  const { ctx, api, attach, say, story, items, state } = await scene();
+  const photo = await attach(PHOTO);
+  const request = story({ adjunto: photo, titulo: 'El equipo' });
+  assert.deepEqual(await say('Haz la story', TOOL, request), [], 'la foto sigue en el borrador');
+  const sent = await api('POST', '/profiles/squai/conversations', {
+    text: 'Esta foto es para otra campaña', key: crypto.randomUUID(), refs: [], attachments: [{ id: photo, use: 'publicar' }],
+  });
+  assert.ok(sent.status < 300);
+  await ctx.queue.work('chat');
+  assert.deepEqual(await say('Haz la story', TOOL, request), [], 'la foto se envió a otro hilo del mismo perfil');
+  assert.match(state.results.at(-1)!, /no se envió en este hilo/);
+  assert.deepEqual(items(), []);
+});
+
 test('una foto solo entra en una story de foto que se pueda cambiar', async () => {
   const { ctx, state, attach, say, story } = await scene();
   const photo = await attach(PHOTO);
@@ -236,7 +276,7 @@ test('una foto solo entra en una story de foto que se pueda cambiar', async () =
   ctx.store.setStatus(sent.id, 'publicada', null);
   const theirs = ctx.store.createItem({ title: 'De Ana', format: 'story', profile_id: 'ana' });
   for (const [id, why] of [[video.id, /no es una story de foto/], [post.id, /no es una story de foto/], [sent.id, /publicada/], [theirs.id, /No existe esa pieza/]] as const) {
-    assert.deepEqual(await say('Usa esta foto', TOOL, story({ pieza: id, adjunto: photo })), []);
+    assert.deepEqual(await say('Usa esta foto', TOOL, story({ pieza: id, adjunto: photo }), id === video.id ? [photo] : []), []);
     assert.match(state.results.at(-1)!, why);
   }
   for (const { id, format, story_material } of ctx.store.listItems()) assert.ok(id !== video.id || (format === 'story' && story_material === 'video'));
