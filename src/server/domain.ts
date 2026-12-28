@@ -524,6 +524,15 @@ export class SessionLostError extends Error {}
 /** El proveedor no tiene una sesión válida en este servidor: hace falta iniciarla allí. */
 export class ProviderAuthError extends Error {}
 
+/** El agente terminó bien, pero respondió con texto y no con el JSON pedido. `text` es lo que dijo. */
+export class PlainAnswerError extends Error {
+  readonly text: string;
+  constructor(message: string, text: string) {
+    super(message);
+    this.text = text;
+  }
+}
+
 export type Job = Usage & {
   id: string;
   action: Action;

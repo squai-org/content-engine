@@ -7,7 +7,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Context } from '../src/server/context.ts';
 import { createStore } from '../src/server/db.ts';
-import { LimitReachedError, ProviderAuthError, type Usage } from '../src/server/domain.ts';
+import { LimitReachedError, PlainAnswerError, ProviderAuthError, type Usage } from '../src/server/domain.ts';
 import { createContext } from '../src/server/wiring.ts';
 import { login, proposal, setup } from './support.ts';
 
@@ -251,6 +251,28 @@ test('un fallo del proveedor deja la pregunta guardada, sin detalles internos, y
   await ctx.queue.work('chat');
   assert.deepEqual((await read()).map((entry: { text: string; error: string | null }) => [entry.text, entry.error]), [['¿Qué sigue?', null], ['Ahora sí.', null]]);
   assert.equal(await ctx.queue.work('chat'), false);
+});
+
+test('si el coordinador responde con texto y no con JSON, la persona lee ese texto y no se repite el turno', async () => {
+  const { ctx, api, asked, state } = await scene((input) => {
+    input.onUsage?.(usage('s1'));
+    throw new PlainAnswerError('Claude no devolvió JSON.', 'No programé nada: falta {fecha}.');
+  });
+  const { body: thread } = await api('POST', 'squai/conversations', message('Programa esta imagen'));
+  const read = async () => (await api('GET', `squai/conversations/${thread.id}`)).body.messages.map(({ text, status }: Record<string, unknown>) => [text, status]);
+  await ctx.queue.work('chat');
+  assert.deepEqual(await read(), [['Programa esta imagen', 'respondido'], ['No programé nada: falta {fecha}.', 'respondido']]);
+
+  // El turno que retoma la sesión tampoco se paga dos veces.
+  await api('POST', `squai/conversations/${thread.id}/messages`, message('¿Y mañana?'));
+  await ctx.queue.work('chat');
+  assert.deepEqual(asked.map((input) => input.session?.resume), [null, 's1']);
+
+  // Un JSON a medias no es una respuesta que se pueda leer.
+  state.reply = () => { throw new PlainAnswerError('Claude no devolvió JSON.', '{"respuesta": "Queda'); };
+  await api('POST', `squai/conversations/${thread.id}/messages`, message('¿Y el jueves?'));
+  await ctx.queue.work('chat');
+  assert.deepEqual((await read()).at(-1), ['¿Y el jueves?', 'fallido']);
 });
 
 test('repetir un envío no duplica el mensaje, y el hilo espera su respuesta antes de otro', async () => {

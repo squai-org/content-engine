@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
-import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
+import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, PlainAnswerError, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
@@ -60,9 +60,10 @@ type StreamLine = {
 /**
  * Lo que devolvió el agente; `null` si el stream terminó sin línea `result`. `limit` marca que
  * el agente se cortó por un tope (turnos o presupuesto), no por un error que valga reintentar;
- * `auth`, que Claude no tiene la sesión iniciada en este servidor; `lost`, que la sesión retomada ya no está o no cabe.
+ * `auth`, que Claude no tiene la sesión iniciada en este servidor; `lost`, que la sesión retomada ya no está o no cabe;
+ * `text`, lo que dijo cuando terminó bien pero sin el JSON pedido.
  */
-export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true; lost?: true } | null;
+export type Answer = { output: unknown } | { error: string; limit?: true; auth?: true; lost?: true; text?: string } | null;
 
 export type ClaudeStream = {
   /** Lee un trozo de stdout y devuelve los eventos de las líneas que quedaron completas. */
@@ -138,7 +139,8 @@ function answerOf(result: StreamLine | null, lastText: string, unauthenticated: 
       return { output: extractJson(lastText) };
     }
   } catch (error) {
-    return { error: (error as Error).message };
+    const text = result.result?.trim() || lastText.trim();
+    return { error: (error as Error).message, ...(text ? { text } : {}) };
   }
 }
 
@@ -470,6 +472,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         if ('error' in answer) {
           if (answer.auth) return reject(new ProviderAuthError(answer.error));
           if (answer.lost && input.session?.resume) return reject(new SessionLostError(answer.error));
+          if (answer.text) return reject(new PlainAnswerError(answer.error, answer.text));
           return reject(answer.limit ? new LimitReachedError(answer.error) : new Error(answer.error));
         }
         resolve(answer.output);

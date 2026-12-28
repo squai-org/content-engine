@@ -156,8 +156,8 @@ export type Tracker = {
   view(): Activity;
   /** Espera a que haya algo después de `seen`; devuelve por dónde va. */
   after(seen: number, wait: number, signal?: AbortSignal): Promise<number>;
-  /** Lo que queda con el mensaje. `answered`: si llegó a responder. */
-  end(answered: boolean): Activity;
+  /** Lo que queda con el mensaje. `reply`: lo que respondió, o null si no llegó a responder. */
+  end(reply: string | null): Activity;
   close(): void;
 };
 
@@ -188,13 +188,14 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
     return last ? (last.looks ? AFTER_LOOKING : 'Preparando la respuesta') : opening;
   }
 
-  function reasoning(): string[] {
+  /** `reply` no se repite aquí: el coordinador a veces responde con texto suelto, que llega como un comentario. */
+  function reasoning(reply: string | null = null): string[] {
     const kept: string[] = [];
     let room = THOUGHT_CHARS;
     for (const thought of [...thoughts.values()].reverse()) {
       const trimmed = thought.trim();
       // Un comentario con forma de JSON es la respuesta escrita como texto, no algo para leer aquí.
-      if (!trimmed || /^(\{|```)/.test(trimmed)) continue;
+      if (!trimmed || trimmed === reply || /^(\{|```)/.test(trimmed)) continue;
       if (room <= 0) break;
       kept.unshift(trimmed.slice(-room));
       room -= trimmed.length;
@@ -250,10 +251,10 @@ export function track(ctx: Context, profile: string, message: number, answerOf: 
         signal?.addEventListener('abort', finish, { once: true });
         if (version > seen || signal?.aborted) finish();
       }),
-    end: (answered) => ({
-      now: answered ? null : now(),
+    end: (reply) => ({
+      now: reply === null ? now() : null,
       steps: steps.filter(({ status }) => status !== 'en-curso').map(told),
-      thoughts: reasoning(),
+      thoughts: reasoning(reply),
       text: '',
       seconds: seconds(),
     }),

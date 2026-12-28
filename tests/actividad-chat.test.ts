@@ -12,7 +12,7 @@ import { claudeArgs, claudeStream } from '../src/server/claude.ts';
 import { partialText } from '../src/server/claude-writing.ts';
 import { coordinatorTools } from '../src/server/coordinator-tools.ts';
 import { createStore } from '../src/server/db.ts';
-import type { Activity, Card } from '../src/server/domain.ts';
+import { type Activity, type Card, PlainAnswerError } from '../src/server/domain.ts';
 import { login, setup, useTool } from './support.ts';
 
 /** Un hilo de Squai cuyo coordinador hace lo que diga cada prueba. */
@@ -72,6 +72,18 @@ test('la respuesta se ve avanzar con lo que pasa de verdad y queda guardada con 
   assert.deepEqual(question.activity.thoughts, ['Conviene mirar la guía.']);
   assert.equal(reply.text, 'Falta producirla.');
   assert.equal(reply.activity, null);
+});
+
+test('si responde con texto suelto, ese texto es la respuesta y no se repite en el razonamiento', async () => {
+  const { ctx, read } = await scene(async (input) => {
+    write(input, 'razonamiento', 0, 'Falta la fecha.');
+    write(input, 'comentario', 1, 'No programé nada: falta la fecha.\n');
+    throw new PlainAnswerError('Claude no devolvió JSON.', 'No programé nada: falta la fecha.');
+  });
+  await ctx.queue.work('chat');
+  const [question, reply] = await read();
+  assert.equal(reply.text, 'No programé nada: falta la fecha.');
+  assert.deepEqual([question.activity.now, question.activity.thoughts], [null, ['Falta la fecha.']]);
 });
 
 test('un paso se cuenta mientras corre, y si falla lo dice sin el detalle interno', async () => {

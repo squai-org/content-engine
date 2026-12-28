@@ -31,6 +31,7 @@ import {
   type Message,
   missingMaterial,
   type Pending,
+  PlainAnswerError,
   ProviderAuthError,
   type ProviderSession,
   type Reference,
@@ -378,6 +379,10 @@ async function consult(work: Turn, server: HttpServer, tracker: activity.Tracker
         spent_usd += cost_usd;
         if (resume) ctx.store.conversations.spent(id, spent_usd);
       },
+    }).catch((error): Reply => {
+      // Lo que dijo sirve aunque venga sin el JSON; un JSON a medias, no.
+      if (!(error instanceof PlainAnswerError) || /^(```|\{)|"respuesta"\s*:/.test(error.text)) throw error;
+      return { respuesta: error.text, piezas: [] };
     });
     return { reply, context, spent_usd };
   };
@@ -427,10 +432,10 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
-    conversations.saveActivity(message.id, tracker.end(true));
+    conversations.saveActivity(message.id, tracker.end(text));
     conversations.answer(message, text, cited.map(reference), session ? { id: session, context, spent_usd } : null);
   } catch (error) {
-    conversations.saveActivity(message.id, tracker.end(false));
+    conversations.saveActivity(message.id, tracker.end(null));
     if (signal?.aborted) throw error;
     conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.
