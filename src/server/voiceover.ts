@@ -71,7 +71,7 @@ export const changeVoice: ActionKind<Payload> = {
     }
     if (audio) {
       const body = Readable.toWeb(createReadStream(audio.path)) as ReadableStream;
-      await lifecycle.replaceVoice(ctx, id, () => mediaFolder(ctx.config).saveVoice(id, audio.extension, body));
+      await lifecycle.replaceVoice(ctx, id, () => mediaFolder(ctx.config).stageVoice(id, audio.extension, body));
     }
     if (!replans) return lifecycle.busy(ctx, id) ? 'La producción está en marcha con esa voz.' : 'La voz en off quedó en la pieza.';
     if (!item.spec) return 'Queda anotado para cuando se escriba el guion.';

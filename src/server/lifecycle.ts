@@ -1378,8 +1378,18 @@ export function replaceFootage(ctx: Context, id: string, write: () => Promise<st
  * Guarda la voz en off de un motion con voz. Si la pieza aprobada la esperaba (o ya tiene una versión) se produce
  * con ella; antes de aprobar solo se guarda: el guion que leyó la persona no se vuelve a escribir.
  */
-export function replaceVoice(ctx: Context, id: string, write: () => Promise<string>): Promise<Item> {
-  return replaceRecording(ctx, id, 'voz', write);
+export async function replaceVoice(ctx: Context, id: string, receive: () => ReturnType<ReturnType<typeof mediaFolder>['stageVoice']>): Promise<Item> {
+  recordingTarget(ctx, id, 'voz');
+  // La carga puede tardar. Antes de interrumpir nada se valida y se compara con la voz que hay al terminar.
+  const voice = await receive();
+  try {
+    const current = recordingTarget(ctx, id, 'voz');
+    // El mismo archivo otra vez no vuelve a producir; si la producción falló o aún espera material, sí la retoma.
+    if (current.status !== 'error' && current.status !== 'esperando-material' && voice.sameAs(current.footage)) return current;
+    return await replaceRecording(ctx, id, 'voz', voice.save);
+  } finally {
+    voice.discard();
+  }
 }
 
 const pickApproval = ({ approved_at, insumos }: Item) => ({ approved_at, insumos });
@@ -1389,14 +1399,19 @@ const RECORDING_REFUSAL: Record<'video' | 'voz', string> = {
   voz: 'Solo un motion con voz admite voz en off.',
 };
 
-async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string>): Promise<Item> {
+function recordingTarget(ctx: Context, id: string, need: 'video' | 'voz'): Item {
   const item = ctx.store.getItem(id);
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (materialNeed(item) !== need) throw new LifecycleError(RECORDING_REFUSAL[need], 400);
   if (DATE_LOCKED.includes(item.status)) throw new LifecycleError('La pieza ya se publicó.', 409);
+  return item;
+}
+
+async function replaceRecording(ctx: Context, id: string, need: 'video' | 'voz', write: () => Promise<string> | string): Promise<Item> {
+  const item = recordingTarget(ctx, id, need);
   const active = ctx.store.latestJob(id);
   const interrupted = active?.status === 'queued' || active?.status === 'running';
-  if (active) await ctx.queue.cancel(active.id);
+  if (interrupted) await ctx.queue.cancel(active.id);
   const footage = await write();
   // Cambiar la grabación mientras se producía no deshace lo que la persona aprobó.
   const approval = interrupted && !preproducing(item) ? pickApproval(item) : {};

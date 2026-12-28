@@ -7,7 +7,7 @@ import type { Page } from 'playwright-core';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import type { Item } from '../src/server/domain.ts';
 import { RenderFailure } from '../src/server/composicion.ts';
-import { activate, MP3, reelProposal, useTool } from './support.ts';
+import { activate, MP3, reelProposal, useTool, videoAnswer } from './support.ts';
 import { openApp, options, step } from './web-support.ts';
 
 /** Con `CE_CAPTURAS=<carpeta>` el recorrido deja capturas para revisar la interfaz. */
@@ -22,10 +22,9 @@ const [LOOK, SOUND] = reelProposal.propuesta;
 /** Un hilo del perfil donde el coordinador hace la llamada que se le dé, y un motion que todavía es una idea. */
 async function scene(t: TestContext, voiceover: boolean) {
   let turn: [name: string, args: Record<string, unknown>] = ['', {}];
-  const { page, url, ctx } = await openApp(t, [], {}, async (_page, ctx) => {
-    const { executor } = ctx;
+  const { page, url, ctx } = await openApp(t, [], { hasTouch: voiceover }, async (_page, ctx) => {
     ctx.executor = async (input: ExecutorInput) => {
-      if (input.agent !== 'coordinador') return executor(input).catch(() => null);
+      if (input.agent !== 'coordinador') return videoAnswer(ctx.store, ctx.config.dataDir, input, null);
       await useTool(input, ...turn);
       return { respuesta: 'Aquí está.', piezas: [] };
     };
@@ -106,7 +105,7 @@ test('con narración: aprobado, solo falta la voz; subirla desde un teléfono pr
   await step('el plan dice que falta la voz antes de aprobar', [true, 1, 1], async () => [
     await says('Al aprobarlo queda esperando tu voz en off.'), await press('Aprobar').count(), await press('Subir voz en off').count(),
   ]);
-  await press('Aprobar').click();
+  await press('Aprobar').tap();
   await step('aprobado, espera solo la voz y deja el guion a la vista para leerlo', [true, true, 'esperando-material', 0], async () => [
     await says('Falta material'), await says(reelProposal.script), item().status, await card.getByText(SOUND.texto).count(),
   ]);

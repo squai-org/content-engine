@@ -7,6 +7,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import type { Item, ItemView, Network } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
+import { mediaFolder } from '../src/server/media.ts';
 import * as profiles from '../src/server/profiles.ts';
 import { resolveReferences } from '../src/server/referencias.ts';
 import * as sounds from '../src/server/sounds.ts';
@@ -91,13 +92,15 @@ async function approved(env: Awaited<ReturnType<typeof world>>, seed: Partial<It
   lifecycle.approve(ctx, created.id);
   if (ctx.store.getItem(created.id)?.status === 'esperando-material') {
     const write = async () => {
-      const asset = `${created.id}/material-original.${seed.voiceover ? 'm4a' : 'mov'}`;
+      const asset = `${created.id}/material-original.mov`;
       const path = join(ctx.config.dataDir, 'media', asset);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, 'grabación de la persona');
       return asset;
     };
-    await (seed.voiceover ? lifecycle.replaceVoice : lifecycle.replaceFootage)(ctx, created.id, write);
+    if (seed.voiceover) {
+      await lifecycle.replaceVoice(ctx, created.id, () => mediaFolder(ctx.config).stageVoice(created.id, '.mp3', new Response(MP3).body as ReadableStream));
+    } else await lifecycle.replaceFootage(ctx, created.id, write);
   }
   await ctx.queue.work();
   const item = ctx.store.getItem(created.id) as Item;

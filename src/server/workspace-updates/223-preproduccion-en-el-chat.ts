@@ -1,4 +1,4 @@
-import { MANIFEST, parseManifest, STEPS, withSectionEntry } from '../workspace.ts';
+import { MANIFEST, manifestHeading, parseManifest, STEPS, withSectionEntry } from '../workspace.ts';
 import type { WorkspaceUpdate } from '../workspace-updates.ts';
 import { assetText } from './assets.ts';
 import { PROPOSAL_SKILL } from './skills-de-video.ts';
@@ -39,7 +39,11 @@ function withSteps(text: string): string {
   const section = parseManifest(text).productor;
   const missing = Object.entries(STEPS).filter(([step]) => section && !section[step]);
   if (!missing.length) return text;
-  let lines = unix(text).split('\n').flatMap(withoutSteps);
+  let agent: string | null = null;
+  let lines = unix(text).split('\n').flatMap((line) => {
+    agent = manifestHeading(line) ?? agent;
+    return agent === 'productor' ? withoutSteps(line) : [line];
+  });
   for (const [step, skill] of missing) lines = withSectionEntry(lines, 'productor', `- ${step}: ${skill}`) ?? lines;
   const first = lines.findIndex((line) => line.startsWith('## '));
   let end = first;

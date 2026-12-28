@@ -111,6 +111,25 @@ test('motion con narración: aprobado, espera solo la voz; al subirla se produce
   assert.ok(inputs.some(({ prompt }) => /Voz en off de la persona/.test(prompt)));
 });
 
+test('repetir la misma voz o enviar un archivo inválido no interrumpe ni vuelve a producir el motion aprobado', async () => {
+  const { planned, approve, upload, drain, call } = await scene();
+  const { id, path } = await planned(true);
+  await approve(path);
+  const first = await upload(id);
+  assert.equal(first.body.status, 'produciendo');
+  const detail = async () => (await call('GET', `/items/${id}`)).body;
+  const queued = (await detail()).jobs;
+  assert.ok(queued.length);
+  assert.equal((await upload(id)).status, 200);
+  assert.deepEqual((await detail()).jobs, queued, 'la misma voz conserva la ejecución en cola');
+  assert.equal((await upload(id, Buffer.from('no es audio'))).status, 400);
+  assert.equal((await detail()).status, 'produciendo', 'el rechazo conserva la producción');
+  await drain();
+  const done = await upload(id);
+  assert.deepEqual([done.body.status, done.body.iteration], ['revision', 1], 'el reenvío tras terminar conserva la versión lista');
+  assert.equal((await upload(id, OTHER_MP3)).body.status, 'produciendo', 'otra lectura sí reemplaza la anterior');
+});
+
 test('una voz que ya estaba se reutiliza: aprobar pasa directo a producción', async () => {
   const { planned, plan, approve, upload, drain } = await scene();
   const { id, path } = await planned(true);

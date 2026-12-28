@@ -586,7 +586,7 @@ export function createApp(ctx: Context): Hono {
     }
     const id = c.req.param('id');
     const updated = await lifecycle.replaceVoice(ctx, id, () =>
-      media.saveVoice(id, extension, body as import('node:stream/web').ReadableStream),
+      media.stageVoice(id, extension, body as import('node:stream/web').ReadableStream),
     );
     return c.json(lifecycle.view(ctx, updated));
   });

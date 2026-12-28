@@ -6,6 +6,7 @@ import type { ItemView } from '../src/server/domain.ts';
 import { manifestProblem } from '../src/server/workspace.ts';
 import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
 import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
+import { scene } from './chat-support.ts';
 import { activate, login, setup } from './support.ts';
 
 const MANIFEST = 'manifiesto.md';
@@ -48,6 +49,18 @@ async function world() {
 }
 
 const STEPS = { preproduccion: 'propuesta-de-composicion', composicion: 'composicion-hyperframes', sonido: 'audio-de-la-pieza', grabacion: 'edicion-hyperframes' };
+
+test('al instalar los pasos del productor se conserva la selección de skills de otros agentes', async () => {
+  const { ctx, say, results } = await scene();
+  const files = ctx.workspace.profile('squai');
+  const other = '## supervisor\n- motion: audio-de-la-pieza, otra-skill\n- reel-grabado: edicion-hyperframes';
+  files.write('manifiesto', MANIFEST, `${files.read('manifiesto', MANIFEST)}\n${other}\n`, 'archivos');
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === 223));
+  await say('Muéstrame el manifiesto', ['abrir', { id: 'sistema:manifiesto/manifiesto.md' }]);
+  const { contenido } = JSON.parse(results.at(-1) ?? '');
+  assert.ok(contenido.includes('- sonido: audio-de-la-pieza'));
+  assert.ok(contenido.includes(other), contenido);
+});
 
 test('el manifiesto dice en un solo lugar qué skill usa cada paso de un video', async () => {
   const { files } = await world();

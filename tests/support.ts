@@ -421,7 +421,7 @@ function testMusic(store: Store, dataDir: string): string {
  * La respuesta de un video cuando el executor de la prueba no la atiende: la propuesta, la búsqueda de sonidos, la
  * composición en carpeta y la revisión del audio salen bien, y la pieza sigue su camino.
  */
-function videoAnswer(store: Store, dataDir: string, input: ExecutorInput, answer: unknown): unknown {
+export function videoAnswer(store: Store, dataDir: string, input: ExecutorInput, answer: unknown): unknown {
   const asked = (input.schema as { properties?: object }).properties ?? {};
   const has = (key: string) => key in ((answer ?? {}) as object);
   if ('propuesta' in asked && !has('propuesta')) return { ...reelProposal, ...(answer as object), script: (answer as { script?: string } | null)?.script || reelProposal.script };

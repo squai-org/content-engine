@@ -9,11 +9,10 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
-import type { ItemView, PreproductionCard } from '../src/server/domain.ts';
+import type { ConversationView, ItemView, PreproductionCard } from '../src/server/domain.ts';
 import { folderRenderer, mediaTools } from '../src/server/engines.ts';
 import { mediaFolder } from '../src/server/media.ts';
-import { card } from '../src/server/preproduction-card.ts';
-import { activate, copies, login, setup } from './support.ts';
+import { activate, copies, headlessShell, login, setup, useTool } from './support.ts';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 const available = (() => {
@@ -86,15 +85,23 @@ const mean = (values: number[], from: number, to: number) => {
 
 /** De la idea al MP4 por la API, con la aprobación del hilo. `narrated`: la persona sube su voz después de aprobar. */
 async function produce(narrated: boolean) {
-  const prompts: string[] = [];
+  let composing = '';
+  let piece = '';
   const { ctx } = setup(async (input: ExecutorInput) => {
-    prompts.push(input.prompt);
+    if (input.agent === 'coordinador') {
+      await useTool(input, 'mostrar_preproduccion', { pieza: piece });
+      return { respuesta: 'Aquí está.', piezas: [] };
+    }
     const asked = (input.schema as { properties: object }).properties;
     if ('propuesta' in asked) return { copies: copies('Copy'), rules: [], ...APPROVED };
     if ('imports' in asked) return { local: ctx.store.listSounds().map(({ id }) => id), imports: [], notas: '' };
-    if (input.writable) compose(input.writable);
+    if (input.writable) {
+      composing = input.prompt;
+      compose(input.writable);
+      return { copies: copies('Copy'), revision: 'Revisado.' };
+    }
     return null;
-  }, { FFMPEG_PATH: ffmpeg });
+  }, { FFMPEG_PATH: ffmpeg, HEADLESS_SHELL_PATH: headlessShell() ?? '' });
   const media = mediaFolder(ctx.config);
   for (const [name, source, kind] of [['tema', `sine=frequency=${TONES.music}:duration=${SECONDS}`, 'musica'], ['golpe', 'anoisesrc=d=0.3:a=0.9', 'efecto']] as const) {
     lavfi(media.path(`_musica/${name}.wav`), source);
@@ -102,8 +109,8 @@ async function produce(narrated: boolean) {
   }
   ctx.renderFolder = folderRenderer(ctx.config);
   // La transcripción es de prueba: el reconocimiento de voz no corre en estas pruebas.
-  const words = [{ text: 'Un', start: 0, end: 1 }, { text: 'agente', start: 1, end: 2 }, { text: 'decide', start: 2, end: VOICE.seconds }];
-  Object.assign(ctx.media, mediaTools(ctx.config), { transcribe: async () => ({ duration: VOICE.seconds, words }) });
+  const words = [{ text: 'Un', start: 0, end: 0.5 }, { text: 'agente', start: 0.5, end: 2 }, { text: 'decide', start: 2, end: 2.5 }, { text: 'solo', start: 2.5, end: VOICE.seconds }];
+  ctx.media = { ...mediaTools(ctx.config), transcribe: async () => words };
   activate(ctx);
   const app = createApp(ctx);
   const cookie = await login(app);
@@ -117,10 +124,21 @@ async function produce(narrated: boolean) {
   const drain = async () => { while (await ctx.queue.work()); };
 
   const { id } = await call<ItemView>('/api/items', { title: 'Qué es un agente', service: 'One', cta: 'Diagnóstico', profile_id: 'squai', format: 'motion', voiceover: narrated });
-  if (!ctx.store.latestJob(id)) await call(`/api/items/${id}/run`, { action: 'produce' });
+  const get = async <T>(path: string) => {
+    const response = await app.request(path, { headers: { cookie } });
+    assert.equal(response.status, 200, path);
+    return await response.json() as T;
+  };
+  piece = id;
+  if (!(await get<ItemView>(`/api/items/${id}`)).jobs?.length) await call(`/api/items/${id}/run`, { action: 'produce' });
   await drain();
   const path = `/api/profiles/squai/preproductions/${id}`;
-  const shown = card(ctx, ctx.store.getItem(id)!) as PreproductionCard;
+  const chats = '/api/profiles/squai/conversations';
+  const thread = await call<ConversationView>(chats, { key: crypto.randomUUID(), text: 'Muéstrame la propuesta', refs: [], attachments: [] });
+  await ctx.queue.work('chat');
+  const view = await get<ConversationView>(`${chats}/${thread.id}`);
+  const shown = view.messages.flatMap(({ cards }) => cards).find((card) => card.type === 'preproduccion');
+  assert.ok(shown, 'el hilo muestra la propuesta antes de aprobar');
   assert.deepEqual([shown.status, shown.guion, shown.parts], ['por-aprobar', APPROVED.script, APPROVED.propuesta]);
   const approved = await call<PreproductionCard>(`${path}/approve`, { version: shown.version });
   assert.equal(approved.status, narrated ? 'esperando' : 'produciendo');
@@ -130,16 +148,15 @@ async function produce(narrated: boolean) {
     await call(`/api/items/${id}/voice?name=voz.wav`, readFileSync(voice));
   }
   await drain();
-  const item = ctx.store.getItem(id)!;
-  assert.equal(item.status, 'revision', item.error ?? '');
-  return { video: media.path(item.assets.find((asset) => asset.endsWith('.mp4'))!), prompts, item };
+  const item = await get<ItemView>(`/api/items/${id}`);
+  assert.equal(item.status, 'revision', item.error ?? JSON.stringify(item.jobs));
+  return { video: media.path(item.assets.find((asset) => asset.endsWith('.mp4'))!), composing, item };
 }
 
 for (const narrated of [false, true]) {
   test(`el MP4 de un motion ${narrated ? 'con' : 'sin'} narración se ve y suena como se aprobó, y a tiempo`, real, async () => {
-    const { video, prompts, item } = await produce(narrated);
+    const { video, composing, item } = await produce(narrated);
     assert.deepEqual(item.spec?.propuesta, APPROVED.propuesta);
-    const composing = prompts.find((prompt) => /Compón esta pieza/.test(prompt)) ?? '';
     for (const { texto } of APPROVED.propuesta) assert.ok(composing.includes(texto), 'quien compone recibe lo aprobado');
 
     // Lo que se ve: casi negro hasta el cambio y verde desde ahí.
