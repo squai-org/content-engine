@@ -128,6 +128,11 @@ export type AgentEvent = {
   call?: string;
 };
 /**
+ * Lo que el agente va escribiendo, con todo lo que lleva de ese bloque. `block` lo numera dentro de la ejecución. Una
+ * `respuesta` es el JSON a medias y sin validar; un `comentario`, lo que dice entre una herramienta y otra.
+ */
+export type Writing = { kind: 'razonamiento' | 'comentario' | 'respuesta'; block: number; text: string };
+/**
  * Seam del agente: en producción el adapter de Claude Code (claude.ts), en tests un executor falso.
  * `prompt` llega completo, con el contrato del JSON Schema ya escrito, así que el falso ve lo
  * mismo que el agente. `schema` viaja aparte para quien quiera validar contra él.
@@ -169,6 +174,8 @@ export type ExecutorInput = AgentSettings & {
   session?: { resume: string | null; spentUsd?: number };
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  /** Para quien muestra la respuesta mientras se escribe: pide además el razonamiento resumido, que por defecto llega vacío. */
+  onWriting?: (writing: Writing) => void;
   /** El identificador de la sesión en cuanto arranca: sirve para continuar aunque el agente llegue a un tope. */
   onSession?: (id: string) => void;
   /** Costo y consumo de un intento, también si falló. Se suman en la ejecución. */
@@ -878,14 +885,14 @@ function pieceInstructions({ ctx, job, profile }: Run, agent: string): string | 
  * `skillsKey`: la clave del manifiesto con que se eligieron las skills, si no es la de la pieza. `drafts`: si el agente
  * tiene dónde escribir borradores, o la carpeta donde los guarda quien llama. `limits`: topes en lugar de los de su archivo.
  */
-type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'signal'>;
+type AskOptions = { agent?: string; tools?: string[]; skillsKey?: string; drafts?: boolean | string; limits?: Pick<AgentSettings, 'maxTurns' | 'maxMinutes' | 'maxBudgetUsd'> } & Pick<ExecutorInput, 'dirs' | 'writable' | 'servers' | 'noTools' | 'withoutMemory' | 'web' | 'session' | 'media' | 'onSession' | 'onUsage' | 'onWriting' | 'signal'>;
 
 /** `agent`: quien responde, si no es el agente de la ejecución. */
 export async function ask<T>(
   run: Run,
   prompt: string,
   schema: object,
-  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, signal = run.signal, skillsKey, drafts, limits }: AskOptions = {},
+  { agent = run.job.agent, dirs, tools, writable, servers, noTools, withoutMemory, web, session, media, onSession, onUsage, onWriting, signal = run.signal, skillsKey, drafts, limits }: AskOptions = {},
 ): Promise<T> {
   const folder = drafts === true ? draftsFolder(run) : drafts || null;
   const message = folder ? `${prompt}\n\n${draftsBrief(folder)}` : prompt;
@@ -914,6 +921,7 @@ export async function ask<T>(
     ...(session ? { session } : {}),
     ...(media?.length ? { media } : {}),
     ...(onSession ? { onSession } : {}),
+    ...(onWriting ? { onWriting } : {}),
     signal,
     onEvent: (event) => {
       log(run, event.kind, event.name, event.body);

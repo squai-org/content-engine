@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { AgentEvent, ExecutorInput } from '../src/server/agents.ts';
+import type { AgentEvent, ExecutorInput, Writing } from '../src/server/agents.ts';
 import { claudeExecutor } from '../src/server/claude.ts';
 import { CHECKED_VERSION, installedVersion, versionNotice } from '../src/server/claude-version.ts';
 import { createStore } from '../src/server/db.ts';
@@ -232,4 +232,14 @@ test('Claude Code real: espera una herramienta de la app que tarda más de un mi
   useFakeApi(t, home, await fakeApi([{ name: 'mcp__laminas__ver', input: {} }]));
   await ask({ servers: [server] });
   assert.match(results()[0].body, /LISTO-LENTO/);
+});
+
+test('Claude Code real: con quien mira la respuesta llega lo que va escribiendo, y el razonamiento se pide resumido', realClaude, async (t) => {
+  const { home, ask } = producer();
+  const api = await fakeApi([]);
+  useFakeApi(t, home, api);
+  const written: Writing[] = [];
+  assert.deepEqual(await ask({ onWriting: (writing) => written.push(writing) }), { listo: true });
+  assert.deepEqual(written.at(-1), { kind: 'respuesta', block: 0, text: '{"listo":true}' });
+  assert.equal(JSON.parse(api.requests[0]).thinking.display, 'summarized');
 });

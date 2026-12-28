@@ -2087,6 +2087,19 @@ export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { u
 export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string };
 /** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
 export type Mention = Pick<Reference, 'kind' | 'id' | 'version'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
+/** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. */
+export type ActivityStep = { id: number; text: string; status: 'en-curso' | 'hecho' | 'fallido' };
+/** Lo que hizo el coordinador para responder un mensaje, mientras responde o ya guardado. */
+export type Activity = {
+  /** Qué hace ahora. Guardado, en qué quedó si no llegó a responder; null si respondió. */
+  now: string | null;
+  steps: ActivityStep[];
+  /** El razonamiento resumido por el proveedor, y lo que comentó entre un paso y otro. */
+  thoughts: string[];
+  /** La respuesta que se está escribiendo, sin validar. Vacía una vez guardada: ahí vale la del mensaje. */
+  text: string;
+  seconds: number;
+};
 export type Message = {
   id: number;
   conversation_id: string;
@@ -2099,6 +2112,8 @@ export type Message = {
   error: string | null;
   /** El mensaje de la persona que responde. */
   reply_to: number | null;
+  /** De un mensaje de la persona: cómo se respondió. null si es de antes de guardarlo o si nadie lo respondió todavía. */
+  activity: Activity | null;
   created_at: string;
 };
 /** Una sesión del proveedor, la huella del contexto con que se abrió y lo que ha costado hasta ahora. */
@@ -2272,6 +2287,8 @@ export type Card =
       type: 'encargo';
       /** Si ya empezó o espera su turno; solo mientras está `pendiente`. */
       running: boolean;
+      /** Qué hace ahora quien lo recibió; null si no está en marcha. */
+      now: string | null;
       /** null si no hay o si el perfil ya no la tiene. */
       piece: CardPiece | null;
       /** La versión de texto que escribió, para abrirla en el visor. */

@@ -47,6 +47,16 @@
   white-space: pre-wrap;
 }
 
+/* Progreso de la IA del kit dentro de la tarjeta de un encargo en marcha. */
+.sq-tarjeta-ahora {
+  display: grid;
+  gap: var(--espacio-8);
+}
+
+.sq-tarjeta .sq-tarjeta-ahora > p {
+  color: var(--texto-1);
+}
+
 .sq-tarjeta-usados {
   display: grid;
   gap: var(--espacio-4);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type ConversationView, type CopyRef } from '../api.ts';
+import { type Activity, api, appBase, type ConversationView, type CopyRef } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo, Messages } from '../components/Chat.tsx';
 import { Icono } from '../components/Icono.tsx';
@@ -44,6 +44,31 @@ function useThread(path: string | null) {
   return { thread, setThread, error, setError, waiting, reload: () => setRound((value) => value + 1) };
 }
 
+/**
+ * Cómo va la respuesta de un mensaje, por una conexión que avisa cada cambio. Es un adelanto: si se corta, el navegador la
+ * reintenta y mientras tanto vale lo que trae el hilo cada vez que se pide.
+ */
+function useActivity(path: string | null, message: number | undefined, onEnd: () => void): Activity | null {
+  const [seen, setSeen] = useState<{ message: number; activity: Activity } | null>(null);
+  const end = useRef(onEnd);
+  end.current = onEnd;
+  useEffect(() => {
+    if (!path || message === undefined) return;
+    const source = new EventSource(`${appBase}api${path}/messages/${message}/activity`);
+    source.onmessage = ({ data }) => setSeen({ message, activity: JSON.parse(data) as Activity });
+    source.onerror = () => setSeen(null);
+    source.addEventListener('fin', () => {
+      source.close();
+      end.current();
+    });
+    return () => {
+      source.close();
+      setSeen(null);
+    };
+  }, [path, message]);
+  return seen && seen.message === message ? seen.activity : null;
+}
+
 type Props = {
   profile: string;
   timezone: string;
@@ -68,6 +93,8 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   const { thread, setThread, error, setError, waiting, reload } = useThread(path);
   const draft = useDraft(profile, id);
   const last = thread?.messages.at(-1);
+  const live = useActivity(path, waiting ? last?.id : undefined, reload);
+  const activity = live ?? last?.activity;
   const narrow = useNarrow();
   const [copy, setCopy] = useState<CopyRef | null>(null);
   const [slide, setSlide] = useState<number>();
@@ -106,7 +133,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
   return (
     <>
     <ChatSurface
-      follow={last ? `${last.id}-${last.status}` : ''}
+      follow={last ? `${last.id}-${last.status}-${waiting && activity ? [activity.text, activity.steps, activity.thoughts].map(({ length }) => length) : ''}` : ''}
       target={thread?.messages.some((entry) => entry.id === target) ? target : undefined}
       header={
         <header className="sq-chat-cabecera">
@@ -139,11 +166,13 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
-        <p className="sq-chat-espera cuerpo" role="status">
-          Cargando la conversación…
-        </p>
+        <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
+          <span className="sq-chat-hueco" />
+          <span className="sq-chat-hueco" />
+          <span className="sq-chat-hueco" />
+        </div>
       )}
       {!id && (
         <div className="sq-chat-vacio cuerpo">
