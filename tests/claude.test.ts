@@ -75,7 +75,7 @@ test('stream de claude: el tope de presupuesto es un tope alcanzado con su costo
 });
 
 test('stream de claude: sin JSON es un error', () => {
-  assert.deepEqual(read(fixture('no-json')).answer, { error: 'Claude no devolvió JSON.' });
+  assert.deepEqual(read(fixture('no-json')).answer, { error: 'Claude no devolvió JSON.', text: 'No encontré las bases.' });
 });
 
 test('stream de claude: líneas partidas entre trozos y sin salto final', () => {

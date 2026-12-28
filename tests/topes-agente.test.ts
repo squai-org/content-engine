@@ -8,7 +8,7 @@ import type { ExecutorInput } from '../src/server/agents.ts';
 import * as assignments from '../src/server/assignments.ts';
 import * as chat from '../src/server/chat.ts';
 import { claudeArgs, claudeExecutor } from '../src/server/claude.ts';
-import { LimitReachedError, SessionLostError, type Usage } from '../src/server/domain.ts';
+import { LimitReachedError, PlainAnswerError, SessionLostError, type Usage } from '../src/server/domain.ts';
 import { agentSettings } from '../src/server/workspace.ts';
 import { Budget, budgeted } from '../src/evaluation/runs.ts';
 import { setup } from './support.ts';
@@ -65,6 +65,11 @@ test('una sesión que ya no está, o que no cabe, se distingue de cualquier otro
   for (const line of [lost, long]) await assert.rejects(claudeExecutor(fakeClaude([line]), 3)(ask({ session: { resume: 'abc-1' } })), SessionLostError);
   // Sin sesión que retomar, el mismo mensaje es un fallo como los demás.
   await assert.rejects(claudeExecutor(fakeClaude([long]), 3)(ask()), (error) => !(error instanceof SessionLostError));
+});
+
+test('si termina bien pero sin el JSON pedido, el fallo lleva lo que dijo', posixOnly, async () => {
+  const bin = fakeClaude([{ type: 'result', subtype: 'success', result: 'No programé nada.', session_id: 'abc-1' }]);
+  await assert.rejects(claudeExecutor(bin, 3)(ask()), (error) => error instanceof PlainAnswerError && error.text === 'No programé nada.');
 });
 
 /** Un agente que no responde hasta que lo detienen. */

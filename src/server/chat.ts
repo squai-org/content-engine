@@ -28,6 +28,7 @@ import {
   type Message,
   missingMaterial,
   type Pending,
+  PlainAnswerError,
   ProviderAuthError,
   type ProviderSession,
   type Reference,
@@ -365,6 +366,10 @@ async function consult(work: Turn, server: HttpServer, { session, id }: Conversa
         spent_usd += cost_usd;
         if (resume) ctx.store.conversations.spent(id, spent_usd);
       },
+    }).catch((error): Reply => {
+      // Lo que dijo sirve aunque venga sin el JSON; un JSON a medias, no.
+      if (!(error instanceof PlainAnswerError) || /^(```|\{)|"respuesta"\s*:/.test(error.text)) throw error;
+      return { respuesta: error.text, piezas: [] };
     });
     return { reply, context, spent_usd };
   };
