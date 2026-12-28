@@ -216,10 +216,6 @@
   border-radius: var(--radio-capsula);
 }
 
-.sq-chat-espera {
-  color: var(--texto-2);
-}
-
 .sq-chat-fallo {
   display: flex;
   align-items: center;

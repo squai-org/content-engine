@@ -5,11 +5,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AgentEvent, Executor, ExecutorInput, Media } from './agents.ts';
+import type { AgentEvent, Executor, ExecutorInput, Media, Writing } from './agents.ts';
 import { type AgentSettings, FinalError, LimitReachedError, PROFILES_DIR, ProviderAuthError, SAFE_TOOLS, SessionLostError, type Usage } from './domain.ts';
 import { agentDefinition, agentSettings, RESEARCH_DIR, VERSIONS_DIR } from './workspace.ts';
 import { absoluteRule, deniedReads, deniedWrites, memoryFolder } from './isolation.ts';
 import { CHECKED_VERSION, installedVersion } from './claude-version.ts';
+import { type StreamEvent, writingReader } from './claude-writing.ts';
 import type { McpServer } from './mcp.ts';
 
 /** Lo que dura una ejecución si su agente no declara `maxMinutes`. */
@@ -31,6 +32,8 @@ type StreamLine = {
   type?: string;
   subtype?: string;
   message?: { content?: Block[] | string };
+  /** En una línea `stream_event`: un evento de la API, con un trozo de lo que se está escribiendo. */
+  event?: StreamEvent;
   /** En lo que hace un subagente: la llamada con que se le pidió ayuda. */
   parent_tool_use_id?: string | null;
   /** En una línea `assistant`: por qué falló la llamada al modelo (`authentication_failed`, `rate_limit`...). */
@@ -153,7 +156,9 @@ function usageOf(result: StreamLine | null): Usage | null {
   };
 }
 
-export function claudeStream(): ClaudeStream {
+/** `onWriting` recibe lo que Claude va escribiendo, si la ejecución pidió los eventos parciales. */
+export function claudeStream(onWriting?: (writing: Writing) => void): ClaudeStream {
+  const writing = onWriting && writingReader(onWriting);
   let pending = '';
   let lastText = '';
   let result: StreamLine | null = null;
@@ -169,6 +174,10 @@ export function claudeStream(): ClaudeStream {
     try {
       line = JSON.parse(raw) as StreamLine;
     } catch {
+      return [];
+    }
+    if (line.type === 'stream_event') {
+      if (line.event && !line.parent_tool_use_id) writing?.(line.event);
       return [];
     }
     if (line.type === 'result') result = line;
@@ -292,7 +301,7 @@ export function claudeInput(prompt: string, media: Media[]): string {
 }
 
 export function claudeArgs(
-  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills'> &
+  { agent, instructions, prompt, schema, tools, model, maxTurns, maxBudgetUsd: ownBudgetUsd, effort, dirs = [], noTools, web, writable, drafts, servers = [], session, media, definition, denied = [], memory = null, skills, helpers = {}, cwd, onWriting }: Pick<ExecutorInput, 'agent' | 'instructions' | 'prompt' | 'schema' | 'dirs' | 'noTools' | 'web' | 'writable' | 'drafts' | 'servers' | 'session' | 'media' | 'skills' | 'onWriting'> &
     AgentSettings & { cwd?: string; definition?: string; helpers?: Record<string, string>; denied?: string[]; memory?: string | null },
   maxBudgetUsd: number,
 ): string[] {
@@ -320,6 +329,7 @@ export function claudeArgs(
     '--output-format',
     'stream-json',
     '--verbose',
+    ...(onWriting ? ['--include-partial-messages'] : []),
     '--json-schema',
     JSON.stringify(schema),
     // Una ejecución arma su prompt completo y no guarda sesión: no se juntan transcripts en disco. Solo un hilo del chat
@@ -344,6 +354,8 @@ export function claudeArgs(
       // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
       disableSkillShellExecution: true,
       disableAllHooks: true,
+      // Sin esto el razonamiento llega vacío. Cambia lo que se ve, no lo que cuesta.
+      ...(onWriting ? { showThinkingSummaries: true } : {}),
       ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
     }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
@@ -405,7 +417,8 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         if (error.code !== 'EPIPE') reject(error);
       });
       child.stdin?.end(input.media ? claudeInput(input.prompt, input.media) : input.prompt);
-      const stream = claudeStream();
+      const written: Writing[] = [];
+      const stream = claudeStream(input.onWriting && ((writing) => written.push(writing)));
       let announced = false;
       const emit = (events: AgentEvent[]) => {
         const session = stream.session();
@@ -419,7 +432,10 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
           foreignMemory = true;
           stop();
         }
-        if (!foreignMemory) events.forEach((event) => onEvent?.(event));
+        const pieces = written.splice(0);
+        if (foreignMemory) return;
+        pieces.forEach((writing) => input.onWriting?.(writing));
+        events.forEach((event) => onEvent?.(event));
       };
       const minutes = input.maxMinutes ?? DEFAULT_MINUTES;
       let stderr = '';

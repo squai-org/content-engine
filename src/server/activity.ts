@@ -1,0 +1,301 @@
+/**
+ * Lo que hace el coordinador mientras responde, para que la persona lo vea en el hilo: los pasos que da con las herramientas
+ * de la app, el resumen de su razonamiento y la respuesta a medida que la escribe. Todo sale de lo que pasa de verdad: un
+ * paso existe porque la herramienta corrió, y ningún avance se calcula. Vive en memoria y al terminar queda con el mensaje.
+ */
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Writing } from './agents.ts';
+import type { Context } from './context.ts';
+import type { Store } from './db.ts';
+import type { Activity, ActivityStep, Job } from './domain.ts';
+import type { Tool } from './mcp.ts';
+import { ownPiece } from './pieces.ts';
+
+/** Cuánto del razonamiento se guarda y se muestra, desde lo más reciente. */
+const THOUGHT_CHARS = 20_000;
+/** Lo que se cita de un pedido del agente, como lo que buscó. */
+const QUOTE_CHARS = 60;
+/** Sin cambios, cada cuánto se avisa igual: mantiene abierta la conexión y nota si la persona se fue. */
+const BEAT_MS = 10_000;
+/** Lo menos que pasa entre dos avisos: el texto llega más seguido de lo que se alcanza a leer. */
+const PACE_MS = 100;
+/** Cada cuánto se mira si una respuesta en cola ya empezó. */
+const QUEUED_MS = 300;
+
+type Args = Record<string, unknown>;
+type Story = {
+  /** Lo que se lee mientras corre. */
+  doing: string;
+  /** Lo que se lee después, con lo que encontró. */
+  done(result: Args): string;
+  /** Si fue a mirar algo: lo siguiente es leer lo que encontró. */
+  looks?: boolean;
+};
+/** El título de una pieza por el id que usó el agente. */
+type Titles = (id: unknown) => string;
+
+const count = (total: unknown, one: string, many: string) => `${Number(total) || 0} ${Number(total) === 1 ? one : many}`;
+const text = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+function quote(value: unknown): string {
+  const line = text(value);
+  return `«${line.length > QUOTE_CHARS ? `${line.slice(0, QUOTE_CHARS - 1).trimEnd()}…` : line}»`;
+}
+const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
+function day(value: unknown): string {
+  const [, month, date] = /^\d{4}-(\d{2})-(\d{2})/.exec(text(value)) ?? [];
+  return month ? `${Number(date)} ${MONTHS[Number(month) - 1]}` : '';
+}
+/** «del 1 dic al 7 dic»; vacío si falta un día. */
+function days(from: unknown, to: unknown): string {
+  const [first, last] = [day(from), day(to)];
+  return first && last ? (first === last ? ` del ${first}` : ` del ${first} al ${last}`) : '';
+}
+function site(url: unknown): string {
+  try {
+    return new URL(text(url)).hostname.replace(/^www\./, '');
+  } catch {
+    return 'un enlace';
+  }
+}
+
+const SECTIONS: Record<string, string> = {
+  marca: 'la marca', recursos: 'los recursos', skills: 'las skills', memoria: 'la memoria', piezas: 'las piezas', sistema: 'los archivos del sistema',
+};
+
+/** Una acción cuyo resultado se ve en su tarjeta: aquí basta con decir que la hizo. */
+const acts = (doing: string, done: string, what: string): Story => ({ doing: `${doing} ${what}`, done: () => `${done} ${what}` });
+const orders = (what: string) => acts('Encargando', 'Encargó', what);
+const prepares = (what: string) => acts('Preparando', 'Preparó', what);
+
+/** Cada herramienta contada como la leería la persona, sin nombres técnicos ni ids. Una herramienta nueva suma aquí la suya. */
+const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
+  buscar({ texto, seccion }) {
+    const where = SECTIONS[text(seccion)] ?? 'los materiales';
+    const what = text(texto) ? `${quote(texto)} en ${where}` : '';
+    return {
+      doing: what ? `Buscando ${what}` : `Revisando ${where}`,
+      done: ({ total }) => `${what ? `Buscó ${what}` : `Revisó ${where}`}: ${count(total, 'resultado', 'resultados')}`,
+      looks: true,
+    };
+  },
+  abrir: ({ id }, title) => ({
+    doing: text(id).startsWith('piezas:') ? `Abriendo ${title(id)}` : 'Abriendo un material',
+    done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : 'un material'}`,
+    looks: true,
+  }),
+  ver_agenda: ({ desde, hasta }) => ({
+    doing: `Revisando la agenda${days(desde, hasta)}`,
+    done: ({ piezas }) => `Revisó la agenda${days(desde, hasta)}: ${count(Array.isArray(piezas) ? piezas.length : 0, 'pieza con fecha', 'piezas con fecha')}`,
+    looks: true,
+  }),
+  consultar_resultados: () => ({
+    doing: 'Consultando las métricas',
+    done: ({ periodo }) => `Consultó las métricas${days((periodo as Args | undefined)?.desde, (periodo as Args | undefined)?.hasta)}`,
+    looks: true,
+  }),
+  abrir_enlace: ({ url }) => ({
+    doing: `Abriendo ${site(url)}`,
+    done: ({ titulo }) => `Leyó ${text(titulo) ? quote(titulo) : site(url)}`,
+    looks: true,
+  }),
+  encargar_idea: () => orders('una idea'),
+  encargar_texto: () => orders('un texto para LinkedIn'),
+  encargar_investigacion: () => orders('una investigación'),
+  encargar_plan: () => orders('un plan de contenido'),
+  corregir_texto: ({ pieza }, title) => orders(`otra versión del texto de ${title(pieza)}`),
+  retomar_encargo: () => acts('Retomando', 'Retomó', 'un encargo'),
+  crear_piezas: ({ ideas }) => acts('Creando', 'Creó', count(Array.isArray(ideas) ? ideas.length : 0, 'pieza', 'piezas')),
+  proponer_produccion: ({ pieza }, title) => prepares(`la producción de ${title(pieza)}`),
+  mostrar_preproduccion: ({ pieza }, title) => acts('Buscando', 'Mostró', `la preproducción de ${title(pieza)}`),
+  proponer_voz: ({ pieza }, title) => prepares(`la voz en off de ${title(pieza)}`),
+  proponer_story_de_foto: () => prepares('una story con tu foto'),
+  proponer_publicacion: ({ pieza }, title) => prepares(`la publicación de ${title(pieza)}`),
+  proponer_ajuste: ({ pieza }, title) => prepares(`un ajuste en ${title(pieza)}`),
+  proponer_cambio: ({ cambios }) => prepares(`un cambio en ${count(new Set(Array.isArray(cambios) ? cambios.map((change: Args) => change?.archivo) : []).size, 'archivo', 'archivos')}`),
+  proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
+  proponer_logo: () => prepares('el cambio de logo'),
+  proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
+  proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),
+  mostrar_conexion: () => acts('Revisando', 'Mostró', 'la conexión con Instagram'),
+  proponer_version: ({ pieza }, title) => prepares(`volver a otra versión del texto de ${title(pieza)}`),
+  proponer_version_visual: ({ pieza }, title) => prepares(`volver a otra versión de ${title(pieza)}`),
+  // Las del CLI que tiene quien recibe un encargo.
+  WebSearch: ({ query }) => ({ doing: `Buscando ${quote(query)} en la web`, done: () => `Buscó ${quote(query)} en la web`, looks: true }),
+  WebFetch: ({ url }) => ({ doing: `Leyendo ${site(url)}`, done: () => `Leyó ${site(url)}`, looks: true }),
+};
+const UNTOLD: Story = { doing: 'Usando una herramienta de la app', done: () => 'Usó una herramienta de la app' };
+
+export const isTold = (tool: string): boolean => Object.hasOwn(STORIES, tool);
+const storyOf = (tool: string, args: Args, title: Titles): Story => (isTold(tool) ? STORIES[tool](args, title) : UNTOLD);
+
+const titlesOf = (ctx: Context, profile: string): Titles => (id) => {
+  const piece = ownPiece(ctx, profile, text(id).replace(/^piezas:/, ''));
+  return piece ? quote(piece.title) : 'una pieza';
+};
+
+/** Lo que devolvió una herramienta. Con una imagen al lado, los datos van en su primera parte de texto. */
+function fieldsOf(result: unknown): Args {
+  if (typeof result !== 'object' || result === null) return {};
+  const [first] = Array.isArray((result as Args).content) ? ((result as Args).content as { text?: string }[]) : [];
+  if (!first) return result as Args;
+  try {
+    return JSON.parse(first.text ?? '') as Args;
+  } catch {
+    return {};
+  }
+}
+
+const AFTER_LOOKING = 'Revisando lo que encontró';
+
+export type Tracker = {
+  /** Las mismas herramientas; cada llamada queda como un paso. */
+  watch(tools: Tool[]): Tool[];
+  /** Otro intento con el proveedor: lo escrito se descarta y lo que ya se hizo se queda. */
+  restart(): void;
+  write(writing: Writing): void;
+  view(): Activity;
+  /** Espera a que haya algo después de `seen`; devuelve por dónde va. */
+  after(seen: number, wait: number, signal?: AbortSignal): Promise<number>;
+  /** Lo que queda con el mensaje. `answered`: si llegó a responder. */
+  end(answered: boolean): Activity;
+  close(): void;
+};
+
+const trackers = new WeakMap<Store, Map<number, Tracker>>();
+const trackersOf = ({ store }: Context) => trackers.get(store) ?? trackers.set(store, new Map()).get(store)!;
+
+/** Sigue la respuesta de un mensaje. `answerOf` saca el texto para la persona de la respuesta a medias. */
+export function track(ctx: Context, profile: string, message: number, answerOf: (json: string) => string): Tracker {
+  const title = titlesOf(ctx, profile);
+  const pieces = ctx.store.listItems().filter(({ profile_id }) => profile_id === profile).length;
+  const opening = `Leyendo tu mensaje${pieces ? ` y ${pieces === 1 ? 'la pieza' : `las ${pieces} piezas`} del perfil` : ''}`;
+  const started = performance.now();
+  const steps: (ActivityStep & Pick<Story, 'looks'>)[] = [];
+  const thoughts = new Map<number, string>();
+  let answer: string | null = null;
+  let version = 0;
+  const waiting = new Set<() => void>();
+  const changed = () => {
+    version += 1;
+    for (const wake of [...waiting]) wake();
+  };
+
+  function now(): string {
+    const running = steps.findLast(({ status }) => status === 'en-curso');
+    if (running) return running.text;
+    if (answer !== null) return 'Escribiendo la respuesta';
+    const last = steps.at(-1);
+    return last ? (last.looks ? AFTER_LOOKING : 'Preparando la respuesta') : opening;
+  }
+
+  function reasoning(): string[] {
+    const kept: string[] = [];
+    let room = THOUGHT_CHARS;
+    for (const thought of [...thoughts.values()].reverse()) {
+      const trimmed = thought.trim();
+      // Un comentario con forma de JSON es la respuesta escrita como texto, no algo para leer aquí.
+      if (!trimmed || /^(\{|```)/.test(trimmed)) continue;
+      if (room <= 0) break;
+      kept.unshift(trimmed.slice(-room));
+      room -= trimmed.length;
+    }
+    return kept;
+  }
+
+  const seconds = () => Math.round((performance.now() - started) / 1000);
+  const told = ({ id, text, status }: ActivityStep): ActivityStep => ({ id, text, status });
+
+  const tracker: Tracker = {
+    watch: (tools) =>
+      tools.map((tool) => ({
+        ...tool,
+        async run(args) {
+          const { doing, done, looks } = storyOf(tool.name, args, title);
+          const step: (typeof steps)[number] = { id: steps.length + 1, text: doing, status: 'en-curso', looks };
+          steps.push(step);
+          changed();
+          try {
+            const result = await tool.run(args);
+            Object.assign(step, { text: done(fieldsOf(result)), status: 'hecho' });
+            return result;
+          } catch (error) {
+            Object.assign(step, { text: `${doing}: no se pudo`, status: 'fallido' });
+            throw error;
+          } finally {
+            changed();
+          }
+        },
+      })),
+    restart() {
+      thoughts.clear();
+      answer = null;
+      changed();
+    },
+    write({ kind, block, text }) {
+      if (kind === 'respuesta') answer = answerOf(text);
+      else thoughts.set(block, text);
+      changed();
+    },
+    view: () => ({ now: now(), steps: steps.map(told), thoughts: reasoning(), text: answer ?? '', seconds: seconds() }),
+    after: (seen, wait, signal) =>
+      new Promise((done) => {
+        const finish = () => {
+          clearTimeout(timer);
+          waiting.delete(finish);
+          signal?.removeEventListener('abort', finish);
+          done(version);
+        };
+        const timer = setTimeout(finish, wait);
+        waiting.add(finish);
+        signal?.addEventListener('abort', finish, { once: true });
+        if (version > seen || signal?.aborted) finish();
+      }),
+    end: (answered) => ({
+      now: answered ? null : now(),
+      steps: steps.filter(({ status }) => status !== 'en-curso').map(told),
+      thoughts: reasoning(),
+      text: '',
+      seconds: seconds(),
+    }),
+    close() {
+      if (trackersOf(ctx).get(message) === tracker) trackersOf(ctx).delete(message);
+      changed();
+    },
+  };
+  trackersOf(ctx).set(message, tracker);
+  return tracker;
+}
+
+/** Cómo va la respuesta de un mensaje que la espera. */
+export const current = (ctx: Context, message: number): Activity =>
+  trackersOf(ctx).get(message)?.view() ?? { now: 'En cola para responder', steps: [], thoughts: [], text: '', seconds: 0 };
+
+/** Al cortar `signal` deja de esperar, sin fallar. */
+const pause = (ms: number, signal: AbortSignal) => sleep(ms, undefined, { signal }).catch(() => undefined);
+
+/** Cada cambio de la respuesta mientras el mensaje la espera. Termina cuando ya no la espera o se corta `signal`. */
+export async function* follow(ctx: Context, message: number, signal: AbortSignal): AsyncGenerator<Activity> {
+  let seen = -1;
+  while (!signal.aborted && ctx.store.conversations.jobOf(message)) {
+    const tracker = trackersOf(ctx).get(message);
+    if (tracker) seen = await tracker.after(seen, BEAT_MS, signal);
+    else seen = -1;
+    if (signal.aborted || !ctx.store.conversations.jobOf(message)) return;
+    yield current(ctx, message);
+    await pause(tracker ? PACE_MS : QUEUED_MS, signal);
+  }
+}
+
+/** Qué hace ahora quien recibió un encargo, según lo último que registró su ejecución. */
+export function assignmentNow(ctx: Context, profile: string, job: Job): string {
+  const last = ctx.store.lastToolEvent(job.id);
+  if (!last) return 'Leyendo el encargo';
+  if (last.kind === 'tool_result') return AFTER_LOOKING;
+  const name = last.name.replace(/^mcp__\w+?__/, '');
+  if (name === 'StructuredOutput') return 'Escribiendo el resultado';
+  let args: Args = {};
+  try {
+    args = JSON.parse(last.body) as Args;
+  } catch {}
+  return storyOf(name, args, titlesOf(ctx, profile)).doing;
+}

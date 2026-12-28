@@ -1,0 +1,34 @@
+/* Progreso del kit sin avance conocido: un tramo en acento que recorre la pista. */
+.sq-progreso {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radio-capsula);
+  background: var(--acento-tonal);
+}
+
+.sq-progreso::before {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: var(--radio-capsula);
+  background: var(--acento);
+  content: '';
+  animation: sq-progreso 1.6s var(--curva-estandar) infinite;
+}
+
+@keyframes sq-progreso {
+  from {
+    translate: -100%;
+  }
+
+  to {
+    translate: 250%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-progreso::before {
+    animation: none !important;
+  }
+}
