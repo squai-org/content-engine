@@ -11,8 +11,8 @@ import {
   type Taxonomy,
 } from '../api.ts';
 
-/** Lo elegido al crear una pieza a mano: su perfil dueño, sus canales y la taxonomía que ofrece ese perfil. */
-export type OwnerChoice = { profile_id: string; channels: ChannelKey[]; taxonomy: Taxonomy };
+/** Lo elegido al crear una pieza a mano: su perfil dueño, sus canales y las sugerencias de ese perfil; `null` si no han cargado. */
+export type OwnerChoice = { profile_id: string; channels: ChannelKey[]; taxonomy: Taxonomy | null };
 
 /**
  * Perfil dueño y canales de una pieza nueva. Empieza en `profile`, si está activo.
@@ -48,16 +48,21 @@ export function OwnerFields({ profile: initial, onChange }: { profile: string; o
 
   useEffect(() => {
     if (!ownerId) return;
+    let current = true;
     setTaxonomy(null);
+    // Solo son sugerencias: si no cargan, la pieza se crea igual.
     api<Taxonomy>(`/profiles/${ownerId}/taxonomy`)
-      .then(setTaxonomy)
-      .catch((failure) => setError((failure as Error).message));
+      .then((loaded) => current && setTaxonomy(loaded))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
   }, [ownerId]);
 
   useEffect(() => {
     const options = Object.values(connected).flat();
     onChange(
-      ownerId && taxonomy
+      ownerId
         ? { profile_id: ownerId, taxonomy, channels: options.filter((channel) => selected.includes(channelId(channel))) }
         : null,
     );

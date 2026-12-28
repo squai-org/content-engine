@@ -16,7 +16,7 @@ import { answersOnly, SOURCES_SCHEMA } from './web-sources.ts';
 
 const string = { type: 'string' };
 const FINDINGS = {
-  aclaracion: { ...string, description: 'Una pregunta concreta si falta algo que cambie el resultado; si no, cadena vacía.' },
+  aclaracion: { ...string, description: 'Una pregunta concreta si falta algo que cambie el resultado o un dato que nadie ha dado, como una cifra o un precio; si no, cadena vacía.' },
   resumen: { ...string, description: 'Para la persona, en Markdown sencillo: qué encontraste y qué significa para su pedido. Di qué afirmación sale de qué fuente.' },
   hipotesis: { type: 'array', items: string, description: 'Lo que supusiste y ninguna fuente respalda, una frase cada una. Vacío si no supusiste nada.' },
   referencias: REFERENCES_SCHEMA,
@@ -30,7 +30,11 @@ const PLAN_SCHEMA = schemaOf({
   ideas: {
     type: 'array',
     description: 'Las ideas entre las que elige la persona, en el orden en que las propones. Vacío solo si hay aclaracion.',
-    items: schemaOf({ ...IDEA.properties, motivo: { ...string, description: 'Por qué esta idea y por qué en esa fecha, en una o dos frases.' } }),
+    items: {
+      ...IDEA,
+      properties: { ...IDEA.properties, motivo: { ...string, description: 'Por qué esta idea y por qué en esa fecha, en una o dos frases.' } },
+      required: [...IDEA.required, 'motivo'],
+    },
   },
 });
 type Answer = Cited & {

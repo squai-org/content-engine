@@ -29,12 +29,8 @@ export type SlidesReport = { problems: string[]; texts: string[] };
 /** Dibuja láminas de una carpeta, sin red y sin salir de ella (render.ts). */
 export type SlidesRenderer = (job: SlidesRender) => Promise<SlidesReport>;
 
-/** La medida de un post o un carrusel cuando el perfil no tiene una plantilla que diga otra. */
-const PORTRAIT: Size = { width: 1080, height: 1350 };
-export const sizeOf = (templates: Size[], fallback = PORTRAIT): Size => {
-  const { width, height } = templates[0] ?? fallback;
-  return { width, height };
-};
+/** La medida de un post o un carrusel nuevo cuya composición no dice otra. */
+export const PORTRAIT: Size = { width: 1080, height: 1350 };
 
 /** La medida de una pieza. Con `fixed` es esa; si no, manda la que diga su primera lámina y `usual` es la de siempre. */
 export type Measure = { usual: Size; fixed: boolean; instagram: boolean };

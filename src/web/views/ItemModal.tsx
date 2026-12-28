@@ -61,7 +61,7 @@ import { useVideoLimit } from '../video-upload.ts';
 import { isVideoFile } from '../../shared/video-upload.ts';
 import { type OwnerChoice, OwnerFields } from './OwnerFields.tsx';
 
-/** Lo que se ofrece mientras carga la taxonomía del perfil de la pieza. */
+/** Sin sugerencias: mientras cargan las listas del perfil, si fallan o si no tiene. Ningún campo espera por ellas. */
 const NO_TAXONOMY: Taxonomy = { pillars: [], services: [], funnel: [], ctas: [], hooks: [], situations: [] };
 
 type Props = {
@@ -188,7 +188,7 @@ export function ItemModal({
   const [tab, setTab] = useState('');
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
-  /** Al crear: el perfil dueño elegido, sus canales y su taxonomía. */
+  /** Al crear: el perfil dueño elegido, sus canales y sus sugerencias. */
   const [owner, setOwner] = useState<OwnerChoice | null>(null);
   const offered = (itemId ? item?.taxonomy : owner?.taxonomy) ?? NO_TAXONOMY;
   const fileInput = useRef<HTMLInputElement>(null);
@@ -785,7 +785,7 @@ export function ItemModal({
                   list={list}
                   value={fields[key]}
                   disabled={locked}
-                  placeholder="Elegir"
+                  placeholder="Opcional"
                   onChange={(event) => set(key, event.target.value)}
                 />
               </label>

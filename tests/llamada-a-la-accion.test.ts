@@ -251,7 +251,7 @@ test('ningún documento de la app obliga a cerrar vendiendo: lo decide la skill,
   const { ctx, read, files, update } = installed();
   update();
   profiles.create(ctx, { name: 'Lago', type: 'empresa', copyFrom: 'squai' });
-  // La estrategia y los agentes son de la persona; el planner reparte la semana con la taxonomía hasta #235.
+  // La estrategia y los agentes son de la persona.
   const closing = files().filter((path) => /carrusel-squai\/SKILL\.md$|sistema-de-video\.md$|\/DESIGN\.md$|(?:video-reel|copy-instagram|diseno-pieza)\/SKILL\.md$/.test(path) && /cierre|[Úú]ltima tarjeta/.test(read(path) ?? ''));
   assert.ok(closing.some((path) => path.includes('/lago/')));
   for (const path of closing) {

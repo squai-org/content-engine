@@ -48,7 +48,7 @@ export function Review({ items, timezone, onOpen }: Props) {
                       <span className={`pill s-${item.status}`}>{STATUS_LABEL[item.status]}</span>
                       <b>{item.title}</b>
                       <span className="muted">
-                        {FORMAT_LABEL[item.format]} · {item.pillar || 'Sin pilar'}
+                        {[FORMAT_LABEL[item.format], item.pillar].filter(Boolean).join(' · ')}
                       </span>
                       <span className="muted">{when(item.scheduled_at, timezone)}</span>
                     </span>

@@ -49,22 +49,6 @@ function activeProfile(ctx: ReturnType<typeof setup>['ctx'], id: string, type: '
   ctx.store.saveChannel(id, 'instagram', { accountId: id, username: id, avatar: '', token, expiresAt: null });
 }
 
-test('pieza a mano: la taxonomía sale del perfil dueño y lo de otro perfil se descarta', async () => {
-  const { ctx } = setup(async () => proposal);
-  activeProfile(ctx, 'acme', 'empresa');
-  const call = await api(ctx);
-  await call('/profiles/acme/taxonomy', 'PUT', { hooks: ['Mito roto'], situations: ['Bodega llena'] });
-
-  const own = await call('/items', 'POST', { title: 'Propia', profile_id: 'acme', hook: 'Mito roto', situation: 'Bodega llena' });
-  assert.equal(own.status, 201);
-  assert.deepEqual([own.body.profile_id, own.body.hook, own.body.situation], ['acme', 'Mito roto', 'Bodega llena']);
-
-  // "Creencia corregida" es un gancho de squai, no de acme.
-  const foreign = await call('/items', 'POST', { title: 'Ajena', profile_id: 'acme', hook: 'Creencia corregida', situation: 'Otra' });
-  assert.equal(foreign.status, 201);
-  assert.deepEqual([foreign.body.hook, foreign.body.situation], ['', '']);
-});
-
 test('pieza a mano: los canales salen del perfil dueño y una pieza de empresa puede amplificarse en canales de personas', async () => {
   const { ctx, instagram } = setup(async () => proposal);
   instagram.connected = true;

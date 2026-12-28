@@ -73,7 +73,7 @@ Una pieza que nace de un video que grabó la persona o de una foto que subió, s
 _Avoid_: pieza desde video (como nombre de etapa), subida rápida
 
 **Planner por pieza**:
-La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, la taxonomía, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, campos de la taxonomía, guion (o el texto que va sobre la foto), copy por canal y una fecha en uno de esos horarios libres, que la persona puede mover. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
+La ejecución del planner sobre una sola pieza nacida de su material: recibe la transcripción con tiempos por palabra (o la foto, que mira con Read), la estrategia, las fichas de servicio, los canales y los horarios libres de la planificación del perfil, y completa título, mensaje, las **notas editoriales** que ayuden, guion (o el texto que va sobre la foto), copy por canal y una fecha en uno de esos horarios libres, que la persona puede mover. Tiene su costo como cualquier ejecución y se ve en el hilo de la pieza.
 _Avoid_: autocompletar, planner de la pieza (para la semana)
 
 **Ciclo de vida de la pieza**:
@@ -99,10 +99,10 @@ _Avoid_: worker, jobs, cola de trabajos, Actividad
 
 **Llamada a la acción**:
 Lo que una pieza le pide al lector, o nada. La decide el agente con la skill `llamada-a-la-accion` del perfil, según la estrategia, la red y el formato, y va escrita en el copy y en la composición como cualquier otro texto: la app no la exige, no la corrige y no la guarda aparte. Una pieza publicada lleva además las conversaciones o inscripciones que generó, que se cargan a mano.
-_Avoid_: CTA (salvo el campo de la taxonomía), palabra de CTA, palabra clave
+_Avoid_: CTA (salvo la nota de la pieza), palabra de CTA, palabra clave
 
 **Perfil**:
-Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates, research semanal e informes). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su propia taxonomía y su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la taxonomía vacía y la planificación inicial, sin las de Squai, y una persona nunca tiene servicios. Cada agente corre para un perfil y solo lee la carpeta de ese perfil, la de su pieza y lo **General**; el límite lo pone el servidor ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). Una consulta que no dice el perfil se rechaza.
+Quién habla: una empresa o una persona, con toda su configuración en `bases/perfiles/<perfil>/` (bases, fichas de servicio si es empresa, taxonomía, templates con sus tokens, skills de sus templates, research semanal e informes). Squai es el perfil `squai`, de tipo empresa. Cada perfil tiene su planificación (piezas por semana y horarios, y los números del planner y del análisis: máximo de piezas, títulos recientes que no se repiten, rendimiento reciente y días del informe); un perfil nuevo arranca con la planificación inicial. Conserva también las listas de su taxonomía, que solo sugieren en el formulario de piezas y se retiran en #236. Cada agente corre para un perfil y solo lee la carpeta de ese perfil, la de su pieza y lo **General**; el límite lo pone el servidor ([ADR 0007](docs/adr/0007-aislamiento-por-perfil.md)). Una consulta que no dice el perfil se rechaza.
 _Avoid_: marca (para el perfil), cuenta (eso es un canal), usuario
 
 **General**:
@@ -197,7 +197,7 @@ Una pieza del perfil que espera algo de la persona: resolver un error, revisar u
 _Avoid_: tarea, notificación
 
 **Perfil dueño**:
-El perfil cuya marca, estrategia y taxonomía rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos, y sus ganchos y situaciones salen de la taxonomía de ese perfil; las del planner son del perfil que planifica.
+El perfil cuya marca y estrategia rigen la pieza. Toda pieza tiene uno: al crearla a mano se elige entre los perfiles activos; las del planner son del perfil que planifica.
 _Avoid_: dueño de la cuenta, autor
 
 **Amplificación**:
@@ -213,8 +213,12 @@ Un evento del servidor (arranque, error de una ruta, reintento o fallo de la col
 _Avoid_: log (en prosa), bitácora, historial (el historial es el de una pieza)
 
 **Gancho**:
-La forma en que abre una pieza (situación vivida, creencia corregida, error común con su corrección, antes/después de una instrucción, pregunta con respuesta inmediata o dato verificable). Es un valor de la taxonomía editable; cada pieza guarda uno para poder comparar el rendimiento entre ganchos.
+La forma en que abre una pieza, con las palabras de quien la pensó: por ejemplo, una creencia corregida o un error común con su corrección. Es una **nota editorial**: puede ser nuevo o no estar.
 _Avoid_: hook (en prosa), arquetipo
+
+**Nota editorial**:
+Un dato opcional de una pieza que orienta a quien la produce: pilar, servicio, etapa, llamada a la acción, gancho o situación. Es texto libre: no sale de una lista, no se exige y una pieza sin notas se planea, se produce y se publica igual. Ver [ADR 0012](docs/adr/0012-notas-editoriales-opcionales.md).
+_Avoid_: taxonomía, clasificación, etiqueta
 
 **Guion**:
 El texto de un video que escribe el productor en la preproducción: lo que la persona dirá al grabar o lo que cuenta el motion. Es texto libre que la persona edita y aprueba; cómo se escribe lo dice la skill `propuesta-de-composicion`. Los motion anteriores a la **composición nativa** guardaban un guion en beats, que se conserva y se lee como texto.
@@ -233,11 +237,11 @@ La pasada opcional en que el agente `critico` ve la pieza terminada, el encargo 
 _Avoid_: control de calidad, QA, revisión visual, puntaje
 
 **Situación**:
-El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es un valor de la taxonomía editable; cada pieza guarda una.
+El momento del lector (el ICP) en que la pieza lo alcanza: por ejemplo, usa IA a ratos y sin criterio o dirige un colegio y decide cómo adoptarla. Es una **nota editorial**.
 _Avoid_: segmento, perfil, público
 
 **Rendimiento reciente**:
-Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por pilar, formato, CTA, gancho y situación, las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
+Lo que rindieron las piezas publicadas en los últimos días, cruzadas por permalink con las métricas de cada canal. Se muestran las mejores y las peores por (guardados + compartidos) / alcance en Instagram y por compartidos / alcance en LinkedIn, los agregados por formato y por las **notas editoriales** que lleven las piezas (pilar, CTA, gancho y situación), las conversiones registradas y un aviso si la muestra es chica. Cuántos días, cuántas mejores y peores y la muestra mínima salen de la planificación del perfil (al nacer, 28 días, 5 y 10 piezas). Cómo usarlo al planificar lo dice la skill `rendimiento`. El planner lo recibe en su prompt y Analítica muestra el mismo cálculo; sin cuenta conectada o sin datos, el bloque lo dice y la planificación sigue.
 _Avoid_: métricas (para el cálculo completo), performance, KPIs
 
 **Ficha del perfil**:
@@ -245,7 +249,7 @@ Quién es un perfil: su voz propia, sus temas, sus credenciales reales y lo que 
 _Avoid_: biografía, perfil (para el archivo)
 
 **Ficha de servicio**:
-Los datos oficiales de un servicio de la taxonomía (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza y el planner, todas.
+Los datos oficiales de un servicio del perfil (qué es, para quién, qué incluye, formato y duración, precio, datos con vigencia y lo que nunca se afirma). Es una base de la carpeta `servicios` cuyo archivo se llama como el servicio; cada dato con fecha dice "vigente hasta AAAA-MM-DD". El productor y el revisor reciben la del servicio de la pieza; si la pieza no nombra uno, saben cuáles hay y abren la que necesiten. El planner recibe todas para la semana y, en el chat, las busca.
 _Avoid_: ficha técnica, brochure, datos del producto
 
 **Balance editorial**:
@@ -253,7 +257,7 @@ Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como con
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
+Una cifra con unidad o peso comercial (porcentaje, monto, "N veces", plazo, cantidad de personas o empresas, años de experiencia) que el agente escribió en la pieza y no está en la ficha del servicio de la pieza, o en las del perfil si la pieza no nombra servicio (fuera de lo que nunca se afirma y de los datos con la vigencia vencida), en las bases que mantiene una persona ni, dentro de una lámina, en su `source`. La idea de la pieza, el research semanal, los aprendizajes y las fichas de otros servicios que el de la pieza no respaldan cifras. El agente reintenta con la lista; si insisten, la pieza llega igual a revisión con un aviso.
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
