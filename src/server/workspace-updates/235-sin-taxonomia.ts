@@ -3,6 +3,7 @@ import type { WorkspaceUpdate } from '../workspace-updates.ts';
 
 const PLANNER = '.claude/agents/planner.md';
 const WEEKLY_PLAN = '.claude/skills/estrategia-parrilla/SKILL.md';
+export const weeklyPlanPath = (profile: string) => `${profileDir(profile)}/skills/estrategia-parrilla/SKILL.md`;
 const COORDINATOR = '.claude/agents/coordinador.md';
 
 /** Las dos formas en que la app entregó al planner: la primera y la de #249. */
@@ -47,15 +48,26 @@ const replaced = (text: string, pairs: [string, string][]) => pairs.reduce((curr
 export const sinTaxonomia: WorkspaceUpdate = {
   number: 235,
   title: 'Una pieza se planea sin pilar, etapa, servicio, gancho, situación ni llamada a la acción obligatorios',
-  apply({ read, write }) {
+  apply({ profiles, read, write }) {
     const change = (path: string, edit: (text: string) => string) => {
       const before = read(path);
       const after = before && edit(before);
       if (after && after !== before) write(path, after);
     };
-    const known = IN_STRATEGY.test(read(`${profileDir(SQUAI.id)}/estrategia.md`) ?? '');
     change(PLANNER, (text) => replaced(text, PLANNER_TEXT));
-    change(WEEKLY_PLAN, (text) => replaced(known ? text.replace(SQUAI_RHYTHM, '') : text, WEEKLY_PLAN_TEXT));
+    for (const { id } of profiles) {
+      change(weeklyPlanPath(id), (text) => replaced(text, WEEKLY_PLAN_TEXT));
+    }
+    change(WEEKLY_PLAN, (text) => {
+      const weekly = replaced(text, WEEKLY_PLAN_TEXT);
+      const general = weekly.replace(SQUAI_RHYTHM, '');
+      // El ritmo de Squai nunca se comparte. Si solo constaba aquí, conservar su copia en el perfil.
+      if (general !== weekly && profiles.some(({ id }) => id === SQUAI.id) && read(weeklyPlanPath(SQUAI.id)) === null
+          && !IN_STRATEGY.test(read(`${profileDir(SQUAI.id)}/estrategia.md`) ?? '')) {
+        write(weeklyPlanPath(SQUAI.id), weekly);
+      }
+      return general;
+    });
     change(COORDINATOR, (text) => (text.includes(HEADING) ? text : `${text.trimEnd()}\n\n${SECTION}\n`));
   },
 };

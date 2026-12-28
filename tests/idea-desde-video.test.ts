@@ -71,6 +71,11 @@ async function world(answers: (input: ExecutorInput, call: number) => unknown, t
 test('una pieza nace de un video sin título: el planner por pieza la completa, la ubica en un hueco libre y al aprobar se produce sin esperar material', async () => {
   const { ctx, folderRenders, prompts, composed, request, upload } = await world(() => pieza('2026-11-18T09:00:00-05:00'));
 
+  const saved = await request('/api/profiles/squai/taxonomy', {
+    method: 'PUT',
+    body: JSON.stringify({ pillars: ['Pilar del catálogo antiguo'], hooks: ['Gancho del catálogo antiguo'] }),
+  });
+  assert.equal(saved.status, 200);
   const created = await upload();
   assert.equal(created.status, 201);
   const nueva = (await created.json()) as ItemView;
@@ -96,7 +101,8 @@ test('una pieza nace de un video sin título: el planner por pieza la completa, 
 
   // El planner recibe la transcripción con tiempos, la estrategia y solo los huecos libres, sin listas que llenar.
   assert.match(prompts[0], /1\.00\tSabes/);
-  assert.doesNotMatch(prompts[0], /Pilares:|Ganchos:/);
+  assert.match(prompts[0], /Entender la IA \(sin jerga\)/, 'la estrategia sí puede nombrar sus pilares');
+  assert.doesNotMatch(prompts[0], /Pilar del catálogo antiguo|Gancho del catálogo antiguo/);
   assert.match(prompts[0], /miércoles 2026-11-18 09:00: 2026-11-18T14:00:00\.000Z/);
   assert.doesNotMatch(prompts[0], /lunes 2026-11-16 09:00/, 'el lunes ya está ocupado');
 

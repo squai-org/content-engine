@@ -329,6 +329,7 @@ test('del chat: un encargo sin llamada a la acción y otro con un gancho inédit
   agents.revisor = () => ({ aclaracion: '', copy: 'Otro texto, solo aquí.', first_comment: '', motivo: 'Más directo.', fuentes: [] });
   await say(acme, 'Hazlo más directo en LinkedIn', 'corregir_texto', { pieza: fresh.id, canal: channels[1], version: 0, pedido: 'Más directo' });
   assert.deepEqual(await texts(), { instagram: `Primer texto de ${channels[0]}.`, linkedin: 'Otro texto, solo aquí.' });
+  assert.match(asked.at(-1)!.prompt, new RegExp(NEW_HOOK), 'el revisor del perfil conoce el gancho que se debe conservar');
   const back = await say(acme, 'Vuelve al anterior', 'proponer_version', { pieza: fresh.id, canal: channels[1], version: 0 });
   const [proposed] = await back.cards();
   await api('POST', `profiles/${acme}/proposals/${proposed.id}/confirm`);
@@ -367,6 +368,7 @@ function before235() {
   const path = (file: string) => join(ctx.workspace.root, file);
   applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number !== 235));
   return {
+    ctx,
     read: (file: string) => readFileSync(path(file), 'utf8'),
     write: (file: string, text: string) => writeFileSync(path(file), text),
     update: () => applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES),
@@ -386,8 +388,8 @@ test('las instrucciones de los agentes dejan de pedir una casilla de cada lista,
   }
 });
 
-test('la actualización respeta lo que la persona cambió y no le quita a Squai un ritmo que solo decía la skill', () => {
-  const { read, write, update } = before235();
+test('la actualización respeta lo que la persona cambió y conserva el ritmo exclusivo de Squai solo en su perfil', async () => {
+  const { ctx, read, write, update } = before235();
   const strategy = 'bases/perfiles/squai/estrategia.md';
   write(PLANNER, read(PLANNER).replace('cada una con pilar, formato', 'cada una con pilar, tono, formato'));
   write(COORDINATOR, `${read(COORDINATOR).trimEnd()}\n\n## Lo que una pieza necesita\n\nLo que yo diga.\n`);
@@ -396,5 +398,15 @@ test('la actualización respeta lo que la persona cambió y no le quita a Squai 
   update();
   assert.match(read(PLANNER), /cada una con pilar, tono, formato/);
   assert.equal(read(COORDINATOR), coordinator);
-  assert.match(read(WEEKLY_PLAN), /- Grow y Learn: una pieza cada 2 a 3 semanas/);
+  const app = createApp(ctx);
+  const headers = { cookie: await login(app) };
+  const weekly = async (profile: string) => {
+    const response = await app.request(`/api/files/skills/estrategia-parrilla?profile=${profile}`, { headers });
+    assert.equal(response.status, 200);
+    return (await response.json() as { content: string }).content;
+  };
+  assert.match(await weekly('squai'), /- Grow y Learn: una pieza cada 2 a 3 semanas/);
+  assert.doesNotMatch(await weekly(brand(ctx)), /Grow y Learn|Diagnóstico/);
+  const copied = profiles.create(ctx, { name: 'Lago', type: 'empresa', copyFrom: 'squai' });
+  assert.doesNotMatch(await weekly(copied.id), /Grow y Learn|Diagnóstico/);
 });

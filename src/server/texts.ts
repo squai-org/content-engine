@@ -3,7 +3,7 @@
  * versiones. Cómo se escribe y cómo se corrige lo dicen las skills del perfil; aquí solo se comprueba que haya un texto
  * que el canal pueda recibir.
  */
-import { ask, contextBrief, finishedPieceBrief, type Run } from './agents.ts';
+import { ask, contextBrief, finishedPieceBrief, itemBrief, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
@@ -97,7 +97,7 @@ export const correccion: AssignmentKind = {
     const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
     const written = await write(run, profile_id, guest ? [] : assignment.refs, server, CORRECTION_SCHEMA, context, [
       `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}, a partir de la versión ${base.number}.`,
-      guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : '',
+      guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
       section(`Versión ${base.number}`, JSON.stringify({ copy: base.copy, first_comment: base.first_comment })),
     ]);

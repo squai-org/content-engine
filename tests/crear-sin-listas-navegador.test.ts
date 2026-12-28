@@ -18,7 +18,7 @@ const shot = (page: Page, name: string) => captures && page.screenshot({ path: j
 const LABELS = ['Pilar', 'Servicio', 'Etapa', 'CTA', 'Gancho', 'Situación'];
 
 test('una pieza se crea con solo el tema, y un gancho que no está en ninguna lista se conserva', options, async (t) => {
-  const { page, url, ctx } = await openApp(t, [], {}, async (page, ctx) => {
+  const { page, url } = await openApp(t, [], { hasTouch: true }, async (page, ctx) => {
     ctx.store.saveChannel('squai', 'instagram', { accountId: 'squai', username: 'squai', avatar: '', token: 'tok', expiresAt: null });
     for (const { id } of ctx.store.listHooks()) ctx.store.updateHook(id, { enabled: false });
     // Las sugerencias del perfil no cargan: no pueden impedir crear.
@@ -27,18 +27,24 @@ test('una pieza se crea con solo el tema, y un gancho que no está en ninguna li
   page.setDefaultTimeout(15_000);
   const form = page.getByRole('dialog');
   const field = (label: string) => form.getByLabel(label, { exact: true });
-  const itemOf = (title: string) => ctx.store.listItems().find((item) => item.title === title);
   const create = async (title: string, fill: () => Promise<unknown> = async () => {}) => {
     await page.goto(`${url}/?vista=calendario`);
     await page.getByRole('button', { name: 'Nueva idea' }).click();
     await form.getByPlaceholder('De qué trata la pieza').fill(title);
     await fill();
-    await form.getByRole('button', { name: 'Crear idea' }).focus();
-    await page.keyboard.press('Enter');
-    await step(`«${title}» queda creada`, true, async () => Boolean(itemOf(title)));
+    // El dueño y los canales se cargan al abrir. Un botón todavía deshabilitado no recibe el foco.
+    const button = form.getByRole('button', { name: 'Crear idea', disabled: false });
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith('/api/items') && response.request().method() === 'POST'),
+      page.viewportSize()!.width < 500 ? button.tap() : button.press('Enter'),
+    ]);
+    assert.equal(response.status(), 201, await response.text());
+    const item = await response.json();
+    assert.equal(item.title, title);
+    return item;
   };
 
-  await create('Contar a mano', async () => {
+  const plain = await create('Contar a mano', async () => {
     await step('los seis campos se anuncian como opcionales', LABELS.map(() => 'Opcional'), () =>
       Promise.all(LABELS.map(async (label) => (await field(label).getAttribute('placeholder')) ?? '')));
     await shot(page, '01-crear-claro');
@@ -46,16 +52,13 @@ test('una pieza se crea con solo el tema, y un gancho que no está en ninguna li
     await page.setViewportSize({ width: 390, height: 844 });
     await step('cabe en el teléfono', true, () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
     await shot(page, '02-crear-telefono-oscuro');
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.emulateMedia({ colorScheme: 'light' });
   });
-  const plain = itemOf('Contar a mano');
-  assert.ok(plain);
   assert.deepEqual(EDITORIAL_NOTES.map((note) => plain[note]), EDITORIAL_NOTES.map(() => ''));
 
-  await create('La bodega', () => field('Gancho').fill('Una bodega que se cuenta sola'));
-  const kept = itemOf('La bodega');
-  assert.ok(kept);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const kept = await create('La bodega', () => field('Gancho').fill('Una bodega que se cuenta sola'));
+  assert.equal(kept.hook, 'Una bodega que se cuenta sola');
   await page.goto(`${url}/?vista=revision`);
   await page.locator('button.card', { hasText: 'La bodega' }).click();
   await step('el gancho sigue ahí al volver a abrirla', 'Una bodega que se cuenta sola', () => field('Gancho').inputValue());

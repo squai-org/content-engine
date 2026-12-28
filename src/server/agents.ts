@@ -293,7 +293,7 @@ type ProposedLearning = { learning?: string; learning_scope?: string };
 type Revision = Proposal & ProposedLearning;
 type Plan = { items: Record<string, unknown>[]; research: string };
 
-function itemBrief(item: Item): string {
+export function itemBrief(item: Item): string {
   return JSON.stringify(
     {
       titulo: item.title,
@@ -1314,15 +1314,17 @@ const GUEST_SCHEMA = {
 };
 type GuestAnswer = { copies: ChannelCopy[] } & ProposedLearning;
 
+const withoutNotes = (item: Item): Item => ({ ...item, ...Object.fromEntries(EDITORIAL_NOTES.map((field) => [field, ''])) });
+
 /**
- * La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño, ni
- * la llamada a la acción que eligió él. Qué pide en su cuenta lo decide la skill de ese perfil.
+ * La pieza terminada como la recibe quien escribe para la cuenta de otro perfil: nada de los documentos de su dueño ni
+ * de las notas editoriales que anotó. Qué pide en su cuenta lo decide la skill de ese perfil.
  */
 export function finishedPieceBrief(item: Item, spec: Spec | null, copies: ChannelCopy[]): string {
   const { slides = [], script = '' } = spec ?? {};
   const visible = slides.map(slideTexts);
   return [
-    `Pieza terminada:\n${itemBrief({ ...item, cta: '' })}`,
+    `Pieza terminada:\n${itemBrief(withoutNotes(item))}`,
     visible.length ? `Sus láminas:\n${JSON.stringify(visible, null, 2)}` : '',
     script.trim() ? `Su guion:\n${script.trim()}` : '',
     ...copies.filter(({ copy }) => copy.trim()).map(({ channel, copy }) => `Texto con que sale en ${channel}:\n${copy}`),
