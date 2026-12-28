@@ -1,0 +1,169 @@
+/* Progreso de la IA del kit: qué hace ahora, la barra y los pasos terminados con su resultado. */
+.sq-actividad {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espacio-8);
+  width: min(100%, 520px);
+  color: var(--texto-2);
+}
+
+.sq-actividad p {
+  margin: 0;
+}
+
+.sq-actividad-ahora {
+  display: flex;
+  align-items: baseline;
+  gap: var(--espacio-12);
+  width: 100%;
+  color: var(--texto-1);
+}
+
+.sq-actividad-ahora > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sq-actividad-tiempo {
+  flex: none;
+  color: var(--texto-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.sq-actividad-pasos {
+  display: grid;
+  gap: var(--espacio-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sq-actividad-pasos > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--espacio-8);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 16 px centrados en la primera línea de 20. */
+.sq-actividad-pasos svg {
+  flex: none;
+  margin-top: var(--espacio-2);
+  color: var(--exito);
+}
+
+.sq-actividad-fallido svg {
+  color: var(--advertencia);
+}
+
+/* Lo último que va razonando, en tres líneas: el resto se abre. */
+.sq-actividad-asomo {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  max-height: 60px;
+  overflow: hidden;
+}
+
+.sq-actividad-razones {
+  display: grid;
+  gap: var(--espacio-8);
+  overflow-wrap: anywhere;
+}
+
+.sq-actividad-razones > p {
+  white-space: pre-wrap;
+}
+
+.sq-actividad-detalle {
+  display: grid;
+  gap: var(--espacio-12);
+}
+
+/* Botón de texto pequeño, como «Ir al final»: el texto queda al ras de lo que acompaña. */
+.sq-chat-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-4);
+  height: 32px;
+  margin: 0 calc(-1 * var(--espacio-12));
+  padding: 0 var(--espacio-12);
+  border-radius: var(--radio-capsula);
+  font: 600 12px/16px var(--font-texto);
+  --sq-texto: var(--texto-2);
+}
+
+.sq-chat-ver > svg {
+  transition: rotate var(--duracion-2) var(--curva-estandar);
+}
+
+.sq-chat-ver[aria-expanded='true'] > svg {
+  rotate: 180deg;
+}
+
+/* El cursor del kit al final de lo que se va escribiendo. */
+.sq-chat-escribiendo > .prose > :last-child:not(ul, ol, .table-wrap)::after,
+.sq-chat-escribiendo > .prose > :is(ul, ol):last-child > li:last-child::after {
+  display: inline-block;
+  width: 2px;
+  height: 18px;
+  margin-left: var(--espacio-2);
+  background: var(--texto-2);
+  vertical-align: -3px;
+  content: '';
+}
+
+/* Esqueleto del kit con la forma de una conversación. */
+.sq-chat-hueco {
+  position: relative;
+  align-self: flex-start;
+  width: 60%;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--radio-16);
+  background: var(--relleno-2);
+}
+
+.sq-chat-hueco:nth-child(odd) {
+  align-self: flex-end;
+  width: 40%;
+  height: 44px;
+}
+
+.sq-chat-hueco::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--relleno-2), transparent);
+  content: '';
+  animation: sq-chat-hueco 1.4s ease-in-out infinite;
+}
+
+@keyframes sq-chat-hueco {
+  from {
+    translate: -100%;
+  }
+
+  to {
+    translate: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .sq-chat-ver {
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sq-chat-ver > svg {
+    transition: none;
+  }
+
+  .sq-chat-hueco::after {
+    display: none;
+  }
+}

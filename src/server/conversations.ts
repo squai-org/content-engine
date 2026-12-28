@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { createAttachments, type NewAttachment } from './attachments-store.ts';
-import type { Conversation, ConversationSummary, Job, Message, Profile, ProviderSession, Reference } from './domain.ts';
+import type { Activity, Conversation, ConversationSummary, Job, Message, Profile, ProviderSession, Reference } from './domain.ts';
 
 /** Los hilos y sus mensajes: la historia del producto. La sesión del proveedor es una optimización que puede faltar. */
 export const CONVERSATIONS_SCHEMA = `
@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   key TEXT UNIQUE,
   job_id TEXT,
   reply_to INTEGER UNIQUE,
+  activity TEXT,
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS conversation_messages_conversation ON conversation_messages (conversation_id, id);
@@ -47,7 +48,12 @@ export function createConversations(db: DatabaseSync, now: () => string) {
   const attachments = createAttachments(db, now);
 
   function toMessage({ key: _key, job_id: _job, ...row }: Row): Message {
-    return { ...(row as unknown as Message), refs: JSON.parse(String(row.refs)) as Reference[], attachments: attachments.of(Number(row.id)) };
+    return {
+      ...(row as unknown as Message),
+      refs: JSON.parse(String(row.refs)) as Reference[],
+      attachments: attachments.of(Number(row.id)),
+      activity: row.activity ? (JSON.parse(String(row.activity)) as Activity) : null,
+    };
   }
 
   function transaction<T>(run: () => T): T {
@@ -125,7 +131,7 @@ export function createConversations(db: DatabaseSync, now: () => string) {
 
     retry(messageId: number, enqueue: () => Job): void {
       transaction(() => {
-        db.prepare("UPDATE conversation_messages SET status = 'pendiente', error = NULL, job_id = ? WHERE id = ?").run(enqueue().id, messageId);
+        db.prepare("UPDATE conversation_messages SET status = 'pendiente', error = NULL, activity = NULL, job_id = ? WHERE id = ?").run(enqueue().id, messageId);
       });
     },
 
@@ -166,6 +172,11 @@ export function createConversations(db: DatabaseSync, now: () => string) {
     /** Lo que lleva gastado la sesión del hilo, también si el turno no llega a responder. */
     spent(id: string, usd: number): void {
       db.prepare('UPDATE conversations SET session_spent_usd = ? WHERE id = ?').run(usd, id);
+    },
+
+    /** Cómo se respondió un mensaje, o hasta dónde se llegó. */
+    saveActivity(messageId: number, activity: Activity): void {
+      db.prepare('UPDATE conversation_messages SET activity = ? WHERE id = ?').run(JSON.stringify(activity), messageId);
     },
 
     fail(messageId: number, error: string): void {

@@ -17,6 +17,18 @@ async function tool(name, input) {
   const { result } = await response.json();
   return result.isError ? null : JSON.parse(result.content[0].text);
 }
+const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
+// Lo que va escribiendo, como lo cuenta el CLI cuando se le pide el texto parcial.
+const partial = args.includes('--include-partial-messages');
+const stream = (event) => partial && line({ type: 'stream_event', event, session_id: 'verify', parent_tool_use_id: null });
+async function write(index, block, deltas, pause) {
+  stream({ type: 'content_block_start', index, content_block: block });
+  for (const delta of deltas) {
+    stream({ type: 'content_block_delta', index, delta });
+    if (partial && pause) await new Promise((done) => setTimeout(done, pause));
+  }
+  stream({ type: 'content_block_stop', index });
+}
 const agent = args[args.indexOf('--agent') + 1] ?? '';
 const schema = JSON.parse(args[args.indexOf('--json-schema') + 1] ?? '{}');
 const asked = schema.properties ?? {};
@@ -29,12 +41,14 @@ const file = new URL(`./respuestas/${agent}${asked.propuesta ? '-propuesta' : as
 const audio = asked.imports
   ? { local: [/^- (\S+) · música · /m.exec(prompt)?.[1]].filter(Boolean), imports: [], notas: 'claude falso: la primera de Sonidos.' }
   : asked.aprobado ? { aprobado: true, revision: 'claude falso: audio aprobado.' } : null;
-const line = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 // Un pedido al diseñador que dice «(lento)» tarda unos segundos: da tiempo a editar mientras responde.
 if (agent === 'disenador' && /\nPedido: [^\n]*\(lento\)/.test(prompt)) await new Promise((done) => setTimeout(done, 6000));
 // En el chat, «(lento)» tarda unos segundos, «(falla)» falla solo la primera vez y «(largo)» responde un texto largo.
 const asking = agent === 'coordinador' ? (/## Mensaje de la persona\n\n([\s\S]*?)\n\nResponde únicamente/.exec(prompt)?.[1] ?? '') : '';
-if (asking.includes('(lento)')) await new Promise((done) => setTimeout(done, 4000));
+if (asking.includes('(lento)')) {
+  await write(0, { type: 'thinking', thinking: '' }, [{ type: 'thinking_delta', thinking: 'Comparo lo pendiente con lo que preguntas.' }]);
+  await new Promise((done) => setTimeout(done, 4000));
+}
 const failed = join(process.cwd(), '..', 'claude-falso-fallo');
 const failing = asking.includes('(falla)') && !existsSync(failed);
 // Retomar la sesión y reconstruir el hilo son el mismo turno: fallan los dos.
@@ -75,6 +89,10 @@ if (audio) {
       const cambios = [{ fuente: 'voz-y-tono.md', seccion: '', anterior: '', instruccion: 'Habla con un tono directo.' }];
       await tool('proponer_marca', { campo: 'tono', alcance: 'todas las piezas', conflicto: '', cambios });
     }
+  }
+  if (agent === 'coordinador' && partial) {
+    const deltas = JSON.stringify(answer).match(/[\s\S]{1,12}/g).map((partial_json) => ({ type: 'input_json_delta', partial_json }));
+    await write(1, { type: 'tool_use', id: 'verify-answer', name: 'StructuredOutput', input: {} }, deltas, asking.includes('(lento)') ? 200 : 0);
   }
   if (agent === 'planner' && tools) {
     // Un encargo del chat: usa la estrategia del perfil si existe. `(vago)` pide un dato la primera vez.

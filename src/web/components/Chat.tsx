@@ -1,7 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api, type ConversationView } from '../api.ts';
+import { type Activity, api, type ConversationView } from '../api.ts';
 import type { useDraft } from '../drafts.ts';
 import { Markdown } from '../ui.tsx';
+import { Actividad, Escribiendo } from './Actividad.tsx';
 import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from './Adjuntos.tsx';
 import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
@@ -254,6 +255,8 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
 
 type MessagesProps = {
   thread: ConversationView;
+  /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
+  live: Activity | null;
   onOpen: OpenPiece;
   onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
@@ -261,45 +264,50 @@ type MessagesProps = {
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   return (
     <div role="log" aria-label="Mensajes" className="sq-chat-mensajes">
-      {messages.map((message) => (
-        <div key={message.id} className="sq-chat-turno">
-          <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
-            <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
-            {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
-            <SentAttachments profile={profile} attachments={message.attachments} />
-            {message.refs.length > 0 && (
-              <ul className="sq-chat-citas" aria-label="Piezas citadas">
-                {message.refs.map((ref) => (
-                  <li key={ref.id}>
-                    {ref.title === null ? (
-                      <span className="sq-chat-cita nota">Pieza no disponible</span>
-                    ) : (
-                      <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide)}>
-                        <span>{ref.title}</span>
-                        {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-                        {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
+      {messages.map((message) => {
+        const waiting = message.status === 'pendiente';
+        const activity = (waiting && message === last && live) || message.activity;
+        return (
+          <div key={message.id} className="sq-chat-turno">
+            <div className={`sq-chat-mensaje sq-chat-de-${message.author}`} data-message={message.id} tabIndex={-1}>
+              <span className="sq-chat-oculto">{message.author === 'persona' ? 'Tú:' : 'Coordinador:'}</span>
+              {message.author === 'persona' ? <p>{message.text}</p> : <Markdown source={message.text} />}
+              <SentAttachments profile={profile} attachments={message.attachments} />
+              {message.refs.length > 0 && (
+                <ul className="sq-chat-citas" aria-label="Piezas citadas">
+                  {message.refs.map((ref) => (
+                    <li key={ref.id}>
+                      {ref.title === null ? (
+                        <span className="sq-chat-cita nota">Pieza no disponible</span>
+                      ) : (
+                        <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide)}>
+                          <span>{ref.title}</span>
+                          {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
+                          {(ref.copy?.number ?? ref.version) > 0 && <span className="sq-chat-version">Versión {ref.copy?.number ?? ref.version}</span>}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {activity && <Actividad activity={activity} status={message.status} />}
+            {waiting && activity && <Escribiendo text={activity.text} />}
+            {message.cards.map((card) => (
+              <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+            ))}
+            {message.status === 'fallido' && (
+              <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
+                {message.error}
+              </Fallo>
             )}
           </div>
-          {message.cards.map((card) => (
-            <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
-          ))}
-          {message.status === 'pendiente' && <p className="sq-chat-espera cuerpo">Revisando las piezas del perfil</p>}
-          {message.status === 'fallido' && (
-            <Fallo action={message === last ? 'Reintentar' : undefined} onAction={() => onRetry(message.id)}>
-              {message.error}
-            </Fallo>
-          )}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { Enlace } from './Enlace.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
 import { createLabel, Plan } from './Plan.tsx';
 import { Preproduccion } from './Preproduccion.tsx';
+import { Progreso } from './Progreso.tsx';
 import { Resultados } from './Resultados.tsx';
 import { Salida } from './Salida.tsx';
 import './Tarjetas.css';
@@ -151,7 +152,7 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
   if (card.type === 'conexion') return <Conexion card={card} profile={profile} onDone={onDone} />;
   if (card.type === 'preproduccion') return <Preproduccion card={card} profile={profile} onOpen={onOpen} onDone={onDone} />;
   if (card.type === 'resultados') return <Resultados card={card} onOpen={onOpen} />;
-  const { id, kind, brief, status, running, question, note, error, piece, copy, used, plan } = card;
+  const { id, kind, brief, status, running, now, question, note, error, piece, copy, used, plan } = card;
   const path = `/profiles/${profile}/assignments/${id}`;
   // Una idea que ya es pieza deja de estar marcada, también si se creó desde el chat.
   const open = plan?.ideas.filter((idea) => !idea.piece).map(({ number }) => number) ?? [];
@@ -179,7 +180,15 @@ export function Tarjeta({ card, profile, onOpen, onDone }: Props) {
           <p className="nota">Responde en el chat para seguir.</p>
         </>
       ) : (
-        <p className="sq-tarjeta-pedido cuerpo">{brief}</p>
+        <>
+          <p className="sq-tarjeta-pedido cuerpo">{brief}</p>
+          {now && (
+            <div className="sq-tarjeta-ahora">
+              <p className="cuerpo" role="status">{now}</p>
+              <Progreso />
+            </div>
+          )}
+        </>
       )}
     </Frame>
   );
