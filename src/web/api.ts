@@ -48,7 +48,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Output, Pending } from '../server/domain.ts';
+export type { Activity, ActivityStep, AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Output, Pending } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,

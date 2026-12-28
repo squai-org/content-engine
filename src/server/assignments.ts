@@ -3,6 +3,7 @@
  * su historial y su costo, y sobrevive a un reinicio. El especialista no publica, no abre hilos ni pide confirmaciones:
  * devuelve un resultado o una pregunta. Un especialista nuevo se suma en `ASSIGNMENT_KINDS`.
  */
+import { assignmentNow } from './activity.ts';
 import { type Execution, log, type Run } from './agents.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
@@ -141,10 +142,12 @@ export function card(ctx: Context, assignment: Assignment): Card {
   const { id, kind, brief, status, question, note, error, job_id, item_id, profile_id } = assignment;
   const piece = pieceOf(ctx, profile_id, item_id);
   const written = piece && ctx.store.copies.ofAssignment(id);
+  const job = status === 'pendiente' ? ctx.store.getJob(job_id) : null;
   return {
     type: 'encargo',
     id, kind, brief, status, question, note, error,
-    running: status === 'pendiente' && ctx.store.getJob(job_id)?.status === 'running',
+    running: job?.status === 'running',
+    now: job?.status === 'running' ? assignmentNow(ctx, assignment.target?.profile_id ?? profile_id, job) : null,
     piece,
     copy: written && { profile_id: written.profile_id, network: written.network, number: written.number },
     plan: assignment.plan && planView(ctx, assignment, assignment.plan),

@@ -5,6 +5,7 @@ import { Boton } from './Boton.tsx';
 import './CargaVideo.css';
 import { useGrabacion } from './Grabacion.tsx';
 import { Insignia, type Tono } from './Insignia.tsx';
+import { Progreso } from './Progreso.tsx';
 import './Preproduccion.css';
 import type { OpenPiece } from './Tarjetas.tsx';
 
@@ -122,7 +123,7 @@ export function Preproduccion({ card, profile, onOpen, onDone }: Props) {
           <p className="cuerpo" role="status">
             {workNote(card)}
           </p>
-          {progress?.percent ? <progress className="sq-carga-barra" max={100} value={progress.percent} aria-label="Avance del render" /> : <div className="sq-preproduccion-avance" />}
+          {progress?.percent ? <progress className="sq-carga-barra" max={100} value={progress.percent} aria-label="Avance del render" /> : <Progreso />}
         </>
       )}
       {status === 'lista' && <p className="cuerpo">El video está hecho con el guion y la propuesta que aprobaste.</p>}
