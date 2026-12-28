@@ -88,15 +88,3 @@ test('perfiles: la planificación guardada antes de los perfiles queda como la d
   // Ya migrada, la planificación de antes no queda copiada en la base.
   assert.equal(store.getSetting('planning', null), null);
 });
-
-test('perfiles: gancho y situación de una pieza de squai se validan con la taxonomía de squai', async () => {
-  const { ctx } = setup(async () => proposal);
-  ctx.store.createProfile({ id: 'acme', name: 'Acme', type: 'empresa' });
-  activate(ctx);
-  const { call } = await api(ctx);
-  await call('/profiles/acme/taxonomy', 'PUT', { hooks: ['Mito roto'], situations: ['Bodega llena'] });
-  const foreign = await call('/items', 'POST', { profile_id: 'squai', title: 'Ajena', hook: 'Mito roto', situation: 'Bodega llena' });
-  assert.deepEqual([foreign.body.hook, foreign.body.situation], ['', '']);
-  const own = await call('/items', 'POST', { profile_id: 'squai', title: 'Propia', hook: 'Creencia corregida', situation: 'Docente que debe enseñar con IA' });
-  assert.deepEqual([own.body.hook, own.body.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
-});

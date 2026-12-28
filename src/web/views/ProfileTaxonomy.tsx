@@ -211,7 +211,7 @@ export function ProfileTaxonomy({ profile, timezone, onSaved }: Props) {
             </div>
           ))}
         </div>
-        <p className="muted note">Se guarda sola. Los agentes y el formulario de piezas usan estas listas.</p>
+        <p className="muted note">Se guarda sola. Son sugerencias para el formulario de piezas; los agentes siguen la estrategia y las fichas del perfil.</p>
       </div>
     </div>
   );

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Executor, ExecutorInput } from '../src/server/agents.ts';
 import { normalizeNewItem } from '../src/server/domain.ts';
-import { SQUAI_TAXONOMY } from '../src/server/workspace-updates/117-planificacion-y-taxonomia.ts';
 import {
   compareRuns,
   type Fixture,
@@ -41,7 +40,7 @@ test('las piezas de regresión cubren carrusel y post, sin videos', () => {
   assert.ok(fixtures.length >= 4 && fixtures.length <= 12, `hay ${fixtures.length} fixtures`);
   assert.equal(new Set(fixtures.map((fixture) => fixture.id)).size, fixtures.length);
   for (const fixture of fixtures) {
-    assert.equal(normalizeNewItem(fixture, SQUAI_TAXONOMY).ok, true, fixture.id);
+    assert.equal(normalizeNewItem(fixture).ok, true, fixture.id);
     assert.ok(fixture.origen, fixture.id);
   }
   assert.deepEqual([...new Set(fixtures.map((fixture) => fixture.format))].sort(), ['carrusel', 'post']);

@@ -76,7 +76,7 @@ test('el planner solo ofrece y acepta perfiles activos', async () => {
   assert.deepEqual(((await (await request('/api/planner')).json()) as { profiles: string[] }).profiles, ['squai', ana]);
 });
 
-test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomía, y sus ideas salen a su nombre', async () => {
+test('con dos perfiles, cada uno recibe su cantidad y sus horarios, y sus ideas salen a su nombre', async () => {
   const { plans, executor } = planner((profile) => ({
     items: [idea(`Idea de ${profile}`, { format: profile === 'squai' ? 'post' : 'reel' })],
     research: '',
@@ -88,7 +88,6 @@ test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomí
   const request = await api(ctx);
   await request('/api/profiles/squai/planning', 'PUT', { pieces: 5, slots: [{ weekday: 1, time: '09:00' }] });
   await request(`/api/profiles/${ana}/planning`, 'PUT', { pieces: 2, slots: [{ weekday: 4, time: '18:30' }] });
-  await request(`/api/profiles/${ana}/taxonomy`, 'PUT', { pillars: ['Carrera de Ana'] });
   await request('/api/planner', 'PUT', { profiles: ['squai', ana] });
 
   await plan(ctx);
@@ -97,10 +96,8 @@ test('con dos perfiles, cada uno recibe su cantidad, sus horarios y su taxonomí
   const of = (profile: string) => plans.find((plan) => plan.profile === profile)?.prompt ?? '';
   assert.match(of('squai'), /Cantidad: 5 piezas/);
   assert.match(of('squai'), /lunes 09:00/);
-  assert.match(of('squai'), /Pilares: [^\n]*Anti-humo/);
   assert.match(of(ana), /Cantidad: 2 piezas/);
   assert.match(of(ana), /jueves 18:30/);
-  assert.match(of(ana), /Pilares: Carrera de Ana\./);
   assert.doesNotMatch(of(ana), /Anti-humo/);
 
   const items = ctx.store.listItems();
@@ -152,7 +149,7 @@ test('el research de cada perfil se guarda en su carpeta y solo llega a sus prop
   assert.match(ctx.workspace.profile('squai').latestResearch()?.content ?? '', /Hallazgo exclusivo de squai\./);
 });
 
-test('un perfil sin estrategia se planifica igual con su taxonomía y sus bases', async () => {
+test('un perfil sin estrategia se planifica igual con sus bases', async () => {
   const { plans, executor } = planner((profile) => ({ items: [idea(`Idea de ${profile}`)], research: 'r' }));
   const { ctx } = setup(executor);
   const ana = activeProfile(ctx, 'Ana', 'persona');

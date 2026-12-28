@@ -123,6 +123,14 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 
 - Una sola palabra de CTA por mensaje directo, en mayúsculas y sin repetir las últimas. Qué pide cada pieza lo decide la skill `llamada-a-la-accion` del perfil, y el servidor no lo revisa.
 
+## Retirados en el [#235](https://github.com/squai-org/content-engine/issues/235)
+
+- Las listas de pilares, servicios, etapas, llamadas a la acción, ganchos y situaciones en el encargo del planner, y sus claves obligatorias en el esquema de una idea.
+- El descarte de un gancho o una situación que no estuviera en la lista del perfil.
+- La medida de una lámina tomada de la primera plantilla del formato: sale de la composición o, si aún no hay, de la imagen que la persona ya tiene o del vertical de Instagram.
+
+Una pieza de antes cuya plantilla ya no está no toma otra: no se rehace una lámina suelta, porque no hay de dónde partir (técnico). Quien encarga una idea ve los nombres de las fichas de servicio de su perfil, o solo cuántas si pasan de una página (costo).
+
 ## Sin motivo de los cuatro: pendientes de retirar
 
 Son criterios creativos en el código. Pasan a la marca o a una skill en el [#247](https://github.com/squai-org/content-engine/issues/247).

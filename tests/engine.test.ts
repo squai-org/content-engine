@@ -774,16 +774,16 @@ test('api: la taxonomía trae ganchos y situaciones por defecto y se editan', as
   assert.deepEqual((await status()).hooks, ['Mito roto']);
 });
 
-test('gancho y situación: el planner y la creación manual aceptan y descartan los mismos valores', async () => {
+test('gancho y situación: el planner y la creación manual conservan los mismos valores, estén o no en una lista', async () => {
   const idea = { message: 'm', format: 'post', scheduled_at: '2026-11-17T12:00:00-05:00' };
   const ideas = [
     { ...idea, title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
-    { ...idea, title: 'Inventada', hook: 'Clickbait', situation: 'Cualquiera' },
+    { ...idea, title: 'Inédita', hook: 'Una bodega que se cuenta sola', situation: 'Cualquiera' },
     { ...idea, title: 'Sin etiquetas' },
   ];
   const expected = [
     { title: 'Válida', hook: 'Creencia corregida', situation: 'Dueño de pyme con datos dispersos' },
-    { title: 'Inventada', hook: '', situation: '' },
+    { title: 'Inédita', hook: 'Una bodega que se cuenta sola', situation: 'Cualquiera' },
     { title: 'Sin etiquetas', hook: '', situation: '' },
   ];
   const seen = (items: { title: string; hook: string; situation: string }[]) =>
@@ -798,11 +798,8 @@ test('gancho y situación: el planner y la creación manual aceptan y descartan 
   planned.ctx.store.enqueue('plan', 'planner', null);
   await planned.ctx.queue.work();
   assert.deepEqual(seen(planned.ctx.store.listItems()), expected);
-  assert.match(inputs[0].prompt, /Ganchos: Situación vivida, Creencia corregida,/);
-  assert.match(inputs[0].prompt, /Situaciones: Usa IA a ratos y sin criterio,/);
-  const properties = JSON.stringify(inputs[0].schema);
-  assert.match(properties, /"hook":\{"type":"string"\}/);
-  assert.match(properties, /"situation":\{"type":"string"\}/);
+  assert.doesNotMatch(inputs[0].prompt, /Ganchos:|Situaciones:/);
+  assert.doesNotMatch(JSON.stringify(inputs[0].schema), /"enum":\[[^\]]*Creencia corregida/);
 
   const manual = setup(async () => proposal);
   activate(manual.ctx);
@@ -815,7 +812,7 @@ test('gancho y situación: el planner y la creación manual aceptan y descartan 
   assert.deepEqual(seen(manual.ctx.store.listItems()), expected);
 });
 
-test('api: la pieza guarda y edita su gancho y su situación dentro de la taxonomía', async () => {
+test('api: la pieza guarda y edita su gancho y su situación con las palabras de la persona', async () => {
   const { ctx } = setup(async () => proposal);
   activate(ctx);
   const app = createApp(ctx);
@@ -838,9 +835,9 @@ test('api: la pieza guarda y edita su gancho y su situación dentro de la taxono
     hook: 'Creencia corregida',
     situation: 'Docente que debe enseñar con IA',
   });
-  // Un valor fuera de la taxonomía no pisa el actual; vacío lo quita.
-  const kept = await patch({ hook: 'Clickbait', situation: 'Cualquiera' });
-  assert.deepEqual([kept.hook, kept.situation], ['Creencia corregida', 'Docente que debe enseñar con IA']);
+  // Uno que no está en ninguna lista vale igual; vacío lo quita.
+  const changed = await patch({ hook: ' Una bodega que se cuenta sola ' });
+  assert.deepEqual([changed.hook, changed.situation], ['Una bodega que se cuenta sola', 'Docente que debe enseñar con IA']);
   const cleared = await patch({ hook: '' });
   assert.deepEqual([cleared.hook, cleared.situation], ['', 'Docente que debe enseñar con IA']);
 });

@@ -3,7 +3,7 @@
  * versiones. Cómo se escribe y cómo se corrige lo dicen las skills del perfil; aquí solo se comprueba que haya un texto
  * que el canal pueda recibir.
  */
-import { ask, contextBrief, finishedPieceBrief, type Run } from './agents.ts';
+import { ask, contextBrief, finishedPieceBrief, itemBrief, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
@@ -20,7 +20,7 @@ const ANSWER = {
   copy: { ...string, description: 'El texto completo, listo para publicarse.' },
   first_comment: { ...string, description: 'El primer comentario; vacío si no lleva.' },
   motivo: { ...string, description: 'En una o dos frases, para la persona: qué decidiste.' },
-  aclaracion: { ...string, description: 'Una pregunta concreta si el encargo no alcanza para escribir; si alcanza, cadena vacía.' },
+  aclaracion: { ...string, description: 'Una pregunta concreta si el encargo no alcanza para escribir o si el texto depende de un dato que nadie ha dado, como una cifra o un precio; si no, cadena vacía.' },
   fuentes: SOURCES_SCHEMA,
 };
 const TEXT_SCHEMA = schemaOf({ title: { ...string, description: 'Un título corto para reconocer la pieza; no se publica.' }, ...ANSWER });
@@ -97,7 +97,7 @@ export const correccion: AssignmentKind = {
     const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
     const written = await write(run, profile_id, guest ? [] : assignment.refs, server, CORRECTION_SCHEMA, context, [
       `Corrige el texto de «${item.title}» para ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}, a partir de la versión ${base.number}.`,
-      guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : '',
+      guest ? finishedPieceBrief(item, item.spec, own.map((publication) => ({ ...publication, channel: channelId(publication) }))) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
       section(`Versión ${base.number}`, JSON.stringify({ copy: base.copy, first_comment: base.first_comment })),
     ]);

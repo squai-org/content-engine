@@ -199,10 +199,11 @@ test('cambiar un texto aprobado retira solo la aprobación de su canal, y no sal
 });
 
 test('corregir el texto de la cuenta de otro perfil usa solo los documentos de ese perfil y la pieza terminada', async () => {
-  const { ctx, twoChannels, send, piece, provide } = await scene();
+  const { ctx, twoChannels, send, piece, provide, api } = await scene();
   ctx.workspace.profile('squai').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE SQUAI', 'archivos');
   ctx.workspace.profile('ana').write('bases', 'voz-y-tono.md', '# Voz\n\nSEÑUELO DE ANA', 'archivos');
   const id = await twoChannels();
+  await api('PATCH', `items/${id}`, { hook: 'APERTURA PRIVADA DEL DUEÑO' });
   let input: ExecutorInput | undefined;
   const opened: unknown[] = [];
   provide(async (received) => {
@@ -217,6 +218,7 @@ test('corregir el texto de la cuenta de otro perfil usa solo los documentos de e
   assert.match(input!.prompt, /Texto de Ana/);
   assert.ok(input!.prompt.includes(`Texto con que sale en squai/linkedin:\n${BASE}`), 'recibe la pieza terminada');
   assert.doesNotMatch(input!.prompt, /SEÑUELO DE SQUAI/);
+  assert.doesNotMatch(input!.prompt, /APERTURA PRIVADA DEL DUEÑO/);
   assert.match(JSON.stringify(opened), /SEÑUELO DE ANA/);
   assert.doesNotMatch(JSON.stringify(opened), /SEÑUELO DE SQUAI/);
   assert.equal(of(await piece(id), 'ana').copy, 'Otro texto de Ana');
