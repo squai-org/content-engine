@@ -94,6 +94,12 @@ export function createConversations(db: DatabaseSync, now: () => string) {
 
     messages,
 
+    hasAttachment(conversationId: string, attachmentId: string): boolean {
+      return !!db.prepare(
+        'SELECT 1 FROM attachments a JOIN conversation_messages m ON m.id = a.message_id WHERE a.id = ? AND m.conversation_id = ?',
+      ).get(attachmentId, conversationId);
+    },
+
     /** El hilo que ya guardó un mensaje con esa clave, de cualquier perfil. */
     withKey(key: string): Pick<Conversation, 'id' | 'profile_id'> | null {
       const row = db

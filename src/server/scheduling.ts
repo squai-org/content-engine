@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
 import { carouselProblem, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
 import * as lifecycle from './lifecycle.ts';
+import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
 
 const SOON = 'Empieza a publicarse en menos de un minuto.';
@@ -104,16 +105,10 @@ function requested(ctx: Context, item: Item, when: string): { at: string; warnin
   return { at, warning };
 }
 
-function ownPiece(ctx: Context, profile: string, id: string): Item | null {
-  const item = ctx.store.getItem(id);
-  return item?.profile_id === profile ? item : null;
-}
-
 /** Aprobar una pieza y darle su hora desde el hilo. La tarjeta muestra la salida completa: es lo que se confirma. */
 export const confirmOutput: ActionKind<{ item: string; at: string; seen: string }> = {
   prepare(ctx, profile, { pieza, cuando }) {
-    const item = ownPiece(ctx, profile, String(pieza));
-    if (!item) throw new InputError('No existe esa pieza en este perfil.', 404);
+    const item = requirePiece(ctx, profile, pieza);
     const shown = output(ctx, item);
     if (shown.blocked) throw new InputError(shown.blocked, 409);
     const { at, warning } = requested(ctx, item, typeof cuando === 'string' ? cuando.trim() : '');

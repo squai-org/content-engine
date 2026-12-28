@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { channelId, type CopyRef, type CopyVersion, NETWORK_LABEL, type Publication } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
 import { api, appBase, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Enlace } from './Enlace.tsx';
@@ -43,6 +43,16 @@ function stateOf(item: ItemView, publication: Publication): [string, Tono] {
 
 const origin = ({ author, base }: CopyVersion) =>
   `${author === 'persona' ? 'La escribiste tú' : 'La escribió el agente'}${base ? ` a partir de la versión ${base}` : ''}.`;
+
+/** Lo que dice la imagen de una story, para leerlo sin mirarla. */
+function TextoDeStory({ slides }: { slides: Slide[] }) {
+  const lines = slides.flatMap(slideLines);
+  return (
+    <section className="sq-visor-texto cuerpo" aria-label="Texto de la story">
+      <p>{lines.join('\n') || 'La foto va sola, sin texto.'}</p>
+    </section>
+  );
+}
 
 /** Una pieza junto al chat, para revisar sus láminas y el texto de cada canal: ver sus versiones, compararlas, volver a una, aprobar y programar. */
 export function Visor({ item: id, profile, timezone, target, slide, pulse, onClose, onAsk, onOpen }: Props) {
@@ -109,7 +119,10 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
   const versions = (item.copy_versions ?? []).filter((entry) => channelId(entry) === here);
   const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
-  const inUse = shown?.number === publication.copy_version;
+  /** Una story sale sin copy: lo que dice está en la imagen, y no hay versiones de un texto que mirar. */
+  const story = item.format === 'story';
+  const cited = !story && shown ? { profile_id: shown.profile_id, network: shown.network, number: shown.number } : undefined;
+  const inUse = story || shown?.number === publication.copy_version;
   const looks = item.looks ?? [];
   const lookInUse = looks.find(({ assets }) => assets.join() === item.assets.join()) ?? looks.at(-1);
   const look = looks.find(({ iteration }) => iteration === pickedLook) ?? lookInUse;
@@ -154,8 +167,8 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
       onClose={onClose}
       actions={
         <>
-          {(shown || several) && !oldLook && !sent && (
-            <Boton disabled={busy} onClick={() => onAsk(item.title, shown && { profile_id: shown.profile_id, network: shown.network, number: shown.number }, several ? at + 1 : undefined)}>
+          {(cited || several || (story && item.assets.length > 0)) && !oldLook && !sent && (
+            <Boton disabled={busy} onClick={() => onAsk(item.title, cited, several ? at + 1 : undefined)}>
               Pedir un cambio
             </Boton>
           )}
@@ -198,7 +211,7 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
           }}
         />
       )}
-      {shown && (
+      {shown && !story && (
         <Versiones
           versions={versions.map(({ number }) => ({ number, label: `Versión ${number}${number === publication.copy_version ? ' · en uso' : ''}` }))}
           shown={shown.number}
@@ -256,7 +269,9 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
           <Enlace href={`${appBase}api/items/${id}/documento.pdf`}>Documento PDF de {item.assets.length} páginas</Enlace>
         </p>
       )}
-      {shown ? (
+      {story ? (
+        !oldLook && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={item.spec?.slides ?? []} />
+      ) : shown ? (
         <>
           <section className="sq-visor-texto cuerpo" aria-label="Texto">
             {compared ? <Comparacion before={compared.copy} after={shown.copy} /> : <p>{shown.copy}</p>}

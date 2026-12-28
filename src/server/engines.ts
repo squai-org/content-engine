@@ -4,19 +4,22 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync,
 import { createRequire } from 'node:module';
 import { stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
+import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
 import { videoFrames } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { fpsNumber, outputRate } from './video-output.ts';
 import {
+  decodesImage,
   type MediaTools,
   type Photos,
   markFrames,
   renderEnvironment,
+  withBrowser,
 } from './render.ts';
 
 const PHOTO_HOST = 'images.pexels.com';
@@ -259,6 +262,12 @@ export function mediaTools(config: Config): MediaTools {
       }
       return measure(config, target, 'audio', signal);
     },
+
+    opensImage: (path) =>
+      withBrowser(headlessShell(config), async (browser) => {
+        const page = await browser.newPage({ offline: true });
+        return decodesImage(page, readFileSync(path).toString('base64'), BACKDROP_TYPES[extname(path).toLowerCase()]?.mime ?? '');
+      }),
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
 
