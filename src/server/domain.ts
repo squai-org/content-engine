@@ -222,8 +222,11 @@ export type Spec = {
  * de antes. Un canal (`perfil/red`) es el copy de ese canal; `copy`, todos.
  */
 export type AnnotationTarget = 'general' | 'copy' | 'guion' | number | ChannelId;
-/** `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. */
-export type Annotation = { target: AnnotationTarget; text: string; at?: number };
+/**
+ * `at`, si lo hay, es el instante del MP4 en segundos al que se refiere la anotación. `scoped`: la persona confirmó en la
+ * tarjeta que solo cambia su lámina, y quien compone no puede ampliarlo. Solo lo pone el servidor.
+ */
+export type Annotation = { target: AnnotationTarget; text: string; at?: number; scoped?: true };
 /** Lo que se puede regenerar solo, sin producir de nuevo la propuesta: el copy o la lámina N, desde 1. */
 export type RegenerationTarget = 'copy' | number;
 

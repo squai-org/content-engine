@@ -64,7 +64,7 @@ export function Laminas({ label, assets, current, onCurrent, against }: Props) {
           }}
         >
           {assets.map((asset, index) => (
-            <a key={asset} href={source(asset)} target="_blank" rel="noreferrer" tabIndex={index === current ? undefined : -1}>
+            <a key={index} href={source(asset)} target="_blank" rel="noreferrer" tabIndex={index === current ? undefined : -1}>
               <img src={source(asset)} alt={`Lámina ${index + 1}`} />
             </a>
           ))}

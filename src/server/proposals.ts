@@ -107,7 +107,11 @@ function slidesAsked({ title, spec }: Item, asked: unknown = []): number[] {
 
 /** Qué se ajusta y qué queda igual, para que la persona confirme el alcance además del cambio. */
 function adjustScope(item: Item, way: 'version' | 'mensaje', slides: number[]): { title: string; keeps: string } {
-  if (slides.length) return { title: `Ajustar ${spokenSlides(slides)} de «${item.title}»`, keeps: 'Las demás láminas y el copy siguen igual. La marca y las demás piezas, también.' };
+  // Sin versión producida no hay archivos que devolver: es una indicación, y la tarjeta no promete más.
+  const keeps = way === 'version'
+    ? 'Las demás láminas y el copy siguen igual. La marca y las demás piezas, también.'
+    : `Queda como indicación para ${spokenSlides(slides)} al producirla. La marca y las demás piezas siguen igual.`;
+  if (slides.length) return { title: `Ajustar ${spokenSlides(slides)} de «${item.title}»`, keeps };
   if (way === 'version' && item.format === 'carrusel') return { title: `Ajustar todo el carrusel «${item.title}»`, keeps: 'Pueden cambiar todas sus láminas, cuántas láminas son y su orden. La marca y las demás piezas siguen igual.' };
   return { title: `Ajustar «${item.title}»`, keeps: 'Solo cambia esta pieza. La marca y las demás piezas siguen igual.' };
 }
@@ -145,7 +149,7 @@ const adjust: ActionKind<{ item: string; text: string; slides?: number[] }> = {
     const way = item && adjustable(ctx, item);
     if (!way) throw new InputError('La pieza ya no se puede ajustar.', 409);
     if (way === 'version') {
-      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides : ['general' as const]).map((target) => ({ target, text }))] });
+      lifecycle.edit(ctx, id, { status: 'ajustes', annotations: [...item.annotations, ...(slides.length ? slides.map((target) => ({ target, text, scoped: true as const })) : [{ target: 'general' as const, text }])] });
     } else {
       lifecycle.edit(ctx, id, { message: [item.message, `Solo en ${slides.length ? spokenSlides(slides) : 'esta pieza'}: ${text}`].filter(Boolean).join('\n\n') });
     }

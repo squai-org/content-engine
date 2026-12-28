@@ -25,18 +25,18 @@ type Turn = { input: ExecutorInput; dir: string; turn: number };
 type Producer = (turn: Turn) => object | void;
 
 /** Un productor que entrega un carrusel de cuatro láminas con un estilo común; `correct` es lo que hace al corregir. */
-function world(correct: Producer = () => {}) {
+function world(correct: Producer = () => {}, ideas = IDEAS) {
   const composing: ExecutorInput[] = [];
   const env = setup(async (input) => {
     const channels = [...(/Canales activos: ([^\n]+)/.exec(input.prompt)?.[1] ?? '').matchAll(/[\w-]+\/\w+/g)].map(([channel]) => channel);
-    const written = { copies: channels.flatMap((channel) => copies(COPY, channel)), rules: [], slides: slidesOf(IDEAS), script: '' };
+    const written = { copies: channels.flatMap((channel) => copies(COPY, channel)), rules: [], slides: slidesOf(ideas), script: '' };
     if (!input.writable) return written;
     composing.push(input);
     input.onSession?.('sesion');
     const turn = composing.length;
     if (turn === 1) {
       writeFileSync(join(input.writable, 'comun.css'), 'body{color:navy}');
-      compose(input.writable, IDEAS);
+      compose(input.writable, ideas);
       return { revision: 'Lista.' };
     }
     return { ...written, revision: 'Lista.', cambia: 'todo', learning: '', learning_scope: 'formato', ...correct({ input, dir: input.writable, turn }) };
@@ -191,6 +191,27 @@ test('quitar una lámina citada se confirma para todo el carrusel y queda dicho 
   assert.deepEqual(notices(id), ['El carrusel pasó de 4 a 3 láminas.']);
 });
 
+test('una anotación a mano sobre una lámina todavía deja quitarla', async () => {
+  const left = IDEAS.filter((_, index) => index !== 2);
+  const { make, correct, notices } = world(restructured(left, ''));
+  const { id } = await make();
+  const item = await correct(id, { target: 3, text: 'Quítala' });
+  assert.deepEqual(titles(item), left, item.error ?? '');
+  assert.deepEqual(notices(id), ['El carrusel pasó de 4 a 3 láminas.']);
+});
+
+test('anotar la única lámina de un post corrige la pieza entera, también lo que sus archivos comparten', async () => {
+  const { make, correct, delivered } = world(({ dir }) => {
+    writeFileSync(join(dir, 'comun.css'), 'body{color:gold}');
+    compose(dir, ['Portada']);
+    return { cambia: 'composicion', slides: slidesOf(['Portada']) };
+  }, ['Portada']);
+  const { id } = await make(undefined, { format: 'post' });
+  const item = await correct(id, { target: 1, text: 'Letra dorada' });
+  assert.equal(item.status, 'revision', item.error ?? '');
+  assert.equal(delivered(id, 'comun.css'), 'body{color:gold}');
+});
+
 /** El hilo de Squai: la persona pide, el coordinador usa una herramienta y la tarjeta se confirma aparte. */
 async function thread(correct?: Producer) {
   const env = world(correct);
@@ -227,6 +248,17 @@ async function thread(correct?: Producer) {
   };
 }
 
+test('antes de producir, la tarjeta no promete lo que todavía no puede cumplir', async () => {
+  const { ask, ctx, get } = await thread();
+  const { id } = lifecycle.create(ctx, { title: 'Delegar', format: 'carrusel' });
+  ctx.store.updateItem(id, { spec: { ...get(id).spec, slides: slidesOf(IDEAS) } as Item['spec'] });
+  ctx.store.setStatus(id, 'idea', null);
+  const card = await ask('proponer_ajuste', { pieza: id, indicacion: 'Portada más corta', laminas: [1] });
+  assert.equal(get(id).status, 'idea');
+  assert.match(card.summary.detail, /Queda como indicación para la lámina 1 al producirla/);
+  assert.doesNotMatch(card.summary.detail, /siguen igual\. La marca y las demás piezas, también/);
+});
+
 test('desde el hilo, «cambia solo la portada» dice qué no se toca y corrige esa lámina', async () => {
   const { make, ask, confirm, get, work, delivered } = await thread(({ dir }) => compose(dir, IDEAS, 'body{background:gold}'));
   const { id } = await make();
@@ -234,7 +266,7 @@ test('desde el hilo, «cambia solo la portada» dice qué no se toca y corrige e
   assert.equal(card.summary.title, 'Ajustar la lámina 1 de «Delegar»');
   assert.match(card.summary.detail, /Las demás láminas y el copy siguen igual/);
   await confirm(card);
-  assert.deepEqual(get(id).annotations, [{ target: 1, text: 'Fondo dorado' }]);
+  assert.deepEqual(get(id).annotations, [{ target: 1, text: 'Fondo dorado', scoped: true }]);
   await work();
   assert.match(delivered(id, 'lamina-1.html') ?? '', /gold/);
   assert.equal(delivered(id, 'lamina-2.html'), delivered(id, 'lamina-2.html', 1));

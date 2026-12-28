@@ -260,7 +260,7 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
           {!look?.usable
             ? 'Esta versión se puede ver, pero ya no se puede volver a ella.'
             : redrawable
-              ? 'Si la usas, vuelven también sus textos y su copy.'
+              ? `Si la usas, vuelven también sus textos${story ? '' : ' y su copy'}.`
               : 'Se puede volver a ella cuando la pieza esté en revisión.'}
         </p>
       )}

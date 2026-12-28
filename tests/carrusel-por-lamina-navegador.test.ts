@@ -226,13 +226,14 @@ test('Un carrusel se recorre, se corrige una lámina, se compara, se rehace ente
   await image(1).scrollIntoViewIfNeeded();
   const box = (await image(1).boundingBox())!;
   const touch = await page.context().newCDPSession(page);
-  // Arrastrar el dedo desde el borde derecho hasta el izquierdo y soltarlo, también en Chromium de escritorio.
-  for (const x of [0.9, 0.7, 0.5, 0.3, 0.1]) {
-    await touch.send('Input.dispatchTouchEvent', {
-      type: x === 0.9 ? 'touchStart' : 'touchMove',
-      touchPoints: [{ x: box.x + box.width * x, y: box.y + box.height / 2 }],
-    });
-  }
+  // Arrastrar el dedo desde el borde derecho hasta el izquierdo y soltarlo, también en Chromium de escritorio. Se
+  // levanta quieto: soltado en marcha es un lanzamiento, y sin pantalla Chromium a veces lo deja a medias.
+  const finger = (type: 'touchStart' | 'touchMove', x: number) =>
+    touch.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x: box.x + box.width * x, y: box.y + box.height / 2 }] });
+  await finger('touchStart', 0.9);
+  for (const x of [0.7, 0.5, 0.3, 0.1]) await finger('touchMove', x);
+  await page.waitForTimeout(100);
+  await finger('touchMove', 0.09);
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await step('con el dedo se pasa a la siguiente', ['Lámina 2 de 4', true, 'true'], async () => [await where(), await inView(2), await thumb(2).getAttribute('aria-current')]);
   // Soltar la sesión antes corta el deslizamiento a medias.

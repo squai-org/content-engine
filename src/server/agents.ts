@@ -2029,6 +2029,8 @@ type SlidesTask = {
   review?: (answer: SlidesAnswer) => Review<Proposal> | null;
   /** Las únicas láminas que cambian; sin ellas, cualquiera. */
   only?: number[];
+  /** Si la respuesta de quien compone saca el cambio de esas láminas al carrusel entero. */
+  widens?: (answer: SlidesAnswer) => boolean;
   /** Qué copies de otras cuentas se escriben de nuevo. */
   rewrite: (answer: SlidesAnswer) => Rewrite;
 };
@@ -2283,8 +2285,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
   let version = task.version(answer);
   let told = false;
   let looked = false;
-  // El alcance lo confirmó la persona. Quien compone no puede ampliarlo con su respuesta.
-  const { only } = task;
+  const onlyOf = (turn: SlidesAnswer) => (task.widens?.(turn) ? undefined : task.only);
   /** Lo que comparten las láminas y volvió a como estaba tras el último turno. */
   let reverted: string[] = [];
   let missing: string[] = [];
@@ -2304,6 +2305,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
           compose: async (news) => {
             if (news) log(run, 'step', 'Otro turno del productor', news);
             const turn = await compose(news);
+            const only = onlyOf(turn);
             if (only) {
               if (delivered) reverted = folder.restoreExcept(item.id, item.iteration, only.map(slideFile)).filter((path) => !isSlide(path));
               else writePages(dir, before, only);
@@ -2318,6 +2320,7 @@ async function produceSlides(run: PieceRun, stored: Item, task: SlidesTask): Pro
             }
             const drawn = await drawSlides(run, dir, measure, slides.length, files);
             if (drawn.report.problems.length) throw new RenderFailure(drawn.report.problems.join('\n'));
+            const only = onlyOf(turn);
             if (only) keepImages(ctx, item, only, drawn.assets);
             const unseen = missingTexts(slides, drawn.report.texts);
             missing = unseen;
@@ -2485,7 +2488,11 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
     const { updated, version } = await produceSlides(run, item, { request: newPhotoRequest(ctx, item, current), schema: DELIVERED_SCHEMA, version: () => current, rewrite: always(rewrite) });
     return { updated, answer: {}, version };
   }
-  const only = askedSlides(piece.annotations) ?? undefined;
+  // La única lámina es toda la pieza: no hay otra que proteger.
+  const only = current.slides.length > 1 ? askedSlides(piece.annotations) ?? undefined : undefined;
+  // Anotada a mano, quitar o mover una lámina es del carrusel entero (ADR 0013). Confirmado en la tarjeta, no se amplía.
+  const confirmed = piece.annotations.some(({ scoped }) => scoped);
+  const widens = ({ cambia }: SlidesAnswer) => cambia === 'estructura' && !confirmed;
   const task = newVersion(ctx, piece, (output) => channelScoped(piece, own, output));
   const onlyLook = ({ cambia, slides }: SlidesAnswer) => cambia === 'composicion' && (!isCarousel(item) || !!only || !slides?.length || slides.length === current.slides.length);
   // Con otra composición, o con las láminas repartidas de otra forma, no cambia el copy: solo el que se anotó aparte.
@@ -2494,11 +2501,12 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
   return produceSlides(run, item, {
     ...task,
     only,
+    widens,
     version: (answer) => {
       const written = task.version(answer);
       const output = keepsCopy(answer) && !asksCopy ? { ...written, copies: own } : written;
       if (onlyLook(answer)) return { ...output, slides: current.slides };
-      if (only) return { ...output, slides: withSlides(current.slides, output.slides, only) };
+      if (only && !widens(answer)) return { ...output, slides: withSlides(current.slides, output.slides, only) };
       // Con las láminas en otro orden, lo que las de antes guardaban de su plantilla ya no es de su lugar.
       if (keepsCopy(answer)) return { ...output, slides: output.slides.map(slideTexts) };
       return output;
