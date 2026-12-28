@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  createReadStream,
   createWriteStream,
   closeSync,
   existsSync,
@@ -228,6 +229,11 @@ export function mediaFolder(config: { dataDir: string }) {
       const asset = `${id}/${BACKDROP}${extension}`;
       renameSync(incoming, path(asset));
       return asset;
+    },
+
+    /** Como `saveBackdrop`, con una foto que ya está en el servidor. La de origen queda donde estaba. */
+    copyBackdrop(id: string, file: string): Promise<string> {
+      return this.saveBackdrop(id, extname(file).toLowerCase(), Readable.toWeb(createReadStream(file)) as ReadableStream);
     },
 
     /** Guarda un tema de la biblioteca de sonidos si de verdad es audio de su extensión (hasta 50 MB). */

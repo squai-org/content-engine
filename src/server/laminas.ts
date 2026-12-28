@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { CAPTURES, DRAFTS, filesUnder } from './composicion.ts';
-import { resourceKey, type Slide, slug, type VisualResource } from './domain.ts';
+import { plainText, resourceKey, type Slide, slug, type VisualResource } from './domain.ts';
 import type { ProfileFiles } from './insumos.ts';
 import type { McpContent, McpResult, Tool } from './mcp.ts';
 import { imageContent } from './resource-tools.ts';
@@ -152,15 +152,19 @@ export function stageSlides(dir: string, { workspace, profile, templates, cited 
 
 /** Guarda en `foto/` una foto que llegó como data URI o como archivo. Siempre la vigente: la persona pudo cambiarla. */
 export function stagePhoto(dir: string, name: string, source: { data: string } | { file: string }): string {
-  if ('file' in source) {
-    const path = `foto/${name}${extname(source.file).toLowerCase()}`;
-    write(join(dir, path), readFileSync(source.file));
+  const keep = (extension: string, bytes: Buffer) => {
+    const path = `foto/${name}${extension}`;
+    // La anterior puede tener otra extensión: si queda, la composición de antes la sigue mostrando sin que nada falle.
+    const before = stagedPhoto(dir, name);
+    if (before && before !== path) rmSync(join(dir, before));
+    write(join(dir, path), bytes);
     return path;
+  };
+  if ('file' in source) {
+    return keep(extname(source.file).toLowerCase(), readFileSync(source.file));
   }
   const [, mime = '', data = ''] = /^data:([^;,]+)[^,]*,(.*)$/s.exec(source.data) ?? [];
-  const path = `foto/${name}${EXTENSION[mime.toLowerCase()] ?? '.jpg'}`;
-  write(join(dir, path), Buffer.from(data, 'base64'));
-  return path;
+  return keep(EXTENSION[mime.toLowerCase()] ?? '.jpg', Buffer.from(data, 'base64'));
 }
 
 /** La foto `name` que ya está en la carpeta, con su ruta. */
@@ -300,8 +304,8 @@ const letters = (text: string) => text.normalize('NFD').replace(/[^\p{L}\p{N}]/g
 export function missingTexts(slides: Slide[], texts: string[]): string[] {
   return slides.flatMap(({ kicker, title: heading, body, note }, index) => {
     const seen = letters(texts[index] ?? '');
-    return [kicker, heading, body, note ?? '']
-      .map((text) => text.replace(/\[\[|\]\]/g, '').trim())
+    return [kicker, heading, body, note]
+      .map(plainText)
       .filter((text) => text && !seen.includes(letters(text)))
       .map((text) => `La lámina ${index + 1} no muestra el texto «${text}».`);
   });

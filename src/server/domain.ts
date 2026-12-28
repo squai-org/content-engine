@@ -167,6 +167,13 @@ export type Slide = {
   /** El diseño de la plantilla visual que eligió el productor para la lámina (id de la lámina del diseño); sin él, el de su lugar. */
   design?: string;
 };
+
+/** Un texto de la pieza sin sus marcas de énfasis. */
+export const plainText = (text = ''): string => text.replace(/\[\[|\]\]/g, '').trim();
+
+/** Lo que se lee en una lámina, línea a línea y sin las marcas de énfasis. */
+export const slideLines = ({ kicker, title, body }: Slide): string[] => [kicker, title, body].map(plainText).filter(Boolean);
+
 /** El tono del texto sobre la foto de una story: claro sobre un panel oscuro u oscuro sobre uno claro, para el contraste. */
 export type TextTone = 'claro' | 'oscuro';
 export type Word = { text: string; start: number; end: number };
