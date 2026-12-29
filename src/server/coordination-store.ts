@@ -76,6 +76,8 @@ const toProposal = (row: Row) =>
 
 export function createCoordination(db: DatabaseSync, now: () => string) {
   function transaction<T>(run: () => T): T {
+    // Lo que se guarda al terminar un encargo ya va en su transacción.
+    if (db.isTransaction) return run();
     db.exec('BEGIN IMMEDIATE');
     try {
       const result = run();
@@ -217,6 +219,16 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
      */
     propose(input: NewProposal): ActionProposal {
       return transaction(() => saveProposal(input));
+    },
+
+    /** El hilo y el mensaje desde los que se confirmó lo último que se pidió sobre la pieza; null si nunca se pidió en un hilo. */
+    askedFrom: (profile: string, item: string): Origin | null =>
+      proposals('profile_id = ? AND item_id = ? AND confirmed_at IS NOT NULL', profile, item).reduce<ActionProposal | null>(
+        (last, each) => (last && (last.confirmed_at ?? '') > (each.confirmed_at ?? '') ? last : each), null),
+
+    /** Cierra las propuestas que siguen abiertas sobre algo que ya se decidió en otro sitio. */
+    closeOpen(profile: string, target: string, to: ActionProposal['status'], outcome: string | null): void {
+      db.prepare("UPDATE action_proposals SET status = ?, outcome = ? WHERE profile_id = ? AND target = ? AND status = 'propuesta'").run(to, outcome, profile, target);
     },
 
     /** Reserva la ejecución. true solo para una de las confirmaciones, aunque lleguen varias a la vez. */

@@ -451,7 +451,7 @@ function toLearning(row: Row): Learning {
 }
 
 /** Lo que se puede cambiar de un aprendizaje. */
-export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'promoted_to' | 'merged_into'>>;
+export type LearningPatch = Partial<Pick<Learning, 'text' | 'scope' | 'status' | 'reason' | 'promoted_to' | 'merged_into'>>;
 
 function toMusic(row: Row): MusicTrack {
   return {
@@ -714,6 +714,7 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
   db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(PLANNER_PROFILES, JSON.stringify([SQUAI.id]));
   addColumn(db, 'learnings', 'copied_from', 'INTEGER');
   addColumn(db, 'learnings', 'profile_id', "TEXT NOT NULL DEFAULT ''", () => splitLearnings(db));
+  addColumn(db, 'learnings', 'reason', "TEXT NOT NULL DEFAULT ''");
   dropColumns(db, 'learnings', ['profiles']);
   // La planificación que la versión anterior guardaba para todo pasa a ser la de squai y la clave vieja se borra.
   db.exec('BEGIN');
@@ -1367,13 +1368,14 @@ export function createStore(path: string, clock: () => Date = () => new Date()) 
       profile_id: string;
       status: LearningStatus;
       item_id: string | null;
+      reason?: string;
     }): Learning {
       const at = now();
       const { lastInsertRowid } = db
         .prepare(
-          'INSERT INTO learnings (text, scope, scope_value, profile_id, status, item_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO learnings (text, scope, scope_value, profile_id, status, item_id, reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .run(input.text, input.scope.kind, input.scope.value, input.profile_id, input.status, input.item_id, at, at);
+        .run(input.text, input.scope.kind, input.scope.value, input.profile_id, input.status, input.item_id, input.reason ?? '', at, at);
       return getLearning(Number(lastInsertRowid)) as Learning;
     },
 

@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type MouseEvent, type ToggleEvent, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, type MouseEvent, type ReactNode, type ToggleEvent, useEffect, useId, useRef, useState } from 'react';
 import { Boton } from './Boton.tsx';
 import { Busqueda } from './Busqueda.tsx';
 import { Icono, type IconoName } from './Icono.tsx';
@@ -253,3 +253,8 @@ export function Selector({ label, value, options, onChange, compact, disabled, e
     </>
   );
 }
+
+/** Un selector con su nombre a la vista. */
+export const Eleccion = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div className="sq-eleccion"><span className="etiqueta" aria-hidden="true">{label}</span>{children}</div>
+);

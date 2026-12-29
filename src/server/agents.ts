@@ -92,6 +92,7 @@ import {
   type MusicTrack,
 } from './domain.ts';
 import { type Figure, sheetBacking, unsupportedFigures } from './figures.ts';
+import { fromCorrection } from './learning-cards.ts';
 import * as learnings from './learnings.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
@@ -2435,7 +2436,7 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
 
 /** El aprendizaje que propuso el productor al corregir queda pendiente: no cambia ninguna instrucción activa. */
 function proposeLearning(run: Run, item: Item, answer: ProposedLearning): void {
-  const learning = learnings.propose(run.ctx, item, answer.learning ?? '', answer.learning_scope);
+  const learning = fromCorrection(run.ctx, item, answer);
   if (learning) log(run, 'step', 'Aprendizaje pendiente', learning.text);
 }
 

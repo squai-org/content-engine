@@ -119,6 +119,8 @@ const STORIES: Record<string, (args: Args, title: Titles) => Story> = {
   proponer_ajuste: ({ pieza }, title) => prepares(`un ajuste en ${title(pieza)}`),
   proponer_cambio: ({ cambios }) => prepares(`un cambio en ${count(new Set(Array.isArray(cambios) ? cambios.map((change: Args) => change?.archivo) : []).size, 'archivo', 'archivos')}`),
   proponer_deshacer_memoria: () => prepares('deshacer un orden de la memoria'),
+  proponer_aprendizaje: () => prepares('un aprendizaje'),
+  proponer_cambio_aprendizaje: () => prepares('un cambio en un aprendizaje'),
   proponer_logo: () => prepares('el cambio de logo'),
   proponer_recurso: () => prepares('guardar un recurso en la Biblioteca'),
   proponer_alta_perfil: ({ nombre }) => prepares(`el alta de ${text(nombre) ? quote(nombre) : 'un perfil'}`),

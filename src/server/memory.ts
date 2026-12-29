@@ -58,6 +58,8 @@ export function banish(ctx: MemoryContext, profile: string, text: string): void 
   const changes = Object.entries(notesOf(ctx, profile)).map(([name, before]) => ({ name, before, after: without(before, text) })).filter(({ before, after }) => before !== after);
   write(ctx, profile, changes, 'aprendizaje');
   ctx.store.memory.forget(profile, [text]);
+  // Aunque ninguna nota lo dijera, una sesión pudo leerlo en Memoria o proponerlo: no se retoma.
+  ctx.store.memory.advance(profile);
 }
 
 /** El orden que se desharía: el pedido o, sin número, el último que sigue en pie. */

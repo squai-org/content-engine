@@ -10,6 +10,7 @@ import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
+import { LEARNING_TOOLS } from './learning-tools.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
 import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
@@ -509,6 +510,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       return proposed(turn, 'deshacer-memoria', args);
     },
   },
+  ...LEARNING_TOOLS,
   {
     name: 'proponer_logo',
     description: 'Prepara el cambio del logo del perfil con una imagen adjunta en este chat, para que la persona lo confirme.',

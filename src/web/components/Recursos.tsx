@@ -5,7 +5,7 @@ import { when } from '../views/History.tsx';
 import { Boton } from './Boton.tsx';
 import { Busqueda } from './Busqueda.tsx';
 import { Icono } from './Icono.tsx';
-import { Selector } from './Selector.tsx';
+import { Eleccion, Selector } from './Selector.tsx';
 import './Recursos.css';
 
 const FROM = { persona: 'Aportada por la persona', inferida: 'Inferida del archivo' } as const;
@@ -531,9 +531,6 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
   );
 }
 
-const Eleccion = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="sq-recursos-eleccion"><span className="etiqueta" aria-hidden="true">{label}</span>{children}</div>
-);
 
 function Campo({ label, help, ...input }: {
   label: string; help?: string; name: string; required?: boolean; disabled?: boolean; defaultValue?: string; maxLength?: number;

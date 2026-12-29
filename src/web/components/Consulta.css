@@ -243,6 +243,11 @@
   background: var(--relleno-2);
 }
 
+/* Un aprendizaje lleva su procedencia en renglones aparte. */
+p.sq-consulta-hoja {
+  white-space: pre-line;
+}
+
 pre.sq-consulta-hoja {
   overflow-x: auto;
 }
