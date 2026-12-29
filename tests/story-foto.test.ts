@@ -109,7 +109,7 @@ test('la story de foto se preproduce sin plantilla ni música, espera la foto y 
   assert.deepEqual([last?.width, last?.height], [1080, 1920]);
   // Sabe qué tapan los controles de la red, según el sistema de video del perfil, y mira la foto con una cuadrícula.
   assert.match(placements[0].prompt, /entre x 65 y 1015 y entre y 250 y 1580/);
-  assert.match(placements[0].prompt, /\.capturas\/1-guia\.jpg/);
+  assert.match(placements[0].prompt, /\.capturas[\\/]1-guia\.jpg/);
   assert.match(placements[0].prompt, /Sin caras detectadas/);
   assert.doesNotMatch(placements[0].prompt, /buscar_foto/);
 });
