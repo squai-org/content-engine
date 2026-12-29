@@ -167,7 +167,7 @@ export function Chat({ profile, timezone, thread: id, message: target, piece, on
           {error}
         </Fallo>
       )}
-      {thread && <Messages thread={thread} live={live} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
+      {thread && <Messages thread={thread} live={live} piece={piece} onOpen={open} onRetry={(message) => act('retry', message)} onChanged={reload} />}
       {id && !thread && !error && (
         <div className="sq-chat-mensajes" role="status" aria-busy="true" aria-label="Cargando la conversación">
           <span className="sq-chat-hueco" />

@@ -4,6 +4,15 @@
   width: min(100%, 420px);
 }
 
+/* Con la imagen delante, el nombre y la insignia se centran con ella, como en una fila de Lista. */
+.sq-publicacion .sq-tarjeta-titulo {
+  align-items: center;
+}
+
+.sq-publicacion .sq-tarjeta-titulo > .sq-insignia {
+  margin-top: 0;
+}
+
 .sq-tarjeta-datos {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -82,15 +91,17 @@
   color: var(--texto-1);
 }
 
-.sq-tarjeta-clicable .sq-insignia {
-  margin-top: var(--espacio-4);
-}
-
 .sq-tarjeta-flecha {
   display: grid;
   align-self: flex-end;
   margin-top: var(--espacio-8);
   color: var(--acento-texto);
+}
+
+/* Con su panel abierto se ve elegida, como la fila seleccionada de Lista. Decidido por Sebas el 29 de diciembre. */
+.sq-publicacion-abierta,
+.sq-tarjeta-clicable.sq-publicacion-abierta:hover:not(:disabled) {
+  background: var(--acento-tonal);
 }
 
 /* Con el teclado, el foco del kit invierte la superficie: lo que va adentro toma su color. */
@@ -100,6 +111,6 @@
   color: var(--fondo-base);
 }
 
-.sq-tarjeta-clicable:focus-visible :is(.titulo-3, .sq-insignia, .sq-tarjeta-flecha) {
+.sq-tarjeta-clicable:focus-visible :is(.titulo-3, .sq-avatar, .sq-insignia, .sq-tarjeta-flecha) {
   color: inherit;
 }

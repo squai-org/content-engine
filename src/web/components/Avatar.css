@@ -1,0 +1,13 @@
+/* Avatar del kit (`Avatar`): cuadrado con `radio-8` para cosas. */
+.sq-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radio-8);
+  background: var(--relleno-2);
+  color: var(--texto-1);
+  font: 600 14px/20px var(--font-texto);
+  object-fit: cover;
+}

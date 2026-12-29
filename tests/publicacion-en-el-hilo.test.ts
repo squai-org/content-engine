@@ -33,6 +33,7 @@ test('una publicación con texto por escribir es una sola tarjeta de principio a
   assert.deepEqual((await state()).slice(0, 2), ['trabajando', 'En cola']);
   const first = await card();
   assert.deepEqual([first.title, spokenNetworks(first), shortDate(first)], ['Taller', 'Instagram y LinkedIn', 'mar, 30 mar, 16:00'], 'la fecha que se pidió se ve desde el principio');
+  assert.equal(first.image, ctx.store.getItem(pieza)?.assets[0], 'lleva su imagen');
   assert.equal(openProposal(await messages(), pieza), null, 'mientras se escribe no hay nada que confirmar');
 
   await work();
@@ -48,7 +49,8 @@ test('una publicación con texto por escribir es una sola tarjeta de principio a
 
   await lifecycle.remove(ctx, pieza);
   assert.deepEqual(await state(), ['quieta', 'Eliminada', ['Se eliminó y no se va a publicar.']]);
-  assert.deepEqual([(await card()).title, (await shown()).length], ['Taller', 1], 'conserva su nombre');
+  const { title, image } = await card();
+  assert.deepEqual([title, image, (await shown()).length], ['Taller', null, 1], 'conserva su nombre, ya sin imagen');
 });
 
 test('si se vuelve a hablar de ella, la tarjeta pasa a ese mensaje y no se repite', async () => {

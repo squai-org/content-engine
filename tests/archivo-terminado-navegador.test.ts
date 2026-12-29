@@ -78,6 +78,14 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   destinos = [{ ...none, canal: 'instagram', copy_estado: 'dado', copy: 'Copy para Instagram' }, { ...none, canal: 'linkedin', copy_estado: 'dado', copy: 'Copy para LinkedIn', comentario_estado: 'dado', comentario: 'El enlace' }];
   await send('Estos son los textos');
   const card = feed.getByRole('region', { name: 'Taller', exact: true });
+  const square = card.getByRole('img', { name: 'Taller' });
+  /** El color de la tarjeta y si dice que su panel está abierto. */
+  const marked = async () => [await card.evaluate((node) => getComputedStyle(node).backgroundColor), await card.getByRole('button', { name: 'Revisar' }).getAttribute('aria-expanded')];
+  await step('la tarjeta lleva su imagen, en un cuadrado de 40', [40, 40, true], async () => {
+    const box = await square.boundingBox();
+    return [box?.width, box?.height, await square.evaluate((image: HTMLImageElement) => image.naturalWidth > 0)];
+  });
+  const [plain] = await marked();
   await step('la tarjeta dice solo dónde y cuándo sale, y en qué va', [true, true, true, 0, 0], async () => [
     await card.getByText('Por confirmar', { exact: true }).isVisible(),
     await card.getByText('Instagram y LinkedIn', { exact: true }).isVisible(),
@@ -105,6 +113,7 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   assert.deepEqual(readFileSync(join(ctx.config.dataDir, 'media', asset)), readFileSync(png), 'el original no cambia');
   const jpg = join(ctx.config.dataDir, 'media', final_file!.jpeg!.asset);
   assert.deepEqual([jpg.endsWith('.jpg'), readFileSync(jpg).subarray(0, 3).toString('hex'), await ctx.media.imageSize(jpg)], [true, 'ffd8ff', { width: 1080, height: 1350 }]);
+  await step('la tarjeta queda marcada mientras su panel está abierto', [true, 'true'], async () => [(await marked())[0] !== plain, (await marked())[1]]);
   await shot('231-02-panel-claro');
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -133,7 +142,7 @@ test('Un PNG para Instagram y LinkedIn: pide lo que falta, se confirma con tecla
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   const whole = card.getByRole('button');
-  await step('es la misma tarjeta, ahora programada, y toda ella abre el panel', [1, true], async () => [await whole.count(), /Taller[\s\S]*Programada[\s\S]*Instagram y LinkedIn · mar, 30 mar, 16:00/.test(await whole.innerText())]);
+  await step('es la misma tarjeta, ahora programada, y toda ella abre el panel', [1, true], async () => [await whole.count(), /^Taller[\s\S]*Programada[\s\S]*Instagram y LinkedIn · mar, 30 mar, 16:00/.test(await whole.innerText())]);
   await shot('231-04-programada-telefono-oscuro');
   await whole.focus();
   await page.keyboard.press('Enter');

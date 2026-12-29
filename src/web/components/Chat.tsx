@@ -247,6 +247,8 @@ type MessagesProps = {
   thread: ConversationView;
   /** Cómo va la respuesta del último mensaje, más al día que el hilo; sin ella vale la que trae él. */
   live: Activity | null;
+  /** La pieza que está abierta en el panel. */
+  piece?: string;
   onOpen: OpenPiece;
   onRetry: (message: number) => void;
   /** Algo cambió desde una tarjeta: el hilo se vuelve a pedir. */
@@ -254,7 +256,7 @@ type MessagesProps = {
 };
 
 /** Los mensajes de un hilo. Solo el último se puede reintentar. */
-export function Messages({ thread: { profile_id: profile, messages }, live, onOpen, onRetry, onChanged }: MessagesProps) {
+export function Messages({ thread: { profile_id: profile, messages }, live, piece, onOpen, onRetry, onChanged }: MessagesProps) {
   const last = messages.at(-1);
   const cards = joinPublications(messages);
   return (
@@ -296,7 +298,7 @@ export function Messages({ thread: { profile_id: profile, messages }, live, onOp
             {waiting && activity && <Escribiendo text={activity.text} />}
             {cards.get(message.id)?.map((card) =>
               card.type === 'publicacion' ? (
-                <Publicacion key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
+                <Publicacion key={card.id} card={card} profile={profile} opened={card.item === piece} onOpen={onOpen} onDone={onChanged} />
               ) : (
                 <Tarjeta key={card.id} card={card} profile={profile} onOpen={onOpen} onDone={onChanged} />
               ),

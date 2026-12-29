@@ -2403,6 +2403,8 @@ export type CardPublication = {
   item: string;
   /** Como está ahora; null si el perfil ya no la tiene. */
   piece: CardPiece | null;
+  /** Su imagen o su video, el primero si son varios; null si solo lleva texto o ya no está. */
+  image: string | null;
   /** Si a algo de lo que falta por salir se le retiró la aprobación. */
   held: boolean;
   /** El destino cuyo texto se escribe, en un encargo. */

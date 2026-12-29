@@ -119,7 +119,7 @@ export function publicationOf(ctx: Context, profile: string, id: string, at: str
   const publications = item ? ctx.store.listPublications(id) : [];
   const networks = [...new Set(publications.map(({ network }) => network))];
   const held = publications.some((publication) => !lifecycle.isSent(publication) && publication.withdrawn);
-  return { item: id, piece: item && cardPiece(item), held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
+  return { item: id, piece: item && cardPiece(item), image: item?.assets[0] ?? null, held, networks, at: at ?? (item && planned(ctx, item)), timezone: ctx.config.timezone };
 }
 
 /** Cuándo sale una pieza: la fecha que tiene o, si su archivo todavía no se confirma, la que se pidió con él. */
