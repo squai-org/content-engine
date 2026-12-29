@@ -2,10 +2,11 @@
  * El encargo que escribe los textos que le faltan a un destino de un archivo terminado. Cómo se escribe lo dicen las
  * bases y las skills del perfil de esa cuenta. Lo que ya dio la persona no se toca.
  */
+import { where } from './channels.ts';
 import { contextBrief, finishedPieceBrief, itemBrief } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
-import { channelId, InputError, NETWORK_LABEL, type TextField } from './domain.ts';
-import { isWaiting } from './final-files.ts';
+import { InputError, type TextField } from './domain.ts';
+import { isWaiting, TEXT_FIELDS, textNames } from './final-files.ts';
 import { lookAt } from './final-file-look.ts';
 import { section } from './ideas.ts';
 import * as lifecycle from './lifecycle.ts';
@@ -31,13 +32,14 @@ export const copyDeArchivo: AssignmentKind = {
     const { item, publication } = here();
     const seen = await lookAt(ctx, item);
     const guest = profile_id !== item.profile_id;
-    const others = ctx.store.listPublications(item_id).filter((entry) => entry !== publication && channelId(entry) !== channelId(publication) && entry.copy.trim());
+    // Lo de la cuenta de otro perfil no llega a nadie más (ADR 0007).
+    const others = ctx.store.listPublications(item_id).filter((entry) => entry.profile_id === item.profile_id && (guest || entry.network !== network) && entry.copy.trim());
     const written = await write(run, profile_id, guest ? [] : refs, server, CORRECTION_SCHEMA, contextBrief(ctx, this.agent, item, profile_id, network === 'linkedin' ? 'texto' : item.format, 'abrir'), [
-      `Escribe ${fields.map((field) => (field === 'copy' ? 'el copy' : 'el primer comentario')).join(' y ')} con que este archivo, ya terminado, sale en ${NETWORK_LABEL[network]} de ${ctx.store.getProfile(profile_id)?.name ?? profile_id}. El archivo no cambia.`,
+      `Escribe ${textNames(fields)} con que este archivo, ya terminado, sale en ${where(ctx, target)}. El archivo no cambia.`,
       guest ? finishedPieceBrief(item, null, []) : section('Pieza', itemBrief(item)),
       section('Qué pide la persona', brief),
-      ...(['copy', 'first_comment'] as const).filter((field) => !fields.includes(field)).map((field) => NOT_ASKED[field](publication[field])),
-      others.length ? section('Textos de los otros destinos', `Son de otras cuentas: no los copies.\n${others.map((entry) => JSON.stringify({ canal: channelId(entry), copy: entry.copy })).join('\n')}`) : '',
+      ...TEXT_FIELDS.filter((field) => !fields.includes(field)).map((field) => NOT_ASKED[field](publication[field])),
+      others.length ? section('Textos de los otros destinos', `Son de otras cuentas: no los copies.\n${others.map((entry) => JSON.stringify({ red: entry.network, copy: entry.copy })).join('\n')}`) : '',
       seen.brief,
     ], seen.media);
     if ('question' in written) return written;

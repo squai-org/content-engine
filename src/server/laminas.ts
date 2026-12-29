@@ -38,7 +38,7 @@ export type Measure = { usual: Size; fixed: boolean; instagram: boolean };
 /** Lo que Chromium dibuja sin problemas y una red acepta como imagen. */
 const PIXELS = { min: 320, max: 4096 };
 /** Instagram, al publicar por su API: de 4:5 a 1.91:1. Con aire para el redondeo de medidas como 1200×628. */
-const INSTAGRAM = { min: 0.8, max: 1.92, text: 'de 4:5 a 1.91:1' };
+export const INSTAGRAM = { min: 0.8, max: 1.92, text: 'de 4:5 a 1.91:1' };
 
 /** Lo que miden ahora las láminas de la carpeta. */
 export function slideSize(dir: string, { usual, fixed }: Omit<Measure, 'instagram'>): Size {

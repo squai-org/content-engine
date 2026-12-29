@@ -14,6 +14,7 @@ import {
   FORMAT_LABEL,
   FORMATS,
   type Format,
+  formatIn,
   type Propuesta,
   DEFAULT_TIME,
   readSchedule,
@@ -483,7 +484,7 @@ export function ItemModal({
                 <pre className="script">{guion}</pre>
               </div>
             )}
-            {can?.content && (
+            {can?.content && !item.final_file && (
               <div>
                 <input
                   ref={fileInput}
@@ -950,19 +951,21 @@ export function ItemModal({
                   </button>
                 </p>
               )}
-              <label className="field">
-                <span>Copy</span>
-                <textarea
-                  rows={8}
-                  value={shownText.copy}
-                  disabled={locked}
-                  onChange={(event) => setText(channelId(shown), 'copy', event.target.value)}
-                />
-                <small className="muted">
-                  {shownText.copy.length} / {MAX_CAPTION}
-                </small>
-              </label>
-              {item?.format !== 'story' && (
+              {item?.final_file && formatIn(item, shown) === 'story' ? <p className="muted">La story sale sin texto.</p> : (
+                <label className="field">
+                  <span>Copy</span>
+                  <textarea
+                    rows={8}
+                    value={shownText.copy}
+                    disabled={locked}
+                    onChange={(event) => setText(channelId(shown), 'copy', event.target.value)}
+                  />
+                  <small className="muted">
+                    {shownText.copy.length} / {MAX_CAPTION}
+                  </small>
+                </label>
+              )}
+              {item && formatIn(item, shown) !== 'story' && (
                 <label className="field">
                   <span>Primer comentario</span>
                   <textarea

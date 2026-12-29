@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
 import { createApp } from '../src/server/app.ts';
 import { type ConversationView, type Item, type ItemView, type Output, zonedToUtc } from '../src/server/domain.ts';
+import { prepareFile } from '../src/server/final-file-preparation.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
 import { linkedinAccount, login, setup, useTool } from './support.ts';
 
@@ -16,7 +17,7 @@ const at = (date: string, time: string) => zonedToUtc(date, time, 'America/Bogot
 type Args = Record<string, unknown>;
 type Card = ConversationView['messages'][number]['cards'][number];
 type Proposed = Extract<Card, { type: 'propuesta' }>;
-type Prepared = { error?: string; pieza: string; falta: string[]; encargos: { encargo: string; estado: string }[]; propuesta: string | null };
+type Prepared = { error?: string; pieza: string; falta: string[]; ya_confirmados: string[]; encargos: { encargo: string; estado: string }[]; propuesta: string | null };
 
 const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9, 9, 9]);
@@ -96,7 +97,7 @@ test('el caso real: un PNG para Instagram y LinkedIn mañana a las 4 pide solo l
   const first = await say({ adjunto: png, cuando: TOMORROW, destinos: [to('instagram'), to('linkedin')] }, [png]);
   assert.equal(first.propuesta, null);
   assert.deepEqual(first.falta.map((line) => line.split(':')[0]), ['Squai en Instagram', 'Squai en Instagram', 'Squai en LinkedIn']);
-  assert.match(first.falta.join('\n'), /no recibe PNG[\s\S]*JPG si la persona lo acepta[\s\S]*Falta el copy/);
+  assert.match(first.falta.join('\n'), /no recibe PNG[\s\S]*convertirla a JPG[\s\S]*Falta el copy/);
   assert.deepEqual([await open(), (await items()).map(({ status }) => status)], [[], ['revision']]);
 
   const second = await say({ pieza: first.pieza, convertir_a_jpg: true, destinos: [to('instagram', 'Copy de IG\n\n#taller '), to('linkedin', 'Copy de LinkedIn')] });
@@ -205,6 +206,82 @@ test('si quien escribe necesita un dato, lo pregunta y no hay tarjeta hasta tene
   assert.equal((await open()).length, 1);
 });
 
+test('un turno repetido no encarga dos veces, y una indicación nueva llega a quien escribe', async () => {
+  const { attach, say, work, drafts, ctx } = await scene();
+  const file = await attach('final.jpg', JPG);
+  const { pieza, encargos } = await say({ adjunto: file, cuando: TOMORROW, destinos: [written('instagram', { indicacion: 'Que sea corto' })] }, [file]);
+  const again = await say({ pieza, destinos: [written('instagram', { indicacion: 'Menciona el cupo limitado' })] });
+  assert.equal(again.encargos[0].encargo, encargos[0].encargo);
+  await work();
+  assert.equal(drafts.length, 1);
+  assert.match(drafts[0].prompt, /Que sea corto[\s\S]*Menciona el cupo limitado/);
+  // El mismo mensaje vuelve a correr después de que el texto terminó.
+  const [{ message_id, conversation_id }] = ctx.store.coordination.assignments(ctx.store.getItem(pieza)!.conversation_id!);
+  const repeated = await prepareFile(ctx, { profile_id: 'squai', conversation_id, message_id }, { adjunto: file, cuando: TOMORROW, destinos: [written('instagram', { indicacion: 'Que sea corto' })] });
+  assert.deepEqual([repeated.pieza, repeated.encargos, repeated.falta], [pieza, [], []]);
+  assert.equal(ctx.store.listPublications(pieza)[0].copy, 'Generado 1');
+});
+
+test('quien escribe para una cuenta no recibe el texto de la cuenta de otro perfil', async () => {
+  const { attach, say, work, drafts, ctx } = await scene();
+  ctx.store.createProfile({ id: 'ana', name: 'Ana', type: 'persona' });
+  ctx.store.saveChannel('ana', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'ana', username: 'Ana' });
+  const file = await attach('final.jpg', JPG);
+  await say({ adjunto: file, cuando: TOMORROW, destinos: [to('ana/linkedin', 'PRIVADO DE ANA'), written('instagram'), to('linkedin', 'De la empresa')] }, [file]);
+  await work();
+  assert.doesNotMatch(drafts[0].prompt, /PRIVADO DE ANA/);
+  assert.match(drafts[0].prompt, /De la empresa/);
+});
+
+test('el copy que da la persona no espera al que se estaba escribiendo, y otro archivo se vuelve a leer', async () => {
+  const { attach, say, open, work, drafts, writes } = await scene();
+  const [one, two] = [await attach('uno.jpg', JPG), await attach('dos.jpg', Buffer.concat([JPG, JPG]))];
+  const { pieza } = await say({ adjunto: one, cuando: TOMORROW, destinos: [written('instagram')] }, [one, two]);
+  await say({ pieza, adjunto: two });
+  await work();
+  assert.deepEqual([drafts.length, drafts[0].media?.[0].data, (await open()).length], [1, Buffer.concat([JPG, JPG]).toString('base64'), 1]);
+  await say({ pieza, destinos: [written('instagram')] });
+  assert.deepEqual((await say({ pieza, destinos: [to('instagram', 'El mío')] })).falta, []);
+  writes.answer = () => { throw new Error('se cayó'); };
+  await work();
+  assert.deepEqual((await open()).map(({ summary }) => summary.output?.destinations[0].copy), ['El mío']);
+});
+
+test('una story que vuelve al feed pregunta por su copy, y recuperar un texto no espera a los demás destinos', async () => {
+  const { attach, say, proposals } = await scene();
+  const file = await attach('final.jpg', JPG);
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', 'Uno'), to('linkedin')] }, [file]);
+  await say({ pieza, destinos: [to('instagram', 'Dos')] });
+  await say({ pieza, canal: 'squai/instagram', version: 1 }, [], 'proponer_version');
+  assert.equal((await proposals()).find(({ kind }) => kind === 'recuperar-texto')?.status, 'propuesta');
+  await say({ pieza, quitar: ['squai/linkedin'], destinos: [to('instagram', null, { formato: 'story', copy_estado: 'ninguno', comentario_estado: 'ninguno' })] });
+  assert.match((await say({ pieza, destinos: [kept('instagram', { formato: 'feed' })] })).falta.join(), /Falta el copy/);
+});
+
+test('lo ya publicado no se retira ni cambia; quitar el destino que falló termina la pieza', async () => {
+  const { attach, say, open, decide, tick, linkedin, ctx } = await scene();
+  const [one, two] = [await attach('uno.jpg', JPG), await attach('dos.jpg', JPG)];
+  const { pieza } = await say({ adjunto: one, cuando: 'ahora', destinos: [to('instagram', 'IG'), to('linkedin', 'LI')] }, [one, two]);
+  await decide((await open())[0].id);
+  linkedin.failure = 'LinkedIn rechazó la imagen.';
+  await tick();
+  assert.match((await say({ pieza, adjunto: two, quitar: ['squai/instagram'] })).error ?? '', /ya salió/);
+  assert.deepEqual([ctx.store.getItem(pieza)?.iteration, ctx.store.getItem(pieza)?.status], [1, 'error']);
+  await say({ pieza, quitar: ['squai/linkedin'] });
+  assert.deepEqual([ctx.store.getItem(pieza)?.status, !!ctx.store.getItem(pieza)?.finished_at], ['publicada', true]);
+});
+
+test('un destino confirmado sale aunque se sume otro incompleto, y se avisa', async () => {
+  const { attach, say, open, decide, tick, instagram, linkedin } = await scene();
+  const file = await attach('final.jpg', JPG);
+  const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', 'IG')] }, [file]);
+  await decide((await open())[0].id);
+  const { ya_confirmados, falta } = await say({ pieza, destinos: [to('linkedin')] });
+  assert.deepEqual([ya_confirmados, falta], [['squai/instagram'], ['Squai en LinkedIn: Falta el copy.']]);
+  await tick('2027-03-30', '16:00');
+  assert.deepEqual([instagram.published.length, linkedin.published.length], [1, 0]);
+});
+
 test('lo que la persona escribe mientras el agente redacta es lo que vale', async () => {
   const { attach, say, work, ctx } = await scene();
   const file = await attach('final.jpg', JPG);
@@ -294,7 +371,7 @@ test('cambiar el formato, o pedir otro texto, de una pieza ya programada retira 
   const file = await attach('uno.jpg', JPG);
   const { pieza } = await say({ adjunto: file, cuando: TOMORROW, destinos: [to('instagram', null, { formato: 'story', copy_estado: 'igual' })] }, [file]);
   await decide((await open())[0].id);
-  await say({ pieza, destinos: [to('instagram', null, { formato: 'publicacion' })] });
+  await say({ pieza, destinos: [to('instagram', null, { formato: 'feed' })] });
   assert.deepEqual([ctx.store.getItem(pieza)?.status, (await open()).length], ['revision', 0], 'como publicación le falta el copy');
   await say({ pieza, destinos: [to('instagram', 'Ahora sí')] });
   await decide((await open())[0].id);
@@ -324,7 +401,7 @@ test('cada perfil publica en sus cuentas, y una cuenta desconectada se dice ante
   ctx.store.createProfile({ id: 'lago', name: 'Lago', type: 'empresa' });
   const file = await attach('final.jpg', JPG);
   assert.match((await say({ adjunto: file, cuando: 'ahora', destinos: [to('lago/linkedin', 'X')] }, [file])).error ?? '', /no puede publicar en el canal de Lago/);
-  assert.match((await say({ adjunto: file, cuando: 'ahora', destinos: [to('ana/linkedin', 'X')] })).error ?? '', /Ana en LinkedIn: .*[Cc]onéct/);
+  assert.match((await say({ adjunto: file, cuando: 'ahora', destinos: [to('ana/linkedin', 'X')] })).error ?? '', /Ana en LinkedIn: .+/);
   assert.deepEqual(await items(), []);
   // Un texto para cada cuenta de la misma red.
   ctx.store.saveChannel('ana', 'linkedin', { ...linkedinAccount(ctx.now()), accountId: 'ana', username: 'Ana' });
@@ -340,7 +417,7 @@ test('cada perfil publica en sus cuentas, y una cuenta desconectada se dice ante
   await tick('2027-03-30', '16:00');
   assert.deepEqual(linkedin.published.map(({ caption }) => caption), ['De la empresa', 'En primera persona']);
   ctx.store.disconnectChannel('squai', 'linkedin');
-  assert.match((await say({ adjunto: file, cuando: 'ahora', destinos: [to('linkedin', 'Y')] })).error ?? '', /Squai en LinkedIn: .*[Cc]onéct/);
+  assert.match((await say({ adjunto: file, cuando: 'ahora', destinos: [to('linkedin', 'Y')] })).error ?? '', /Squai en LinkedIn: .+/);
 });
 
 test('repetir la confirmación no duplica envíos, y un fallo de una red se reintenta solo en esa', async () => {

@@ -67,7 +67,7 @@ import * as channels from './channels.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
 import { READER } from './resource-reading.ts';
 import { sharedMediaUrl } from './media-access.ts';
-import { missing } from './final-files.ts';
+import { missing, updateFile } from './final-files.ts';
 import * as facts from './memory-facts.ts';
 import { MEMORY_AGENT } from './memory-notes.ts';
 import { storyPhotoHtml } from './render.ts';
@@ -621,7 +621,7 @@ function linkOutput(ctx: Context, item: Item): void {
     });
   }
   // Cuándo sale ya se confirmó: una corrección posterior parte de esa fecha y no de la que se pidió antes.
-  if (item.final_file?.when) ctx.store.updateItem(item.id, { final_file: { ...item.final_file, when: null } });
+  if (item.final_file?.when) updateFile(ctx, item.id, { when: null });
 }
 
 /**
@@ -649,7 +649,7 @@ function requireComplete(ctx: Context, item: Item): void {
   const empty = ctx.store.listPublications(item.id).filter((publication) =>
     publication.profile_id !== item.profile_id && !isSent(publication) && !publication.copy.trim());
   if (!empty.length) return;
-  throw new LifecycleError(`Falta el copy de ${empty.map((publication) => where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
+  throw new LifecycleError(`Falta el copy de ${empty.map((publication) => channels.where(ctx, publication)).join(' y de ')}. Escríbelo, pide ajustes en el copy o desactiva ese canal.`, 409);
 }
 
 /** Si la pieza tiene una ejecución en cola o corriendo. */
@@ -884,15 +884,9 @@ export function runFailed(ctx: Context, job: Job, error: string): void {
   enter(ctx, item, 'error', error);
 }
 
-/** Dónde sale la publicación: el perfil en la red. */
-function where(ctx: Context, publication: Publication): string {
-  const name = ctx.store.getProfile(publication.profile_id)?.name ?? publication.profile_id;
-  return `${name} en ${NETWORK_LABEL[publication.network]}`;
-}
-
 /** Con un solo canal el texto queda como antes; con varios dice de qué canal habla. */
 function about(ctx: Context, item: Item, publication: Publication, text: string): string {
-  return ctx.store.listPublications(item.id).length > 1 ? `${where(ctx, publication)}: ${text}` : text;
+  return ctx.store.listPublications(item.id).length > 1 ? `${channels.where(ctx, publication)}: ${text}` : text;
 }
 
 function publicationDone(ctx: Context, item: Item, publication: Publication, result: Published, channel: Channel): void {
@@ -904,14 +898,14 @@ function publicationDone(ctx: Context, item: Item, publication: Publication, res
   ctx.store.addEvent(item.id, 'publicada', about(ctx, item, publication, result.permalink ?? result.id));
   if (result.warning) {
     ctx.store.addEvent(item.id, 'aviso', about(ctx, item, publication, result.warning));
-    ctx.log.error(`${publication.network}.aviso`, `Se publicó "${item.title}" en ${where(ctx, publication)} con un problema: ${result.warning}`, {
+    ctx.log.error(`${publication.network}.aviso`, `Se publicó "${item.title}" en ${channels.where(ctx, publication)} con un problema: ${result.warning}`, {
       item_id: item.id,
     });
   }
 }
 
 function publicationFailed(ctx: Context, item: Item, publication: Publication, error: string): void {
-  ctx.log.error(`${publication.network}.publicar`, `No se publicó "${item.title}" en ${where(ctx, publication)}: ${error}`, {
+  ctx.log.error(`${publication.network}.publicar`, `No se publicó "${item.title}" en ${channels.where(ctx, publication)}: ${error}`, {
     item_id: item.id,
   });
   ctx.store.addEvent(item.id, 'error', about(ctx, item, publication, error));
@@ -922,7 +916,7 @@ function publicationFailed(ctx: Context, item: Item, publication: Publication, e
 function publicationWaiting(ctx: Context, item: Item, publication: Publication): void {
   ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { status: 'esperando-reconexion' });
   if (publication.status === 'esperando-reconexion') return;
-  const text = `El canal ${where(ctx, publication)} está desconectado: la publicación espera a que se reconecte.`;
+  const text = `El canal ${channels.where(ctx, publication)} está desconectado: la publicación espera a que se reconecte.`;
   ctx.log.error(`${publication.network}.reconexion`, `"${item.title}": ${text}`, { item_id: item.id });
   ctx.store.addEvent(item.id, 'aviso', text);
 }
@@ -963,7 +957,7 @@ export async function publishDue(ctx: Context): Promise<void> {
       const channel = channels.connected(ctx, publication.profile_id, publication.network);
       if (channel && !approvedFor(publication, channel.accountId)) {
         ctx.store.updatePublication(item.id, publication.profile_id, publication.network, { withdrawn: true });
-        approvalLost(ctx, item, publication, `${where(ctx, publication)} tiene otra cuenta conectada: confirma si sale en ella.`);
+        approvalLost(ctx, item, publication, `${channels.where(ctx, publication)} tiene otra cuenta conectada: confirma si sale en ella.`);
       } else if (channel) due.push({ publication, channel });
       else publicationWaiting(ctx, item, publication);
     }
@@ -1021,10 +1015,11 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
     .find((entry) => entry.profile_id === profile && entry.network === network);
   if (!publication) throw new LifecycleError('La pieza no sale en ese canal.', 404);
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
-  if (item.final_file) requireComplete(ctx, item);
+  const problems = missing(ctx, item, publication);
+  if (problems.length) throw new LifecycleError(problems.join(' '), 409);
   // Reintentar es decidir que salga con el texto de ahora.
   ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
-  ctx.store.addEvent(id, 'reintento', where(ctx, publication));
+  ctx.store.addEvent(id, 'reintento', channels.where(ctx, publication));
   if (item.status === 'error') {
     ctx.store.addEvent(id, 'estado', 'error → aprobada');
     enter(ctx, item, 'aprobada');
@@ -1099,8 +1094,11 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   }
   if (ctx.store.listPublications(id).length === 1) throw new LifecycleError('La pieza necesita al menos un canal.', 409);
   ctx.store.removePublication(id, profile, network);
-  ctx.store.addEvent(id, 'canal', `Ya no sale en ${where(ctx, publication)}`);
-  return item;
+  ctx.store.addEvent(id, 'canal', `Ya no sale en ${channels.where(ctx, publication)}`);
+  // Si lo que se quitó era lo único que faltaba o fallaba, la pieza deja de esperarlo.
+  const published = ctx.store.listPublications(id).every(({ status }) => status === 'publicada');
+  if (published || (item.status === 'error' && publication.status === 'error')) settle(ctx, item);
+  return ctx.store.getItem(id) as Item;
 }
 
 export const isSent = ({ status }: Publication) => status === 'publicada' || status === 'publicando';
@@ -1124,6 +1122,14 @@ function approvalLost(ctx: Context, item: Item, publication: Publication, reason
   if (item.status !== 'aprobada' || others) return item;
   ctx.store.addEvent(item.id, 'estado', 'aprobada → revision');
   return enter(ctx, item, 'revision');
+}
+
+/** Un destino deja de estar aprobado porque cambió lo que saldría por él. Los demás conservan su aprobación. */
+export function withdraw(ctx: Context, id: string, { profile_id, network }: ChannelKey, reason: string): void {
+  const { item, publication } = copyEditable(ctx, id, profile_id, network);
+  if (!isApproved(item, publication)) return;
+  ctx.store.updatePublication(id, profile_id, network, { withdrawn: true });
+  approvalLost(ctx, item, publication, about(ctx, item, publication, reason));
 }
 
 /** Pone una versión como texto de trabajo de un canal; los demás no cambian. Si estaba aprobado, deja de estarlo. */

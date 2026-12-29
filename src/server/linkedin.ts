@@ -25,7 +25,7 @@ class MissingPost extends Error {}
 class InaccessiblePost extends MissingPost {}
 const appId = (company = false) => company ? 'linkedin-empresa' : 'linkedin';
 /** El video que acepta LinkedIn: un MP4 de 3 s a 30 min. */
-const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
+export const VIDEO_SECONDS = { min: 3, max: 30 * 60 };
 const POLL_MS = 5000;
 const MAX_POLLS = 60;
 /** Los límites de un documento en LinkedIn. */

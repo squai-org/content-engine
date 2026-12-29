@@ -4,7 +4,7 @@
  * hilo y el mensaje salen del turno, nunca de los argumentos.
  */
 import type { Run } from './agents.ts';
-import { assign, resume } from './assignments.ts';
+import { assign, requireRoom, resume } from './assignments.ts';
 import { agendaTool } from './agenda.ts';
 import { OPEN_CHARS, type Opened, readTools } from './catalog.ts';
 import * as connections from './connections.ts';
@@ -20,9 +20,6 @@ import * as preproduction from './preproduction-card.ts';
 import { propose } from './proposals.ts';
 import { channelOfPiece } from './texts.ts';
 import { VOICES } from './voiceover.ts';
-
-/** Cuántos encargos puede abrir un solo mensaje. */
-const MAX_ASSIGNMENTS = 5;
 
 export type Turn = {
   run: Run;
@@ -68,9 +65,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   const { ctx } = turn.run;
   const before = once(turn, kind, brief);
   if (before) return { encargo: before.id, estado: before.status, pedido: before.brief, ya_existia: true };
-  if (ctx.store.coordination.assignments(turn.message.conversation_id).filter(({ message_id }) => message_id === turn.message.id).length >= MAX_ASSIGNMENTS) {
-    throw new InputError(`Un mensaje admite hasta ${MAX_ASSIGNMENTS} encargos.`);
-  }
+  requireRoom(ctx, originOf(turn));
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
   const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
@@ -323,7 +318,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
             type: 'object',
             properties: {
               canal: { ...string, description: 'Como `perfil/red`; basta la red si es de este perfil.' },
-              formato: { ...string, enum: [...PLACES], description: '`story` solo si la pidió; vacío para una publicación normal o para dejar el que tiene.' },
+              formato: { ...string, enum: [...PLACES], description: '`story` solo si la pidió; `feed` si la quiere en el feed; vacío para dejar el que tiene. Un destino nuevo va al feed.' },
               copy_estado: { ...string, enum: [...TEXT_MODES], description: '`dado`: la persona lo escribió para este destino. `redactar`: pidió que se escriba. `ninguno`: pidió que salga sin él. `pendiente`: falta que decida. `igual`: no cambia.' },
               copy: { ...string, description: 'Con `dado`, su texto exacto, sin corregirlo; vacío en los demás.' },
               comentario_estado: { ...string, enum: [...TEXT_MODES], description: 'Lo mismo para el primer comentario. `igual` si nadie lo mencionó.' },

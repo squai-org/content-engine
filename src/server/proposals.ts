@@ -343,7 +343,7 @@ export function reviewable(ctx: Context, item: Item): CopyRef | null {
 
 /** Si la tarjeta de un archivo terminado muestra algo que ya no es lo que saldría, o a algún destino le falta un dato. */
 const outdated = (ctx: Context, { kind, status, profile_id, payload, expected_version }: ActionProposal, item: Item | null): boolean =>
-  status === 'propuesta' && !!item?.final_file && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
+  kind === 'publicar' && status === 'propuesta' && !!item?.final_file && (missing(ctx, item).length > 0 || ACTION_KINDS[kind]?.version?.(ctx, profile_id, payload) !== expected_version);
 
 export function card(ctx: Context, proposal: ActionProposal): Card {
   const { id, kind, summary, outcome, profile_id, item_id } = proposal;

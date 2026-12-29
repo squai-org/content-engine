@@ -95,7 +95,7 @@ export function schedule(ctx: Context, id: string, { at, seen }: { at: string; s
 }
 
 /** Cuándo pidió la persona que saliera: «ahora», una fecha y hora locales o, si no dijo, la que la pieza ya tiene. */
-export function readWhen(ctx: Context, item: Item, when: string): { at: string; warning?: string } {
+export function readWhen(ctx: Context, item: Pick<Item, 'scheduled_at'>, when: string): { at: string; warning?: string } {
   if (when === NOW) return { at: NOW };
   if (!when) {
     if (!item.scheduled_at) throw new InputError('Falta la fecha y la hora.');
