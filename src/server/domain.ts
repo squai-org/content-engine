@@ -1250,6 +1250,8 @@ export type Learning = {
   /** La pieza cuyo ajuste lo originó; null si se importó de la base de antes. */
   item_id: string | null;
   item_title: string | null;
+  /** Por qué se propuso: lo que pidió la corrección o lo que contó el coordinador. Vacío en los de antes. */
+  reason: string;
   /** La base o skill a la que se promovió, como `bases/voz-y-tono.md`. */
   promoted_to: string;
   /** El aprendizaje aprobado con el que se fusionó. */
@@ -2238,6 +2240,8 @@ export type Assignment = {
   created_at: string;
 };
 /** Una acción con consecuencias que el coordinador prepara y solo corre si la persona la confirma. */
+/** Algo que la persona elige en la tarjeta antes de confirmar; `value` es lo que llega elegido. */
+export type Choices = { label: string; value: string; options: { value: string; label: string }[] };
 export type ActionProposal = {
   id: string;
   profile_id: string;
@@ -2251,7 +2255,7 @@ export type ActionProposal = {
   /** La versión de `target` que vio la persona: si cambió, no se ejecuta. */
   expected_version: string | null;
   /** Lo que leyó la persona al confirmar. `output`, si es una salida, es la que se le mostró. */
-  summary: { title: string; detail: string; confirm: string; output?: Output };
+  summary: { title: string; detail: string; confirm: string; output?: Output; choices?: Choices };
   status: 'propuesta' | 'confirmando' | 'confirmada' | 'fallida' | 'descartada' | 'vencida' | 'reemplazada';
   /** Por qué no se ejecutó. En una `propuesta`, lo que hay que resolver antes de confirmar otra vez. */
   error: string | null;

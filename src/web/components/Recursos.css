@@ -353,21 +353,6 @@ li > button.sq-recursos-fila[aria-current] {
   opacity: var(--deshabilitado);
 }
 
-.sq-recursos-eleccion {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--espacio-8);
-  color: var(--texto-2);
-}
-
-.sq-recursos-eleccion > .sq-selector,
-.sq-recursos-eleccion > .sq-selector:hover {
-  min-width: 200px;
-  border-radius: var(--radio-12);
-  background: var(--relleno-2);
-}
-
 .sq-recursos-comunes {
   display: flex;
   flex-direction: column;

@@ -1,0 +1,16 @@
+[
+  {"login": true},
+  {"goto": "/?vista=chat&perfil=squai"},
+  {"fill": {"role": "textbox", "name": "Mensaje", "value": "Recuérdalo de aquí en adelante (aprende)"}},
+  {"click": {"role": "button", "name": "Enviar"}},
+  {"see": {"text": "Guardar aprendizaje"}},
+  {"see": {"text": "Por confirmar"}},
+  {"shot": "memoria/01-propuesta.png"},
+  {"click": {"role": "button", "name": "Guardar", "exact": true}},
+  {"see": {"text": "Confirmada"}},
+  {"shot": "memoria/02-guardada.png"},
+  {"goto": "/?vista=biblioteca&perfil=squai"},
+  {"click": {"role": "button", "name": "Memoria"}},
+  {"see": {"text": "Cerrar con una pregunta cercana."}},
+  {"shot": "memoria/03-memoria.png"}
+]

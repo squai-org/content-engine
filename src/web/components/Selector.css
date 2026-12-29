@@ -151,3 +151,19 @@
 .sq-selector-error span {
   flex: 1;
 }
+
+/* Un selector dentro de un formulario o una tarjeta, con su nombre a la vista. */
+.sq-eleccion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espacio-8);
+  color: var(--texto-2);
+}
+
+.sq-eleccion > .sq-selector,
+.sq-eleccion > .sq-selector:hover {
+  min-width: 200px;
+  border-radius: var(--radio-12);
+  background: var(--relleno-2);
+}

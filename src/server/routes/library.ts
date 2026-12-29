@@ -14,6 +14,7 @@ import {
   resourceKey,
   type VisualResource,
 } from '../domain.ts';
+import { provenance, reach, stillPromoted } from '../learnings.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
@@ -119,9 +120,12 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     const note = readNote(name, files.read('memoria', name) ?? '');
     file('memoria', 'memoria', name, note.title, noteDetail(note));
   }
-  for (const learning of store.listLearnings('aprobado')) {
-    if (learning.profile_id !== profile?.id) continue;
-    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: learning.text });
+  for (const learning of store.listLearnings()) {
+    const promoted = learning.status === 'promovido' && learning.profile_id === profile?.id && stillPromoted(ctx, learning);
+    if (learning.profile_id !== profile?.id || !(learning.status === 'aprobado' || promoted)) continue;
+    const [kind, ...name] = learning.promoted_to.split('/');
+    const where = promoted ? `Promovido a ${fileTitle(kind as Kind, name.join('/'))}` : `Aprendizaje aprobado para ${reach(ctx, learning)}`;
+    add('memoria', `learning/${learning.id}`, learning.text, 'perfil', { type: 'text', text: [learning.text, ...provenance(ctx, learning), ...(promoted ? [where] : [])].join('\n') }, where);
   }
   for (const hook of store.listHooks()) {
     add('rutinas', `hook/${hook.id}`, hook.name, 'general', { type: 'routine', hook });
