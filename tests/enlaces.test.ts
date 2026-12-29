@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import type { Message } from '../src/server/domain.ts';
-import { pageReader, pageText, publicAddress, sentLink } from '../src/server/links.ts';
+import { pageReader, pageText, publicAddress, sentLink, youtubeVideo } from '../src/server/links.ts';
 
 async function site(t: TestContext, answer: (request: IncomingMessage, response: ServerResponse) => void) {
   const server = createServer(answer);
@@ -67,6 +67,26 @@ test('un enlace no alcanza esta máquina ni su red, tampoco por un nombre o una 
   assert.equal(reached, 0);
   for (const address of ['10.1.2.3', '172.16.0.1', '192.168.1.1', '100.64.0.1', '0.0.0.0', '224.0.0.1', 'fe80::1', 'fd00::1', '2002:7f00:1::', '64:ff9b::7f00:1']) assert.equal(publicAddress(address), false, address);
   for (const address of ['1.1.1.1', '2606:4700:4700::1111']) assert.equal(publicAddress(address), true, address);
+});
+
+test('de un video de YouTube llega su ficha oficial, y dice que no trae lo que se ve ni lo que se dice', async (t) => {
+  const asked: (string | undefined)[] = [];
+  const base = await site(t, (request, response) => {
+    asked.push(request.url);
+    if (request.url?.includes('PRIVADO')) return void response.writeHead(403).end('Forbidden');
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ title: 'Cómo contar inventario', author_name: 'Canal Uno' }));
+  });
+  const read = pageReader(() => true, `${base}/oembed`);
+  const page = await read('https://youtu.be/jNQXAC9IVRw?t=12');
+  assert.deepEqual([page.url, page.title], ['https://www.youtube.com/watch?v=jNQXAC9IVRw', 'Cómo contar inventario']);
+  assert.match(page.text, /Canal: Canal Uno\n.*no incluye lo que se ve ni lo que se dice/);
+  assert.deepEqual(asked, [`/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=jNQXAC9IVRw')}`], 'no se baja la página ni el video');
+  await assert.rejects(read('https://www.youtube.com/watch?v=PRIVADO1234'), /puede ser privado/);
+  // Con la comprobación de producción, la ficha tampoco alcanza la red del servidor.
+  await assert.rejects(pageReader(publicAddress, `${base}/oembed`)('https://youtu.be/jNQXAC9IVRw'));
+  const id = (address: string) => youtubeVideo(new URL(address));
+  for (const address of ['https://www.youtube.com/watch?v=jNQXAC9IVRw&list=x', 'https://m.youtube.com/shorts/jNQXAC9IVRw', 'https://youtube.com/live/jNQXAC9IVRw?si=a']) assert.equal(id(address), 'jNQXAC9IVRw', address);
+  for (const address of ['https://www.youtube.com/@squai', 'https://youtube.com.malo.test/watch?v=jNQXAC9IVRw', 'https://ejemplo.test/watch?v=jNQXAC9IVRw']) assert.equal(id(address), null, address);
 });
 
 test('una página hecha para trabar el servidor se procesa igual de rápido', () => {

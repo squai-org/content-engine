@@ -78,6 +78,18 @@ const UNREADABLE: Record<string, string> = {
 };
 const STATUS: Record<number, string> = { 401: 'La página pide iniciar sesión.', 403: 'La página no deja que la app la lea.', 404: 'La página no existe.', 410: 'La página ya no existe.', 429: 'La página no deja que la app la lea ahora.' };
 
+/** De dónde sale la ficha pública de un video de YouTube, sin clave ni cuenta: https://oembed.com */
+const YOUTUBE_CARD = 'https://www.youtube.com/oembed';
+
+/** El id del video si la dirección es de uno de YouTube; null si no. */
+export function youtubeVideo({ hostname, pathname, searchParams }: URL): string | null {
+  const host = hostname.replace(/^(?:www|m|music)\./, '');
+  const id = host === 'youtu.be' ? pathname.slice(1)
+    : host !== 'youtube.com' ? ''
+      : pathname === '/watch' ? (searchParams.get('v') ?? '') : (/^\/(?:shorts|live|embed)\/([^/]+)/.exec(pathname)?.[1] ?? '');
+  return /^[\w-]{11}$/.test(id) ? id : null;
+}
+
 type Answer = { redirect: string } | { type: string; body: Buffer };
 
 function get(url: URL, allowed: (address: string) => boolean, signal: AbortSignal): Promise<Answer> {
@@ -123,12 +135,29 @@ function get(url: URL, allowed: (address: string) => boolean, signal: AbortSigna
   });
 }
 
+/**
+ * La ficha de un video de YouTube. Su página se arma con scripts y leída sin navegador no trae nada del video; bajarlo, o
+ * sacar sus subtítulos por fuera de la API, no lo permite YouTube (ADR-0022).
+ */
+async function youtubeCard(id: string, source: string, allowed: (address: string) => boolean, signal: AbortSignal): Promise<Page> {
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  const answer = await get(new URL(`${source}?format=json&url=${encodeURIComponent(url)}`), allowed, signal).catch((error) => {
+    if (error instanceof InputError) throw new InputError('YouTube no dio la ficha de ese video: puede ser privado, haberse quitado o no dejar que otros lo muestren.');
+    throw error;
+  });
+  const { title = '', author_name = '' } = 'body' in answer ? (JSON.parse(answer.body.toString('utf8')) as { title?: string; author_name?: string }) : {};
+  if (!title) throw new InputError('YouTube no dio la ficha de ese video.');
+  return { url, title, text: `Video de YouTube.\nTítulo: ${title}\nCanal: ${author_name}\nEsta ficha no incluye lo que se ve ni lo que se dice en el video.` };
+}
+
 /** `allowed`: a qué direcciones se puede conectar; en producción, solo a las públicas. */
-export function pageReader(allowed: (address: string) => boolean = publicAddress): PageReader {
+export function pageReader(allowed: (address: string) => boolean = publicAddress, youtube = YOUTUBE_CARD): PageReader {
   return async (address, signal) => {
     const limit = AbortSignal.timeout(PAGE_TIMEOUT_MS);
     let url = new URL(address);
     try {
+      const video = youtubeVideo(url);
+      if (video) return await youtubeCard(video, youtube, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         const answer = await get(url, allowed, signal ? AbortSignal.any([signal, limit]) : limit);
         if ('redirect' in answer) {

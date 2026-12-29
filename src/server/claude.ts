@@ -69,6 +69,8 @@ type StreamLine = {
   error_status?: number | null;
   /** En la línea `init`: las carpetas de memoria con que arrancó; sin ella, la memoria está apagada. */
   memory_paths?: { auto?: string };
+  /** En la línea `init`: las herramientas con que arrancó. */
+  tools?: string[];
 };
 
 /**
@@ -86,6 +88,8 @@ export type ClaudeStream = {
   memory(): string | null | undefined;
   /** El identificador de la sesión, desde la línea de arranque. */
   session(): string | undefined;
+  /** Las herramientas con que arrancó Claude; sin definir hasta leer la línea de arranque. */
+  tools(): string[] | undefined;
   /** Las llamadas al modelo que lleva, sus reintentos y con qué modelo y versión corre. */
   trace(): AgentTrace;
   /** Lee la última línea, aunque no termine en salto, y entrega la respuesta y el uso (`null` sin línea `result`). */
@@ -194,6 +198,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
   let unauthenticated = false;
   let memory: string | null | undefined;
   let session: string | undefined;
+  let tools: string[] | undefined;
   /** A quién se le pidió ayuda en cada llamada. */
   const helpers = new Map<string, string>();
 
@@ -215,6 +220,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
     if (line.type === 'system' && line.subtype === 'init') {
       trace.model = line.model ?? '';
       trace.version = line.claude_code_version ?? '';
+      tools = line.tools;
     }
     if (line.type === 'system' && line.subtype === 'api_retry') {
       trace.retries += 1;
@@ -247,6 +253,7 @@ export function claudeStream(onWriting?: (writing: Writing) => void, clock: () =
   return {
     memory: () => memory,
     session: () => session,
+    tools: () => tools,
     trace: () => trace,
     push(chunk) {
       pending += chunk;
@@ -284,6 +291,12 @@ export const UNTRUSTED_READS = [
 const WRITE_TOOLS = ['Write', 'Edit'];
 /** Las que salen a la red: nunca al componer, porque de esa carpeta sale la pieza. */
 const NETWORK_TOOLS = ['WebSearch', 'WebFetch'];
+/**
+ * Con una cuenta de claude.ai, Claude Code puede cambiar `WebFetch` por un ayudante propio que solo se alcanza con `Agent`.
+ * Aquí nadie tiene ese ayudante, así que el agente se quedaría sin leer páginas. Negarlo conserva `WebFetch`:
+ * https://code.claude.com/docs/en/tools-reference#turn-off-the-web-fetch-subagent
+ */
+const NO_WEB_HELPER = 'Agent(web-fetch)';
 
 const READ_TOOLS = ['Read', 'Glob', 'Grep'];
 
@@ -412,12 +425,17 @@ export function claudeArgs(
     [...available, ...(help.length ? ['Agent'] : [])].join(','),
     '--disallowedTools',
     ...UNTRUSTED_READS,
+    ...(available.includes('WebFetch') ? [NO_WEB_HELPER] : []),
     // Claude Code deja leer toda su carpeta de trabajo: a quien solo trabaja en la suya se le niega entera.
     ...(noTools && written.length && cwd ? [`Read(${absoluteRule(cwd)})`] : []),
     ...denied,
     ...(allowed.length ? ['--allowedTools', ...allowed] : []),
   ];
 }
+
+/** Las herramientas de la web que pidió una ejecución y con las que Claude no arrancó: el agente seguiría sin decir que no pudo leer. */
+export const missingWeb = (args: string[], started: string[]): string[] =>
+  args[args.indexOf('--tools') + 1].split(',').filter((tool) => NETWORK_TOOLS.includes(tool) && !started.includes(tool));
 
 /** La carpeta sin enlaces, para comparar la que informa Claude con la pedida. */
 const real = (folder: string | null) => (folder && existsSync(folder) ? realpathSync(folder) : folder);
@@ -467,6 +485,7 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
       const written: Writing[] = [];
       const stream = claudeStream(input.onWriting && ((writing) => written.push(writing)));
       let announced = false;
+      let checkedWeb = false;
       const emit = (events: AgentEvent[]) => {
         const session = stream.session();
         if (session && !announced) {
@@ -481,6 +500,12 @@ export function claudeExecutor(bin: string, maxBudgetUsd: number): Executor {
         }
         const pieces = written.splice(0);
         if (foreignMemory) return;
+        const tools = stream.tools();
+        if (tools && !checkedWeb) {
+          checkedWeb = true;
+          const missing = missingWeb(args, tools);
+          if (missing.length) onEvent?.({ kind: 'step', name: 'Sin acceso a la web', body: `Claude Code arrancó sin ${missing.join(' ni ')}.` });
+        }
         pieces.forEach((writing) => input.onWriting?.(writing));
         events.forEach((event) => onEvent?.(event));
       };
