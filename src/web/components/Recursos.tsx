@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ResourceDetail, ResourceHit, ResourcePage } from '../../server/domain.ts';
-import { api, appBase, RESOURCE_KINDS, resourceKey, type ResourceKind, type VisualResource } from '../api.ts';
+import { api, appBase, RESOURCE_KINDS, RESOURCE_LABEL, resourceKey, type ResourceKind, type VisualResource } from '../api.ts';
 import { when } from '../views/History.tsx';
 import { Boton } from './Boton.tsx';
 import { Busqueda } from './Busqueda.tsx';
@@ -8,9 +8,6 @@ import { Icono } from './Icono.tsx';
 import { Selector } from './Selector.tsx';
 import './Recursos.css';
 
-const KIND: Record<ResourceKind, string> = {
-  fuente: 'Fuente', logo: 'Logo', imagen: 'Imagen', svg: 'Forma', icono: 'Ícono', ilustracion: 'Ilustración',
-};
 const FROM = { persona: 'Aportada por la persona', inferida: 'Inferida del archivo' } as const;
 const PAGE = 20;
 const TYPING_MS = 200;
@@ -172,7 +169,7 @@ function Lista({ path, owner, kinds, query, page, onQuery, onPage, onOpen }: {
                   <Mini kind={row.kind} url={previewUrl(row.preview)} />
                   <span className="sq-recursos-texto">
                     <span className="cuerpo-grande">{row.name}</span>
-                    <span className="cuerpo">{[KIND[row.kind], `Versión ${row.version}`, row.summary?.text].filter(Boolean).join(' · ')}</span>
+                    <span className="cuerpo">{[RESOURCE_LABEL[row.kind], `Versión ${row.version}`, row.summary?.text].filter(Boolean).join(' · ')}</span>
                   </span>
                 </button>
               </li>
@@ -260,7 +257,7 @@ function Ficha({ path, owner, general, id, onBack, onReplace, onRetired }: {
         <>
           <h3 className="titulo-3">{detail.name}</h3>
           <p className="sq-recursos-nota cuerpo">
-            {KIND[detail.kind]} · Versión {detail.version}{detail.current ? '' : ' (anterior)'} · {own ? owner : 'General'}
+            {RESOURCE_LABEL[detail.kind]} · Versión {detail.version}{detail.current ? '' : ' (anterior)'} · {own ? owner : 'General'}
           </p>
           {!own && <p className="sq-recursos-nota cuerpo">Lo comparten todos los perfiles y se gestiona desde General.</p>}
           {brand && <p className="sq-recursos-nota cuerpo">Es el logo de la marca. Para cambiarlo, pídelo en el chat.</p>}
@@ -389,7 +386,7 @@ function Retirados({ path, owner, kinds, onBack, onRestored }: {
                   <Mini kind={row.kind} url={previewUrl(`${path}/${resourceKey(row)}`)} />
                   <span className="sq-recursos-texto">
                     <span className="cuerpo-grande">{row.name}</span>
-                    <span className="cuerpo">{KIND[row.kind]} · Versión {row.version}</span>
+                    <span className="cuerpo">{RESOURCE_LABEL[row.kind]} · Versión {row.version}</span>
                   </span>
                 </span>
                 <Boton disabled={busy} aria-label={`Recuperar ${row.name}`} onClick={() => restore(row)}>Recuperar</Boton>
@@ -472,7 +469,7 @@ function Subida({ path, owner, general, kinds, replaces, onCancel, onSaved }: {
       </p>
       {!replaces && kinds.length > 1 && (
         <Eleccion label="Tipo de recurso">
-          <Selector label="Tipo de recurso" options={kinds.map((value) => ({ value, label: KIND[value] }))} value={kind} onChange={(value) => setKind(value as ResourceKind)} disabled={busy} />
+          <Selector label="Tipo de recurso" options={kinds.map((value) => ({ value, label: RESOURCE_LABEL[value] }))} value={kind} onChange={(value) => setKind(value as ResourceKind)} disabled={busy} />
         </Eleccion>
       )}
       <div>

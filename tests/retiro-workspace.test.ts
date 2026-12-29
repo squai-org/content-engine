@@ -156,7 +156,8 @@ test('revertir la actualización devuelve cada archivo como estaba', () => {
   const files = [VIDEO, DESIGN, 'contexto/manifiesto.md', '.claude/agents/productor.md', '.claude/agents/animador.md',
     '.claude/skills/animador-reel/SKILL.md', 'catalogo/squai-cierre/SKILL.md', 'catalogo/squai-cierre/ejemplo.png', 'catalogo/mi-rotulo/SKILL.md'];
   const was = files.map(read);
-  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES);
+  // Sola: las que llegan después pueden cambiar estos archivos, y revertir esta no las deshace.
+  applyWorkspaceUpdates(ctx, WORKSPACE_UPDATES.filter(({ number }) => number === RETIRED));
   assert.notDeepEqual(files.map(read), was);
   revertWorkspaceUpdate(ctx, RETIRED);
   assert.deepEqual(files.map(read), was);

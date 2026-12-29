@@ -75,7 +75,7 @@ function delegate(turn: Turn, kind: string, brief: unknown, asked: unknown, targ
   requireRoom(ctx, originOf(turn));
   checkBrief(turn, brief);
   // Las piezas que citó la persona van siempre: son su versión de trabajo.
-  const cited = turn.message.refs.map(({ id }) => `piezas:${id}`);
+  const cited = turn.message.refs.map(({ kind, id }) => `${kind === 'recurso' ? 'recursos' : 'piezas'}:${id}`);
   const refs = [...new Set([...cited, ...(Array.isArray(asked) ? asked : [])])];
   const { id, status } = assign(ctx, originOf(turn), kind, { brief, refs, target });
   return { encargo: id, estado: status };
@@ -389,7 +389,7 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       type: 'object',
       properties: {
         pieza: { ...string, description: 'El id de la pieza.' },
-        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`.' },
+        indicacion: { ...string, description: 'Qué cambia en ella, completo: quien la produce no ve la conversación. Un recurso se cita con la `ref` que devuelve `abrir`. Lo que citó la persona lleva su `cita` y qué se toma de ella.' },
         laminas: {
           type: 'array',
           items: { type: 'integer', minimum: 1 },

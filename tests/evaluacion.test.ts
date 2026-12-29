@@ -52,6 +52,8 @@ const ports: Ports = {
     transcribe: async () => [],
     listen: async () => '',
     glance: async () => [],
+    seconds: async () => 20,
+    still: async () => {},
     frames: async () => [],
   },
 };

@@ -6,6 +6,7 @@ A person opens Principal, sees what waits for them in the active profile, and as
 
 - `chat-home` covers Principal: `Pendientes`, `Conversaciones`, the profile chosen in the header, and `Nuevo chat`.
 - `chat-cite` covers `Citar` on a pending piece and `Quitar <title>` in the composer. A sent reference keeps the version it had.
+- `chat-mention` covers `@` in the composer: the list of pieces and resources of the profile, a pasted permalink or id of an own publication, two references with the same title, and a reference that stopped being available. `tests/menciones-navegador.test.ts` drives it, and `tests/menciones.test.ts` follows each reference up to the producer.
 - `chat-thread` covers sending with Enter, reloading, and opening a cited piece.
 - `chat-activity` covers what the coordinator does while it answers: the line that says what it does now, the finished steps, `Ver el razonamiento`, the text as it is written, and the folded summary (`2 pasos en 12 s`) once it answered. Steps and `Detener` are driven by `tests/actividad-chat-navegador.test.ts`.
 - `chat-failure` covers a provider failure, `Reintentar`, and a thread that does not exist in the profile.

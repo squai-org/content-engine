@@ -11,7 +11,7 @@ import type { Config } from './config.ts';
 import { PHOTO_MAX_BYTES, PHOTO_TOO_BIG, type SoundSource } from './domain.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { mp4Index } from './mp4.ts';
-import { videoFrames } from './video-frames.ts';
+import { videoFrames, videoSeconds, videoStill } from './video-frames.ts';
 import { CAPTURES, deliveryProblems, ENTRY, type FolderRenderer, type FolderReviewer, NOT_COMPOSITION, RenderFailure, type ReviewReport } from './composicion.ts';
 import { fpsNumber, outputRate } from './video-output.ts';
 import {
@@ -282,6 +282,8 @@ export function mediaTools(config: Config): MediaTools {
     videoSeconds: (path) => measure(config, path, 'video'),
 
     glance: (video, folder) => videoFrames(config.ffmpegPath, video, folder),
+    seconds: (video, signal) => videoSeconds(config.ffmpegPath, video, signal),
+    still: (video, at, target, signal) => videoStill(config.ffmpegPath, video, at, target, signal),
 
     async listen(path, signal) {
       const streams = await probe(config, path, ['-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0'], signal);

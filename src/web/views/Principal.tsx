@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { api, type ConversationSummary, FORMAT_LABEL, type ItemView, type Pending, type Profile, STATUS_LABEL } from '../api.ts';
 import { Boton } from '../components/Boton.tsx';
 import { ChatSurface, Composer, Fallo } from '../components/Chat.tsx';
+import { MAX_REFS } from '../components/Menciones.tsx';
 import { useDraft } from '../drafts.ts';
 import { Thumb } from '../ui.tsx';
 import './Principal.css';
 
 /** Cuántos pendientes se ven antes de pedirlos todos. */
 const FIRST = 5;
-const MAX_REFS = 10;
 
 const THREAD_STATUS: Record<ConversationSummary['status'], string> = {
   pendiente: 'Respuesta en curso',

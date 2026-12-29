@@ -5,6 +5,7 @@
  */
 import { assignmentNow } from './activity.ts';
 import { type Execution, log, type Run } from './agents.ts';
+import { citeOf, missingNotice } from './citas.ts';
 import { identify, type Opened, readTools } from './catalog.ts';
 import type { Context } from './context.ts';
 import type { Outcome } from './coordination-store.ts';
@@ -15,7 +16,9 @@ import { investigacion, plan, planView } from './plans.ts';
 import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
-import { type HttpServer, serveTools } from './mcp.ts';
+import { serveTools } from './mcp.ts';
+import { openReferences, type References } from './referencias.ts';
+import { type Materials } from './web-sources.ts';
 
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
 const ASSIGNMENT_MINUTES = 10;
@@ -28,8 +31,8 @@ export const TOOLS_SERVER = 'contenido';
 
 export type AssignmentKind = {
   agent: string;
-  /** `server` trae las herramientas de consulta del perfil; `opened`, lo que el agente abrió con ellas. */
-  run(run: Run, assignment: Assignment, server: HttpServer, opened: Map<string, Opened>): Promise<Outcome>;
+  /** `opened`: lo que el agente abrió con las herramientas de consulta. */
+  run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome>;
 };
 export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo };
 
@@ -106,6 +109,13 @@ function explain(error: unknown, late: boolean): string {
 }
 
 /** Corre el encargo de una ejecución de la cola. Si ya terminó (un reinicio justo después de guardar), no repite nada. */
+/** Lo que cita el encargo, y lo que citó la persona en el mensaje que lo pidió. La pieza que se corrige ya va aparte. */
+function citedText(ctx: Context, { brief, conversation_id, message_id, target }: Assignment): string {
+  const refs = ctx.store.conversations.messages(conversation_id).find(({ id }) => id === message_id)?.refs ?? [];
+  // Una idea sin producir no tiene resultado que abrir: su ficha llega con los materiales.
+  return [brief, ...refs.filter(({ kind, id, version }) => kind === 'pieza' && id !== target?.item_id && version > 0).map(citeOf)].join('\n');
+}
+
 export async function runAssignment({ ctx, job, signal }: Execution): Promise<void> {
   const { coordination } = ctx.store;
   const assignment = coordination.assignmentOfJob(job.id);
@@ -116,10 +126,14 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
   const run: Run = { ctx, job, profile, signal: signal ? AbortSignal.any([signal, limit]) : limit };
   const opened = new Map<string, Opened>();
   const { server, close } = await serveTools(TOOLS_SERVER, [...readTools({ ctx, profile, opened }), agendaTool(ctx, profile)], toolError(ctx));
+  let references: References | null = null;
   try {
-    const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, server, opened);
+    const { unavailable, ...ready } = await openReferences(ctx, { id: assignment.id, profile, text: citedText(ctx, assignment), self: assignment.target?.item_id }, toolError(ctx), run.signal);
+    references = ready;
+    const outcome = await ASSIGNMENT_KINDS[assignment.kind].run(run, assignment, { server, references }, opened);
     run.signal?.throwIfAborted();
-    coordination.finish(assignment.id, outcome);
+    const missing = unavailable.map((each) => `No se usó una referencia: ${missingNotice(ctx, assignment.conversation_id, each)}.`);
+    coordination.finish(assignment.id, 'question' in outcome ? outcome : { ...outcome, note: [outcome.note, ...missing].filter(Boolean).join('\n\n') });
     if (!('question' in outcome)) log(run, 'step', 'Encargo terminado', outcome.used.map(({ title }) => title).join('\n'));
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -128,6 +142,7 @@ export async function runAssignment({ ctx, job, signal }: Execution): Promise<vo
     throw new FinalError(error instanceof Error ? error.message : String(error));
   } finally {
     close();
+    references?.cleanup();
   }
 }
 

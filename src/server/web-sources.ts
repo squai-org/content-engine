@@ -6,6 +6,7 @@ import { log, type Run } from './agents.ts';
 import type { UsedReference } from './domain.ts';
 import { linkKey, linksIn } from './links.ts';
 import type { HttpServer } from './mcp.ts';
+import type { References } from './referencias.ts';
 
 export type CitedSource = { url?: string; titulo?: string; dato?: string };
 
@@ -54,5 +55,8 @@ export function webSources(run: Run, cited: CitedSource[] = []): UsedReference[]
   return [...valid.values()];
 }
 
+/** Con qué trabaja un encargo: `server`, las herramientas de consulta del perfil, y lo que citó la persona. */
+export type Materials = { server: HttpServer; references: References };
+
 /** Cómo corre quien solo devuelve una respuesta: consulta, lee la web y escribe borradores, y nada de lo que tiene actúa. */
-export const answersOnly = (server: HttpServer) => ({ noTools: true, web: true, servers: [server], drafts: true as const });
+export const answersOnly = ({ server, references: { dirs, servers } }: Materials) => ({ noTools: true, web: true, servers: [server, ...servers], ...(dirs.length && { dirs }), drafts: true as const });

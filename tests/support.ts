@@ -183,6 +183,8 @@ export function setup(
     soundSource?: SoundSource;
     readPage?: PageReader;
     frames?: MediaTools['frames'];
+    seconds?: MediaTools['seconds'];
+    still?: MediaTools['still'];
     voice?: MediaTools['normalizeVoice'];
     transcribe?: MediaTools['transcribe'];
     listen?: MediaTools['listen'];
@@ -280,6 +282,8 @@ export function setup(
       transcribe: ports.transcribe ?? (async () => transcript),
       listen: ports.listen ?? (async () => 'Nivel RMS del audio del MP4 por tramos de 0.5 s:\n0.0 s: -24 dB\n0.5 s: -18 dB'),
       glance: async () => [],
+      seconds: ports.seconds ?? (async () => 20),
+      still: ports.still ?? (async (_video, at, target) => writeFileSync(target, `jpg:${at}`)),
       // Los frames marcados, donde el motor los dejaría, sin caras.
       frames:
         ports.frames ??

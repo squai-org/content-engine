@@ -1,0 +1,45 @@
+.sq-menciones-opcion {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 0;
+  height: auto;
+  min-height: 48px;
+  padding-block: var(--espacio-4);
+}
+
+.sq-menciones-nombre {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sq-menciones-detalle {
+  color: var(--texto-2);
+  overflow-wrap: anywhere;
+}
+
+.sq-menciones-opcion[data-active] .sq-menciones-detalle {
+  color: inherit;
+}
+
+.sq-menciones-perdida,
+.sq-menciones-perdida .sq-chat-version,
+.sq-menciones-problema {
+  color: var(--error);
+}
+
+.sq-menciones-problema {
+  margin: 0;
+  padding-inline: var(--espacio-12);
+}
+
+/* El nombre es lo que distingue dos citas: se lee entero aunque no quepa en una línea. */
+.sq-menciones-texto {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--espacio-8);
+  min-width: 0;
+  padding-block: var(--espacio-4);
+  overflow-wrap: anywhere;
+}

@@ -8,6 +8,7 @@ import { extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { ReadableStream } from 'node:stream/web';
 import { attachmentFile } from './attachments.ts';
+import { requireCited, withCitedNames } from './citas.ts';
 import type { Context } from './context.ts';
 import { InputError, type Item, recordsVideo } from './domain.ts';
 import { hashFile } from './insumos.ts';
@@ -16,7 +17,6 @@ import { FOOTAGE_EXTENSIONS, mediaFolder } from './media.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import * as profiles from './profiles.ts';
 import type { ActionKind } from './proposals.ts';
-import { resourceRefs, withResourceNames } from './resources.ts';
 
 export const RECORDED_FORMATS = ['reel', 'story'] as const;
 type Format = (typeof RECORDED_FORMATS)[number];
@@ -95,8 +95,7 @@ export const useRecording: ActionKind<Payload> = {
     if (!title) throw new InputError('Falta `titulo`: unas palabras para reconocer la pieza. No se publica.');
     const owner = profiles.owner(ctx, profile);
     profiles.channels(ctx, owner, undefined, format);
-    const { resources } = ctx.workspace.profile(profile);
-    for (const key of resourceRefs(brief)) resources.read(key);
+    requireCited(ctx, profile, brief);
     return {
       payload: { profile, item: null, attachment: attachment || null, format, title, brief },
       target: `grabacion:${title.toLowerCase()}`,
@@ -106,7 +105,7 @@ export const useRecording: ActionKind<Payload> = {
           recording ? `Grabación: ${recording.name}` : 'Grabación: por hacer',
           repeated.length > 0 && `Ya hay una pieza con esta grabación: ${repeated.map((each) => `«${each.title}»`).join(', ')}.`,
           format === 'story' && `Sale como story de ${owner.name} en Instagram.`,
-          withResourceNames(brief, resources),
+          withCitedNames(ctx, profile, brief),
           recording ? PROPOSES : TO_RECORD,
         ),
         confirm: format === 'story' ? 'Hacer la story' : 'Hacer el reel',
@@ -126,6 +125,7 @@ export const useRecording: ActionKind<Payload> = {
     if (!readable) throw new InputError(`«${name}» no se puede abrir como video: puede estar dañado. Adjúntalo otra vez.`);
   },
   async run(ctx, { profile, item: id, attachment, format, title, brief }, proposal) {
+    requireCited(ctx, profile, brief);
     const recording = attachment ? recordingOf(ctx, profile, attachment) : null;
     const media = mediaFolder(ctx.config);
     if (!id) {

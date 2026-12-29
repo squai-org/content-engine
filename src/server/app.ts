@@ -57,6 +57,7 @@ import { preview, previewComponent } from './rendering.ts';
 import { register as registerAttachments } from './routes/attachments.ts';
 import { register as registerConnections } from './routes/connections.ts';
 import { register as registerConversations } from './routes/conversations.ts';
+import { register as registerMentions } from './routes/mentions.ts';
 import { register as registerCoordination } from './routes/coordination.ts';
 import { register as registerPreproduction } from './routes/preproduction.ts';
 import { register as registerCopies } from './routes/copies.ts';
@@ -622,6 +623,7 @@ export function createApp(ctx: Context): Hono {
 
   registerProfiles(app, ctx);
   registerConversations(app, ctx);
+  registerMentions(app, ctx);
   registerConnections(app, ctx, rememberState);
   registerDictation(app, ctx);
   registerAttachments(app, ctx);
