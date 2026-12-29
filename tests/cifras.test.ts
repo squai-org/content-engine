@@ -52,6 +52,25 @@ test('la cifra necesita una fuente del perfil que contenga el dato completo, aun
   assert.equal(figuresEvent(item.events)?.detail, '8 teslas, 9 amperios');
 });
 
+test('las bases del perfil tampoco respaldan datos vencidos ni afirmaciones prohibidas', async () => {
+  const { ctx, produce } = await scenario([{
+    copy: 'Hay 17 sedes, 90 personas y 3 equipos.',
+    figures: ['17 sedes', '90 personas', '3 equipos'].map((text) => cite(text, 'ficha.md')),
+  }]);
+  ctx.workspace.profile('squai').write('bases', 'ficha.md',
+    '# Ficha\n17 sedes (vigente hasta 2020-01-01)\n## Lo que nunca se afirma\n90 personas\n## Datos\n3 equipos', 'archivos');
+  assert.equal(figuresEvent((await produce()).events)?.detail, '17 sedes, 90 personas');
+});
+
+test('una declaración nueva debe coincidir con lo escrito y con el signo y la unidad de la fuente', async () => {
+  const { ctx, produce } = await scenario([{
+    copy: 'Son 5 MW y 20 % de variación. Cuesta 30 % menos.',
+    figures: [cite('5 MW', 'datos.md'), cite('20 %', 'datos.md'), cite('30%', 'ausente.md')],
+  }]);
+  ctx.workspace.profile('squai').write('bases', 'datos.md', '5 mW y −20 % de variación.', 'archivos');
+  assert.equal(figuresEvent((await produce()).events)?.detail, '5 MW, 20 %, 30%');
+});
+
 test('una cifra sin respaldo provoca un segundo prompt que la lista', async () => {
   const { prompts, produce } = await scenario([{ figures: [cite('20 %')], copy: 'Ahorra un 20 % del tiempo.' }, { copy: 'Ahorra tiempo.' }]);
   const item = await produce();

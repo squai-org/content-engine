@@ -76,7 +76,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Tres fotos de archivo por encargo | `src/server/laminas.ts` · `MAX_PHOTOS` | Costo: cada una es otra búsqueda |
 | 12 turnos, 10 minutos y 1 dólar por búsqueda de foto | `src/server/agents.ts` · `PHOTO_LIMITS` | Costo |
 | Las fotos de archivo salen de hosts HTTPS autorizados con licencia declarada | `src/server/config.ts` · `licensedPhoto` | Permiso: solo las fuentes que habilita el operador |
-| El copy admite 2.200 caracteres en Instagram y 3.000 en LinkedIn | `src/server/domain.ts` · `MAX_CAPTION` | Técnico: límites por destino documentados en el ADR 0020 |
+| El copy admite 2.200 caracteres en Instagram y 3.000 en LinkedIn | `src/server/domain.ts` · `MAX_CAPTION` | Técnico: límites por destino documentados en el ADR 0021 |
 | Las cifras declaradas se contrastan con su fuente | `src/server/figures.ts` · `unsupportedFigures` | Técnico: comprobar que la fuente existe y contiene el dato |
 | Los sonidos salen de fuentes con licencia comprobada | `src/server/config.ts` · `soundSources` | Permiso: se publican con fines comerciales |
 | Tres rondas para buscar audio | `src/server/agents.ts` · `SEARCH_TURNS` | Costo |
@@ -149,4 +149,4 @@ Una pieza de antes cuya plantilla ya no está no toma otra: no se rehace una lá
 
 ## Retirados en el [#247](https://github.com/squai-org/content-engine/issues/247)
 
-La cantidad editorial de láminas, los resaltados y los emojis pasan a la marca y a las skills del perfil. El agente declara las cifras con su fuente en lugar de depender de un catálogo de unidades. Ver el [ADR 0020](adr/0020-criterios-creativos-en-documentos.md).
+La cantidad editorial de láminas, los resaltados y los emojis pasan a la marca y a las skills del perfil. El agente declara las cifras con su fuente en lugar de depender de un catálogo de unidades. Ver el [ADR 0021](adr/0021-criterios-creativos-en-documentos.md).

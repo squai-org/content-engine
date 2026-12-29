@@ -2,7 +2,7 @@
 
 **Modificado por el [ADR 0005](0005-video-con-composicion-nativa.md) para motion, reel y story de video.** Las reglas de guion, gráficos, subtítulos y mezcla pasaron a skills y a `DESIGN.md`. El bloque de valores sigue para el copy, las piezas estáticas y los datos técnicos del video.
 
-**Modificado por el [ADR 0020](0020-criterios-creativos-en-documentos.md) para copy y estáticos.** Los valores editoriales del perfil orientan a las skills. El servidor deja de calcularlos y validarlos.
+**Modificado por el [ADR 0021](0021-criterios-creativos-en-documentos.md) para copy y estáticos.** Los valores editoriales del perfil orientan a las skills. El servidor deja de calcularlos y validarlos.
 
 ## Contexto
 

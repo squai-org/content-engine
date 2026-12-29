@@ -97,9 +97,14 @@ test('la actualización conserva la marca y el crítico recibe los criterios del
   applyWorkspaceUpdates(ctx, update);
   applyWorkspaceUpdates(ctx, update);
   assert.equal(general.read('skills', 'rendimiento'), '# Rendimiento propio');
+  assert.equal(files.read('skills', 'rendimiento'), '# Rendimiento propio');
+  files.write('skills', 'rendimiento', '# Medir solo las visitas', 'archivos');
+  assert.equal(general.read('skills', 'rendimiento'), '# Rendimiento propio');
+  assert.doesNotMatch(ctx.workspace.profile('ana').read('skills', 'rendimiento')!, /solo las visitas/);
   assert.ok(files.read('templates', 'tokens.css')!.startsWith(tokens));
   assert.match(files.read('templates', 'tokens.css')!, /story-foto/);
   assert.ok(files.agentContext('planner').skills.some(({ name }) => name === 'investigacion-semanal'));
+  assert.ok(files.agentContext('planner').skills.some(({ name }) => name === 'criterios-de-pieza'));
   await produced(ctx, { title: 'Primero', format: 'post' });
   files.write('skills', 'revision-visual', '# Revisión\n\nComprueba la firma violeta', 'archivos');
   await produced(ctx, { title: 'Segundo', format: 'post' });

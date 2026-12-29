@@ -1,4 +1,4 @@
-import { type Figure, profileDir, withoutAccents } from './domain.ts';
+import { type Figure, profileDir, type Spec, withoutAccents } from './domain.ts';
 import type { ProfileFiles } from './insumos.ts';
 import { serviceSheetName } from './workspace.ts';
 
@@ -16,18 +16,20 @@ export const FIGURES_SCHEMA = {
 const plain = (text: string) => withoutAccents(text).toLowerCase();
 
 /**
- * Lo que de una ficha de servicio respalda cifras: sin la sección "Lo que nunca se afirma", que
+ * Lo que de una base o ficha respalda cifras: sin la sección "Lo que nunca se afirma", que
  * nombra justo lo que no se dice, y sin los datos cuya vigencia ("vigente hasta AAAA-MM-DD")
  * terminó antes de `today` (AAAA-MM-DD).
  */
 export function sheetBacking(sheet: string, today: string): string {
-  let forbidden = false;
+  let forbiddenLevel = 0;
   return sheet
     .split(/\r?\n/)
     .filter((line) => {
-      const heading = /^#{1,6}\s+(.*)$/.exec(line);
-      if (heading) forbidden = plain(heading[1]).includes('nunca se afirma');
-      if (forbidden) return false;
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (heading && (!forbiddenLevel || heading[1].length <= forbiddenLevel)) {
+        forbiddenLevel = plain(heading[2]).includes('nunca se afirma') ? heading[1].length : 0;
+      }
+      if (forbiddenLevel) return false;
       const until = /vigente hasta (?:el )?(\d{4}-\d{2}-\d{2})/i.exec(line)?.[1];
       return !until || until >= today;
     })
@@ -38,13 +40,25 @@ export function sheetBacking(sheet: string, today: string): string {
 export function figureSources(files: ProfileFiles, profile: string, service: string, today: string) {
   const sources = new Map<string, string>();
   const add = (name: string, text: string) => {
-    sources.set(name, text);
-    sources.set(`${profileDir(profile)}/${name}`, text);
+    const backing = sheetBacking(text, today);
+    sources.set(name, backing);
+    sources.set(`${profileDir(profile)}/${name}`, backing);
   };
   for (const { name, text } of files.humanBases()) add(name, text);
   for (const { name, text } of files.serviceSheets()) {
-    if (!service || name === serviceSheetName(service)) add(`servicios/${name}`, sheetBacking(text, today));
+    if (!service || name === serviceSheetName(service)) add(`servicios/${name}`, text);
   }
+  return sources;
+}
+
+/** La amplificación puede citar el contenido terminado, sin la idea ni las notas del dueño. */
+export function guestSources(files: ProfileFiles, profile: string, today: string, spec: Spec | null, copies: { copy: string }[]) {
+  const sources = figureSources(files, profile, '', today);
+  sources.set('pieza', [
+    ...(spec?.slides ?? []).flatMap(({ kicker, title, body, note }) => [kicker, title, body, note]),
+    spec?.script,
+    ...copies.map(({ copy }) => copy),
+  ].join('\n'));
   return sources;
 }
 
@@ -53,17 +67,20 @@ const normalize = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').t
 /** Una coincidencia parcial en otro número, decimal o palabra no respalda la cita. */
 function contains(source: string, text: string): boolean {
   const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\p{L}\\d]|\\d[.,])${escaped}(?![\\p{L}\\d]|[.,]\\d)`, 'iu').test(normalize(source));
+  return new RegExp(`(?<![\\p{L}\\d+−-]|\\d[.,])${escaped}(?![\\p{L}\\d]|[.,]\\d)`, 'u').test(normalize(source));
 }
 
-/** Al regenerar una parte solo se revisan las declaraciones que figuran en el texto conservado. */
+/** Solo al recortar una respuesta se descartan las cifras de partes que no se van a usar. */
+export function figuresIn(figures: Figure[], texts: string[]): Figure[] {
+  return figures.filter(({ text }) => texts.some((part) => contains(part, normalize(text))));
+}
+
 export function unsupportedFigures(figures: Figure[] | undefined, texts: string[], sources: Map<string, string>): Figure[] {
   const missing = new Map<string, Figure>();
   for (const figure of figures ?? []) {
     const text = normalize(figure.text);
-    if (!text || !texts.some((part) => contains(part, text))) continue;
     const source = sources.get(figure.source.trim());
-    if (!source || !contains(source, text)) missing.set(text, figure);
+    if (!text || !source || !contains(source, text) || !texts.some((part) => contains(part, text))) missing.set(text, figure);
   }
   return [...missing.values()];
 }

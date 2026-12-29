@@ -3,12 +3,12 @@
  * versiones. Cómo se escribe y cómo se corrige lo dicen las skills del perfil; aquí solo se comprueba que haya un texto
  * que el canal pueda recibir.
  */
-import { ask, contextBrief, destinationBrief, finishedPieceBrief, finishedPieceText, itemBrief, type Media, type Run } from './agents.ts';
+import { ask, contextBrief, destinationBrief, finishedPieceBrief, itemBrief, type Media, type Run } from './agents.ts';
 import type { AssignmentKind } from './assignments.ts';
 import { catalogSize, identify, type Opened } from './catalog.ts';
 import type { Context } from './context.ts';
 import { type Assignment, type Item, type Figure, localClock, type ChannelKey, channelId, type CopyRef, type CopyText, InputError, isNetwork, NETWORK_LABEL, textProblems, type UsedReference } from './domain.ts';
-import { FIGURES_SCHEMA, figureSources, unsupportedFigures } from './figures.ts';
+import { FIGURES_SCHEMA, figureSources, guestSources, unsupportedFigures } from './figures.ts';
 import { perfilDePieza } from './insumos.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as facts from './memory-facts.ts';
@@ -54,11 +54,10 @@ export async function write(run: Run, destination: ChannelKey, item: Item | null
   const text = { copy: answer?.copy?.trim() ?? '', first_comment: answer?.first_comment?.trim() ?? '' };
   const problems = textProblems(text.copy, network);
   if (answer?.figures?.length) {
-    const sources = figureSources(files, profile_id, own?.service ?? '', localClock(ctx.now(), ctx.config.timezone).date);
-    if (item && !own) {
-      const copies = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);
-      sources.set('pieza', finishedPieceText(item.spec, copies));
-    }
+    const today = localClock(ctx.now(), ctx.config.timezone).date;
+    const sources = item && !own
+      ? guestSources(files, profile_id, today, item.spec, ctx.store.listPublications(item.id).filter((p) => p.profile_id === item.profile_id))
+      : figureSources(files, profile_id, own?.service ?? '', today);
     const missing = unsupportedFigures(answer.figures, [text.copy, text.first_comment], sources);
     if (missing.length) return { question: `¿Qué fuente respalda estas cifras? ${missing.map(({ text }) => text).join(', ')}` };
   }

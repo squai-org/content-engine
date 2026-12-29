@@ -81,7 +81,7 @@ import {
   withRegenerated,
   type MusicTrack,
 } from './domain.ts';
-import { FIGURES_SCHEMA, figureSources, unsupportedFigures } from './figures.ts';
+import { FIGURES_SCHEMA, figureSources, figuresIn, guestSources, unsupportedFigures } from './figures.ts';
 import * as learnings from './learnings.ts';
 import * as sounds from './sounds.ts';
 import { type Files, mediaFolder, readBackdrop } from './media.ts';
@@ -1030,14 +1030,18 @@ function withCopies<T extends { copies: ChannelCopy[] }>(ctx: PromptContext, ite
   return (output) => ({ ...output, copies: copiesFor(channels, output.copies) });
 }
 
-function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
-  if (!output.figures?.length) return [];
-  const sources = figureSources(owner(ctx, item), item.profile_id, item.service, localClock(ctx.now(), ctx.config.timezone).date);
-  return unsupportedFigures(output.figures, [
+function proposalTexts(output: Proposal): string[] {
+  return [
     ...output.copies.flatMap(({ copy, first_comment }) => [copy, first_comment]),
     output.script ?? '',
     ...slidesOf(output).map(({ kicker, title, body, note }) => [kicker, title, body, note].join('\n')),
-  ], sources);
+  ];
+}
+
+function proposalFigures(ctx: PromptContext, item: Item, output: Proposal): Figure[] {
+  if (!output.figures?.length) return [];
+  const sources = figureSources(owner(ctx, item), item.profile_id, item.service, localClock(ctx.now(), ctx.config.timezone).date);
+  return unsupportedFigures(output.figures, proposalTexts(output), sources);
 }
 
 const figuresProblem = (figures: Figure[]) =>
@@ -1298,15 +1302,6 @@ export function finishedPieceBrief(item: Item, spec: Spec | null, copies: Channe
   ].filter(Boolean).join('\n\n');
 }
 
-/** Solo lo publicado puede respaldar una cifra de la amplificación, sin la idea ni las notas del dueño. */
-export function finishedPieceText(spec: Spec | null, copies: { copy: string }[]): string {
-  return [
-    ...(spec?.slides ?? []).flatMap(({ kicker, title, body, note }) => [kicker, title, body, note]),
-    spec?.script,
-    ...copies.map(({ copy }) => copy),
-  ].join('\n');
-}
-
 /** Un texto de LinkedIn tiene sus propias skills, sea cual sea el formato de la pieza. */
 const guestKey = (channel: string) => (channel.endsWith('/linkedin') ? 'texto' : undefined);
 
@@ -1339,8 +1334,7 @@ async function guestCopy(run: Run, item: Item, spec: Spec, own: ChannelCopy[], c
     const agent = automations.agentFor(ctx.store, 'produce') ?? run.job.agent;
     const files = ctx.workspace.profile(id);
     // La pieza ya pasó su revisión: sus cifras la respaldan. Las demás, solo las bases de este perfil.
-    const backing = figureSources(files, id, '', localClock(ctx.now(), ctx.config.timezone).date);
-    backing.set('pieza', finishedPieceText(spec, own));
+    const backing = guestSources(files, id, localClock(ctx.now(), ctx.config.timezone).date, spec, own);
     const written = (output: GuestAnswer) => copiesFor([current], output.copies)[0];
     const review: Review<GuestAnswer> = {
       rules: (output) => textProblems(written(output).copy, network),
@@ -1387,6 +1381,14 @@ function requireItem(ctx: Context, job: Job): Item {
 }
 
 type VideoPreproduction = { figures?: Figure[]; copies: ChannelCopy[]; rules: AppliedRule[]; script: string; tomas: string; propuesta: Propuesta };
+
+function videoProblems(ctx: PromptContext, item: Item, output: { script?: string; propuesta?: Propuesta; copies: ChannelCopy[] }): string[] {
+  return [
+    ...(String(output?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
+    ...proposalGaps(output?.propuesta),
+    ...copyLimits(copiesFor(ownChannels(ctx, item), output?.copies)),
+  ];
+}
 
 const VIDEO_PREPRODUCTION_SCHEMA = {
   type: 'object',
@@ -1438,11 +1440,7 @@ async function preproduceProposal(run: Run, item: Item): Promise<Item> {
     servers,
     failure: 'La preproducción quedó incompleta',
     review: {
-      rules: (answer) => [
-        ...(String(answer?.script ?? '').trim() ? [] : ['Falta el guion en script.']),
-        ...proposalGaps(answer?.propuesta),
-        ...copyLimits(copiesFor(ownChannels(ctx, item), answer.copies)),
-      ],
+      rules: (answer) => videoProblems(ctx, item, answer),
       figures: (answer) => proposalFigures(ctx, item, { ...answer, slides: [], copies: copiesFor(ownChannels(ctx, item), answer.copies) }),
     },
   }));
@@ -2396,7 +2394,9 @@ async function composeSlides(run: PieceRun, stored: Item, task: SlidesTask, refe
   }
   folder.deliver(item.id, updated.iteration, { review: String(answer.revision ?? ''), copies: saved.copies, video: null, without: [...unusedDrawings(dir), ...writtenSlides(dir).filter((number) => number > version.slides.length).map(slideFile)] });
   const review = task.review?.(answer);
+  // La primera composición de una propuesta aprobada ya tiene el aviso de su preproducción.
   if (review) noteFigures(run, item, review, version);
+  else if (item.status === 'ajustes' && version.figures?.length) noteFigures(run, item, proposalReview(ctx, item), version);
   if (missing.length) ctx.store.addEvent(item.id, 'aviso', missing.join(' '));
   const undone = String(answer.no_se_pudo ?? '').trim();
   if (undone) ctx.store.addEvent(item.id, 'aviso', undone);
@@ -2439,9 +2439,18 @@ async function produce(run: PieceRun): Promise<void> {
 
 /** Solo la parte regenerada de una propuesta: los copies o la lámina pedida. */
 function regeneratedPart(proposal: Proposal, target: RegenerationTarget): Proposal {
-  return target === 'copy'
+  const part = target === 'copy'
     ? { ...proposal, slides: [], script: '' }
     : { ...proposal, copies: [], script: '', slides: proposal.slides.filter((_, index) => index === target - 1) };
+  return { ...part, figures: figuresIn(proposal.figures ?? [], proposalTexts(part)) };
+}
+
+/** La versión parcial conserva las declaraciones de los textos que siguen en la pieza. */
+function partialVersion<T extends Proposal>(previous: Proposal, output: T): T {
+  if (!previous.figures && !output.figures) return output;
+  const added = output.figures ?? [];
+  const kept = (previous.figures ?? []).filter(({ text }) => !added.some((figure) => figure.text === text));
+  return { ...output, figures: figuresIn([...added, ...kept], proposalTexts(output)) };
 }
 
 /** Las reglas aplicadas de la versión anterior y las nuevas que informa el agente, sin repetir. */
@@ -2462,9 +2471,9 @@ const currentVersion = (ctx: PromptContext, item: Item): Proposal => ({
 async function regenerate(run: PieceRun, item: Item, target: RegenerationTarget): Promise<void> {
   const { ctx } = run;
   const current = currentVersion(ctx, item);
-  const scope = (output: Proposal): Proposal => ({
+  const scope = (output: Proposal): Proposal => partialVersion(current, {
     ...withRegenerated(current, { copies: output.copies, slides: slidesOf(output) }, target),
-    figures: [...(output.figures ?? []), ...(item.spec?.figures ?? []).filter(({ text }) => !output.figures?.some((figure) => figure.text === text))],
+    figures: output.figures,
     rules: mergedRules(current.rules, output.rules),
   });
   if (target === 'copy' || !isVisual(item.format)) {
@@ -2518,7 +2527,7 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
   const rewrite = askedCopy(item);
   if (!isVisual(item.format) || onlyCopy(piece.annotations)) {
     const version = await propose<Revision>(run, piece, revisePrompt(ctx, job.agent, piece), REVISION_SCHEMA,
-      (output) => ({ ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format) ? 'copy' : null);
+      (output) => partialVersion(current, { ...channelScoped(piece, own, output), slides: current.slides }), isVisual(item.format) ? 'copy' : null);
     return { updated: await saveTexts(run, item, version, rewrite), answer: version, version };
   }
   if (onlyRecompose(piece.annotations)) {
@@ -2545,10 +2554,10 @@ async function corrected(run: PieceRun, item: Item, piece: Item): Promise<{ upda
     version: (answer) => {
       const written = task.version(answer);
       const output = keepsCopy(answer) && !asksCopy ? { ...written, copies: own } : written;
-      if (onlyLook(answer)) return { ...output, slides: current.slides };
-      if (only && !widens(answer)) return { ...output, slides: withSlides(current.slides, output.slides, only) };
+      if (onlyLook(answer)) return asksCopy ? partialVersion(current, { ...output, slides: current.slides }) : current;
+      if (only && !widens(answer)) return partialVersion(current, { ...output, slides: withSlides(current.slides, output.slides, only) });
       // Con las láminas en otro orden, lo que las de antes guardaban de su plantilla ya no es de su lugar.
-      if (keepsCopy(answer)) return { ...output, slides: output.slides.map(slideTexts) };
+      if (keepsCopy(answer)) return partialVersion(current, { ...output, slides: output.slides.map(slideTexts) });
       return output;
     },
     review: (answer) => (!onlyLook(answer) ? task.review?.(answer) ?? null : asksCopy ? proposalReview<Proposal>(ctx, piece, (output) => output, 'copy') : null),
@@ -2729,7 +2738,7 @@ function materialBrief(material: PieceMaterial): string[] {
     ];
   }
   return [
-    'De la foto sale todo: el título, el mensaje, el texto que va encima de la foto si la persona elige producirla (`text` corto y, si suman, `body` y `kicker`), un copy por canal y la fecha. No hay título previo: propónlo tú. No inventes lo que la foto no muestra.',
+    'De la foto sale todo: el título, el mensaje, el texto que va encima de la foto si la persona elige producirla (`text`, `body` y `kicker`), un copy por canal y la fecha. No hay título previo: propónlo tú. No inventes lo que la foto no muestra.',
     `Mira con \`Read\` la foto que subió la persona: \`${material.photo}\`.`,
   ];
 }
@@ -2774,7 +2783,7 @@ function piecePlanProblems(run: Run, { item, formats, free, material }: PieceTar
       problems.push('scheduled_at no es un hueco libre de la planificación: copia uno de la lista.');
     } else if (new Date(scheduled_at) <= ctx.now()) problems.push('scheduled_at ya pasó.');
     // De un video solo se comprueba que esté completo: el guion, el copy y la llamada a la acción los guían las skills.
-    if (material.need === 'video') return [...problems, ...copyLimits(copiesFor(ownChannels(ctx, item), output.copies)), ...(String(output.script ?? '').trim() ? [] : ['Falta el guion en script.']), ...proposalGaps(output.propuesta)];
+    if (material.need === 'video') return [...problems, ...videoProblems(ctx, item, output)];
     if (!String(output.text ?? '').trim()) problems.push('Falta el texto de la foto en text.');
     problems.push(...copiesProblems(copiesFor(ownChannels(ctx, item), output.copies)));
     return problems;

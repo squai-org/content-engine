@@ -47,17 +47,21 @@ function gitHead(): string {
   }
 }
 
-/** FUENTES_DE_SONIDO: `host=licencia;host=licencia`. Por defecto, el CDN de Pixabay. */
-export function soundSources(value: string | undefined): Record<string, string> {
-  const entries = (value ?? 'cdn.pixabay.com=Pixabay Content License').split(';').map((part) => part.trim()).filter(Boolean);
+/** Una lista de fuentes se configura como `host=licencia;host=licencia`. */
+function licensedSources(value: string): Record<string, string> {
+  const entries = value.split(';').map((part) => part.trim()).filter(Boolean);
   return Object.fromEntries(entries.map((entry) => {
     const [host, ...license] = entry.split('=');
     return [host.trim().toLowerCase(), license.join('=').trim()];
   }));
 }
 
+export function soundSources(value?: string): Record<string, string> {
+  return licensedSources(value ?? 'cdn.pixabay.com=Pixabay Content License');
+}
+
 export function photoSources(value?: string): Record<string, string> {
-  const hosts = soundSources(value ?? 'images.pexels.com=Pexels License');
+  const hosts = licensedSources(value ?? 'images.pexels.com=Pexels License');
   return Object.fromEntries(Object.entries(hosts).filter(([host, license]) => host && license));
 }
 

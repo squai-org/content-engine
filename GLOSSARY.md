@@ -272,7 +272,7 @@ Lo que pasó con cada dato de la taxonomía de un perfil al recuperarlo como con
 _Avoid_: informe, reporte de migración
 
 **Cifra sin respaldo**:
-Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0020](docs/adr/0020-criterios-creativos-en-documentos.md).
+Una cifra declarada por el agente cuyo texto no consta en la fuente que citó. Solo se admiten las bases y fichas autorizadas del perfil y, para una amplificación, la pieza terminada. No bastan la idea, el research semanal ni una atribución escrita sobre la imagen. En la producción de láminas se reintenta y, si persiste, queda un aviso para la revisión. Ver [ADR 0021](docs/adr/0021-criterios-creativos-en-documentos.md).
 _Avoid_: dato inventado, cifra falsa
 
 **Anotación**:
@@ -299,7 +299,7 @@ _Avoid_: variante, iteración
 El contenido que tuvo una base, ficha, skill, plantilla, agente o asset del workspace en un momento, con su hora y su origen (Archivos, el chat, la creación del archivo inicial, un aprendizaje promovido, el planner, una actualización numerada con origen `actualizacion` o una restauración). Las actualizaciones también registran los borrados. Archivos muestra el historial de los documentos y la diferencia entre dos versiones. Restaurar una deja una versión nueva. Se conservan las últimas `VERSIONES_POR_ARCHIVO`.
 
 **Bloque de valores**:
-Los números y las listas de una regla de copy o de diseño y los datos técnicos del video (duración por formato, zona segura, nivel de voz), al inicio de `sistema-de-video.md` o `sistema-de-diseno.md` del perfil, una línea `clave: valor` cada uno. El servidor calcula, valida y arma la regla del agente con ellos; el texto del documento explica la regla sin repetirlos. Archivos no guarda un bloque mal formado y, si falta un valor que la ejecución necesita, falla con su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
+Una lista de líneas `clave: valor` al inicio de un documento del perfil. En `sistema-de-diseno.md` son preferencias de copy y diseño que las skills interpretan y la persona puede cambiar o quitar. En `sistema-de-video.md` el servidor valida los datos técnicos que usa, como duración por formato, zona segura y nivel de voz. Si falta un dato técnico necesario, la ejecución indica su nombre y su documento. Las claves de video que solo leía el motor anterior se ignoran.
 _Avoid_: constantes, configuración (para estos valores), parámetros
 
 **Actualización del workspace**:

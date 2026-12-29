@@ -6,7 +6,7 @@ import { profileCriteria } from './criterios-del-perfil.ts';
 import { assetText } from './assets.ts';
 
 const assignments = [
-  ['planner', 'todos', 'investigacion-semanal', 'rendimiento'],
+  ['planner', 'todos', 'investigacion-semanal', 'rendimiento', 'criterios-de-pieza'],
   ['productor', 'todos', 'criterios-de-pieza'],
   ['revisor', 'todos', 'criterios-de-pieza'],
   ['critico', 'post', 'revision-visual'],
@@ -28,7 +28,7 @@ export const criteriosCreativos: WorkspaceUpdate = {
       const path = `${dir}/templates/tokens.css`;
       const tokens = read(path) ?? '';
       if (!tokens.includes('.story-foto')) write(path, tokens + (tokens ? '\n' : '') + assetText('247-story-foto.css'));
-      for (const [file, content] of Object.entries(profileCriteria(id, (path) => read(path) !== null))) {
+      for (const [file, content] of Object.entries(profileCriteria(id, read))) {
         if (read(file) === null) write(file, content);
       }
     }

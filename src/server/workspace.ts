@@ -857,7 +857,7 @@ export function createWorkspace(root: string, versioning = DEFAULT_VERSIONING) {
     }
     const files = {
       ...profileFiles(id),
-      ...profileCriteria(id, (path) => existsSync(join(root, path))),
+      ...profileCriteria(id, (path) => existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null),
       [`${dir}/templates/tokens.css`]: assetText('247-story-foto.css'),
       [ctaSkillPath(id)]: ctaSkill(id),
       ...(existsSync(join(root, SKILLS, 'copy-linkedin')) ? {} : { [linkedinSkillPath(id)]: withCtaSkill(LINKEDIN_SKILL) }),
