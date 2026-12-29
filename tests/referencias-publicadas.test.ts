@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { ExecutorInput } from '../src/server/agents.ts';
@@ -25,14 +25,6 @@ function env() {
       return { copies: copies('Copy'), revision: 'ok' };
     },
     {},
-    {
-      frames: async (_video, instants, folder) =>
-        instants.map((instant, index) => {
-          const path = join(folder, `${index + 1}-${instant.element}.jpg`);
-          writeFileSync(path, 'jpg');
-          return { ...instant, path, faces: [] };
-        }),
-    },
   );
   applyWorkspaceUpdates(e.ctx, WORKSPACE_UPDATES.filter((update) => update.number === 144));
   return { ...e, productor, seen };
@@ -55,7 +47,7 @@ async function published(e: ReturnType<typeof env>) {
   return piece;
 }
 
-test('el encargo que cita el enlace registrado le da al productor el MP4 final y fotogramas, y la pieza queda intacta', async () => {
+test('el encargo que cita el enlace registrado le da al productor el MP4 final y cómo mirarlo, y la pieza queda intacta', async () => {
   const e = env();
   const piece = await published(e);
   const original = join(e.ctx.config.dataDir, 'media', piece.assets[0]);
@@ -66,8 +58,8 @@ test('el encargo que cita el enlace registrado le da al productor el MP4 final y
   assert.match(input.prompt, /MP4 final/);
   const folder = input.dirs?.find((dir) => dir.includes('referencias')) as string;
   assert.ok(folder, 'la carpeta de referencias se da al productor');
-  assert.ok(input.prompt.includes(join(folder, '1', 'final.mp4')));
-  assert.match(input.prompt, /1-s0\.jpg/);
+  assert.ok(input.prompt.includes(join(folder, '1', 'final-1.mp4')));
+  assert.match(input.prompt, /Video 1, de 20 s/);
   // Terminado el turno la copia temporal se borra y la original sigue igual.
   assert.ok(!existsSync(folder));
   assert.ok(existsSync(original));
@@ -81,7 +73,7 @@ test('sin enlace, el identificador de la pieza publicada también sirve', async 
   const piece = await published(e);
   e.ctx.store.updatePublication(piece.id, 'squai', 'instagram', { permalink: null });
   await motion(e.ctx, `Como la pieza ${piece.id}`);
-  assert.match((e.productor.at(-1) as ExecutorInput).prompt, /final\.mp4/);
+  assert.match((e.productor.at(-1) as ExecutorInput).prompt, /final-1\.mp4/);
 });
 
 test('una referencia que no existe o no está publicada se avisa y no se inventa', async () => {
@@ -90,7 +82,7 @@ test('una referencia que no existe o no está publicada se avisa y no se inventa
   await motion(e.ctx, `Como ${piece.id} y 00000000-0000-4000-8000-000000000000`);
   const { prompt, dirs } = e.productor.at(-1) as ExecutorInput;
   assert.match(prompt, /no están disponibles/);
-  assert.ok(!prompt.includes('final.mp4'));
+  assert.ok(!prompt.includes('final-1.mp4'));
   assert.ok(!(dirs ?? []).some((dir) => dir.includes('referencias')));
 });
 
@@ -98,6 +90,5 @@ test('sin referencias el encargo no cambia', async () => {
   const e = env();
   await motion(e.ctx, 'Algo nuevo');
   const { prompt } = e.productor.at(-1) as ExecutorInput;
-  assert.ok(!prompt.includes('referencia') || !prompt.includes('final.mp4'));
-  void mkdirSync;
+  assert.ok(!prompt.includes('final-1.mp4'));
 });

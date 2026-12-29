@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { annotationLabel, type AttachmentView, type Format, type ItemView, type Job, type JobStatus, type Status } from '../server/domain.ts';
+import { annotationLabel, type AttachmentView, type Format, type ItemView, type Job, type JobStatus, type ResourceKind, type Status } from '../server/domain.ts';
 
 export type {
   Propuesta,
@@ -48,7 +48,7 @@ export type {
   VersionOrigin,
   WorkspaceUpdateInfo,
 } from '../server/domain.ts';
-export type { Activity, ActivityStep, AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Output, Pending } from '../server/domain.ts';
+export type { Activity, ActivityStep, AttachmentUse, AttachmentView, Card, ConversationSummary, CopyRef, ConversationView, Mention, Output, Pending } from '../server/domain.ts';
 export { ATTACHMENT_MAX_MB, LINK_NOTICE, MAX_ATTACHMENTS } from '../server/domain.ts';
 export {
   accountName,
@@ -123,6 +123,9 @@ export const FORMAT_LABEL: Record<Format, string> = {
   motion: 'Motion',
   story: 'Story',
   texto: 'Texto',
+};
+export const RESOURCE_LABEL: Record<ResourceKind, string> = {
+  fuente: 'Fuente', logo: 'Logo', imagen: 'Imagen', svg: 'Forma', icono: 'Ícono', ilustracion: 'Ilustración',
 };
 /** Costo en dólares: centavos, y cuatro decimales cuando es menos de un centavo. */
 export function usd(amount: number): string {

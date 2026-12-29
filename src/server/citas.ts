@@ -21,6 +21,13 @@ const MAX_NAME = 200;
 export const pieceCite = (id: string, version: number): string => `pieza:${id}-v${version}`;
 export const citeOf = ({ kind, id, version }: Pick<Reference, 'kind' | 'id' | 'version'>): string => `${kind}:${id}-v${version}`;
 
+/** La dirección sin lo que añade una red al compartirla. Si la dirección usa parámetros para identificar, cuentan todos. */
+function placeOf(link: string): string {
+  if (!URL.canParse(link)) return link;
+  const { host, pathname } = new URL(link);
+  return `${host.replace(/^www\./, '')}${pathname.replace(/\/+$/, '')}`;
+}
+
 /** Una cita escrita en un texto. Sin `version` es de una pieza publicada; `permalink`, el destino que nombra un enlace. */
 export type PieceCite = { cite: string; id: string; version?: number; permalink?: string };
 
@@ -28,15 +35,17 @@ export type PieceCite = { cite: string; id: string; version?: number; permalink?
 export function pieceCites(ctx: Context, text: string): PieceCite[] {
   const found = new Map<string, PieceCite>();
   const add = (cite: PieceCite) => void (found.has(cite.cite) || found.set(cite.cite, cite));
-  const registered = new Map(ctx.store.listPermalinks().map(({ permalink, item_id }) => [permalink, item_id]));
+  const permalinks = ctx.store.listPermalinks();
+  const publicationOf = (link: string) =>
+    permalinks.find(({ permalink }) => permalink === link) ?? permalinks.find(({ permalink }) => !permalink.includes('?') && placeOf(permalink) === placeOf(link));
   let rest = text.replace(PIECE, (_, id: string, version: string) => {
     add({ cite: pieceCite(id.toLowerCase(), Number(version)), id: id.toLowerCase(), version: Number(version) });
     return ' ';
   });
   rest = rest.replace(RESOURCE, ' ').replace(URL_TEXT, (raw) => {
-    const permalink = raw.replace(/[.,;:!?]+$/, '');
-    const id = registered.get(permalink);
-    if (id) add({ cite: permalink, id, permalink });
+    const link = raw.replace(/[.,;:!?]+$/, '');
+    const publication = publicationOf(link);
+    if (publication) add({ cite: link, id: publication.item_id, permalink: publication.permalink });
     return ' ';
   });
   for (const [id] of rest.matchAll(BARE_ID)) add({ cite: id.toLowerCase(), id: id.toLowerCase() });
@@ -95,9 +104,8 @@ export function citedPieces(ctx: Context, profile: string, text: string, self?: 
 
 /** Comprueba lo que cita una indicación antes de ponerla en marcha. */
 export function requireCited(ctx: Context, profile: string, text: string, self?: string): void {
-  const { resources } = ctx.workspace.profile(profile);
-  for (const key of resourceRefs(text)) resources.read(key);
   const { unavailable } = citedPieces(ctx, profile, text, self);
+  if (resourceRefs(text).some((key) => !citedResource(ctx, profile, keyed(key)))) unavailable.push({ cite: '', why: 'un recurso citado ya no está disponible en este perfil' });
   if (unavailable.length) throw new InputError(`No se puede usar una referencia: ${unavailable.map(({ why }) => why).join('; ')}. No la cambies por otra sin que la persona lo diga.`, 409);
 }
 
@@ -137,6 +145,12 @@ export function checkReference(ctx: Context, profile: string, { kind, id, versio
     throw new InputError(`Ya no se conserva la versión ${asked} de «${item.title}». Quítala o cita la vigente.`, 409);
   }
   return { kind: 'pieza', id, version: asked || item.iteration, ...named };
+}
+
+/** La identidad y la versión de `<id>-v<n>`. */
+function keyed(key: string): Pick<Reference, 'id' | 'version'> {
+  const cut = key.lastIndexOf('-v');
+  return { id: key.slice(0, cut), version: Number(key.slice(cut + 2)) };
 }
 
 /** El recurso citado en la versión que se citó. Null si el perfil ya no lo tiene. */
@@ -194,8 +208,7 @@ function exact(ctx: Context, profile: string, text: string): Mention[] | null {
   if (/\s/.test(text)) return null;
   const [key] = resourceRefs(text);
   if (key && text === `recurso:${key}`) {
-    const cut = key.lastIndexOf('-v');
-    const [id, version] = [key.slice(0, cut), Number(key.slice(cut + 2))];
+    const { id, version } = keyed(key);
     const current = usable(ctx, profile, id);
     return current && citedResource(ctx, profile, { id, version }) ? [{ ...resourceMention(ctx, profile, current), version }] : [];
   }

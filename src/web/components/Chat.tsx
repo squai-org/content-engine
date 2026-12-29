@@ -7,6 +7,7 @@ import { AttachButton, DraftAttachments, SentAttachments, useAttachments } from 
 import { Boton } from './Boton.tsx';
 import { Dictado } from './Dictado.tsx';
 import { Icono } from './Icono.tsx';
+import { DraftMentions, MentionMenu, useMentions } from './Menciones.tsx';
 import { type OpenPiece, Tarjeta } from './Tarjetas.tsx';
 import './Chat.css';
 
@@ -137,7 +138,8 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
   const [error, setError] = useState('');
   const [dictating, setDictating] = useState(false);
   const files = useAttachments({ profile, draft, change, box, locked: sending });
-  const ready = draft.text.trim() !== '' && draft.attachments.every(({ state }) => state === 'listo') && !sending && !dictating && !onStop;
+  const mentions = useMentions({ profile, draft, change, area, box, locked: sending });
+  const ready = draft.text.trim() !== '' && !mentions.pasting && draft.attachments.every(({ state }) => state === 'listo') && !sending && !dictating && !onStop;
 
   useEffect(() => {
     live.current = true;
@@ -159,13 +161,14 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     setError('');
     try {
       const base = `/profiles/${profile}/conversations`;
-      const body = { text: draft.text, key: draft.key, refs: draft.refs.map(({ id, copy, slide }) => ({ kind: 'pieza', id, copy, slide })), attachments: files.toSend() };
+      const body = { text: draft.text, key: draft.key, refs: mentions.toSend(), attachments: files.toSend() };
       const sent = await api<ConversationView>(thread ? `${base}/${thread}/messages` : base, 'POST', body);
       clear();
       // Si la persona ya se fue a otro perfil o vista, el envío no la trae de vuelta.
       if (live.current) onSent(sent);
     } catch (failure) {
       setError(`No se envió. ${(failure as Error).message}`);
+      await mentions.check();
     } finally {
       setSending(false);
     }
@@ -176,6 +179,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
   }, [focus]);
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (mentions.onKey(event)) return;
     // En un teclado táctil, Intro es la única forma de cambiar de línea.
     if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || matchMedia('(pointer: coarse)').matches) return;
     event.preventDefault();
@@ -186,7 +190,11 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     <form
       ref={box}
       className={`sq-chat-caja${files.dragging ? ' sq-chat-soltar' : ''}`}
-      onPaste={files.onPaste}
+      onPaste={(event) => {
+        const text = event.clipboardData.getData('text/plain').trim();
+        if (!event.clipboardData.files.length && mentions.onPaste(text, (link) => files.add([], [link]))) event.preventDefault();
+        else files.onPaste(event);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         send();
@@ -194,29 +202,7 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
     >
       {error && <Fallo>{error}</Fallo>}
       <DraftAttachments files={files} attachments={draft.attachments} locked={sending} onRemoved={() => area.current?.focus()} />
-      {draft.refs.length > 0 && (
-        <ul className="sq-chat-citas" aria-label="Piezas citadas">
-          {draft.refs.map((ref) => (
-            <li key={ref.id} className="sq-chat-cita nota">
-              <span>{ref.title}</span>
-              {ref.slide && <span className="sq-chat-version">Lámina {ref.slide}</span>}
-              {ref.copy && <span className="sq-chat-version">Versión {ref.copy.number}</span>}
-              <button
-                type="button"
-                className="sq-chat-quitar"
-                aria-label={`Quitar ${ref.title}`}
-                disabled={sending}
-                onClick={() => {
-                  change({ refs: draft.refs.filter(({ id }) => id !== ref.id) });
-                  area.current?.focus();
-                }}
-              >
-                <Icono name="cerrar" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DraftMentions mentions={mentions} refs={draft.refs} locked={sending} onRemoved={() => area.current?.focus()} />
       <textarea
         ref={area}
         className="sq-chat-texto"
@@ -225,10 +211,12 @@ export function Composer({ profile, thread, draft: { draft, change, clear }, onS
         aria-label="Mensaje"
         placeholder={files.dragging ? 'Suelta para adjuntar' : 'Escribe un mensaje'}
         value={draft.text}
-        readOnly={sending}
+        readOnly={sending || mentions.pasting}
         onChange={(event) => change({ text: event.target.value })}
         onKeyDown={onKeyDown}
+        {...mentions.field}
       />
+      <MentionMenu mentions={mentions} />
       <div className="sq-chat-acciones">
         <AttachButton files={files} disabled={sending} />
         <Dictado
@@ -280,9 +268,15 @@ export function Messages({ thread: { profile_id: profile, messages }, live, onOp
               {message.refs.length > 0 && (
                 <ul className="sq-chat-citas" aria-label="Piezas citadas">
                   {message.refs.map((ref) => (
-                    <li key={ref.id}>
+                    <li key={`${ref.id}-${ref.version}`}>
                       {ref.title === null ? (
-                        <span className="sq-chat-cita nota">Pieza no disponible</span>
+                        <span className="sq-chat-cita nota">{ref.kind === 'recurso' ? 'Recurso no disponible' : 'Pieza no disponible'}</span>
+                      ) : ref.kind === 'recurso' ? (
+                        <span className="sq-chat-cita nota">
+                          <span>{ref.title}</span>
+                          <span className="sq-chat-version">Recurso</span>
+                          <span className="sq-chat-version">Versión {ref.version}</span>
+                        </span>
                       ) : (
                         <button type="button" className="sq-chat-cita nota" onClick={() => onOpen(ref.id, ref.copy, ref.slide)}>
                           <span>{ref.title}</span>
