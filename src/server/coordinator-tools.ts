@@ -540,6 +540,39 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
     },
   },
   {
+    name: 'proponer_plantilla',
+    description: 'Prepara guardar el diseño de un post o un carrusel como plantilla de este perfil, y se lo muestra a la persona para que lo confirme. No cambia la pieza.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza.' },
+        version: { type: 'integer', description: 'La versión de la pieza cuyo diseño se guarda; 0 para la que está en uso.' },
+        nombre: { ...string, description: 'Cómo la llama la persona. Es una etiqueta.' },
+        contexto: { ...string, description: 'Para qué sirve, cuándo usarla y cuándo no, en lenguaje natural.' },
+        formatos: { type: 'array', items: { ...string, enum: ['post', 'carrusel'] }, description: 'En qué formatos se podrá usar; vacío para el de la pieza.' },
+        reemplaza: { ...string, description: 'Solo si la persona pidió una versión nueva de una plantilla que ya existe: su `ref`. Vacío si es otra plantilla.' },
+      },
+      required: ['pieza', 'version', 'nombre', 'contexto', 'formatos', 'reemplaza'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'plantilla', args),
+  },
+  {
+    name: 'proponer_contexto_de_plantilla',
+    description: 'Prepara el nombre o el contexto de una plantilla que ya existe y se lo muestra a la persona para que lo confirme. No cambia su diseño.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        plantilla: { ...string, description: 'La `ref` que devuelve `abrir`.' },
+        nombre: { ...string, description: 'El nombre nuevo; vacío para dejar el que tiene.' },
+        contexto: { ...string, description: 'Para qué sirve, cuándo usarla y cuándo no, en lenguaje natural y completo: reemplaza al anterior.' },
+      },
+      required: ['plantilla', 'nombre', 'contexto'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'contexto-plantilla', args),
+  },
+  {
     name: 'proponer_alta_perfil',
     description: 'Prepara el alta de un perfil (una marca nueva) y se la muestra a la persona para que la confirme. No lo crea.',
     inputSchema: {

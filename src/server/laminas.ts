@@ -54,36 +54,34 @@ function sizeProblem({ width, height }: Size, instagram: boolean): string {
   return '';
 }
 
-const EXTENSION: Record<string, string> = { 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'font/woff2': '.woff2' };
+export const EXTENSION: Record<string, string> = { 'image/svg+xml': '.svg', 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'font/woff2': '.woff2' };
 /** `atkinson-hyperlegible-next-latin-700-normal.woff2`: la familia, el peso y el estilo. */
 const FONT_FILE = /^(.+?)(?:-latin(?:-ext)?)?-(\d{3})-(normal|italic)\.woff2$/;
 /** Las plantillas piden sus fuentes a Google. Aquí no hay red: las que existen en local están en `FONTS`. */
 const GOOGLE_FONTS = /<link\b[^>]*fonts\.(?:googleapis|gstatic)\.com[^>]*>|@import\s+(?:url\(\s*["']?https:\/\/fonts\.googleapis\.com[^)]*\)|(["'])https:\/\/fonts\.googleapis\.com.*?\1)[^;]*;/gi;
-const FONTS = 'recursos/fuentes.css';
-const TEMPLATES = 'plantillas';
+export const FONTS = 'recursos/fuentes.css';
+export const TEMPLATES = 'plantillas';
 
 const title = (name: string) => name.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 /** Sin lo que pide a Google. En una página, `fonts` es el enlace a las fuentes locales que ocupa su lugar. */
-function offline(html: string, fonts = ''): string {
+export function offline(html: string, fonts = ''): string {
   const local = html.replace(GOOGLE_FONTS, '');
   if (local === html || !fonts) return local;
   const link = `<link rel="stylesheet" href="${fonts}">`;
   return /<\/head>/i.test(local) ? local.replace(/<\/head>/i, `${link}</head>`) : `${link}${local}`;
 }
 
-function write(path: string, content: string | Uint8Array): void {
+export function write(path: string, content: string | Uint8Array): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
 
 /** Un material que el productor pudo adaptar en una versión anterior: el suyo se respeta. */
-const offer = (path: string, content: () => string | Uint8Array) => void (existsSync(path) || write(path, content()));
+export const offer = (path: string, content: () => string | Uint8Array) => void (existsSync(path) || write(path, content()));
 
 type Material = {
   workspace: Pick<Workspace, 'root'>;
   profile: ProfileFiles;
-  /** Las plantillas del perfil para este formato. */
-  templates: string[];
   /** Los recursos que la persona nombra al pedir la pieza o su corrección, como `<id>-v<n>`. */
   cited: string[];
 };
@@ -106,8 +104,26 @@ export function stageCited(dir: string, { resources }: ProfileFiles, cited: stri
   });
 }
 
-/** Deja en `dir` lo que puede usar el productor y devuelve cada cosa en una línea, para contárselo. */
-export function stageSlides(dir: string, { workspace, profile, templates, cited }: Material): string[] {
+/** Deja las fuentes que hay sin red y su hoja, y las cuenta en una línea. */
+export function stageFonts(dir: string, workspace: Pick<Workspace, 'root'>, common: string[]): string[] {
+  const faces = common.flatMap((path) => {
+    const font = path.startsWith('fonts/') && FONT_FILE.exec(path.slice('fonts/'.length));
+    if (!font) return [];
+    offer(join(dir, 'recursos', path), () => readFileSync(join(workspace.root, VIDEO_ASSETS, path)));
+    return [{ family: title(font[1]), weight: font[2], style: font[3], path }];
+  });
+  if (!faces.length) return [];
+  write(join(dir, FONTS), faces.map(({ family, weight, style, path }) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url("${path}") format("woff2")}`).join('\n'));
+  return [`\`${FONTS}\`: las fuentes que hay sin red (${faces.map(({ family, weight }) => `${family} ${weight}`).join(', ')}).`];
+}
+
+/** Una plantilla de `{{campos}}` como la abre el productor: con la marca puesta y sin pedir nada a la red. */
+export function readableTemplate(dir: string, profile: ProfileFiles, html: string): string {
+  return offline(profile.resources.embed(html).replaceAll('{{tokens}}', offline(profile.tokens())), existsSync(join(dir, FONTS)) ? `../${FONTS}` : '');
+}
+
+/** Deja en `dir` lo que puede usar el productor, menos las plantillas, y devuelve cada cosa en una línea, para contárselo. */
+export function stageSlides(dir: string, { workspace, profile, cited }: Material): string[] {
   const lines = ['`marca/tokens.css`: los colores, fuentes y medidas de la marca.'];
   const tokens = offline(profile.tokens());
   offer(join(dir, 'marca/tokens.css'), () => tokens);
@@ -134,21 +150,7 @@ export function stageSlides(dir: string, { workspace, profile, templates, cited 
     const count = common.filter((path) => path.startsWith(`${folder}/`)).length;
     if (count) lines.push(`\`recursos/${folder}/\`: ${count} ${label}.`);
   }
-  const faces = common.flatMap((path) => {
-    const font = path.startsWith('fonts/') && FONT_FILE.exec(path.slice('fonts/'.length));
-    return font ? [{ family: title(font[1]), weight: font[2], style: font[3], path }] : [];
-  });
-  if (faces.length) {
-    write(join(dir, FONTS), faces.map(({ family, weight, style, path }) => `@font-face{font-family:"${family}";font-weight:${weight};font-style:${style};src:url("${path}") format("woff2")}`).join('\n'));
-    lines.push(`\`${FONTS}\`: las fuentes que hay sin red (${faces.map(({ family, weight }) => `${family} ${weight}`).join(', ')}).`);
-  }
-
-  for (const name of templates) {
-    const html = profile.read('templates', name) ?? '';
-    offer(join(dir, TEMPLATES, name), () => offline(profile.resources.embed(html).replaceAll('{{tokens}}', tokens), faces.length ? `../${FONTS}` : ''));
-    const code = /<script/i.test(html) ? ' Su script aquí no corre: lo que hacía va en el HTML o el CSS de la lámina.' : '';
-    lines.push(`\`${TEMPLATES}/${name}\`: una plantilla del perfil, con \`{{campos}}\` donde iba el texto.${code}`);
-  }
+  lines.push(...stageFonts(dir, workspace, common));
   return lines;
 }
 

@@ -10,6 +10,7 @@ import { BRAND_SOURCES, type BrandSource, diffLines, FORMATS, InputError, isBran
 import * as lifecycle from './lifecycle.ts';
 import { saveByPerson } from './memory.ts';
 import { contentProblem, isNoteName, MAX_NOTES } from './memory-notes.ts';
+import { designProblem, formatsOf, sampleLinks, sheetOf, templateId } from './plantillas.ts';
 import type { ActionKind } from './proposals.ts';
 import { resourceRefs, withResourceNames } from './resources.ts';
 import { fileTitle } from './routes/library.ts';
@@ -145,6 +146,8 @@ function problemOf({ kind, name, before, after }: Omit<Change, 'edits'>, exists:
   if (!after.trim()) return 'quedaría vacío';
   if (kind === 'memoria') return contentProblem(after);
   if (kind === 'templates' && name.endsWith('.html') && !usable(after) && (before === null || usable(before))) return 'no diría su tamaño o sus formatos, y ninguna pieza podría usarla';
+  const design = kind === 'templates' && name.endsWith('.html') ? designProblem(before, after) : null;
+  if (design) return design;
   if (before === null) return null;
   if (kind === 'agents' || kind === 'skills') return definitionProblem(kind, before, after);
   return kind === 'manifiesto' ? manifestProblem(before, after, exists) : null;
@@ -166,6 +169,8 @@ function fragments(before: string, after: string): [before: string, after: strin
   return found.map(([removed, added]) => [removed.join('\n').trim(), added.join('\n').trim()]);
 }
 
+const isTemplate = ({ kind, name, after }: Change) => kind === 'templates' && name.endsWith('.html') && formatsOf(after).length > 0;
+
 /** El cambio como lo lee la persona: los recursos citados, por su nombre. */
 function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[]): string {
   const { resources, versions } = filesOf(ctx, profile);
@@ -180,8 +185,11 @@ function changesText(ctx: Context, { profile, scope }: Payload, changes: Change[
     if (!restaurar) return [title, ...edits.flatMap(({ anterior, instruccion, seccion }) => pair(anterior, instruccion, seccion))];
     const at = versions(kind, name).find(({ id }) => id === restaurar)?.at;
     const clock = at && localClock(new Date(at), ctx.config.timezone);
+    const back = `Vuelve a la versión ${restaurar}${clock ? `, del ${clock.date} ${clock.time}` : ''}.`;
+    // De una plantilla se ve cómo queda, no su código.
+    if (isTemplate(change)) return [back, `Contexto: ${sheetOf(templateId(name), after).context || 'sin escribir'}`];
     const differences = fragments(before ?? '', after).flatMap(([removed, added]) => pair(removed, added));
-    return [title, `Vuelve a la versión ${restaurar}${clock ? `, del ${clock.date} ${clock.time}` : ''}.`, ...(differences.length ? differences : ['Solo cambian espacios o líneas en blanco.'])];
+    return [title, back, ...(differences.length ? differences : ['Solo cambian espacios o líneas en blanco.'])];
   });
   return [...lines, ...(scope ? [`Alcance: ${scope}`] : [])].join('\n');
 }
@@ -218,8 +226,10 @@ export const changeFiles: ActionKind<Payload> = {
     const general = generalOf(ctx, profile, files);
     const name = nameOf(ctx, profile);
     const conflict = text(conflicto);
-    const what = files.length > 2 ? `${files.length} archivos` : listed(files);
     const only = payload.edits.every(({ restaurar }) => restaurar);
+    const [first] = changes;
+    const template = changes.length === 1 && isTemplate(first) ? templateId(first.name) : null;
+    const what = template ? `la plantilla «${sheetOf(template, first.before ?? first.after).name}»` : files.length > 2 ? `${files.length} archivos` : listed(files);
     const erased = payload.edits.every(({ borrar }) => borrar);
     return {
       payload,
@@ -232,6 +242,7 @@ export const changeFiles: ActionKind<Payload> = {
           changesText(ctx, payload, changes),
         ].join('\n'),
         confirm: erased ? 'Borrar' : only ? 'Restaurar' : general.length ? 'Cambiar para todos' : 'Cambiar',
+        ...(template && only && { sample: sampleLinks(filesOf(ctx, profile), profile, { id: template, version: payload.edits[0].restaurar as number }, first.after) }),
       },
     };
   },

@@ -1,0 +1,18 @@
+.sq-muestra {
+  display: flex;
+  gap: var(--espacio-8);
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: var(--radio-12);
+}
+
+.sq-muestra img {
+  flex: none;
+  height: 240px;
+  border: 1px solid var(--separador);
+  border-radius: var(--radio-12);
+}
+
+.sq-tarjeta p.sq-muestra-error {
+  color: var(--error);
+}

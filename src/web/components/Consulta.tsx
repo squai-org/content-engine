@@ -172,7 +172,15 @@ function Ficha({ entry, owner, scope, research, entries, onOpen, onAsk, onBack }
       ) : open.type === 'file' ? (
         <Documento kind={open.kind} name={open.name} profile={profile} about={entry.detail} />
       ) : open.type === 'template' ? (
-        <Template name={open.name} profile={profile} />
+        <>
+          <Template name={open.name} profile={profile} />
+          <Parte title="Para qué sirve" empty={!open.context}>
+            <p className="sq-consulta-hoja cuerpo">{open.context}</p>
+          </Parte>
+          <Boton onClick={() => onAsk(open.context ? `Quiero cambiar la plantilla «${entry.title}» de ${owner}: ` : `Propón para qué sirve la plantilla «${entry.title}» de ${owner}`)}>
+            {open.context ? 'Pedir un cambio en el chat' : 'Pedir una propuesta en el chat'}
+          </Boton>
+        </>
       ) : open.type === 'resource' ? (
         <Recurso url={`${appBase}api${open.url}`} name={entry.title} kind={entry.detail} />
       ) : open.type === 'audio' ? (

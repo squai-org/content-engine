@@ -15,6 +15,7 @@ import {
   type VisualResource,
 } from '../domain.ts';
 import { noteDetail, readNote } from '../memory-notes.ts';
+import { sheetOf } from '../plantillas.ts';
 import * as sounds from '../sounds.ts';
 import type { Kind } from '../workspace.ts';
 import { existingProfile, profileOfRoute } from './request.ts';
@@ -87,7 +88,8 @@ export function entries(ctx: Context, profile: ProfileIdentity | null): LibraryE
     // La estrategia se localiza siempre: sin ella, la entrada dice cómo pedirla.
     if (!bases.includes('estrategia.md')) add('recursos', 'bases/estrategia.md', 'Estrategia', 'perfil', null, 'Todavía no existe');
     for (const name of files.list('templates').filter((name) => name.endsWith('.html'))) {
-      add('marca', `templates/${name}`, bare(name), 'perfil', { type: 'template', name }, 'Template');
+      const { name: label, context } = sheetOf(bare(name), files.read('templates', name) ?? '');
+      add('marca', `templates/${name}`, label, 'perfil', { type: 'template', name, context }, context || 'Template');
     }
   }
   for (const [kind, detail, of] of DOCUMENTS) {
