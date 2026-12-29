@@ -44,7 +44,8 @@ test('al proponer una pieza, el productor recibe cómo abrió, cómo se armó y 
   const { id } = lifecycle.create(ctx, { title: 'Otra idea', format: 'carrusel' });
   await ctx.queue.work();
   const [{ prompt, dirs }] = inputs;
-  for (const known of ['Miedo', 'Así abre El freno.', 'Portada de El freno', 'Tres pasos', own.path]) assert.ok(prompt.includes(known), known);
+  for (const known of ['Miedo', 'Así abre El freno.', 'Portada de El freno', 'Tres pasos', JSON.stringify(own.path)]) assert.ok(prompt.includes(known), known);
+  assert.doesNotMatch(prompt, /no repita su composición/);
   assert.ok(dirs?.includes(dirname(own.path)), 'puede abrir la imagen');
   assert.doesNotMatch(prompt, /Lo de Ana/);
   assert.doesNotMatch(prompt, new RegExp(`"id":"${id}"`), 'no es su propia pieza');
@@ -55,7 +56,8 @@ test('la parrilla de la semana también las tiene', async () => {
   ctx.store.enqueue('plan', 'planner', null);
   await ctx.queue.work();
   const planner = inputs.find(({ prompt }) => prompt.includes('Planifica la parrilla de squai')) as ExecutorInput;
-  assert.ok(planner.prompt.includes('Tres pasos') && planner.prompt.includes(own.path));
+  assert.ok(planner.prompt.includes('Tres pasos') && planner.prompt.includes(JSON.stringify(own.path)));
+  assert.doesNotMatch(planner.prompt, /no repita su composición/);
   assert.ok(planner.dirs?.includes(dirname(own.path)));
   assert.doesNotMatch(planner.prompt, /Lo de Ana/);
 });

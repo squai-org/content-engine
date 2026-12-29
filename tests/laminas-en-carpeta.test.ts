@@ -243,8 +243,8 @@ test('una pieza de antes, aprobada con su foto de Pexels, se compone con esa fot
 });
 
 test('si quien compone necesita una foto, otro encargo la busca en la web y a la carpeta solo llega la foto', async () => {
-  const PEXELS = 'https://images.pexels.com/photos/7/b.jpeg';
-  const answers = ['https://otro-sitio.test/foto.jpg', PEXELS];
+  const licensed = 'https://fotos.test/b.jpeg';
+  const answers = ['https://fotos.test.otro-sitio.test/foto.jpg', licensed];
   const searches: ExecutorInput[] = [];
   const seen: string[] = [];
   const { ctx, composing } = (() => {
@@ -261,13 +261,14 @@ test('si quien compone necesita una foto, otro encargo la busca en la web y a la
     }, {}, { composes: true, photos: async (url) => `data:image/jpeg;base64,${Buffer.from(url).toString('base64')}` });
     return { ...env, composing };
   })();
+  ctx.config.photoSources = { 'fotos.test': 'CC0' };
   const item = await make(ctx);
   assert.equal(item.status, 'revision', item.error ?? '');
   assert.deepEqual(searches.map(({ tools, writable, session }) => [tools, writable, session]), Array(2).fill([['WebSearch', 'WebFetch'], undefined, undefined]), 'la búsqueda no escribe en la carpeta ni sigue la conversación de quien compone');
   assert.match(searches[1].prompt, /una mesa vacía con luz de ventana/);
-  assert.match(seen[0], /No apareció/, 'solo entran fotos de Pexels');
+  assert.match(seen[0], /No apareció/, 'solo entran fotos de la fuente autorizada');
   assert.match(seen[1], /foto\/busqueda-1\.jpg/);
   const dir = composing[0].writable as string;
-  assert.equal(readFileSync(join(dir, 'foto/busqueda-1.jpg'), 'utf8'), PEXELS);
-  assert.match(readFileSync(join(dir, 'foto/fuentes.txt'), 'utf8'), new RegExp(PEXELS), 'queda de dónde salió');
+  assert.equal(readFileSync(join(dir, 'foto/busqueda-1.jpg'), 'utf8'), licensed);
+  assert.match(readFileSync(join(dir, 'foto/fuentes.txt'), 'utf8'), /fotos\.test\/b\.jpeg.*CC0/, 'quedan el origen y la licencia');
 });

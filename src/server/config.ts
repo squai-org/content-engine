@@ -25,6 +25,7 @@ export type Config = {
   versionsKept: number;
   /** Las fuentes autorizadas para importar sonidos: el host y la licencia con la que publica. */
   soundSources: Record<string, string>;
+  photoSources: Record<string, string>;
   /** Tope de aprendizajes aprobados a la vez en cada perfil: al llegar, hay que promover o archivar uno para aprobar otro. */
   learningsLimit: number;
   igUserId: string;
@@ -46,13 +47,31 @@ function gitHead(): string {
   }
 }
 
-/** FUENTES_DE_SONIDO: `host=licencia;host=licencia`. Por defecto, el CDN de Pixabay. */
-export function soundSources(value: string | undefined): Record<string, string> {
-  const entries = (value ?? 'cdn.pixabay.com=Pixabay Content License').split(';').map((part) => part.trim()).filter(Boolean);
+/** Una lista de fuentes se configura como `host=licencia;host=licencia`. */
+function licensedSources(value: string): Record<string, string> {
+  const entries = value.split(';').map((part) => part.trim()).filter(Boolean);
   return Object.fromEntries(entries.map((entry) => {
     const [host, ...license] = entry.split('=');
     return [host.trim().toLowerCase(), license.join('=').trim()];
   }));
+}
+
+export function soundSources(value?: string): Record<string, string> {
+  return licensedSources(value ?? 'cdn.pixabay.com=Pixabay Content License');
+}
+
+export function photoSources(value?: string): Record<string, string> {
+  const hosts = licensedSources(value ?? 'images.pexels.com=Pexels License');
+  return Object.fromEntries(Object.entries(hosts).filter(([host, license]) => host && license));
+}
+
+/** Tanto la búsqueda como la descarga comprueban el host exacto de la URL normalizada. */
+export function licensedPhoto(url: string, sources: Record<string, string>): string | null {
+  if (!URL.canParse(url) || /[\r\n]/.test(url)) return null;
+  const { protocol, hostname, username, password, port, pathname } = new URL(url);
+  if (protocol !== 'https:' || username || password || port || !Object.hasOwn(sources, hostname)) return null;
+  if (hostname === 'images.pexels.com' && !/^\/photos\/\d+\//.test(pathname)) return null;
+  return sources[hostname]?.trim() || null;
 }
 
 /** AGENT_MAX_BUDGET_USD, 3 dólares por defecto. Lo lee también el set de regresión. */
@@ -121,6 +140,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     transcribeLanguage: env.TRANSCRIBE_LANGUAGE || 'es',
     versionsKept,
     soundSources: soundSources(env.FUENTES_DE_SONIDO),
+    photoSources: photoSources(env.FUENTES_DE_FOTOS),
     learningsLimit,
     igUserId: env.IG_USER_ID ?? '',
     igAccessToken: env.IG_ACCESS_TOKEN ?? '',

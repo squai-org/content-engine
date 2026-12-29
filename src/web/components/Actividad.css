@@ -1,7 +1,7 @@
 /*
  * El trabajo de la IA, encima de su respuesta. Mientras trabaja es el Progreso de la IA del kit: qué hace ahora, la barra y
  * los pasos terminados. Al terminar, la barra deja su lugar a una raya. El kit no define la línea que se abre, la raya, el
- * tiempo ni las notas: se aprobaron aparte (docs/adr/0021-trabajo-de-la-ia-y-respuesta.md).
+ * tiempo ni las notas: se aprobaron aparte (docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
  */
 .sq-actividad {
   display: grid;

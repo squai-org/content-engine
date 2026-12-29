@@ -15,11 +15,8 @@ import {
   isConnected,
   type Item,
   type Slide,
-  SISTEMA_DE_DISENO,
-  designRules,
   SQUAI,
 } from '../src/server/domain.ts';
-import { readValues } from '../src/server/valores.ts';
 import { ChannelDisconnected, type NetworkClient, type PublishRequest } from '../src/server/networks.ts';
 import type { PageReader } from '../src/server/links.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
@@ -364,12 +361,6 @@ export async function reach(
   await produceNew(ctx, pieza.id);
   if (status === 'revision') return ctx.store.getItem(pieza.id) as Item;
   return lifecycle.edit(ctx, pieza.id, { status: 'aprobada', scheduled_at: scheduledAt });
-}
-
-/** Las reglas de copy y láminas del sistema de diseño del workspace de ejemplo, para lo que no pasa por una ejecución. */
-export function fixtureDesignRules() {
-  const path = 'tests/fixtures/workspace/bases/sistema-de-diseno.md';
-  return designRules(readValues(SISTEMA_DE_DISENO, path, readFileSync(resolve(path), 'utf8')));
 }
 
 /** La preproducción de un video: guion, tomas y propuesta de composición, como la escribe el productor. */
