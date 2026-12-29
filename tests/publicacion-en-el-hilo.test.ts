@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConversationView } from '../src/server/domain.ts';
 import * as lifecycle from '../src/server/lifecycle.ts';
-import { joinPublications, openProposal, type PublicationCard, shortDate, spokenNetworks, standing } from '../src/web/publicaciones.ts';
+import { joinPublications, openProposal, type PublicationCard, shortDate, spokenNetworks, standing, writingNotes } from '../src/web/publicaciones.ts';
 import { JPG, kept, scene as thread, to, TOMORROW, written } from './archivo-terminado-escena.ts';
 
 async function scene() {
@@ -38,6 +38,7 @@ test('una publicación con texto por escribir es una sola tarjeta de principio a
 
   await work();
   assert.deepEqual(await state(), ['confirmar', 'Por confirmar', []], 'cómo se escribió no va en la tarjeta');
+  assert.deepEqual([...writingNotes(await messages()).values()].flat().length, 1, 'va con lo que hizo la IA');
   assert.equal((await card()).id, first.id, 'es la misma tarjeta');
   const offer = openProposal(await messages(), pieza);
   assert.deepEqual([offer?.id, offer?.summary.output?.destinations.map(({ copy }) => copy)], [(await open())[0].id, ['El mío', 'Generado 1']], 'el panel recibe todos los textos de lo que se confirma');

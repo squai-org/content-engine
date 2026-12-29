@@ -2111,15 +2111,13 @@ export type AttachmentView = Omit<Attachment, 'profile_id' | 'message_id'> & { u
 export type Reference = { kind: 'pieza' | 'recurso'; id: string; version: number; copy?: CopyRef; slide?: number; name?: string; link?: string };
 /** Algo que se puede citar desde el chat de un perfil. `type`: el formato de la pieza o la clase del recurso. */
 export type Mention = Pick<Reference, 'kind' | 'id' | 'version' | 'link'> & { title: string; type: Format | ResourceKind; owner: string; status: Status | null; at: string };
-/** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. */
-export type ActivityStep = { id: number; text: string; status: 'en-curso' | 'hecho' | 'fallido' };
+/** Un paso del coordinador: algo que hizo con una herramienta de la app, dicho para la persona. `nota`: lo que dijo antes de darlo. */
+export type ActivityStep = { id: number; text: string; status: 'en-curso' | 'hecho' | 'fallido' | 'nota' };
 /** Lo que hizo el coordinador para responder un mensaje, mientras responde o ya guardado. */
 export type Activity = {
   /** Qué hace ahora. Guardado, en qué quedó si no llegó a responder; null si respondió. */
   now: string | null;
   steps: ActivityStep[];
-  /** El razonamiento resumido por el proveedor, y lo que comentó entre un paso y otro. */
-  thoughts: string[];
   /** La respuesta que se está escribiendo, sin validar. Vacía una vez guardada: ahí vale la del mensaje. */
   text: string;
   seconds: number;

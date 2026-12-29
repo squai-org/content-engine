@@ -117,7 +117,7 @@ Lo que comparten todos los perfiles: agentes, skills genéricas, manifiesto, reg
 _Avoid_: común, global (eso es el alcance de un aprendizaje)
 
 **Plantilla**:
-Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiqueta; la identifican su id y su versión (`plantilla:<id>-v<n>`), y su **contexto** dice para qué sirve, cuándo usarla y cuándo no. Se guarda desde una pieza en el chat o se escribe en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, con su contexto y su muestra, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver los ADR [0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md) y [0023](docs/adr/0023-plantillas-con-identidad-y-contexto.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
+Diseño de post o carrusel que el perfil vuelve a usar. Su nombre es una etiqueta; la identifican su id y su versión (`plantilla:<id>-v<n>`), y su **contexto** dice para qué sirve, cuándo usarla y cuándo no. Se guarda desde una pieza en el chat o se escribe en Templates. El productor recibe en la carpeta de la pieza una copia de cada una de las del formato, con su contexto y su muestra, como punto de partida: puede usarla, cambiarla o componer sin ella, y lo que cambie se queda en esa pieza. Ningún formato la necesita para producirse. Ver los ADR [0010](docs/adr/0010-la-plantilla-es-un-punto-de-partida.md) y [0024](docs/adr/0024-plantillas-con-identidad-y-contexto.md). Un video no usa plantilla. Las de video de un perfil anteriores a la **composición nativa** quedan guardadas como «Video anterior» y ninguna producción las lee.
 _Avoid_: template (en prosa), diseño, tema
 
 **Edición de una plantilla**:
@@ -168,7 +168,7 @@ Un hilo del chat de un perfil, con su título, sus mensajes y las piezas y los r
 _Avoid_: sesión (eso es del proveedor), chat (para un hilo)
 
 **Actividad de una respuesta**:
-Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, su razonamiento resumido y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda plegada sobre la respuesta, y si se detiene o falla dice en qué quedó. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md).
+Lo que el hilo muestra mientras el coordinador responde: qué hace ahora, los **pasos** que ya dio con lo que encontró en cada uno, las **notas** cortas que dice entre uno y otro y la respuesta a medida que la escribe. Un paso existe porque una herramienta de la app corrió; ningún avance se calcula. Al responder queda cerrada en una línea sobre la respuesta, y si se detiene o falla dice en qué quedó. Su razonamiento no se muestra. Ver [ADR 0015](docs/adr/0015-actividad-en-vivo-del-chat.md) y [ADR 0023](docs/adr/0023-trabajo-de-la-ia-y-respuesta.md).
 _Avoid_: thinking, cargando, procesando
 
 **Cita**:

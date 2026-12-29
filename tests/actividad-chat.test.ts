@@ -1,4 +1,4 @@
-/** Lo que la persona ve mientras el coordinador responde: pasos, razonamiento y respuesta a medida que ocurren (#194). */
+/** Lo que la persona ve mientras el coordinador responde: notas, pasos y respuesta a medida que ocurren (#194). */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync } from 'node:fs';
@@ -13,6 +13,8 @@ import { partialText } from '../src/server/claude-writing.ts';
 import { coordinatorTools } from '../src/server/coordinator-tools.ts';
 import { createStore } from '../src/server/db.ts';
 import { type Activity, type Card, PlainAnswerError } from '../src/server/domain.ts';
+import { applyWorkspaceUpdates } from '../src/server/workspace-updates.ts';
+import { WORKSPACE_UPDATES } from '../src/server/workspace-updates/index.ts';
 import { login, setup, useTool } from './support.ts';
 
 /** Un hilo de Squai cuyo coordinador hace lo que diga cada prueba. */
@@ -45,45 +47,78 @@ test('la respuesta se ve avanzar con lo que pasa de verdad y queda guardada con 
   const seen: Activity[] = [];
   const { activity, ctx, read, piece } = await scene(async (input) => {
     seen.push(await activity());
-    write(input, 'razonamiento', 0, 'Conviene mirar la guía.');
+    write(input, 'nota', 0, 'Voy a mirar');
+    write(input, 'nota', 0, 'Voy a mirar la **guía**.\n');
+    seen.push(await activity());
     await useTool(input, 'buscar', { texto: 'agentes', seccion: 'piezas' });
     seen.push(await activity());
     await useTool(input, 'abrir', { id: `piezas:${piece.id}` });
     await useTool(input, 'proponer_produccion', { pieza: piece.id });
     seen.push(await activity());
-    write(input, 'respuesta', 1, '{"respuesta":"Falta produ');
+    write(input, 'nota', 1, 'Ya tengo todo.');
+    write(input, 'respuesta', 2, '{"respuesta":"Falta produ');
     seen.push(await activity());
     return { respuesta: 'Falta producirla.', piezas: [piece.id] };
   });
-  assert.deepEqual(await activity(), { now: 'En cola para responder', steps: [], thoughts: [], text: '', seconds: 0 });
+  assert.deepEqual(await activity(), { now: 'En cola para responder', steps: [], text: '', seconds: 0 });
   await ctx.queue.work('chat');
 
-  const [opening, searched, proposed, writing] = seen;
-  assert.equal(opening.now, 'Leyendo tu mensaje y la pieza del perfil');
+  const [opening, thinking, searched, proposed, writing] = seen;
+  assert.equal(opening.now, 'Leyendo tu mensaje');
+  assert.deepEqual(thinking.steps, [], 'una nota se cuenta con el paso que anuncia');
   assert.equal(searched.now, 'Revisando lo que encontró');
-  assert.deepEqual(searched.thoughts, ['Conviene mirar la guía.']);
-  assert.deepEqual(searched.steps, [{ id: 1, text: 'Buscó «agentes» en las piezas: 1 resultado', status: 'hecho' }]);
+  assert.deepEqual(searched.steps, [{ id: 1, text: 'Voy a mirar la guía.', status: 'nota' }, { id: 2, text: 'Buscó «agentes» en las piezas: 1 resultado', status: 'hecho' }]);
   assert.equal(proposed.now, 'Preparando la respuesta');
-  assert.deepEqual(proposed.steps.map(({ text }) => text).slice(1), ['Leyó «Guía de agentes»', 'Preparó la producción de «Guía de agentes»']);
+  assert.deepEqual(proposed.steps.map(({ text }) => text).slice(2), ['Leyó «Guía de agentes»', 'Preparó la producción de «Guía de agentes»']);
   assert.deepEqual([writing.now, writing.text], ['Escribiendo la respuesta', 'Falta produ']);
 
   const [question, reply] = await read();
-  assert.deepEqual([question.activity.now, question.activity.text, question.activity.steps.length], [null, '', 3]);
-  assert.deepEqual(question.activity.thoughts, ['Conviene mirar la guía.']);
+  assert.deepEqual([question.activity.now, question.activity.text, question.activity.steps.length], [null, '', 4]);
+  assert.doesNotMatch(JSON.stringify(question.activity), /Ya tengo todo/, 'lo que dice al ir a responder no es una nota');
   assert.equal(reply.text, 'Falta producirla.');
   assert.equal(reply.activity, null);
 });
 
-test('si responde con texto suelto, ese texto es la respuesta y no se repite en el razonamiento', async () => {
+test('si responde con texto suelto, ese texto es la respuesta y no se repite en lo que hizo', async () => {
   const { ctx, read } = await scene(async (input) => {
-    write(input, 'razonamiento', 0, 'Falta la fecha.');
-    write(input, 'comentario', 1, 'No programé nada: falta la fecha.\n');
+    write(input, 'nota', 0, 'Falta la fecha.');
+    write(input, 'nota', 1, 'No programé nada: falta la fecha.\n');
     throw new PlainAnswerError('Claude no devolvió JSON.', 'No programé nada: falta la fecha.');
   });
   await ctx.queue.work('chat');
   const [question, reply] = await read();
   assert.equal(reply.text, 'No programé nada: falta la fecha.');
-  assert.deepEqual([question.activity.now, question.activity.thoughts], [null, ['Falta la fecha.']]);
+  assert.deepEqual([question.activity.now, question.activity.steps], [null, []]);
+});
+
+test('una nota queda antes del paso que anuncia, corta y sin lo que no es para leer', async () => {
+  const { ctx, read } = await scene(async (input) => {
+    write(input, 'nota', 0, 'Miro la agenda.');
+    write(input, 'nota', 1, '```json\n{"respuesta":"x"}');
+    await useTool(input, 'buscar', {});
+    write(input, 'nota', 0, 'Miro la agenda. Tarde.');
+    write(input, 'nota', 2, `Encontré ${'mucho '.repeat(200)}`);
+    await useTool(input, 'buscar', {});
+    return { respuesta: 'Listo.', piezas: [] };
+  });
+  await ctx.queue.work('chat');
+  const { steps } = (await read())[0].activity as Activity;
+  assert.deepEqual(steps.map(({ status }) => status), ['nota', 'hecho', 'nota', 'hecho']);
+  assert.equal(steps[0].text, 'Miro la agenda.');
+  assert.ok(steps[2].text.endsWith('…') && steps[2].text.length <= 400);
+});
+
+test('el coordinador sabe que sus notas se leen en vivo, y lo que ya decían sus instrucciones se queda', () => {
+  const { ctx } = setup(async () => ({}));
+  const file = ctx.workspace.files(null);
+  const before = '---\nname: coordinador\ndescription: Chat\ntools: Read\n---\n\nLas mías.\n';
+  file.write('agents', 'coordinador.md', before, 'archivos');
+  const update = WORKSPACE_UPDATES.filter(({ number }) => number === 275);
+  applyWorkspaceUpdates({ ...ctx, store: createStore(':memory:') }, update);
+  const after = file.read('agents', 'coordinador.md') ?? '';
+  assert.match(after, /Las mías\.\n\n## Notas mientras trabajas/);
+  applyWorkspaceUpdates({ ...ctx, store: createStore(':memory:') }, update);
+  assert.equal(file.read('agents', 'coordinador.md'), after, 'no se repite');
 });
 
 test('un paso se cuenta mientras corre, y si falla lo dice sin el detalle interno', async () => {
@@ -168,7 +203,7 @@ test('si la sesión se rehace, lo escrito se descarta y los pasos que ya se dier
     turns += 1;
     input.onUsage?.({ cost_usd: 0, input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, turns: 1, duration_ms: 1, session_id: 'sesion' });
     if (turns === 2) {
-      write(input, 'razonamiento', 0, 'De la sesión perdida.');
+      write(input, 'respuesta', 0, '{"respuesta":"De la sesión perdida');
       await useTool(input, 'buscar', {});
       throw new Error('No conversation found with session ID');
     }
@@ -180,7 +215,7 @@ test('si la sesión se rehace, lo escrito se descarta y los pasos que ya se dier
   await request('POST', `${path}/messages`, { text: 'Otra', key: `actividad-${crypto.randomUUID()}`, refs: [] });
   await ctx.queue.work('chat');
   assert.equal(turns, 3);
-  assert.deepEqual(after?.thoughts, []);
+  assert.equal(after?.text, '');
   assert.equal(after?.steps.length, 1);
 });
 
@@ -233,9 +268,9 @@ test('del stream de Claude sale lo que va escribiendo, aunque llegue cortado, y 
   const events = (transcript.match(/[\s\S]{1,41}/g) ?? []).flatMap((chunk) => stream.push(chunk));
   assert.deepEqual(events, []);
   assert.deepEqual(written, [
-    { kind: 'razonamiento', block: 0, text: '' },
-    { kind: 'razonamiento', block: 0, text: 'Miro ' },
-    { kind: 'razonamiento', block: 0, text: 'Miro la agenda.' },
+    { kind: 'nota', block: 0, text: '' },
+    { kind: 'nota', block: 0, text: 'Miro ' },
+    { kind: 'nota', block: 0, text: 'Miro la agenda.' },
     { kind: 'respuesta', block: 1, text: '' },
     { kind: 'respuesta', block: 1, text: '{"respuesta":"Ho' },
     { kind: 'respuesta', block: 1, text: '{"respuesta":"Hola"' },
@@ -256,11 +291,12 @@ test('de un JSON a medias se lee solo lo que está completo', () => {
   assert.equal(partialText('{"piezas":["x"]', 'respuesta'), '');
 });
 
-test('solo quien muestra la respuesta en vivo pide los eventos parciales y el razonamiento resumido', () => {
+test('solo quien muestra la respuesta en vivo pide los eventos parciales, y nadie pide el razonamiento', () => {
   const args = (onWriting?: () => void) => claudeArgs({ agent: 'coordinador', prompt: 'p', schema: {}, tools: ['Read'], noTools: true, onWriting }, 1);
   const settings = (list: string[]) => JSON.parse(list[list.indexOf('--settings') + 1]);
   assert.ok(args(() => {}).includes('--include-partial-messages'));
-  assert.equal(settings(args(() => {})).showThinkingSummaries, true);
+  // Con el resumen del razonamiento no llegarían las notas de avance.
+  assert.equal(settings(args(() => {})).showThinkingSummaries, undefined);
   assert.ok(!args().includes('--include-partial-messages'));
   assert.equal(settings(args()).showThinkingSummaries, undefined);
 });

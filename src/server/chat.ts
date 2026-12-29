@@ -529,10 +529,10 @@ export async function answerTurn({ ctx, job, signal }: Execution): Promise<void>
     if (!text) throw new Error('El coordinador respondió sin texto.');
     const cited = Array.isArray(reply.piezas) ? [...new Set(reply.piezas)].flatMap((id) => ownPiece(ctx, thread.profile_id, String(id)) ?? []) : [];
     const session = ctx.store.getJob(job.id)?.session_id;
-    conversations.saveActivity(message.id, tracker.end(text));
+    conversations.saveActivity(message.id, tracker.end(true));
     conversations.answer(message, text, cited.map(reference), session ? { id: session, ...state } : null);
   } catch (error) {
-    conversations.saveActivity(message.id, tracker.end(null));
+    conversations.saveActivity(message.id, tracker.end(false));
     if (signal?.aborted) throw error;
     conversations.fail(message.id, explain(error, limit.aborted, message.attachments.length > 0));
     // La persona decide si reintenta: la espera de la cola entre intentos no sirve en una conversación.

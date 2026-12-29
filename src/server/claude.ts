@@ -414,8 +414,6 @@ export function claudeArgs(
       // Una skill es texto que el agente lee: ni sus comandos ni sus hooks corren en el servidor.
       disableSkillShellExecution: true,
       disableAllHooks: true,
-      // Sin esto el razonamiento llega vacío. Cambia lo que se ve, no lo que cuesta.
-      ...(onWriting ? { showThinkingSummaries: true } : {}),
       ...(skills?.off.length ? { skillOverrides: Object.fromEntries(skills.off.map((name) => [name, 'off'])) } : {}),
     }),
     // Solo los servidores MCP que pasa el servidor, nunca los configurados en la máquina o el workspace.
