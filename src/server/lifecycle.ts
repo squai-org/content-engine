@@ -30,6 +30,8 @@ import {
   annotatableParts,
   canActivate,
   type ChannelOption,
+  channelId,
+  type FinalFile,
   type Format,
   formatFits,
   formatIn,
@@ -634,7 +636,7 @@ function linkOutput(ctx: Context, item: Item): void {
   for (const publication of ctx.store.listPublications(item.id)) {
     if (publication.status === 'publicada') continue;
     ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
-      assets: filesFor(item, publication.network),
+      assets: filesFor(item, publication),
       ...approval(ctx, publication),
       ...(publication.status === 'error' ? { status: 'programada', error: null } : {}),
     });
@@ -835,7 +837,7 @@ export function requestRun(ctx: Context, action: Action, itemId: string | null):
     if (!job) throw new LifecycleError(`Ya hay ${action === 'describe' ? 'una lectura de recursos' : 'un orden de la memoria'} en cola.`, 400);
     return job;
   }
-  if (action === 'chat' || action === 'encargo' || action === 'montaje') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
+  if (action === 'chat' || action === 'encargo' || action === 'montaje' || action === 'video') throw new LifecycleError('Lo que se pidió en el chat se reintenta desde su hilo.', 409);
   const item = itemId ? ctx.store.getItem(itemId) : null;
   if (!item) throw new LifecycleError('La pieza ya no existe.', 404);
   if (!RUNNABLE_FROM[action].includes(item.status)) {
@@ -989,7 +991,7 @@ export async function publishDue(ctx: Context): Promise<void> {
         continue;
       }
       // La salida queda fijada en la publicación: los reintentos y la reconexión envían ese mismo archivo.
-      const assets = publication.assets ?? filesFor(publishing, publication.network);
+      const assets = publication.assets ?? filesFor(publishing, publication);
       ctx.store.updatePublication(item.id, publication.profile_id, publication.network, {
         status: 'publicando',
         attempts: publication.attempts + 1,
@@ -1036,6 +1038,10 @@ export function retryPublication(ctx: Context, id: string, profile: string, netw
   if (publication.status !== 'error') throw new LifecycleError('Solo se reintenta una publicación con error.', 409);
   const problems = missing(ctx, item, publication);
   if (problems.length) throw new LifecycleError(problems.join(' '), 409);
+  // Con otro video elegido, reintentar sacaría el que ya no quiere: se confirma en su tarjeta.
+  if (item.final_file && publication.assets && publication.assets.join() !== filesFor(item, publication).join()) {
+    throw new LifecycleError('Cambió el video de ese destino. Confírmalo en su tarjeta del chat para que salga.', 409);
+  }
   // Reintentar es decidir que salga con el texto de ahora.
   ctx.store.updatePublication(id, profile, network, { status: 'programada', error: null, withdrawn: false });
   ctx.store.addEvent(id, 'reintento', channels.where(ctx, publication));
@@ -1099,7 +1105,7 @@ export function activateChannel(ctx: Context, id: string, profile: string, netwo
   if (refused) throw new LifecycleError(refused, 409);
   ctx.store.addPublication(id, profile, network);
   // Lo que se suma a una pieza ya aprobada lleva la misma salida que sus demás destinos, pero nadie lo confirmó todavía.
-  if (item.status === 'aprobada' || item.status === 'error') ctx.store.updatePublication(id, profile, network, { assets: filesFor(item, network), withdrawn: true });
+  if (item.status === 'aprobada' || item.status === 'error') ctx.store.updatePublication(id, profile, network, { assets: filesFor(item, { profile_id: profile, network }), withdrawn: true });
   ctx.store.addEvent(id, 'canal', `Sale también en ${target.name} en ${NETWORK_LABEL[network]}`);
   return item;
 }
@@ -1114,6 +1120,11 @@ export function deactivateChannel(ctx: Context, id: string, profile: string, net
   if (ctx.store.listPublications(id).length === 1) throw new LifecycleError('La pieza necesita al menos un canal.', 409);
   ctx.store.removePublication(id, profile, network);
   ctx.store.addEvent(id, 'canal', `Ya no sale en ${channels.where(ctx, publication)}`);
+  // La versión del video era para ese destino: si vuelve, empieza con el original.
+  const { [channelId(publication)]: dropped, ...versions } = item.final_file?.versions ?? {};
+  const making = item.final_file?.making;
+  const waiting = making?.channels.filter((channel) => channel !== channelId(publication)) ?? [];
+  if (dropped || making) updateFile(ctx, id, { versions, making: making && waiting.length ? { ...making, channels: waiting } : undefined });
   // Si lo que se quitó era lo único que faltaba o fallaba, la pieza deja de esperarlo.
   const published = ctx.store.listPublications(id).every(({ status }) => status === 'publicada');
   if (published || (item.status === 'error' && publication.status === 'error')) settle(ctx, item);
@@ -1343,7 +1354,7 @@ export function purgeFinished(ctx: Context, items = ctx.store.listItems({ status
 function clean(ctx: Context, item: Item, video: boolean): void {
   const media = mediaFolder(ctx.config);
   const publications = ctx.store.listPublications(item.id);
-  const received = publications.length ? publications.flatMap((publication) => publication.assets ?? filesFor(item, publication.network)) : item.assets;
+  const received = publications.length ? publications.flatMap((publication) => publication.assets ?? filesFor(item, publication)) : item.assets;
   // Lo que muestra la pieza es algo que salió de verdad: un archivo que ningún destino recibió no se conserva.
   const assets = video && !item.assets.every((asset) => received.includes(asset)) ? (publications[0].assets ?? item.assets) : item.assets;
   const credits = video ? soundCredits(ctx, item, received) : [];
@@ -1423,9 +1434,12 @@ function publicationAssets(ctx: Context, id: string): string[] {
   return ctx.store.listPublications(id).flatMap((publication) => publication.assets ?? []);
 }
 
-/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación, la copia en JPG y las láminas de cada versión, para compararlas. */
+/** Lo que se preparó de un archivo terminado para las redes que no reciben el original. */
+const preparedAssets = ({ jpeg, versions = {} }: Partial<FinalFile> = {}): string[] => [...(jpeg ? [jpeg] : []), ...Object.values(versions)].map(({ asset }) => asset);
+
+/** Lo que no se borra al cambiar de versión: lo que tiene cada publicación, lo preparado para una red y las láminas de cada versión, para compararlas. */
 const keptAssets = (ctx: Context, id: string): string[] =>
-  [...publicationAssets(ctx, id), ...[ctx.store.getItem(id)?.final_file?.jpeg?.asset ?? []].flat(), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
+  [...publicationAssets(ctx, id), ...preparedAssets(ctx.store.getItem(id)?.final_file ?? {}), ...ctx.store.listItemVersions(id).flatMap(({ assets }) => assets.filter((asset) => !isVideo(asset)))];
 
 /**
  * Guarda la versión siguiente de la pieza. En este orden: renderiza, se detiene si la ejecución

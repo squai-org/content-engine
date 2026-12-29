@@ -136,10 +136,10 @@ export type ResourceDetail = ResourceHit & {
   versions: ResourceVersion[];
 };
 
-export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'montaje', 'memoria'] as const;
+export const ACTIONS = ['plan', 'produce', 'revise', 'report', 'describe', 'chat', 'encargo', 'montaje', 'memoria', 'video'] as const;
 export type Action = (typeof ACTIONS)[number];
-/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo, `encargo` es lo que el chat delega y `memoria` ordena las notas de los perfiles. */
-export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'montaje' | 'memoria'>;
+/** Las acciones que corren sobre una pieza; planear y el informe semanal son de toda la semana, `describe` lee recursos, `chat` responde en un hilo, `encargo` es lo que el chat delega, `memoria` ordena las notas de los perfiles y `video` corta o convierte un video terminado, sin agente. */
+export type PieceAction = Exclude<Action, 'plan' | 'report' | 'describe' | 'chat' | 'encargo' | 'montaje' | 'memoria' | 'video'>;
 
 /** Si la acción trabaja sobre una pieza (producir o ajustar); las demás no tienen pieza o solo la completan. */
 export function isPieceAction(action: Action): action is PieceAction {
@@ -281,6 +281,20 @@ export type Item = {
 
 /** Un texto de un destino: el copy o su primer comentario. */
 export type TextField = 'copy' | 'first_comment';
+/** Lo que se mide de un video terminado para saber si una red lo recibe. */
+export type VideoFacts = { width: number; height: number; codec: string; audio: string | null; fps: number; /** Datos por segundo del video, en bits. */ bitrate: number };
+
+/** Otra versión de un video terminado: un tramo (`from` y `to`, en segundos) o el video entero convertido (los dos en null). */
+export type VideoVersion = { asset: string; bytes: number; seconds: number; video: VideoFacts; from: number | null; to: number | null };
+
+/** La versión que la persona confirmó y se está preparando. `original` vuelve al archivo como llegó. */
+export type VideoRequest = { channels: ChannelId[]; version: 'tramo' | 'completo' | 'original'; from: number; seconds: number };
+/** El hilo donde se confirmó: ahí aparece el resultado. */
+export type VideoMaking = VideoRequest & { conversation_id: string };
+
+/** Un instante de un video como lo lee la persona: 1:05. */
+export const clockTime = (seconds: number): string => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, '0')}`;
+
 /**
  * Un archivo que la persona adjuntó ya hecho y sale tal cual, sin producción. Guarda lo que se midió al recibirlo y lo
  * que se pidió y falta por confirmar.
@@ -296,6 +310,12 @@ export type FinalFile = {
   size: { width: number; height: number } | null;
   /** La duración de un video; null en una imagen. */
   seconds: number | null;
+  /** Falta en una imagen y en los videos que llegaron antes de medirse. */
+  video?: VideoFacts;
+  /** Los destinos que reciben otra versión del video. Los demás reciben el original. */
+  versions?: Record<ChannelId, VideoVersion>;
+  /** La versión que se está preparando. */
+  making?: VideoMaking;
   /** Cuándo pidió la persona que saliera, sin confirmar: «ahora» o la fecha y la hora locales. Null si no dijo o ya se confirmó. */
   when: string | null;
   /** Los textos que faltan, con lo que decían al pedirlos: el que ya dice otra cosa dejó de faltar. */
@@ -1137,8 +1157,8 @@ export type CopyRef = Pick<CopyVersion, 'profile_id' | 'network' | 'number'>;
 export type CopyText = Pick<Publication, 'copy' | 'first_comment'>;
 
 /** Una cuenta donde falta que salga la pieza, con el texto exacto que recibiría. */
-/** `jpg`: ese destino recibe la copia en JPG y no el archivo original. */
-export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; jpg?: true };
+/** `jpg` y `video`: ese destino recibe la copia en JPG, o esa versión del video, y no el archivo original. */
+export type OutputDestination = CopyText & ChannelKey & Pick<Publication, 'copy_version'> & { profile_name: string; username: string; connected: boolean; format: Format; jpg?: true; video?: Pick<VideoVersion, 'asset' | 'from' | 'to'> };
 /** Lo que saldría de una pieza si la persona lo confirma: el archivo, su versión y cada cuenta con su texto. */
 export type Output = Pick<Item, 'title' | 'format' | 'iteration' | 'assets' | 'scheduled_at'> & {
   /** El perfil dueño. */

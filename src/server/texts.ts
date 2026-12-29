@@ -93,7 +93,7 @@ export const correccion: AssignmentKind = {
     const { item, base } = lifecycle.copyToCorrect(ctx, target.item_id, target.profile_id, target.network, target.number);
     // El texto de LinkedIn tiene sus propias skills, sea cual sea el formato de la pieza.
     const context = contextBrief(ctx, this.agent, item, profile_id, network === 'linkedin' ? 'texto' : undefined, 'abrir');
-    const seen = item.final_file ? await lookAt(ctx, item) : null;
+    const seen = item.final_file ? await lookAt(ctx, item, target) : null;
     // En la cuenta de otro perfil, recibe la pieza terminada en lugar de los materiales del dueño.
     const guest = profile_id !== item.profile_id;
     const own = ctx.store.listPublications(item.id).filter((publication) => publication.profile_id === item.profile_id);

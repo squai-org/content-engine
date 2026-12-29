@@ -267,7 +267,8 @@ export function setup(
       opensImage: async () => true,
       imageSize: async () => ({ width: 1080, height: 1350 }),
       toJpeg: async (source, target) => writeFileSync(target, `jpg:${readFileSync(source).toString('base64')}`),
-      videoSeconds: async () => 20,
+      videoFacts: async () => ({ seconds: 20, width: 1080, height: 1920, codec: 'h264', audio: 'aac', fps: 30, bitrate: 8_000_000 }),
+      adaptVideo: async (source, target) => copyFileSync(source, target),
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',
       normalize: async (source, target) => {

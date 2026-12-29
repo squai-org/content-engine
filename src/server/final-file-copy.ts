@@ -30,7 +30,7 @@ export const copyDeArchivo: AssignmentKind = {
       return { item, publication, file: item.final_file };
     };
     const { item, publication } = here();
-    const seen = await lookAt(ctx, item);
+    const seen = await lookAt(ctx, item, target);
     const guest = profile_id !== item.profile_id;
     // Lo de la cuenta de otro perfil no llega a nadie más (ADR 0007).
     const others = ctx.store.listPublications(item_id).filter((entry) => entry.profile_id === item.profile_id && (guest || entry.network !== network) && entry.copy.trim());

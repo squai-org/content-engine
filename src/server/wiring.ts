@@ -6,7 +6,8 @@ import type { Context } from './context.ts';
 import { SQUAI, type Taxonomy } from './domain.ts';
 import { isMigrated } from './editorial.ts';
 import { importLegacy } from './learnings.ts';
-import { offerWhenReady } from './final-file-preparation.ts';
+import { offerVersion, offerWhenReady } from './final-file-preparation.ts';
+import { makeVersion, versionStopped } from './final-video.ts';
 import * as lifecycle from './lifecycle.ts';
 import * as memory from './memory-run.ts';
 import { RESTARTED } from './proposals.ts';
@@ -34,15 +35,17 @@ export function createContext(parts: Omit<Context, 'queue'>): Context {
         if (job.action === 'chat') return chat.answerTurn({ ctx, job, signal });
         if (job.action === 'encargo') return assignments.runAssignment({ ctx, job, signal }).then(() => offerWhenReady(ctx, job));
         if (job.action === 'montaje') return assignments.runAssignment({ ctx, job, signal });
+        if (job.action === 'video') return makeVersion({ ctx, job, signal }).then((conversation) => offerVersion(ctx, job, conversation));
         if (job.action === 'memoria') return memory.tidy({ ctx, job, signal });
         return runJob({ ctx, job, signal });
       },
       finished: (job) => lifecycle.runFinished(ctx, job),
       retried: (job, error) => lifecycle.runRetried(ctx, job, error),
-      failed: (job, error) => lifecycle.runFailed(ctx, job, error),
+      failed: (job, error) => (job.action === 'video' ? offerVersion(ctx, job, versionStopped(ctx, job, error)) : lifecycle.runFailed(ctx, job, error)),
       cancelled: (job) => {
         if (job.action === 'chat') return chat.turnCancelled(ctx, job);
         if (job.action === 'encargo' || job.action === 'montaje') return assignments.assignmentCancelled(ctx, job);
+        if (job.action === 'video') return offerVersion(ctx, job, versionStopped(ctx, job, 'Se canceló.'));
         return lifecycle.runCancelled(ctx, job);
       },
     }),

@@ -1,4 +1,4 @@
-import { channelId, NETWORK_LABEL, type Output } from '../../server/domain.ts';
+import { channelId, clockTime, NETWORK_LABEL, type Output } from '../../server/domain.ts';
 import { FORMAT_LABEL } from '../api.ts';
 import { Medios } from './Medios.tsx';
 import './Salida.css';
@@ -22,6 +22,13 @@ export function Salida({ output: { owner, iteration, format: shared, file, asset
             </h3>
             {!destination.connected && <p className="sq-salida-aviso nota">Cuenta sin conectar. Sale cuando la conectes.</p>}
             {file && <p className="nota">Sale como {FORMAT_LABEL[destination.format].toLowerCase()}.</p>}
+            {destination.video && (
+              <p className="nota">
+                {destination.video.from === null ? 'Sale entero, convertido.' : `Sale solo de ${clockTime(destination.video.from)} a ${clockTime(destination.video.to ?? 0)}.`}
+              </p>
+            )}
+            {!destination.video && destinations.some(({ video }) => video) && <p className="nota">Sale el video completo, como lo adjuntaste.</p>}
+            {destination.video && !assets.includes(destination.video.asset) && <Medios assets={[destination.video.asset]} />}
             {destination.jpg && <p className="nota">La imagen sale como JPG. Si tiene transparencia, queda sobre blanco.</p>}
             {destination.format === 'carrusel' && destination.network === 'linkedin' && <p className="nota">Sale como un documento PDF de {assets.length} páginas.</p>}
             {destination.format === 'story' ? (

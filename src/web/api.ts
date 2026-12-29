@@ -155,6 +155,7 @@ export const ACTION_LABEL: Record<string, string> = {
   encargo: 'Encargo del chat',
   montaje: 'Edición de YouTube',
   memoria: 'Ordenar la memoria',
+  video: 'Cortar o convertir un video',
 };
 /** Qué hace una ejecución; una regeneración dice qué parte regenera. */
 export function jobLabel(job: Pick<Job, 'action' | 'target'>): string {

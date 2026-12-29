@@ -951,6 +951,14 @@ export function ItemModal({
                   </button>
                 </p>
               )}
+              {item?.final_file?.versions?.[channelId(shown)] && (
+                <>
+                  <p className="muted">Este destino recibe esta versión del video:</p>
+                  <div className="assets">
+                    <video src={`${appBase}media/${item.final_file.versions[channelId(shown)].asset}`} controls playsInline />
+                  </div>
+                </>
+              )}
               {item?.final_file && formatIn(item, shown) === 'story' ? <p className="muted">La story sale sin texto.</p> : (
                 <label className="field">
                   <span>Copy</span>

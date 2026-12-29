@@ -11,8 +11,10 @@ import * as connections from './connections.ts';
 import { consultResults } from './coordinator-results.ts';
 import { type Assignment, FORMATS, InputError, type Message, PROFILE_TYPES, RESOURCE_KINDS } from './domain.ts';
 import { checkLinks, type Page, sentLink } from './links.ts';
+import { VERSIONS } from './final-video.ts';
 import type { Tool, ToolDeclaration } from './mcp.ts';
 import { PLACES, prepareFile, TEXT_MODES } from './final-file-preparation.ts';
+import { watch } from './final-file-look.ts';
 import { copyToCorrect } from './lifecycle.ts';
 import { requirePiece } from './pieces.ts';
 import { createPieces } from './plans.ts';
@@ -387,6 +389,39 @@ export const COORDINATOR_TOOLS: TurnTool[] = [
       for (const destination of Array.isArray(args.destinos) ? args.destinos : []) checkBrief(turn, destination?.indicacion ?? '');
       return prepareFile(turn.run.ctx, originOf(turn), args);
     },
+  },
+  {
+    name: 'mirar_video',
+    description: 'Muestra el video terminado de una pieza en los segundos que elijas, o lo que se dice en él con su minuto. Sirve para proponer tramos con sentido. Puedes volver a llamarla.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza que preparaste con ese video.' },
+        segundos: { type: 'array', items: { type: 'number', minimum: 0 }, description: 'Los momentos que quieres ver, hasta 12 por llamada. Vacío con `voz`.' },
+        voz: { type: 'boolean', description: 'true para leer lo que se dice, en lugar de ver imágenes. En un video largo tarda.' },
+      },
+      required: ['pieza', 'segundos', 'voz'],
+      additionalProperties: false,
+    },
+    run: ({ run: { ctx, signal }, profile }, { pieza, segundos, voz }) => watch(ctx, requirePiece(ctx, profile, pieza), segundos, voz === true, signal),
+  },
+  {
+    name: 'proponer_version_de_video',
+    description:
+      'Prepara la tarjeta para cortar o convertir el video terminado de una pieza, solo en los destinos que la persona eligió. Úsala cuando ya eligió. No corta nada: lo hace la app al confirmar, conserva el original y muestra el resultado en el hilo para revisarlo.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pieza: { ...string, description: 'El id de la pieza que preparaste con ese video.' },
+        canales: { type: 'array', items: string, description: 'Los destinos que reciben esta versión, como `perfil/red`. Los demás siguen igual.' },
+        version: { ...string, enum: [...VERSIONS], description: '`tramo`: solo una parte. `completo`: todo el video, convertido a un MP4 que reciben las redes. `original`: vuelve al archivo como llegó.' },
+        desde: { type: 'number', minimum: 0, description: 'Con `tramo`, el segundo en que empieza. 0 en los demás.' },
+        hasta: { type: 'number', minimum: 0, description: 'Con `tramo`, el segundo en que termina. 0 en los demás.' },
+      },
+      required: ['pieza', 'canales', 'version', 'desde', 'hasta'],
+      additionalProperties: false,
+    },
+    run: (turn, args) => proposed(turn, 'version-de-video', args),
   },
   {
     name: 'proponer_publicacion',
