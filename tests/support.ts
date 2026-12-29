@@ -265,6 +265,9 @@ export function setup(
     readPage: ports.readPage ?? (async () => { throw new InputError('No se pudo abrir la página.'); }),
     media: {
       opensImage: async () => true,
+      imageSize: async () => ({ width: 1080, height: 1350 }),
+      toJpeg: async (source, target) => writeFileSync(target, `jpg:${readFileSync(source).toString('base64')}`),
+      videoSeconds: async () => 20,
       inspectVideo: async () => standardVideo,
       frameRate: async () => '30/1',
       normalize: async (source, target) => {

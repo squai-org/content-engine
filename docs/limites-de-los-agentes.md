@@ -53,6 +53,9 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | Lo que la persona quitó de la memoria no vuelve | `src/server/memory-notes.ts` · `returning` | Permiso |
 | Aprobar, publicar y cambiar la marca | `src/server/proposals.ts` · `confirm` | Permiso |
 | Un aprendizaje queda pendiente | `src/server/learnings.ts` · `propose` | Permiso |
+| Un archivo terminado no se produce ni se edita | `src/server/lifecycle.ts` · `FINAL` | Permiso: la persona pidió publicarlo tal cual |
+| Un archivo terminado no se confirma mientras falte un dato de algún destino | `src/server/final-files.ts` · `missing` | Permiso: la persona aprueba lo que ve completo |
+| El archivo cumple lo que admite cada red; un PNG solo pasa a JPG si la persona acepta | `src/server/final-files.ts` · `fileProblem` | Técnico: la red lo rechazaría |
 
 ## Composición
 
@@ -105,7 +108,7 @@ Al llegar a un tope el trabajo de la pieza queda guardado y «Reintentar» conti
 | 8.000 caracteres y 10 referencias por mensaje; 100 piezas, 20 publicadas y 20 trabajos del perfil en el chat | `src/server/chat.ts` · `MAX_TEXT` | Costo: lo demás se busca |
 | 20.000 caracteres de la estrategia y 20.000 de las fichas en cada pedido del chat | `src/server/chat.ts` · `DOCUMENT_CHARS` | Costo: el documento completo se abre |
 | 20.000 caracteres de razonamiento por respuesta | `src/server/activity.ts` · `THOUGHT_CHARS` | Técnico: va en cada consulta del hilo; se conserva lo más reciente |
-| 5 encargos por respuesta del chat | `src/server/coordinator-tools.ts` · `MAX_ASSIGNMENTS` | Costo |
+| 5 encargos por mensaje del chat, también los que escriben el copy de un archivo terminado | `src/server/assignments.ts` · `MAX_PER_MESSAGE` | Costo |
 | 10 recursos por lectura y 1.000 caracteres por descripción | `src/server/resource-reading.ts` · `READING_BATCH` | Costo: la cola también produce piezas |
 
 ## Retirados en el [#249](https://github.com/squai-org/content-engine/issues/249)

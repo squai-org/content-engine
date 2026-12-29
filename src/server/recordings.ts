@@ -45,6 +45,7 @@ function madeWith(ctx: Context, profile: string, path: string): Item[] {
 
 /** Los estados en que la pieza todavía puede cambiar de grabación. Una aprobada para publicar o ya enviada, no. */
 function requireOpen(ctx: Context, item: Item): void {
+  if (item.final_file) throw new InputError(lifecycle.FINAL, 409);
   if (!recordsVideo(item)) {
     throw new InputError(`«${item.title}» no se hace con un video grabado: es ${item.format === 'story' ? 'una story de foto' : `un ${item.format}`}. Su formato no cambia por el adjunto.`, 409);
   }

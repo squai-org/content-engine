@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
+import { channelId, composesOnPhoto, type CopyRef, type CopyVersion, formatIn, NETWORK_LABEL, type Publication, type Slide, slideLines } from '../../server/domain.ts';
 import { api, appBase, isVideo, type ItemView, spokenDate, STATUS_LABEL } from '../api.ts';
 import { Boton } from './Boton.tsx';
 import { Enlace } from './Enlace.tsx';
@@ -120,7 +120,7 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
   const shown = versions.find(({ number }) => number === (picked ?? publication.copy_version)) ?? versions.find(({ number }) => number === publication.copy_version);
   const compared = versions.find(({ number }) => number === against && number !== shown?.number);
   /** Una story sale sin copy: lo que dice está en la imagen, y no hay versiones de un texto que mirar. */
-  const story = item.format === 'story';
+  const story = formatIn(item, publication) === 'story';
   const cited = !story && shown ? { profile_id: shown.profile_id, network: shown.network, number: shown.number } : undefined;
   const inUse = story || shown?.number === publication.copy_version;
   const looks = item.looks ?? [];
@@ -270,7 +270,7 @@ export function Visor({ item: id, profile, timezone, target, slide, pulse, onClo
         </p>
       )}
       {story ? (
-        !oldLook && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={item.spec?.slides ?? []} />
+        !oldLook && !item.final_file && composesOnPhoto(item) && item.assets.length > 0 && <TextoDeStory slides={item.spec?.slides ?? []} />
       ) : shown ? (
         <>
           <section className="sq-visor-texto cuerpo" aria-label="Texto">

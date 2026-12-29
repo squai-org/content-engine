@@ -98,6 +98,8 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
     assignmentOfItem: (profile: string, item: string): Assignment | null => assignments(
       "profile_id = ? AND (item_id = ? OR EXISTS (SELECT 1 FROM json_each(plan, '$.ideas') WHERE json_extract(value, '$.item_id') = ?))", profile, item, item,
     )[0] ?? null,
+    /** Los textos de una pieza que se están escribiendo o corrigiendo, desde cualquier hilo. */
+    textsInProgress: (item: string): Assignment[] => assignments("status = 'pendiente' AND json_extract(target, '$.item_id') = ?", item),
     assignments: (conversation: string): Assignment[] => assignments('conversation_id = ?', conversation),
 
     /** El encargo y su ejecución se guardan juntos o no se guardan. */
@@ -138,6 +140,11 @@ export function createCoordination(db: DatabaseSync, now: () => string) {
         const [{ plan }] = assignments('id = ?', id);
         if (plan) db.prepare('UPDATE assignments SET plan = ? WHERE id = ?').run(JSON.stringify(change(plan)), id);
       });
+    },
+
+    /** Suma algo que la persona tiene que saber del encargo; repetirlo no lo duplica. */
+    addNote(id: string, note: string): void {
+      db.prepare("UPDATE assignments SET note = trim(note || ' ' || ?1) WHERE id = ?2 AND instr(note, ?1) = 0").run(note, id);
     },
 
     end(id: string, status: 'fallido' | 'cancelado', error: string): void {

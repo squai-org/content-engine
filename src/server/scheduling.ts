@@ -4,7 +4,8 @@
  */
 import { createHash } from 'node:crypto';
 import type { Context } from './context.ts';
-import { carouselProblem, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { carouselProblem, formatIn, InputError, isConnected, type Item, NETWORK_LABEL, type Output, readSchedule, spokenDate } from './domain.ts';
+import { missing } from './final-files.ts';
 import * as lifecycle from './lifecycle.ts';
 import { ownPiece, requirePiece } from './pieces.ts';
 import type { ActionKind } from './proposals.ts';
@@ -27,9 +28,10 @@ function refusal(ctx: Context, item: Item, destinations: Output['destinations'])
   if (unknown) return `${place(unknown)} no tiene cuenta. Conéctala en Perfiles o quita ese canal de la pieza.`;
   const long = item.format === 'carrusel' ? carouselProblem(item.assets.length, destinations.map(({ network }) => network)) : '';
   if (long) return long;
+  if (item.final_file) return missing(ctx, item).join(' ') || null;
   // Una story sale sin texto.
-  const missing = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
-  if (missing.length) return `Falta el copy de ${missing.map(place).join(' y de ')}.`;
+  const empty = item.format === 'story' ? [] : destinations.filter(({ copy }) => !copy.trim());
+  if (empty.length) return `Falta el copy de ${empty.map(place).join(' y de ')}.`;
   return null;
 }
 
@@ -38,9 +40,10 @@ export function output(ctx: Context, item: Item): Output {
   const profileName = (id: string) => ctx.store.getProfile(id)?.name ?? id;
   const pending = ctx.store.listPublications(item.id).filter((publication) => !lifecycle.isSent(publication));
   const accounts = pending.map(({ profile_id, network }) => ctx.store.getChannel(profile_id, network));
-  const destinations = pending.map(({ profile_id, network, copy, first_comment, copy_version }, index) => {
+  const destinations = pending.map((publication, index) => {
+    const { profile_id, network, copy, first_comment, copy_version } = publication;
     const account = accounts[index];
-    return { profile_id, network, copy, first_comment, copy_version, profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()) };
+    return { profile_id, network, copy, first_comment, copy_version, format: formatIn(item, publication), profile_name: profileName(profile_id), username: account?.username ?? '', connected: !!account && isConnected(account, ctx.now()) };
   });
   const { title, format, iteration, assets, scheduled_at, status } = item;
   const shown = { title, format, iteration, assets, scheduled_at, destinations };
@@ -48,6 +51,7 @@ export function output(ctx: Context, item: Item): Output {
   return {
     ...shown,
     owner: profileName(item.profile_id),
+    file: item.final_file?.name ?? null,
     timezone: ctx.config.timezone,
     seen: createHash('sha256').update(JSON.stringify([shown, state])).digest('hex').slice(0, 16),
     blocked: refusal(ctx, item, destinations),
@@ -91,7 +95,7 @@ export function schedule(ctx: Context, id: string, { at, seen }: { at: string; s
 }
 
 /** Cuándo pidió la persona que saliera: «ahora», una fecha y hora locales o, si no dijo, la que la pieza ya tiene. */
-function requested(ctx: Context, item: Item, when: string): { at: string; warning?: string } {
+export function readWhen(ctx: Context, item: Pick<Item, 'scheduled_at'>, when: string): { at: string; warning?: string } {
   if (when === NOW) return { at: NOW };
   if (!when) {
     if (!item.scheduled_at) throw new InputError('Falta la fecha y la hora.');
@@ -111,7 +115,7 @@ export const confirmOutput: ActionKind<{ item: string; at: string; seen: string 
     const item = requirePiece(ctx, profile, pieza);
     const shown = output(ctx, item);
     if (shown.blocked) throw new InputError(shown.blocked, 409);
-    const { at, warning } = requested(ctx, item, typeof cuando === 'string' ? cuando.trim() : '');
+    const { at, warning } = readWhen(ctx, item, typeof cuando === 'string' ? cuando.trim() : '');
     return {
       payload: { item: item.id, at, seen: shown.seen },
       target: item.id,

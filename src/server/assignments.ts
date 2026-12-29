@@ -13,6 +13,7 @@ import { type Assignment, type Card, cardPiece, FinalError, InputError, type Ite
 import { agendaTool } from './agenda.ts';
 import { idea } from './ideas.ts';
 import { investigacion, plan, planView } from './plans.ts';
+import { copyDeArchivo } from './final-file-copy.ts';
 import { correccion, texto } from './texts.ts';
 import { LifecycleError } from './lifecycle.ts';
 import { serveTools } from './mcp.ts';
@@ -22,6 +23,8 @@ import { type Materials } from './web-sources.ts';
 /** Lo que dura un encargo si su agente no declara `maxMinutes`: acota también cuánto retiene un despliegue. */
 const ASSIGNMENT_MINUTES = 10;
 const MAX_BRIEF = 4000;
+/** Cuántos encargos puede abrir un solo mensaje. */
+const MAX_PER_MESSAGE = 5;
 const MAX_REFS = 10;
 /** El servidor de herramientas propias: llegan al agente como `mcp__contenido__<herramienta>`. */
 export const TOOLS_SERVER = 'contenido';
@@ -31,7 +34,7 @@ export type AssignmentKind = {
   /** `opened`: lo que el agente abrió con las herramientas de consulta. */
   run(run: Run, assignment: Assignment, materials: Materials, opened: Map<string, Opened>): Promise<Outcome>;
 };
-export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan };
+export const ASSIGNMENT_KINDS: Record<string, AssignmentKind> = { idea, texto, correccion, investigacion, plan, copy: copyDeArchivo };
 
 /** Lo que el agente lee de una herramienta que falló: lo que puede corregir, nunca el detalle interno. */
 export const toolError = (ctx: Context) => (error: unknown) => {
@@ -50,6 +53,12 @@ function text(value: unknown, name: string): string {
 }
 
 type Origin = Pick<Assignment, 'profile_id' | 'conversation_id' | 'message_id'>;
+
+/** Comprueba que el mensaje todavía puede abrir esos encargos. */
+export function requireRoom(ctx: Context, { conversation_id, message_id }: Origin, more = 1): void {
+  const open = ctx.store.coordination.assignments(conversation_id).filter((assignment) => assignment.message_id === message_id).length;
+  if (open + more > MAX_PER_MESSAGE) throw new InputError(`Un mensaje admite hasta ${MAX_PER_MESSAGE} encargos.`);
+}
 
 export function assign(ctx: Context, origin: Origin, kind: string, input: { brief: unknown; refs: unknown; target?: Assignment['target'] }): Assignment {
   const brief = text(input.brief, 'el encargo');

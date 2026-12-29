@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -190,6 +190,23 @@ test('el enlace de una publicación da el archivo de ese destino, y una versión
     await make('Otra', 'motion', 'squai', `Con el ritmo de ${cited}`);
     assert.equal(seen[0], expected, cited);
   }
+});
+
+test('un archivo terminado en MOV también se puede citar y mirar', async () => {
+  const { ctx, make, search, hooks } = await world({ seconds: 47 });
+  const piece = await make('Video entregado', 'motion');
+  const asset = `${piece.id}/entregado.mov`;
+  mkdirSync(join(ctx.config.dataDir, 'media', piece.id), { recursive: true });
+  writeFileSync(join(ctx.config.dataDir, 'media', asset), 'MOV de la persona');
+  ctx.store.updateItem(piece.id, { assets: [asset], final_file: { attachment: 'adjunto', name: 'entregado.mov', bytes: 17, size: null, seconds: 47, when: null, waiting: [] } });
+  assert.deepEqual((await search('entregado')).map(({ id }) => id), [piece.id]);
+  const seen: string[] = [];
+  hooks.producing = async (input) => {
+    if (seen.length) return;
+    seen.push(readFileSync(/MOV final `([^`]+)`/.exec(input.prompt)?.[1] ?? assert.fail('sin MOV'), 'utf8'), ...(await moments(input, 1, [40])).images);
+  };
+  const item = await make('Otra', 'motion', 'squai', `Con el ritmo de ${cite(piece)}`);
+  assert.deepEqual(seen, ['MOV de la persona', 'jpg:40'], ctx.store.listEvents(item.id).map(({ detail }) => detail).join('\n'));
 });
 
 test('un encargo de idea recibe el resultado de lo citado y puede mirar el video; si ya no está, lo dice', async () => {

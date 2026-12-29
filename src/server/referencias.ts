@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { citedPieces, type CitedPiece, missingNotice, type Unavailable } from './citas.ts';
 import type { Context } from './context.ts';
-import { InputError, type Item } from './domain.ts';
+import { InputError, isVideo, type Item } from './domain.ts';
 import { type HttpServer, type McpContent, type McpResult, serveTools, type Tool } from './mcp.ts';
 import { BACKDROP_TYPES } from './media.ts';
 import { imageContent } from './resource-tools.ts';
@@ -62,7 +62,7 @@ function lineOf({ cite, piece, version, images, videos, copy }: Prepared): strin
   return [
     `- \`${cite}\`: «${piece.title}», ${piece.format}, ${typeof version === 'number' ? `versión ${version}` : 'como se publicó'}.`,
     ...images.map((path, index) => `  - Imagen ${index + 1}: \`${path}\``),
-    ...videos.map(({ number, path, seconds }) => `  - Video ${number}, de ${seconds} s: MP4 final \`${path}\``),
+    ...videos.map(({ number, path, seconds }) => `  - Video ${number}, de ${seconds} s: ${extname(path).slice(1).toUpperCase()} final \`${path}\``),
     ...(images.length || videos.length ? [] : [`  - Texto:\n${copy}`]),
   ].join('\n');
 }
@@ -109,8 +109,8 @@ export async function openReferences(
       const ready: Prepared = { ...cited, images: [], videos: [] };
       for (const [position, file] of cited.files.entries()) {
         const extension = extname(file).toLowerCase();
-        const copy = join(folder, extension === '.mp4' ? `final-${position + 1}.mp4` : `imagen-${position + 1}${extension}`);
-        if (extension === '.mp4') {
+        const copy = join(folder, isVideo(file) ? `final-${position + 1}${extension}` : `imagen-${position + 1}${extension}`);
+        if (isVideo(file)) {
           copyFileSync(file, copy);
           const seconds = await ctx.media.seconds(copy, signal).catch(() => null);
           signal?.throwIfAborted();
